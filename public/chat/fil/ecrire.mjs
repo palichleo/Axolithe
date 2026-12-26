@@ -13,6 +13,7 @@ import { pasParti } from '../remettre.mjs';
 import { poserLeTexte } from '../texte.mjs';
 import { direSiVide } from '../vide.mjs';
 import { traceDeReponse } from '../trace/trace.mjs';
+import { descenteDuFil } from './descente.mjs';
 
 /**
  * The chat on its last line, at once. The area scrolls smoothly (chat/fil.css) for the reader; done
@@ -32,10 +33,12 @@ function replyWords(article) {
 }
 
 export function filDuChat(axolithe) {
-  const { $, state, node, api, notice, busyHere, shownHere, iconeDuSite } = axolithe;
+  const { $, state, node, api, notice, busyHere, shownHere, iconeDuSite } = axolithe,
+    descente = descenteDuFil({ zone: $('chat-area') });
   function scrollToBottom() {
     if (!state.stickToBottom) return;
     direSiVide($('messages'));
+    descente.suivreLaFin();
     pinChat($('chat-area'));
   }
   /** `vivante` : le modèle écrit encore (une formule pas finie n'y montre pas son code). */
@@ -186,22 +189,28 @@ export function filDuChat(axolithe) {
     projets: () => state.projects,
     memoire: axolithe.memoireUI?.gestes,
     ouvrirConversation: id => axolithe.memoireUI?.ouvrirConversation(id),
-    // La trace s'ouvre là où l'on est : la ligne cliquée reste sous le pointeur, le fil ne retourne pas à sa fin.
+    // La trace s'ouvre au-dessus de la ligne cliquée, qui reste sous le pointeur ; le fil ne retourne pas à sa fin.
+    surPlace: descente.surPlace,
+    auTravail: descente.suivre,
     quandChange: () => {
       const area = $('chat-area');
       state.stickToBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 2;
     },
   });
   /**
-   * Une réponse d'Axolithe : sa ligne et sa trace, puis, pour chaque passage du tour, ses mots, sa note et ses créations ;
-   * l'étape qui se fait reste en dernier. `parent` : le passage d'avant dans le même tour ; `host` : la page de sa
-   * conversation `talkId` (sinon celle à l'écran), montrée ou mise de côté ; `nom` : un sous-agent répond au sien.
+   * Une réponse d'Axolithe : pour chaque passage du tour, ses mots, sa note et ses créations ; puis sa réflexion, une seule ligne,
+   * toujours la dernière. `parent` : le passage d'avant dans le même tour ; `host` : la page de sa conversation `talkId` (sinon
+   * celle à l'écran), montrée ou mise de côté ; `aLaMain` : une création que vous avez lancée vous-même n'a pas de ligne.
    */
-  function assistantMessage(parent = null, { host = null, nom = 'Axolithe', aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
+  function assistantMessage(parent = null, { host = null, aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
     const article = parent?.article ?? noeud('article', { classe: aLaMain ? 'message assistant a-la-main' : 'message assistant', 'aria-label': aLaMain ? 'Création lancée à la main' : 'Réponse du modèle' }),
       // Les maquettes qu'elle montre (chat/apercu/) : un bloc par fichier, là où elle l'a montré en dernier.
-      maquettes = parent?.maquettes ?? state.maquettes.deReponse({ conversation: talkId, poser: bloc => trace.seule.before(bloc) }),
-      trace = parent?.trace ?? traceDeReponse({ nom, outils: { ...outilsDeTrace(talkId), maquettes: maquettes.dire } }),
+      maquettes = parent?.maquettes ?? state.maquettes.deReponse({ conversation: talkId, poser: bloc => placer(bloc) }),
+      trace = parent?.trace ?? traceDeReponse({ outils: { ...outilsDeTrace(talkId), maquettes: maquettes.dire } }),
+      // Ce qui reste sous ses mots, quoi qu'elle écrive encore (ses lectures) : juste au-dessus de sa ligne.
+      fins = parent?.fins ?? [],
+      fin = () => [...fins, trace.ligne].find(element => element.parentElement === article) ?? null,
+      placer = bloc => article.insertBefore(bloc, fin()),
       body = noeud('div', { classe: 'message-body' }),
       note = noeud('div', { classe: 'message-note' }),
       // The cards of a step go under its words (17/11: a video proposed after a reference was read stood above the text
@@ -209,14 +218,22 @@ export function filDuChat(axolithe) {
       // a grid of its own once that one holds a card.
       generations = parent && !parent.generations.children?.length ? parent.generations : placeVide();
     if (!parent) {
-      article.append(...(aLaMain ? [] : [trace.tete]), trace.bloc, trace.seule);
+      if (!aLaMain) article.append(trace.ligne);
       // L'événement `memoire` du fil retrouve la trace d'une réponse par son article.
       article.trace = trace;
       state.remises?.suit(article, trace);
       (host ?? $('messages')).append(article);
     }
-    trace.seule.before(body, note, generations);
-    return { article, trace, maquettes, body, note, generations, placer: bloc => trace.seule.before(bloc) };
+    for (const element of [body, note, generations]) placer(element);
+    const vue = {
+      article, trace, maquettes, body, note, generations, fins, placer,
+      placerALaFin(bloc) {
+        placer(bloc);
+        fins.push(bloc);
+      },
+    };
+    trace.morceau(vue);
+    return vue;
   }
   /**
    * The last message of the conversation shown that has not left: put back in the message box
@@ -246,7 +263,7 @@ export function filDuChat(axolithe) {
   }
   /** Une réponse d'un sous-agent dans sa conversation : comme celles d'Axolithe, à son nom. */
   function reponseDuSousAgent(host, parent, name) {
-    const view = assistantMessage(parent, { host, nom: name });
+    const view = assistantMessage(parent, { host });
     view.article.setAttribute('aria-label', `Réponse du sous-agent ${name}`);
     return view;
   }

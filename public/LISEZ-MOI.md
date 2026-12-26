@@ -6,7 +6,7 @@ La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul
 
 - `style/style.css` : l'ordre des couches et tous les fichiers. `ancien` < `valeurs` < `base` < `composants` < `lieux` <
   `calme`. Une couche gagne toujours sur celles d'avant, quelle que soit la précision du sélecteur : jamais de `!important`.
-- `style/valeurs.css` : couleurs, trois polices, sept tailles, arrondis, durées. Aucune valeur en dur ailleurs.
+- `style/valeurs.css` : couleurs, deux polices, sept tailles, arrondis, durées. Aucune valeur en dur ailleurs.
 - `style/base.css` : ce que `.neuf` et `.ancien` font ; `.icone`, `.mono`, `.coupe`, `.defile`.
 - `composants/` : un composant, un `.css` et un `.mjs`. `vivant/` : ce qui bouge, et le fond.
 - `axolithe.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
@@ -56,16 +56,22 @@ Il vous manque un composant : dites-le à la coordination, n'en faites pas un se
 ## Ce qui vit
 
 ```js
-import { vif, avancer } from '../vivant/vif.mjs';
-vif('goutte');                            // goutte, filet, boule : elles vivent, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
-const prise = vif('metal', { p: 0.4 }), astre = vif('eclipse');   // metal (une prise en cours), eclipse (la couronne) : une avancée de 0 à 1
-avancer(prise, 0.6);                      // elle y va doucement ; à 1, tout le métal s'est ouvert
+import { vif, avancer, animer } from '../vivant/vif.mjs';
+vif('filet');                             // le trait d'une étape en cours, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
+const astre = vif('eclipse');             // la couronne : une avancée de 0 à 1
 avancer(astre, null, { lumiere: 'attend' });   // l'éclipse entière, qui couve ; lumiere 0 : éteinte. Sa case fait sa taille
+const logo = vif('logo', { etat: 'travaille' });   // le logo d'Axolithe ; { uni: true } : en aplat, un petit signe ; { souris: element } : un reflet la suit
+animer(logo, 'ecrit', { vitesse: 58 });   // ses états : vivant/logo.mjs ; 'parti' : son coup de queue, puis il s'efface
 ```
+
+Une création qui se fait, partout la même : `avancee(cadre, { image, sorte, graine })` (`vivant/avancee.mjs`), des carrés qui
+deviennent des fenêtres sur l'aperçu, et son pourcentage ; `dire`, `finir`, `arreter`. `graineDe` : le même nombre partout où la
+même création se montre. Son dessin est `vivant/attente.mjs`, ce qui l'anime `vivant/carres.mjs` (la forme `attente`, toile 2D, sans WebGL).
 
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
 La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`axolithe-setup/interface/couronne.mjs`).
+Le logo a le sien, `vivant/axo.js`, sans WebGL, le même à l'ouverture du programme ; ses tailles : 16, 20, 24, 32, 40, 48, ou plus de 60.
 Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
 ## Les parties de la page

@@ -3,7 +3,7 @@
 *.bf16 binary
 Axolithe.exe binary
 .githooks/* text eol=lf
-**/fonts/OFL-JetBrainsMono.txt text eol=lf
+**/fonts/OFL-*.txt text eol=lf
 rust/crates/axolithe/BIBLIOTHEQUES.txt text eol=lf
 # Les textes des sous-agents partent au modèle tels quels : jamais de retour chariot.
 rust/crates/axolithe-outils/src/sous_agent/*.txt text eol=lf

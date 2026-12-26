@@ -247,13 +247,25 @@ test('un tour relu : ses étapes, ses pensées, son bilan et ses sous-agents, ju
   assert.deepEqual(bilanDuTour(CONVERSATION, 3), { ms: 72_000, lus: 3200, ecrits: 73 });
   assert.deepEqual([bilanDuTour(CONVERSATION, 1), bilanDuTour(CONVERSATION, 9)], [{ ms: 900 }, null]);
   assert.deepEqual([etapesDuTour(CONVERSATION, 9), penseesDuTour(CONVERSATION, 9)], [[], []]);
-  assert.deepEqual(delegationsDuTour(CONVERSATION, 3), [{ appel: 's', apres: 2 }]);
+  assert.deepEqual(delegationsDuTour(CONVERSATION, 3).map(({ appel, apres }) => [appel, apres]), [['s', 2]]);
   // Le sous-agent a sa place parmi les étapes, là où il a été lancé ; le serveur qui la dit déjà l'emporte.
   const etapes = etapesDuTour(CONVERSATION, 3);
   assert.deepEqual(avecDelegations(etapes, [{ appel: 's', apres: 2 }]).map(etape => etape.genre), ['pense', 'commande', 'delegue', 'pense']);
   const dites = [...etapes, { genre: 'delegue', ms: 9, appels: ['s'] }];
   assert.equal(avecDelegations(dites, [{ appel: 's', apres: 2 }]), dites);
   assert.deepEqual(Object.keys(tourGarde(CONVERSATION, 3)), ['etapes', 'pensees', 'appels', 'delegations', 'bilan']);
+});
+
+test('relue, chaque étape est sous les mots du message qui la garde ; ce qu’il pense et ce qu’il allège, au-dessus des suivants', () => {
+  const messages = [
+      { role: 'user', content: 'Range.' },
+      // (Un allègement s'écrit aussitôt : le message d'avant le garde, il s'est passé avant les mots qui suivent.)
+      { role: 'assistant', content: 'Je lis.', etapes: [{ genre: 'pense', ms: 1 }, { genre: 'lit', ms: 2, resume: 'a.rs' }, { genre: 'allege', ms: 3 }] },
+      { role: 'assistant', content: '', etapes: [{ genre: 'pense', ms: 4 }, { genre: 'commande', ms: 5, resume: 'ls' }] },
+      { role: 'assistant', content: 'Fini.', etapes: [{ genre: 'pense', ms: 6 }], bilan: { ms: 21 } },
+    ],
+    places = etapesDuTour(messages, 1).map(({ genre, place }) => [genre, place]);
+  assert.deepEqual(places, [['pense', 0], ['lit', 1], ['allege', 2], ['pense', 2], ['commande', 3], ['pense', 4]]);
 });
 
 test('(23/12) la suite d’une création, commencée par sa note, a ses étapes et ses appels à elle', () => {
@@ -269,7 +281,7 @@ test('(23/12) la suite d’une création, commencée par sa note, a ses étapes 
   assert.deepEqual(lu(messages({ suite: true }), 3), [['ls'], ['b']]);
   // Une autre note d'Axolithe ne coupe pas la réponse.
   assert.deepEqual(lu(messages({}), 1), [['meteo', 'ls'], ['a', 'b']]);
-  assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1 });
+  assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1, places: [1], morceaux: 1 });
 });
 
 test('les appels du tour, avec ce qu’ils ont rendu ; les arguments d’autres outils se lisent aussi', () => {

@@ -1,62 +1,67 @@
 /**
- * (0.6.601) La scène du démarrage d'Axolithe (plan accepté par Léo le 4/12) : l'Éclipse de 104 px, dont l'ombre
- * descend du haut à mesure qu'Axolithe démarre ; quatre lumières, une lueur ivoire sous le croissant et un tramage aux
- * pixels de l'écran, sur la couleur de la salle ; une ligne quand une étape tarde, une respiration quand c'est plus
- * long que prévu. Aucun dégradé CSS ni flou : les lumières sont calculées pixel par pixel dans des canvas.
+ * L'ouverture d'Axolithe (maquette du 26/12/2026) : sur la couleur de la salle, une seule petite lumière, puis les
+ * carrés du logo s'allument, puis sa face, un reflet passe, le nom se dévoile à droite, et l'application apparaît. Le
+ * logo est dessiné par public/vivant/axo.js, que la fenêtre donne avant ce fichier (mod.rs, LOGO).
  *
- * Elle est posée à trois endroits, réglée sur une seule horloge (le lancement du programme, donné par la fenêtre) :
+ * Elle est posée à deux endroits, réglée sur une seule horloge (le lancement du programme, donné par la fenêtre) :
  * - dans l'écran de démarrage (index.html), dès sa première image ;
- * - dans la page d'Axolithe (main.rs, script d'initialisation : dansLaPage), dès sa première image : au même instant,
- *   elle y est identique à celle de l'écran de démarrage, qui se ferme alors sans que rien ne change (le relais) ;
- * Dans la page, elle se pose sous la barre de 40 px que la page dessine (`haut`) : à la même place que dans l'écran de
- * démarrage, qui est sous la barre de la fenêtre.
+ * - dans la page d'Axolithe (mod.rs, script d'initialisation : dansLaPage), dès sa première image, sous la barre de 40 px
+ *   que la page dessine (`haut`) : au même instant, elle y est identique à celle de l'écran de démarrage, qui se ferme
+ *   alors sans que rien ne change (le relais).
+ * Le logo a des ressorts, du hasard et une traînée : ce qu'il montre dépend de tout ce qui précède. Il avance donc par
+ * pas égaux, comptés depuis le lancement ; posé en retard, il refait d'abord les pas passés (`vivant`).
+ *
  * Rien n'y suit une durée fixe : les durées prévues sont les médianes des derniers lancements de cet ordinateur
  * (data/demarrage.json, notés par la fenêtre ; estimer). Les morceaux de l'accueil viennent quand il reste SEUIL
- * prévues ; la page utilisable, l'ombre finit en FIN au plus, l'Éclipse part : l'animation ne fait jamais attendre.
- * Ce qui va vite (le vol, les fondus de la fin) est joué par la carte graphique (Web Animations) sur l'horloge
- * commune : la page, qui travaille encore, ne le retient pas, et la barre en a les mêmes images au même instant.
+ * prévues ; la page utilisable, le logo finit en FIN au plus, puis s'efface : l'animation ne fait jamais attendre.
+ * Les fondus de la fin sont joués par la carte graphique (Web Animations) sur l'horloge commune : la page, qui
+ * travaille encore, ne les retient pas.
  */
 (() => {
   'use strict';
   if (globalThis.axolitheScene) return;
 
   // ---------------------------------------------------------------- les réglages, chacun en un seul endroit
-  // Décision de Léo (4/12) : à la fin, l'Éclipse rejoint la barre ('barre'). Depuis les onglets en haut (21/12,
-  // décision 12), la barre n'a plus de logo : elle s'efface sur place, comme après une mise à jour, « Redémarrer » ou F5.
-  const SORTIE = 'place';
   // Sa décision (4/12) : les morceaux de l'accueil viennent quand il reste environ 1,3 s prévues (plus tôt si la page
   // est utilisable avant).
   const SEUIL = 1300;
-  // La page utilisable : ce qui reste de l'ombre finit vite, puis l'Éclipse part, en FIN au plus (démarrage rapide),
-  // FIN_COURTE au moins ; PAUSE (l'Éclipse entière, un instant) est comprise dans FIN.
+  // La page utilisable : le logo finit de s'allumer (en ALLUME s'il restait tout), puis un reflet passe, VITE fois plus
+  // vite que d'ordinaire ; il s'efface FIN au plus après elle (démarrage rapide), FIN_COURTE au moins (il ne restait
+  // presque rien). Le reflet le quitte dans le fondu.
   const FIN = 550;
-  const FIN_COURTE = 120;
-  const PAUSE = 80;
+  const FIN_COURTE = 130;
+  const ALLUME = 280;
+  const VITE = 2.8;
+  // Le nom se dévoile en NOM : fini à l'heure prévue si le démarrage est long, sinon dès la page utilisable.
+  const NOM = 450;
+  // Il s'efface, avant que la saisie ne vienne à sa place ; le fond, un peu après.
+  const EFFACE = 340;
+  const FOND = { retard: 100, duree: 600 };
   // Après son départ : la saisie, puis les récentes ; l'exemple qui s'écrit et son icône, EXEMPLE après la saisie.
   const SAISIE = 220;
   const RECENTES = 470;
   const EXEMPLE = 500;
-  // Son vol ; l'icône de la barre qui prend le relais.
-  const VOL = 900;
-  const RELAIS = 160;
-  // Elle s'efface sur place ; les lumières laissent la place à celle de la salle.
-  const EFFACE = 450;
-  const LUMIERES_FIN = 1200;
   // La ligne d'une étape qui dépasse de tant ce qui était prévu ; son fondu.
   const RETARD = 800;
   const FONDU = 300;
-  // Les lumières qui viennent ; la respiration.
-  const ENTREE = 900;
-  const SOUFFLE = 2600;
   // Une page jamais utilisable (une erreur) : la scène part quand même.
   const LIMITE = 30000;
-  // L'Éclipse : sa taille, la hauteur de son centre dans la vue, où commence l'ombre (0 : au-dessus de la sphère,
-  // 1 : le croissant du logo), au lancement et en court, et où elle attend la page quand c'est plus long que prévu.
-  const TAILLE = 104;
-  const HAUTEUR = 0.46;
-  const DEBUT = 0.18;
-  const DEBUT_COURT = 0.62;
-  const ATTENTE = 0.86;
+  // L'avancée du logo : d'où elle part dans une page rechargée (ses carrés allumés), et où elle attend la page quand
+  // c'est plus long que prévu (les dernières cases de la face cherchent encore, à CHERCHE par seconde).
+  const DEBUT_COURT = 0.42;
+  const ATTENTE = 0.68;
+  const CHERCHE = 5;
+  // Le logo et le nom de la maquette, en px : les tailles, l'écart ; plus petits dans une fenêtre étroite (MARGE autour).
+  const TAILLE = 120;
+  const MOT = { largeur: 577.1, hauteur: 107.1, ecart: 41 };
+  const MARGE = 48;
+  // Un pas du logo ; une image tous les deux pas pendant le démarrage (le processeur est au serveur et à la page), à
+  // chaque pas pour la fin. Sa traînée ne garde rien de plus vieux que TRAINE. FINESSE : l'image de sa matière.
+  const PAS = 1000 / 60;
+  const TRAINE = 1100;
+  const FINESSE = 120;
+  // Raté : son geste fini, il reste.
+  const GESTE = 4000;
   // Les étapes, et leur ligne (en capitales à l'écran).
   const ETAPES = ['serveur', 'page', 'utilisable'];
   const LIGNES = {
@@ -79,54 +84,12 @@
     recharge: { serveur: 0, page: 300, utilisable: 1600 },
   };
   const DERNIERS = 5;
-  // Les quatre lumières : écart au centre de l'Éclipse (px), couleur (× FORCE), périodes de leur dérive (ms), phase.
-  const LUMIERES = [
-    [-150, -40, [95, 154, 74], 9000, 11300, 0.4],
-    [-90, 120, [200, 166, 64], 11000, 13700, 2.1],
-    [120, -70, [74, 95, 208], 13000, 9800, 3.7],
-    [170, 90, [154, 74, 192], 15000, 12400, 5.2],
-  ];
-  // Un canvas de 384 px, montré sur 480 ; la dérive, ±10 px.
-  const COTE = 384;
-  const LUMIERE = 480;
-  const FORCE = 0.5;
-  const DERIVE = 10;
-  // La lueur ivoire sous le croissant.
-  const LUEUR = { x: 0, y: 22, taille: 240, couleur: [238, 232, 222], force: 0.16 };
-  // Le vol : courbé de 12 % de sa longueur, vers le haut ; joué en 36 images clés.
-  const COURBE = 0.12;
-  const IMAGES = 36;
 
   // ---------------------------------------------------------------- le temps
   /** L'heure (ms depuis 1970), précise et la même dans toutes les vues de la fenêtre. */
   const horloge = () => performance.timeOrigin + performance.now();
   const borne = x => Math.min(1, Math.max(0, x));
-  const lisse = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-  /** Une courbe cubic-bezier, comme celles des feuilles de style : x de 0 à 1, sa valeur. */
-  function bezier(x1, y1, x2, y2) {
-    const cx = 3 * x1,
-      bx = 3 * (x2 - x1) - cx,
-      ax = 1 - cx - bx,
-      cy = 3 * y1,
-      by = 3 * (y2 - y1) - cy,
-      ay = 1 - cy - by,
-      X = u => ((ax * u + bx) * u + cx) * u,
-      Y = u => ((ay * u + by) * u + cy) * u;
-    return x => {
-      if (x <= 0) return 0;
-      if (x >= 1) return 1;
-      let bas = 0,
-        haut = 1,
-        u = x;
-      for (let fois = 0; fois < 32; fois++) {
-        if (X(u) < x) bas = u;
-        else haut = u;
-        u = (bas + haut) / 2;
-      }
-      return Y(u);
-    };
-  }
-  const courbeVol = bezier(0.45, 0, 0.2, 1);
+  const lisse = x => borne(x) ** 2 * (3 - 2 * borne(x));
 
   // ---------------------------------------------------------------- ce que cet ordinateur met à démarrer
   const duree = v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 600000;
@@ -168,35 +131,31 @@
   }
 
   // ---------------------------------------------------------------- ce que la scène montre à un instant
-  /** Ce que met la fin de l'ombre depuis `d` : FIN − PAUSE quand presque tout reste (démarrage rapide), moins sinon. */
-  const finDescente = (d, court = false) =>
-    Math.round(FIN_COURTE + (FIN - PAUSE - FIN_COURTE) * borne((1 - d) / (1 - (court ? DEBUT_COURT : DEBUT))));
   /**
-   * L'ombre à `t` (ms depuis le départ) : de DEBUT vers ATTENTE sur le temps prévu, où elle attend la page si c'est
-   * plus long ; la page utilisable, elle finit le croissant du logo en finDescente (jamais en arrière).
+   * L'avancée du logo à `t` (ms depuis le départ), de 0 à 1, jamais en arrière : vers ATTENTE sur le temps prévu, où
+   * elle attend la page si c'est plus long ; la page utilisable, jusqu'au bout.
    */
-  function descente(t, prevu, utilisable, court) {
-    const debut = court ? DEBUT_COURT : DEBUT,
-      avant = x => debut + (ATTENTE - debut) * lisse(x / Math.max(prevu.utilisable, 1));
-    if (!Number.isFinite(utilisable) || t <= utilisable) return avant(t);
-    const depuis = avant(utilisable);
-    return depuis + (1 - depuis) * lisse((t - utilisable) / finDescente(depuis, court));
+  function avancee(t, prevu, utilisable, court) {
+    const debut = court ? DEBUT_COURT : 0,
+      avant = debut + (ATTENTE - debut) * lisse(Math.min(t, utilisable) / Math.max(prevu.utilisable, 1));
+    return Math.min(1, avant + Math.max(0, t - utilisable) / ALLUME);
   }
-  /** Le départ de l'Éclipse : FIN au plus après la page utilisable ; tout de suite si on la presse (touche, clic). */
-  function envolDe(utilisable, prevu, court, { reduit = false, presse = false } = {}) {
-    if (reduit || presse) return utilisable;
-    return utilisable + finDescente(descente(utilisable, prevu, utilisable, court), court) + PAUSE;
+  /** Le départ du logo : FIN au plus après la page utilisable, selon ce qui lui restait à allumer ; sans elle, jamais. */
+  function envolDe(utilisable, prevu, court) {
+    const reste = 1 - avancee(utilisable, prevu, utilisable, court);
+    return utilisable + Math.round(FIN_COURTE + (FIN - FIN_COURTE) * reste);
   }
+  /** Le nom dévoilé, de 0 à 1 : fini à l'heure prévue, commencé au plus tard à `signal` (la page utilisable, l'échec). */
+  const nomDe = (t, prevu, signal) => lisse((t - Math.min(prevu.utilisable - NOM, signal)) / NOM);
   /**
    * Ce qui peut se montrer de l'accueil à `t` : la barre, la capsule et le fil quand il reste SEUIL prévues (ou dès la
-   * page utilisable) ; la saisie SAISIE après le départ de l'Éclipse, les récentes ensuite, l'exemple EXEMPLE après la
-   * saisie ; tout, tout de suite, quand on l'a pressée.
+   * page utilisable) ; la saisie SAISIE après le départ du logo, les récentes ensuite, l'exemple EXEMPLE après la
+   * saisie ; tout, tout de suite, quand on l'a pressé.
    */
   function montres(t, prevu, utilisable, envol, presse = false) {
     const vus = [],
-      porte = Math.min(prevu.utilisable - SEUIL, Number.isFinite(utilisable) ? utilisable : Infinity);
-    if (t >= porte || presse) vus.push('barre', 'capsule', 'fil');
-    const apres = Number.isFinite(envol) ? t - envol : -Infinity;
+      apres = t - envol;
+    if (t >= Math.min(prevu.utilisable - SEUIL, utilisable) || presse) vus.push('barre', 'capsule', 'fil');
     if (apres >= (presse ? 0 : SAISIE)) vus.push('saisie');
     if (apres >= (presse ? 0 : RECENTES)) vus.push('recentes');
     if (apres >= (presse ? 0 : SAISIE + EXEMPLE)) vus.push('exemple');
@@ -227,311 +186,126 @@
     }
     return { etape: null, opacite: 0 };
   }
-  /** La respiration à `t`, de 0 à 1 : quand une étape est plus longue que prévu, jusqu'à la page utilisable. */
-  function respiration(t, prevu, faites) {
-    let depuis = Infinity;
-    for (const etape of ETAPES)
-      if (prevu[etape] < faite(etape, faites)) {
-        depuis = prevu[etape];
-        break;
-      }
-    if (!(t > depuis)) return 0;
-    const fin = faite('utilisable', faites),
-      force = lisse((t - depuis) / 1000) * (t > fin ? 1 - lisse((t - fin) / 600) : 1);
-    return force * (0.5 - 0.5 * Math.cos((2 * Math.PI * (t - depuis)) / SOUFFLE));
-  }
-  /**
-   * L'Éclipse en vol à `maintenant` : son centre et sa taille (px), dans les coordonnées de `p` (celles de la
-   * fenêtre). Elle ne fait que rapetisser ; son chemin se courbe vers le haut, loin du coin de la page.
-   */
-  function trajet(p, maintenant) {
-    const x = borne((maintenant - p.depart) / VOL),
-      e = courbeVol(x),
-      dx = p.x1 - p.x0,
-      dy = p.y1 - p.y0,
-      l = Math.hypot(dx, dy) || 1;
-    let nx = -dy / l,
-      ny = dx / l;
-    if (ny > 0) (nx = -nx), (ny = -ny);
-    const mx = (p.x0 + p.x1) / 2 + nx * COURBE * l,
-      my = (p.y0 + p.y1) / 2 + ny * COURBE * l,
-      u = 1 - e;
-    return {
-      x: u * u * p.x0 + 2 * u * e * mx + e * e * p.x1,
-      y: u * u * p.y0 + 2 * u * e * my + e * e * p.y1,
-      taille: p.s0 * Math.pow(p.s1 / p.s0, e),
-      fini: x >= 1,
-    };
-  }
-  /**
-   * L'Éclipse (son bloc de TAILLE px, transform-origin en haut à gauche) à `x`, `y` (son centre), réduite à `taille`.
-   * `ox`, `oy` : où est posée la vue qui la dessine dans la fenêtre.
-   */
-  const place = (x, y, taille, ox = 0, oy = 0) =>
-    `translate(${n(x - ox - taille / 2)}px, ${n(y - oy - taille / 2)}px) scale(${n(taille / TAILLE)})`;
-  /** Les images clés du vol, les mêmes pour la page et pour la barre. */
-  function imagesDuVol(vol, ox = 0, oy = 0) {
-    const images = [];
-    for (let k = 0; k <= IMAGES; k++) {
-      const lieu = trajet(vol, vol.depart + (VOL * k) / IMAGES);
-      images.push({ transform: place(lieu.x, lieu.y, lieu.taille, ox, oy) });
-    }
-    return images;
-  }
-  /**
-   * Une animation jouée par la carte graphique, calée sur l'horloge commune (`debut`, ms depuis 1970) : dans une vue en
-   * retard, elle est déjà où elle doit être. Rien sans Web Animations.
-   */
-  function jouer(element, images, debut, duree, easing = 'linear') {
-    const animation = element.animate?.(images, { duration: duree, easing, fill: 'forwards' });
-    if (animation) animation.startTime = debut - performance.timeOrigin;
-    return animation ?? null;
-  }
 
-  // ---------------------------------------------------------------- l'Éclipse
-  // La sphère (r 15,2) et le disque de son ombre (r 14), dans le carré de 32 du logo. L'ombre part de là où elle
-  // touche le haut de la sphère, et finit là où elle laisse le croissant du logo (qui coupe la sphère en y 10,06).
-  const R = 15.2,
-    RO = 14,
-    HAUT = 16 - R - RO,
-    BAS = 10.06 - Math.sqrt(RO * RO - (16 - 2.01) ** 2);
-  const n = v => Math.round(v * 1000) / 1000;
-  /** La part éclairée de la sphère, `d` de 0 à 1 : le centre de l'ombre, et le chemin SVG de ce qu'elle laisse. */
-  function croissant(d) {
-    const yc = HAUT + (BAS - HAUT) * borne(d),
-      yi = (R * R - RO * RO - 256 + yc * yc) / (2 * yc - 32),
-      hw = Math.sqrt(Math.max(0, R * R - (yi - 16) ** 2)),
-      sphere = `A${R} ${R} 0 1 0`;
-    // L'ombre ne fait que toucher la sphère : elle est entière.
-    if (hw < 0.01) return { yc, chemin: `M${n(16 - R)} 16${sphere} ${n(16 + R)} 16${sphere} ${n(16 - R)} 16Z` };
-    // De la gauche, le bas de la sphère, puis le bas du disque de l'ombre, à rebours.
-    const gauche = `${n(16 - hw)} ${n(yi)}`;
-    return { yc, chemin: `M${gauche}${sphere} ${n(16 + hw)} ${n(yi)}A${RO} ${RO} 0 0 1 ${gauche}Z` };
-  }
+  // ---------------------------------------------------------------- le logo, sur l'horloge commune
   /**
-   * L'Éclipse en SVG : la sphère dans le dégradé de l'ombre (#27262F, #1A1920, #121116, centré sur le disque de
-   * l'ombre, qui descend avec lui), la part éclairée en ivoire, l'anneau de 1 px non grossi à 24 %. `poser(d)`.
+   * Le logo dans `toile`. `jusqua(t, taille)` le mène à l'instant `t` (ms depuis le départ) et rend celui de l'image
+   * qu'il montre. Il ne saute aucun pas : une vue posée ou réveillée en retard refait ceux qui lui manquent (sans rien
+   * peindre de plus vieux que TRAINE), et montre ce qu'elle aurait montré sans retard. `etat()` : { utilisable, rate },
+   * quand (ms).
    */
-  function eclipse(doc, nom) {
-    const NS = 'http://www.w3.org/2000/svg',
-      el = (balise, attributs = {}) => {
-        const element = doc.createElementNS(NS, balise);
-        for (const [cle, valeur] of Object.entries(attributs)) element.setAttribute(cle, String(valeur));
-        return element;
-      };
-    const svg = el('svg', { viewBox: '0 0 32 32', 'aria-hidden': 'true', 'shape-rendering': 'geometricPrecision' }),
-      defs = el('defs'),
-      ombre = el('radialGradient', { id: nom + '-ombre', gradientUnits: 'userSpaceOnUse', cx: 16, r: 23.7 });
-    for (const [offset, couleur] of [
-      [0, '#27262f'],
-      [0.5, '#1a1920'],
-      [1, '#121116'],
-    ])
-      ombre.append(el('stop', { offset, 'stop-color': couleur }));
-    defs.append(ombre);
-    const eclairee = el('path', { fill: '#eee8de' });
-    svg.append(
-      defs,
-      el('circle', { cx: 16, cy: 16, r: R, fill: `url(#${nom}-ombre)` }),
-      eclairee,
-      el('circle', {
-        cx: 16,
-        cy: 16,
-        r: R,
-        fill: 'none',
-        stroke: '#eee8de',
-        'stroke-opacity': 0.24,
-        'stroke-width': 1,
-        'vector-effect': 'non-scaling-stroke',
-      }),
-    );
-    return {
-      svg,
-      poser(d) {
-        const forme = croissant(d);
-        eclairee.setAttribute('d', forme.chemin);
-        ombre.setAttribute('cy', String(n(forme.yc - 0.8)));
-      },
-    };
-  }
-
-  // ---------------------------------------------------------------- les lumières
-  // Le même hasard partout (des graines fixes) : la page et l'écran de démarrage ont les mêmes pixels.
-  const hasard = graine => () => {
-    graine = (graine + 0x6d2b79f5) | 0;
-    let t = Math.imul(graine ^ (graine >>> 15), 1 | graine);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  let profilFait = null;
-  /** exp(−3·r²)·(1−r²)², en flottants, sur COTE × COTE : 1 au centre, 0 au bord du cercle et au-delà. */
-  function profil() {
-    if (profilFait) return profilFait;
-    const f = new Float32Array(COTE * COTE),
-      demi = COTE / 2;
-    for (let y = 0; y < COTE; y++)
-      for (let x = 0; x < COTE; x++) {
-        const dx = (x + 0.5 - demi) / demi,
-          dy = (y + 0.5 - demi) / demi,
-          r2 = dx * dx + dy * dy;
-        f[y * COTE + x] = r2 >= 1 ? 0 : Math.exp(-3 * r2) * (1 - r2) ** 2;
+  function vivant(toile, prevu, court, etat) {
+    const axo = new AXO.Axo({ fin: FINESSE });
+    let fait = -1;
+    axo.va('charge');
+    return function jusqua(t, taille) {
+      const { utilisable, rate } = etat(),
+        serre = pas => pas * PAS > Math.min(utilisable, rate),
+        dessine = pas => pas % 2 === 0 || serre(pas);
+      let but = Math.floor(t / PAS);
+      if (!dessine(but)) but--;
+      while (fait < but) {
+        const quand = ++fait * PAS,
+          fini = quand > utilisable;
+        if (quand > rate && axo.e !== 'rate') axo.va('rate');
+        axo.part = avancee(quand, prevu, utilisable, court);
+        axo.tb += (CHERCHE * PAS) / 1000;
+        axo.muet = fait < but;
+        axo.pas(((fini ? VITE : 1) * PAS) / 1000);
+        if (dessine(fait) && quand > but * PAS - TRAINE) AXO.peindre(toile, taille, axo);
       }
-    return (profilFait = f);
-  }
-  /** Une lumière : sa couleur × force × profil, tramée à ±1 niveau (jamais de marches), opaque, noire au bord. */
-  function toile(doc, couleur, force, graine, classe) {
-    const canvas = doc.createElement('canvas');
-    canvas.width = canvas.height = COTE;
-    canvas.className = classe;
-    const contexte = canvas.getContext('2d');
-    if (!contexte) return canvas;
-    const image = contexte.createImageData(COTE, COTE),
-      px = image.data,
-      f = profil(),
-      alea = hasard(graine),
-      [r, g, b] = couleur.map(c => c * force);
-    for (let i = 0, j = 0; i < f.length; i++, j += 4) {
-      const v = f[i],
-        bruit = alea();
-      px[j] = Math.floor(r * v + bruit);
-      px[j + 1] = Math.floor(g * v + bruit);
-      px[j + 2] = Math.floor(b * v + bruit);
-      px[j + 3] = 255;
-    }
-    contexte.putImageData(image, 0, 0);
-    return canvas;
+      return fait * PAS;
+    };
   }
 
   // ---------------------------------------------------------------- la scène dans une page
-  const STYLE = tuile => `
+  const STYLE = `
     :host { all: initial; position: fixed; inset: 0; display: block; pointer-events: none; contain: strict; }
-    :host([data-calque='fond']) { z-index: -1; }
+    :host([data-calque='fond']) { z-index: -1; background: var(--fond, #0c0b0e); }
     :host([data-calque='avant']) { z-index: 2147483646; }
-    div, canvas { position: absolute; left: 0; top: 0; display: block; }
-    .fond { inset: 0; background: var(--fond, #0c0b0e); }
-    canvas { mix-blend-mode: screen; opacity: 0; will-change: transform, opacity; }
-    .lumiere { width: ${LUMIERE}px; height: ${LUMIERE}px; }
-    .lueur { width: ${LUEUR.taille}px; height: ${LUEUR.taille}px; }
-    .tramage, .tramage-salle { inset: 0; background-image: url(${JSON.stringify(tuile)}); background-repeat: repeat; }
-    .tramage { mix-blend-mode: overlay; opacity: .07; image-rendering: pixelated;
-      background-size: calc(64px / var(--dpr, 1)) calc(64px / var(--dpr, 1)); }
-    .tramage-salle { opacity: .018; }
-    .eclipse { width: ${TAILLE}px; height: ${TAILLE}px; transform-origin: 0 0; will-change: transform; }
-    .eclipse svg { display: block; width: 100%; height: 100%; overflow: visible; }
-    .ligne { width: 100%; color: #85818b; text-align: center; white-space: nowrap; opacity: 0; letter-spacing: .1em;
+    .marque { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    canvas, svg { display: block; flex: none; }
+    .ligne, .echec { position: absolute; top: calc(50% + 94px); text-align: center; }
+    .ligne { width: 100%; color: #85818b; white-space: nowrap; opacity: 0; letter-spacing: .1em;
       text-transform: uppercase; font: 400 10.5px/1 'Axolithe Scene Mono', ui-monospace, 'Cascadia Mono', Consolas,
-      monospace; }
-    .echec { display: none; left: 50%; width: min(520px, calc(100% - 32px)); transform: translateX(-50%);
-      color: #e7b76a; text-align: center; font: 400 14px/1.5 'Segoe UI', system-ui, sans-serif; }
-    .echec.est-dite { display: block; }
+      monospace; will-change: opacity; }
+    .echec { left: 50%; width: min(520px, calc(100% - 32px)); transform: translateX(-50%); color: #eee8de;
+      font: 400 14px/1.5 Geist, 'Segoe UI', system-ui, sans-serif; }
   `;
-  let numero = 0;
+  // « Axolithe » en Geist 600, tracé (la maquette, ouverture.html).
+  const TRACE =
+    'M2.7 0 38.76 -100H61.13L97.18 0H77.97L69.72 -23.66H30.11L21.86 0ZM35.49 -39.32H64.39L49.97 -81.49ZM99.32 0 126.39 -38.31 100.28 -75.21H119.83L137.1 -49.63L153.92 -75.21H173.86L147.92 -38.14L174.79 0H155.24L137.32 -27.1L119.27 0ZM212.65 1.69Q201.52 1.69 193.18 -3.15Q184.85 -8 180.25 -16.86Q175.66 -25.72 175.66 -37.61Q175.66 -49.58 180.25 -58.37Q184.85 -67.15 193.18 -72.03Q201.52 -76.9 212.65 -76.9Q223.77 -76.9 232.07 -72.03Q240.37 -67.15 244.96 -58.37Q249.55 -49.58 249.55 -37.61Q249.55 -25.72 244.96 -16.86Q240.37 -8 232.07 -3.15Q223.77 1.69 212.65 1.69ZM212.65 -12.9Q221.35 -12.9 226.13 -19.42Q230.9 -25.94 230.9 -37.61Q230.9 -49.21 226.13 -55.76Q221.35 -62.31 212.65 -62.31Q203.94 -62.31 199.13 -55.76Q194.31 -49.21 194.31 -37.61Q194.31 -25.94 199.13 -19.42Q203.94 -12.9 212.65 -12.9ZM279.49 0Q271.21 0 266.34 -4.23Q261.46 -8.45 261.46 -17.8V-100H279.49V-19.63Q279.49 -16.7 280.94 -15.34Q282.39 -13.97 285.1 -13.97H290.62V0ZM299.35 0V-75.21H317.38V0ZM299.01 -85.27V-101.21H317.72V-85.27ZM359.8 0Q348.59 0 343.31 -5.18Q338.03 -10.37 338.03 -21.52V-92.85H356.06V-23.27Q356.06 -17.97 358.34 -15.97Q360.62 -13.97 365.32 -13.97H375.92V0ZM326.25 -61.24V-75.21H375.92V-61.24ZM385.27 0V-100H403.3V-58L400.99 -58.06Q402.17 -64.54 405.52 -68.68Q408.87 -72.82 413.83 -74.86Q418.79 -76.9 424.7 -76.9Q433.01 -76.9 438.66 -73.28Q444.31 -69.66 447.2 -63.2Q450.08 -56.73 450.08 -48.37V0H432.06V-43.92Q432.06 -53.13 429 -57.69Q425.94 -62.25 419.24 -62.25Q411.92 -62.25 407.61 -57.49Q403.3 -52.73 403.3 -43.49V0ZM497.69 1.69Q486.45 1.69 478.18 -3.15Q469.92 -8 465.39 -16.86Q460.87 -25.72 460.87 -37.61Q460.87 -49.49 465.39 -58.28Q469.92 -67.07 478.1 -71.99Q486.28 -76.9 497.35 -76.9Q508.08 -76.9 516.14 -72.1Q524.2 -67.3 528.61 -58.28Q533.01 -49.27 533.01 -36.62V-32.59H479.58Q480.11 -22.65 484.97 -17.69Q489.83 -12.73 497.92 -12.73Q503.94 -12.73 507.93 -15.42Q511.92 -18.11 513.52 -23.07L531.94 -21.92Q528.93 -11.01 519.82 -4.66Q510.7 1.69 497.69 1.69ZM479.58 -44.7H514.31Q513.75 -53.86 509.14 -58.28Q504.54 -62.7 497.35 -62.7Q490.11 -62.7 485.39 -58.07Q480.68 -53.44 479.58 -44.7Z';
+  const MARQUE = `<div class="marque"><canvas role="img" aria-label="Axolithe"></canvas>
+    <svg viewBox="0 -100 538.6 100" overflow="visible" aria-hidden="true"><path fill="#eee8de" d="${TRACE}"/></svg></div>
+    <div class="ligne" role="status"></div><div class="echec" role="alert"></div>`;
+  /** Une animation jouée par la carte graphique, calée sur l'horloge commune (`debut`, ms depuis 1970). */
+  function jouer(element, images, debut, duration) {
+    const animation = element.animate?.(images, { duration, easing: 'ease-in-out', fill: 'forwards' });
+    if (animation) animation.startTime = debut - performance.timeOrigin;
+  }
   /**
-   * La scène dans `o.document` (ce document par défaut), sous deux calques sans souris : derrière (le fond, les
-   * lumières, la lueur et le tramage) et devant (l'Éclipse, la ligne, l'échec). `o` : depart (ms depuis 1970),
-   * historique et sorte (ou prevu), court, fond, calques ('ecran' : l'écran de démarrage, qui reprend aussi le tramage
-   * de la page), haut (la place laissée en haut, en px : la barre que la page dessine), tuile et police (leurs adresses
-   * ici), faites, bord, barre et cible (le vol), limite, et ce qu'elle
-   * dit : dessinee(quand), montrer(morceaux), envol(vol), calme(), fin().
+   * La scène dans ce document, sous deux calques sans souris : derrière, le fond ; devant, le logo et le nom, la ligne,
+   * l'échec. `o` : depart (ms depuis 1970), historique et sorte, court, fond, haut (la place laissée en haut, en px : la
+   * barre que la page dessine), police (son adresse ici), faites, limite, et ce qu'elle dit : dessinee(quand),
+   * montrer(morceaux), envol(debut), calme(), fin().
    */
   function poser(o = {}) {
-    const doc = o.document ?? document,
-      vue = doc.defaultView ?? globalThis,
-      reduit = Boolean(vue.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    const reduit = matchMedia('(prefers-reduced-motion: reduce)').matches,
       court = Boolean(o.court),
       depart = Number.isFinite(o.depart) ? o.depart : horloge(),
-      prevu = o.prevu ?? estimer(o.historique, court ? 'recharge' : o.sorte),
-      sortie = court || reduit ? 'place' : (o.sortie ?? SORTIE),
-      haut = Math.max(0, Number(o.haut) || 0),
-      faites = { ...o.faites },
-      nom = 'axolithe-scene-' + ++numero;
-    let enPlace = sortie === 'place',
-      utilisable = null,
-      envol = null,
-      vol = null,
+      depuis = () => horloge() - depart,
+      prevu = estimer(o.historique, court ? 'recharge' : o.sorte),
+      faites = { ...o.faites };
+    // Quand (ms depuis le départ) ; Infinity : pas encore.
+    let utilisable = Infinity,
+      envol = Infinity,
+      rate = Infinity,
       presse = false,
       parti = false,
-      echec = null,
-      arretee = false,
       finie = false,
       signalee = false,
-      montree = -1,
       vus = '';
-    const feuille = new vue.CSSStyleSheet();
-    feuille.replaceSync(STYLE(o.tuile ?? 'tramage-64.png'));
-    const calque = nomCalque => {
-      const hote = doc.createElement('axolithe-scene');
+    const feuille = new CSSStyleSheet();
+    feuille.replaceSync(STYLE);
+    const calque = (nom, contenu = '') => {
+      const hote = document.createElement('axolithe-scene'),
+        racine = hote.attachShadow({ mode: 'closed' });
       // Sous la barre : la règle de la page passe devant celle du calque (:host).
-      if (haut) hote.style.top = haut + 'px';
-      // Les lumières ne disent rien ; devant, la ligne d'une étape et l'échec se lisent.
-      if (nomCalque === 'fond') hote.setAttribute('aria-hidden', 'true');
-      hote.setAttribute('data-calque', nomCalque);
-      const racine = hote.attachShadow({ mode: 'closed' });
+      if (o.haut) hote.style.top = o.haut + 'px';
+      hote.setAttribute('data-calque', nom);
       racine.adoptedStyleSheets = [feuille];
-      return { hote, racine };
+      racine.innerHTML = contenu;
+      return { hote, trouver: selecteur => racine.querySelector(selecteur) };
     };
-    const div = classe => {
-      const element = doc.createElement('div');
-      element.className = classe;
-      return element;
-    };
-    const derriere = calque('fond'),
-      devant = calque('avant');
-    if (o.fond) derriere.hote.style.setProperty('--fond', o.fond);
-    const lumieres = LUMIERES.map(([x, y, couleur, px, py, phase], i) => ({
-      x,
-      y,
-      px,
-      py,
-      phase,
-      toile: toile(doc, couleur, FORCE, 7 + i, 'lumiere'),
-    }));
-    const lueur = toile(doc, LUEUR.couleur, LUEUR.force, 3, 'lueur');
-    derriere.racine.append(div('fond'), ...lumieres.map(l => l.toile), lueur, div('tramage'));
-    if (o.calques === 'ecran') devant.racine.append(div('tramage-salle'));
-    const dessin = eclipse(doc, nom),
-      boite = div('eclipse'),
-      texte = div('ligne'),
-      mot = div('echec');
-    mot.setAttribute('role', 'alert');
-    texte.setAttribute('role', 'status');
-    boite.append(dessin.svg);
-    devant.racine.append(boite, texte, mot);
-    (o.parent ?? doc.documentElement).append(derriere.hote, devant.hote);
-    const echelle = () => derriere.hote.style.setProperty('--dpr', String(vue.devicePixelRatio || 1));
-    echelle();
-    vue.addEventListener?.('resize', echelle);
-    // La police de la ligne (celle de la page, JetBrains Mono) et la tuile du tramage : la scène se dit dessinée
-    // quand elles sont là (au relais, rien ne doit changer), une demi-seconde au plus.
+    const fond = calque('fond'),
+      avant = calque('avant', MARQUE),
+      [toile, mot, texte, raison] = ['canvas', 'svg', '.ligne', '.echec'].map(avant.trouver);
+    if (o.fond) fond.hote.style.setProperty('--fond', o.fond);
+    document.documentElement.append(fond.hote, avant.hote);
+    const logo = reduit ? null : vivant(toile, prevu, court, () => ({ utilisable, rate }));
+    // La police de la ligne (celle de la page, Geist Mono) : la scène se dit dessinée quand elle est là (au relais,
+    // rien ne doit changer), une demi-seconde au plus.
     let police = null;
-    if (o.police && vue.FontFace && doc.fonts) {
-      try {
-        police = new vue.FontFace('Axolithe Scene Mono', `url(${JSON.stringify(o.police)})`, { weight: '100 800' });
-        doc.fonts.add(police);
-      } catch {
-        police = null;
-      }
+    if (o.police) {
+      police = new FontFace('Axolithe Scene Mono', `url(${JSON.stringify(o.police)})`, { weight: '100 900' });
+      document.fonts.add(police);
     }
-    const tuile = vue.Image ? new vue.Image() : null;
-    if (tuile) tuile.src = o.tuile ?? 'tramage-64.png';
-    const attendre = ms => new Promise(fait => vue.setTimeout(fait, ms));
-    Promise.race([
-      Promise.all([police?.load().catch(() => {}), tuile?.decode?.().catch(() => {})]),
-      attendre(500),
-    ]).then(() => vue.requestAnimationFrame(() => vue.requestAnimationFrame(signaler)));
+    Promise.race([police?.load().catch(() => {}), new Promise(fait => setTimeout(fait, 500))]).then(() =>
+      requestAnimationFrame(() => requestAnimationFrame(signaler)),
+    );
     // Une vue cachée ne dessine rien : dite dessinée quand même.
-    vue.setTimeout(signaler, 1200);
+    setTimeout(signaler, 1200);
     function signaler() {
       if (signalee || finie) return;
       signalee = true;
-      o.dessinee?.(horloge() - depart);
+      o.dessinee?.(depuis());
     }
     /** `faire` à l'instant `t` (ms depuis le départ) de l'horloge commune, ou tout de suite s'il est passé. */
-    const quandOn = (t, faire) => vue.setTimeout(faire, Math.max(0, t - (horloge() - depart)));
+    const quandOn = (t, faire) => setTimeout(faire, Math.max(0, t - depuis()));
     if (o.limite) quandOn(LIMITE, () => scene.utilisable());
     // Les morceaux de l'accueil qui peuvent se montrer (dansLaPage : data-montre) : vus à chaque image, et à chaque
     // instant où cela change, même sans image (une vue cachée).
-    function regarderMontres(t = horloge() - depart) {
+    function regarderMontres(t = depuis()) {
       const liste = finie ? MONTRES : montres(t, prevu, utilisable, envol, presse);
       if (liste.join(' ') === vus) return;
       vus = liste.join(' ');
@@ -539,159 +313,112 @@
     }
     quandOn(prevu.utilisable - SEUIL, () => regarderMontres());
 
-    /** L'Éclipse part (le vol, ou effacée sur place), les lumières laissent la place : joué par la carte graphique. */
+    /** Le logo s'efface sur place, puis le fond : joué par la carte graphique. */
     function partir() {
-      if (parti || envol === null || finie) return;
+      // (Une minuterie peut sonner un rien trop tôt.)
+      if (parti || finie || depuis() < envol - 2) return;
       parti = true;
-      const debut = depart + envol,
-        largeur = vue.innerWidth,
-        cx = largeur / 2,
-        cy = Math.round((vue.innerHeight - haut) * HAUTEUR);
-      dessin.poser(1);
-      montree = 1;
-      if (!enPlace && Array.isArray(o.cible)) {
-        // La cible, calculée au départ du vol : l'Éclipse de la barre, dans les coordonnées de la fenêtre ; la page
-        // est dans son cadre, ou va jusqu'aux bords de la fenêtre agrandie (main.rs, FRAMED).
-        const plein = doc.documentElement.dataset.fenetre === 'plein',
-          ox = plein ? 0 : Number(o.bord) || 0,
-          oy = Number(o.barre) || 0;
-        vol = {
-          depart: debut,
-          x0: n(ox + cx),
-          y0: n(oy + cy),
-          s0: TAILLE,
-          x1: Number(o.cible[0]),
-          y1: Number(o.cible[1]),
-          s1: Number(o.cible[2]),
-        };
-        jouer(boite, imagesDuVol(vol, ox, oy), debut, VOL);
-      } else {
-        // Sur place : elle ne fait que rapetisser, et s'efface.
-        const petite = TAILLE * 0.88;
-        jouer(
-          boite,
-          [
-            { transform: place(cx, cy, TAILLE), opacity: 1 },
-            { transform: place(cx, cy, petite), opacity: 0 },
-          ],
-          debut,
-          EFFACE,
-          'ease-in-out',
-        );
-      }
-      jouer(derriere.hote, [{ opacity: 1 }, { opacity: 0 }], debut, LUMIERES_FIN, 'ease-in-out');
-      o.envol?.(vol, debut);
-      quandOn(envol + (vol ? VOL : EFFACE), () => o.calme?.());
+      const debut = depart + envol;
+      jouer(avant.hote, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], debut, EFFACE);
+      jouer(fond.hote, [{ opacity: 1 }, { opacity: 0 }], debut + FOND.retard, FOND.duree);
+      o.envol?.(debut);
+      quandOn(envol + EFFACE, () => o.calme?.());
       for (const delai of [SAISIE, RECENTES, SAISIE + EXEMPLE]) quandOn(envol + delai, () => regarderMontres());
-      quandOn(envol + Math.max(vol ? VOL + RELAIS : EFFACE, LUMIERES_FIN), terminer);
+      // (Finie, elle laisse tout se montrer : pas avant l'heure de l'exemple.)
+      quandOn(envol + Math.max(FOND.retard + FOND.duree, SAISIE + EXEMPLE), terminer);
     }
     function terminer() {
       if (finie) return;
       finie = true;
-      vue.removeEventListener?.('resize', echelle);
-      derriere.hote.remove();
-      devant.hote.remove();
+      fond.hote.remove();
+      avant.hote.remove();
       regarderMontres();
       o.fin?.();
     }
-    function dessiner(maintenant) {
-      const t = maintenant - depart,
-        cx = vue.innerWidth / 2,
-        cy = Math.round((vue.innerHeight - haut) * HAUTEUR),
-        toutes = utilisable === null ? faites : { ...faites, utilisable };
+    let taillee = 0;
+    /** Le logo et le nom à la taille de la fenêtre. */
+    function tailler() {
+      const taille = TAILLE * Math.min(1, (innerWidth - MARGE) / (TAILLE + MOT.ecart + MOT.largeur)),
+        a = px => (px * taille) / TAILLE + 'px';
+      if (taille === taillee) return taille;
+      taillee = taille;
+      Object.assign(mot.style, { width: a(MOT.largeur), height: a(MOT.hauteur), marginLeft: a(MOT.ecart) });
+      if (reduit) {
+        const axo = new AXO.Axo({ uni: true });
+        axo.calme = true;
+        AXO.peindre(toile, taille, axo.pose('repos', 0.1));
+      }
+      return taille;
+    }
+    function dessiner(t) {
+      const taille = tailler();
       regarderMontres(t);
-      if (!parti) {
-        const ombre = reduit ? 1 : descente(t, prevu, utilisable, court);
-        if (Math.abs(ombre - montree) > 0.0005) {
-          dessin.poser(ombre);
-          montree = ombre;
-        }
-        boite.style.transform = place(cx, cy, TAILLE);
+      if (logo) {
+        const part = nomDe(logo(t, taille), prevu, Math.min(utilisable, rate)),
+          bord = part * 118;
+        mot.style.maskImage = part >= 1 ? 'none' : `linear-gradient(90deg, #000 ${bord - 17}%, transparent ${bord}%)`;
       }
-      const entree = reduit ? 1 : lisse(t / ENTREE),
-        souffle = reduit || echec !== null ? 0 : respiration(t, prevu, toutes);
-      for (const l of lumieres) {
-        const dx = reduit ? 0 : DERIVE * Math.sin((2 * Math.PI * t) / l.px + l.phase),
-          dy = reduit ? 0 : DERIVE * Math.sin((2 * Math.PI * t) / l.py + l.phase * 1.7);
-        l.toile.style.transform = `translate(${n(cx + l.x + dx - LUMIERE / 2)}px, ${n(cy + l.y + dy - LUMIERE / 2)}px)`;
-        l.toile.style.opacity = String(n(entree * (1 - 0.15 * souffle)));
-      }
-      const demi = LUEUR.taille / 2;
-      lueur.style.transform = `translate(${n(cx + LUEUR.x - demi)}px, ${n(cy + LUEUR.y - demi)}px)`;
-      lueur.style.opacity = String(n(entree * (1 - 0.4 * souffle)));
-      const dite = echec !== null || parti ? { etape: null, opacite: 0 } : ligne(t, prevu, toutes);
+      const dite = rate < Infinity ? { opacite: 0 } : ligne(t, prevu, { ...faites, utilisable });
       if (dite.etape && texte.textContent !== LIGNES[dite.etape]) texte.textContent = LIGNES[dite.etape];
-      texte.style.opacity = String(n(dite.opacite));
-      texte.style.transform = `translateY(${cy + TAILLE / 2 + 34}px)`;
-      mot.style.transform = `translate(-50%, ${cy + TAILLE / 2 + 30}px)`;
-      if (envol !== null && t >= envol) partir();
+      texte.style.opacity = dite.opacite;
+      partir();
     }
     // Chaque image à l'heure de l'image (le même instant dans chaque vue de la fenêtre), pas à celle où la page a pu
     // la calculer.
     const image = moment => {
-      if (arretee || finie) return;
-      dessiner(performance.timeOrigin + moment);
-      vue.requestAnimationFrame(image);
+      const t = performance.timeOrigin + moment - depart;
+      if (finie || t > rate + GESTE) return;
+      dessiner(t);
+      requestAnimationFrame(image);
     };
     const scene = {
       prevu,
-      sortie,
       /** Une étape faite (ms depuis le départ) : le serveur répond, la page est dessinée. */
-      etape(nom, quand = horloge() - depart) {
+      etape(nom, quand = depuis()) {
         if (ETAPES.includes(nom) && Number.isFinite(Number(quand)) && !Number.isFinite(faites[nom]))
           faites[nom] = Number(quand);
       },
-      /** La page utilisable : la fin de l'ombre, puis le départ, FIN au plus après. Vrai la première fois. */
-      utilisable(quand = horloge() - depart) {
-        if (utilisable !== null || echec !== null || finie || !Number.isFinite(Number(quand))) return false;
-        utilisable = Number(quand);
-        envol = envolDe(utilisable, prevu, court, { reduit, presse });
+      /** La page utilisable : le logo finit, puis part, FIN au plus après. Vrai la première fois. */
+      utilisable() {
+        if (utilisable < Infinity || rate < Infinity || finie) return false;
+        utilisable = depuis();
+        envol = reduit || presse ? utilisable : envolDe(utilisable, prevu, court);
         regarderMontres();
         quandOn(envol, partir);
         return true;
       },
       /** Une touche, un clic : la scène ne fait plus rien attendre, l'accueil vient en entier dès qu'il est là. */
       presser() {
-        if (presse || finie || echec !== null) return;
+        if (presse || finie || rate < Infinity) return;
         presse = true;
-        const maintenant = horloge() - depart;
-        if (envol !== null && !parti) {
-          envol = Math.max(utilisable, maintenant);
-          quandOn(envol, partir);
-        }
-        regarderMontres(maintenant);
+        if (utilisable < Infinity) envol = Math.min(envol, depuis());
+        partir();
+        regarderMontres();
       },
-      /** Une page qui ne pose pas la scène (l'écran de démarrage) : l'Éclipse s'efface sur place, tout de suite. */
+      /** Une page qui ne pose pas la scène (l'écran de démarrage) : le logo s'efface tout de suite. */
       effacer() {
-        if (echec !== null || finie || envol !== null) return;
-        enPlace = true;
-        envol = horloge() - depart;
-        utilisable ??= envol;
+        if (utilisable < Infinity || rate < Infinity || finie) return;
+        utilisable = envol = depuis();
         partir();
       },
-      /** Le serveur n'a pas démarré : tout s'immobilise, la raison s'écrit en ambre. */
-      echec(raison) {
-        echec = String(raison ?? '');
-        mot.textContent = echec;
-        mot.classList.add('est-dite');
-        dessiner(horloge());
-        arretee = true;
+      /** Le serveur n'a pas démarré : la raison s'écrit sous le logo, qui fait son geste, puis reste. */
+      echec(dite) {
+        if (rate === Infinity) rate = depuis();
+        raison.textContent = String(dite ?? '');
       },
       fond(couleur) {
-        derriere.hote.style.setProperty('--fond', couleur);
+        fond.hote.style.setProperty('--fond', couleur);
       },
-      dessiner,
-      terminer,
       get finie() {
         return finie;
       },
     };
-    dessiner(horloge());
-    vue.requestAnimationFrame(image);
+    dessiner(depuis());
+    requestAnimationFrame(image);
     return scene;
   }
 
-  // ---------------------------------------------------------------- dans la page d'Axolithe (main.rs)
+  // ---------------------------------------------------------------- dans la page d'Axolithe (mod.rs)
   /** `faire(x)` dès que `trouver()` rend quelque chose, pendant que la page se lit. */
   function quand(trouver, faire) {
     const trouve = trouver();
@@ -704,20 +431,17 @@
     });
     regard.observe(document, { childList: true, subtree: true });
   }
+  const mots = dits => String(dits ?? '').split(/\s+/);
   /** Utilisable : la barre, la capsule, le fil et la saisie sont là, ou la page s'est dite prête (data-ready). */
-  const estUtilisable = (pret, ready) =>
-    ready === 'true' || UTILES.every(piece => String(pret ?? '').split(/\s+/).includes(piece));
-  /** Le vol, tel que la page le dit dans son titre : « vol » et sept nombres, ou « vol place ». */
-  const motsDuVol = vol =>
-    vol ? 'vol ' + [vol.depart, vol.x0, vol.y0, vol.s0, vol.x1, vol.y1, vol.s1].map(v => n(v)).join(' ') : 'vol place';
+  const estUtilisable = (pret, ready) => ready === 'true' || UTILES.every(piece => mots(pret).includes(piece));
   /**
    * Posée par la fenêtre dans la page d'Axolithe, à sa création (`o` : ce que la fenêtre sait au lancement). Dès la
    * première image, la même scène que l'écran de démarrage, à la même horloge ; elle le dit à la fenêtre par le titre
-   * (« scène » : dessinée, l'écran de démarrage se ferme ; « utilisable » ; « vol … »). Les morceaux de l'accueil
-   * attendent d'être prêts et que la scène les montre (`data-scene`, `data-montre` sur <html>, public/axolithe.css) ;
-   * `data-scene` vaut « fin » quand l'Éclipse ne bouge plus (public/app.js y attend pour le travail lourd). Rechargée
-   * (F5, après une mise à jour), la même scène en court, à son horloge à elle, et l'Éclipse s'efface sur place. Une
-   * page qui ne la reçoit pas (sans `<meta name="axolithe-scene">`, d'avant la 0.6.601) reste comme avant.
+   * (« scène » : dessinée, l'écran de démarrage se ferme ; « utilisable »). Les morceaux de l'accueil attendent d'être
+   * prêts et que la scène les montre (`data-scene`, `data-montre` sur <html>, public/chat/accueil.css) ; `data-scene`
+   * vaut « fin » quand le logo est parti (public/page/demarrage.mjs y attend pour le travail lourd). Rechargée (F5,
+   * après une mise à jour), la même scène en court, à son horloge à elle. Une page qui ne la reçoit pas (sans
+   * `<meta name="axolithe-scene">`, d'avant la 0.6.601) reste comme avant.
    */
   function dansLaPage(o = {}) {
     if (location.hostname !== '127.0.0.1') return;
@@ -737,7 +461,7 @@
           // (Sans stockage : chaque page reprend la scène entière.)
         }
       },
-      dire = (cle, mots) => globalThis.axolitheDire?.(cle, mots);
+      dire = (cle, dits) => globalThis.axolitheDire?.(cle, dits);
     // Déjà dessinée dans cet onglet depuis ce lancement : une page rechargée.
     const court = lire(CLE) === String(o.depart);
     let gardee = null;
@@ -799,11 +523,9 @@
             depart,
             court,
             fond,
-            calques: 'page',
             // La barre de la fenêtre, dessinée par la page au-dessus de la scène (public/fenetre/fenetre.mjs).
             haut: o.barre,
-            tuile: '/assets/tramage-64.png',
-            police: '/fonts/JetBrainsMono-Variable.ttf',
+            police: '/fonts/GeistMono-latin.woff2',
             // Le serveur a répondu avant que la page soit demandée.
             faites: { serveur: court ? 0 : Math.max(0, performance.timeOrigin - o.depart) },
             limite: true,
@@ -818,11 +540,9 @@
                 if (!dejaMontres.has(morceau)) dejaMontres.add(morceau), performance.mark?.('axolithe:montre-' + morceau);
               if (racine.dataset.scene) racine.dataset.montre = liste.join(' ');
             },
-            // Le repère du départ à son heure prévue, celle du vol joué par la carte graphique.
-            envol: (vol, debut) => {
-              performance.mark?.('axolithe:envol', { startTime: Math.max(0, debut - performance.timeOrigin) });
-              dire('vol', motsDuVol(vol));
-            },
+            // Le repère du départ à son heure prévue, celle du fondu joué par la carte graphique.
+            envol: debut =>
+              performance.mark?.('axolithe:envol', { startTime: Math.max(0, debut - performance.timeOrigin) }),
             calme: () => {
               if (racine.dataset.scene) racine.dataset.scene = 'fin';
             },
@@ -834,13 +554,12 @@
           throw erreur;
         }
         const regarder = () => {
-          const pret = racine.dataset.pret,
-            ready = racine.dataset.ready;
+          const { pret, ready } = racine.dataset;
           if (estUtilisable(pret, ready) && scene.utilisable()) {
             performance.mark?.('axolithe:utilisable');
             dire('utilisable', 'utilisable');
           }
-          pretes = ready === 'true' || PIECES.every(piece => String(pret ?? '').split(/\s+/).includes(piece));
+          pretes = ready === 'true' || PIECES.every(piece => mots(pret).includes(piece));
           nettoyer();
         };
         regard = new MutationObserver(regarder);
@@ -850,52 +569,8 @@
     );
   }
 
-  globalThis.axolitheScene = {
-    SORTIE,
-    SEUIL,
-    FIN,
-    FIN_COURTE,
-    PAUSE,
-    SAISIE,
-    RECENTES,
-    EXEMPLE,
-    VOL,
-    RELAIS,
-    EFFACE,
-    LUMIERES_FIN,
-    RETARD,
-    FONDU,
-    LIMITE,
-    TAILLE,
-    HAUTEUR,
-    DEBUT,
-    DEBUT_COURT,
-    ATTENTE,
-    ETAPES,
-    LIGNES,
-    PIECES,
-    UTILES,
-    MONTRES,
-    PRUDENT,
-    DERNIERS,
-    horloge,
-    bezier,
-    estimer,
-    finDescente,
-    descente,
-    envolDe,
-    montres,
-    ligne,
-    respiration,
-    trajet,
-    place,
-    imagesDuVol,
-    jouer,
-    croissant,
-    eclipse,
-    poser,
-    dansLaPage,
-    estUtilisable,
-    motsDuVol,
-  };
+  // (Pour les essais : tests/ouverture.mjs.)
+  const calculs = { estimer, avancee, envolDe, nomDe, montres, ligne, vivant, estUtilisable };
+  const reglages = { FIN, FIN_COURTE, VITE, NOM, EFFACE, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, FONDU, ATTENTE, DEBUT_COURT, PAS, TRAINE, PRUDENT };
+  globalThis.axolitheScene = { poser, dansLaPage, calculs, reglages };
 })();

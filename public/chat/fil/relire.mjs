@@ -77,7 +77,7 @@ export function relecture(axolithe) {
           userMessage(user.text, user.images, user.videos);
         } else {
           const view = assistantMessage(reply, { aLaMain });
-          // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
+          // Tout ce que la conversation garde de ce tour : sa ligne et ses étapes, telles qu'elles étaient à sa fin.
           if (!reply) {
             view.trace.relire(tourGarde(messages, index));
             // La place du message auquel elle répond : c'est par elle que ses souvenirs la retrouvent.
@@ -132,7 +132,7 @@ export function relecture(axolithe) {
       }
     }
     // (La réponse s'écrit encore : elles restent sous les mots qui viennent.)
-    if (live) reply?.article.append(...lectures);
+    if (live) for (const bloc of lectures) reply?.placerALaFin(bloc);
     else laisser();
     return views;
   }

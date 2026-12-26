@@ -2441,6 +2441,7 @@ try {
     const app = new URL('../rust/crates/axolithe-app/', import.meta.url),
       watch = await readFile(new URL('src/fenetre/veille.js', app), 'utf8'),
       framed = await readFile(new URL('src/fenetre/cadre.js', app), 'utf8'),
+      logo = await readFile(new URL('../public/vivant/axo.js', import.meta.url), 'utf8'),
       scene = await readFile(new URL('dist/scene.js', app), 'utf8'),
       asked = expression => () => js(expression).catch(() => false),
       // A launch of the window a moment ago, on a computer that has none noted yet (careful values).
@@ -2450,10 +2451,9 @@ try {
         historique: [],
         fond: '#0c0b0e',
         salle: 'salle',
-        bord: 5,
         barre: 40,
       },
-      sources = [watch, framed, `${scene}\n;window.axolitheScene?.dansLaPage(${JSON.stringify(options)});`],
+      sources = [watch, framed, `${logo}\n;${scene}\n;window.axolitheScene?.dansLaPage(${JSON.stringify(options)});`],
       set = [];
     for (const source of sources)
       set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
@@ -2502,20 +2502,20 @@ try {
       })()`),
       { within: 8000 },
     );
-    // (21/12, décision 12) The Éclipse fades in place (the bar has no logo any more), then the page of every day: no
-    // layer, no mark.
+    // The logo fades in place, then the page of every day: no layer, no mark.
+    const left = `performance.getEntriesByName('axolithe:envol').length === 1`;
     await run(
-      'démarrage : l’Éclipse effacée sur place, puis la page de tous les jours',
+      'démarrage : le logo effacé sur place, puis la page de tous les jours',
       () => true,
-      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
+      asked(`${left} && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
       { within: 9000 },
     );
-    // (The real try of 5/12.) Never a wait: the Éclipse gone 0.55 s at most after the page is usable; the box 0.22 s
+    // (The real try of 5/12.) Never a wait: the logo gone 0.55 s at most after the page is usable; the box 0.22 s
     // after it leaves (it is under it), its example 0.5 s after the box (« axolithe:envol » at its time planned).
     const moment = name => `(performance.getEntriesByName('axolithe:${name}')[0]?.startTime ?? NaN)`;
     await run(
-      'démarrage : jamais d’attente, la saisie après le départ de l’Éclipse',
+      'démarrage : jamais d’attente, la saisie après le départ du logo',
       () => true,
       asked(`(() => {
         const usable = ${moment('utilisable')}, leaves = ${moment('envol')}, box = ${moment('montre-saisie')},
@@ -2524,7 +2524,7 @@ try {
       })()`),
       { within: 3000 },
     );
-    // Loaded again (F5, « Redémarrer »): the short scene, at its own clock, the Éclipse fading in place.
+    // Loaded again (F5, « Redémarrer »): the short scene, at its own clock, the logo fading in place.
     await run(
       'démarrage : rechargée, la scène en court',
       () => send('Page.reload').then(() => wait(100)),
@@ -2535,7 +2535,7 @@ try {
     await run(
       'démarrage : en court, effacée sur place',
       () => true,
-      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
+      asked(`${left} && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene`),
       { within: 9000 },
     );
@@ -2557,12 +2557,12 @@ try {
       })()`),
       { within: 6000 },
     );
-    // Fewer animations asked: the Éclipse still, then gone in place; never a flight.
+    // Fewer animations asked: the logo still, then gone in place.
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await run(
       'démarrage : moins d’animations',
       () => send('Page.reload').then(() => wait(100)),
-      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
+      asked(`${left} && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene && ${shown('.composer-region')}`),
       { within: 8000 },
     );
@@ -2840,16 +2840,17 @@ try {
           },
         ]);
     let vu = '';
-    // Chaque message ; d'Axolithe, ses mots et les lignes de sa trace, qu'on ouvre le temps de les lire.
+    // Chaque message ; d'Axolithe, ses mots et ses étapes entre eux, qu'on montre le temps de les lire, puis sa ligne, la dernière.
     const suite = () =>
         js(`[...document.querySelectorAll('#messages > article.message')].map(article => {
           if (article.classList.contains('user')) return 'vous : ' + article.querySelector('.message-body').textContent.trim();
-          const tete = article.querySelector(':scope > .tete'), ouvrir = () => tete.disabled || tete.click();
+          // (Copier, Régénérer : hors du fil, sous elle.)
+          const sienne = [...article.children].findLast(un => !un.matches('.message-actions')), ouvrir = () => sienne.disabled || sienne.click();
+          if (!sienne.matches('.reflexion')) return 'sa ligne n’est pas la dernière : ' + sienne.className;
           ouvrir();
-          const lignes = [...article.querySelectorAll(':scope > .trace > .etape')].map(ligne => ligne.querySelector('.ligne-objet').textContent);
+          const suite = [...article.querySelectorAll(':scope > :is(.message-body, .trace)')].map(un => un.matches('.trace') ? '[' + [...un.children].map(ligne => ligne.querySelector('.ligne-objet').textContent).join(', ') + ']' : un.textContent.trim());
           ouvrir();
-          return 'axolithe : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']' +
-            (document.documentElement.dataset.generating === 'true' ? '' : ' ' + tete.querySelector('.tete-duree').textContent);
+          return 'axolithe : ' + suite.filter(Boolean).join(' ') + (document.documentElement.dataset.generating === 'true' ? '' : ' ' + sienne.querySelector('.reflexion-duree').textContent);
         }).join('\\n')`),
       photo = async nom => {
         if (!process.env.AXOLITHE_CHECK_SHOTS) return;
@@ -2857,9 +2858,9 @@ try {
         await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       },
       detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
-    const AVANT = 'vous : Convertis les images.\naxolithe : Je lis le script. [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\naxolithe : Je regarde l’AVIF.',
+    const AVANT = 'vous : Convertis les images.\naxolithe : [Je regarde a.rs.] Je lis le script. [a.rs]\nvous : Ajoute aussi l’AVIF.\naxolithe : [Je regarde b.rs.] Je regarde l’AVIF. [b.rs]',
       // (Finie, chaque bloc dit son temps.)
-      APRES = AVANT.replace('a.rs]', 'a.rs] 2 s') + ' / C’est fait, avec l’AVIF. [Je regarde b.rs., b.rs] 2 s';
+      APRES = AVANT.replace('[a.rs]', '[a.rs] 2 s') + ' C’est fait, avec l’AVIF. 2 s';
     await run(
       'message pendant le travail : entre ce qu’Axolithe avait montré et ce qu’il fait ensuite',
       async () => {
@@ -2889,14 +2890,15 @@ try {
           js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(texte)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await ecrire('Convertis les images.');
         if (!(await click('#send'))) return false;
-        if (!(await until(() => js(`document.getElementById('messages').lastElementChild?.querySelectorAll('.frise [data-trait="agit"]').length === 1`), 8000))) return false;
+        // (Son outil est fait : ses étapes se montrent.)
+        if (!(await until(() => js(`(() => { const dernier = document.getElementById('messages').lastElementChild; return dernier?.textContent.includes('Je lis le script.') && dernier.querySelector('.reflexion')?.disabled === false; })()`), 8000))) return false;
         await ecrire('Ajoute aussi l’AVIF.');
         await js(`document.getElementById('chat-form').requestSubmit()`);
         if (!(await until(() => js(`document.querySelectorAll('#en-attente .attend').length === 1`), 5000))) return false;
         portes[0]();
         return until(() => js(`document.getElementById('messages').textContent.includes('Je regarde l’AVIF.')`), 8000);
       },
-      async () => (vu = await suite()) === AVANT + ' [Je regarde b.rs., b.rs]',
+      async () => (vu = await suite()) === AVANT,
       { within: 8000 },
     );
     detail('message pendant le travail');
@@ -3135,8 +3137,8 @@ try {
         if (!(await until(() => js(`document.querySelector('.resume-item')?.disabled === false`), 5000))) return false;
         await wait(600);
         if (!(await tap('.resume-item'))) return false;
-        if (!(await until(() => js(`Boolean(${listeDernier}?.querySelector('.tete'))`), 5000))) return false;
-        return js(`(${listeDernier}.querySelector(':scope > .tete').click(), true)`);
+        if (!(await until(() => js(`Boolean(${listeDernier}?.querySelector('.reflexion'))`), 5000))) return false;
+        return js(`(${listeDernier}.querySelector(':scope > .reflexion').click(), true)`);
       },
       async () => {
         vu = await js(`(() => { const article = ${listeDernier};
@@ -3184,7 +3186,8 @@ try {
     await js(`(window.fetch = window.__fetch, true)`);
     await run(
       'retours : la référence envoyée s’agrandit, trois fois ses pixels au plus',
-      () => tap('#messages .message-ref > .voir'),
+      // (Ses étapes ouvertes, la ligne est restée sous la souris : le message d'au-dessus a pu sortir par le haut.)
+      async () => (await js(`(document.querySelector('#messages .message-ref > .voir').scrollIntoView({ block: 'center', behavior: 'instant' }), true)`)) && (await wait(200), tap('#messages .message-ref > .voir')),
       async () => {
         vu = await js(`(() => { const fenetre = document.querySelector('dialog.agrandie[open]'), image = fenetre?.querySelector('img'), boite = image?.getBoundingClientRect();
           return fenetre ? [Math.round(boite.width), Math.round(boite.height), getComputedStyle(image).borderRadius, fenetre.querySelector('p').textContent, document.body.dataset.take ?? ''].join(' ; ') : 'fermée'; })()`);
@@ -3744,7 +3747,7 @@ try {
           8000,
         );
         if (!finie || (await js(`Boolean(document.querySelector('#messages :is(.sous-agent, .sous-agent-message)'))`))) return false;
-        return tap('#messages .message.assistant > .tete');
+        return tap('#messages .message.assistant > .reflexion');
       },
       () => voir(ligne({ ou: 'trace', signe: 'Fait', objet: 'Deux exports trouvés.', bout: '/^12 s$/' })),
       { within: 4000 },
@@ -4340,24 +4343,26 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     const detail = nom => {
       if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
     };
-    // La réponse : sa ligne de tête, sa trace, l'étape qui se fait sous ses mots ; `plus` : ce que cet état montre.
+    // La réponse : ses mots, ses étapes entre eux, puis sa ligne, la dernière ; `plus` : ce que cet état montre.
     const reponse = plus => `(() => {
       const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
       const article = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1), dedans = classe => article?.querySelector(':scope > ' + classe),
-        tete = dedans('.tete'), trace = dedans('.trace'), seule = dedans('.etape'), vu = element => Boolean(element?.checkVisibility()) && element.getBoundingClientRect().height > 0;
-      if (!tete || !trace || !seule) return ['pas de réponse'];
+        sienne = dedans('.reflexion'), vu = element => Boolean(element?.checkVisibility()) && element.getBoundingClientRect().height > 0;
+      if (!vu(sienne)) return ['pas de réponse'];
+      voir('sa ligne n’est pas la dernière', [...article.children].findLast(un => !un.matches('.message-actions')) === sienne);
+      voir('sa hauteur ' + sienne.offsetHeight, sienne.offsetHeight === 34);
       // Une ligne : son verbe, ce qu'elle vise, son bout. Celles de la trace, quand elle est ouverte.
       const dite = ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent),
-        lignes = vu(trace) ? [...trace.children] : [], ouvertes = lignes.filter(ligne => vu(ligne.querySelector('.puits'))),
-        frise = [...tete.querySelector('.frise').children].map(trait => trait.dataset.trait).join(),
+        lignes = [...article.querySelectorAll(':scope > .trace > .etape')].filter(vu), ouvertes = lignes.filter(ligne => vu(ligne.querySelector('.puits'))),
+        frise = [...sienne.querySelector('.frise').children].map(trait => trait.dataset.trait).join(), phrase = sienne.querySelector('.reflexion-phrase'),
         memes = (nom, lus, attendus) => voir(nom + ' ' + JSON.stringify(lus) + ' au lieu de ' + JSON.stringify(attendus), JSON.stringify(lus) === JSON.stringify(attendus));
       ${plus}
-      for (const mot of article.querySelectorAll('.ligne-verbe, .ligne-bout, .tete-duree'))
+      for (const mot of article.querySelectorAll('.ligne-verbe, .ligne-bout, .reflexion-duree, .reflexion-phrase > b'))
         if (vu(mot)) voir('« ' + mot.textContent + ' » coupé', mot.scrollWidth <= mot.clientWidth + 1 && mot.getClientRects().length <= 1);
       voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
       return faux;
     })()`;
-    const ouvrirLaTrace = () => tap('#messages .message.assistant > .tete');
+    const ouvrirLaTrace = () => tap('#messages .message.assistant > .reflexion');
     await run(
       'trace : une recherche sur le web qui se fait, d’une ligne ; la trace reste fermée',
       async () => {
@@ -4379,11 +4384,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       () =>
         voir(
-          reponse(`voir('trace ouverte toute seule', lignes.length === 0 && tete.getAttribute('aria-expanded') === 'false' && !tete.disabled);
-          voir('l’étape qui se fait pas montrée', vu(seule) && seule.classList.contains('vive'));
-          memes('elle dit', dite(seule).slice(0, 2), ['Cherche', ${JSON.stringify(REQUETE)}]);
-          memes('frise', frise, 'pense,vif,reste');
-          voir('la goutte', Boolean(tete.querySelector('.tete-signe canvas')));`),
+          reponse(`voir('trace ouverte toute seule', lignes.length === 0 && sienne.getAttribute('aria-expanded') === 'false' && !sienne.disabled);
+          voir('ce qu’il fait pas montré', vu(phrase));
+          memes('elle dit', [...phrase.children].slice(0, 2).map(un => un.textContent), ['Cherche', ${JSON.stringify(REQUETE)}]);
+          voir('la frise avant la fin', !vu(sienne.querySelector('.frise')));
+          voir('son logo', vu(sienne.querySelector('.reflexion-signe canvas')));`),
         ),
       { within: 6000 },
     );
@@ -4396,7 +4401,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       () =>
         voir(
-          reponse(`voir('l’étape qui se fait dite deux fois', !vu(seule) && tete.getAttribute('aria-expanded') === 'true');
+          reponse(`voir('l’étape qui se fait dite deux fois', !vu(phrase) && sienne.getAttribute('aria-expanded') === 'true');
+          memes('frise', frise, 'pense,agit,vif,reste');
           memes('lignes', lignes.map(ligne => dite(ligne).slice(0, 2)), [['Pensé', ${JSON.stringify(pense.resume)}], ['Cherché', ${JSON.stringify(REQUETE)}], ['Lit', 'caniuse.com']]);
           memes('au bout', dite(lignes[1])[2], '3 sites · < 1 s');
           voir('la recherche pas ouverte', ouvertes.length === 1 && ouvertes[0] === lignes[1]);
@@ -4495,20 +4501,47 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           8000,
         );
         if (!finie) return false;
-        await js(`document.querySelector('#messages .message.assistant > .tete').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await js(`document.querySelector('#messages .message.assistant > .reflexion').scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await wait(150);
         return ouvrirLaTrace();
       },
       () =>
         voir(
-          reponse(`voir('trace encore ouverte', lignes.length === 0 && tete.getAttribute('aria-expanded') === 'false');
-          voir('une étape encore en cours', !vu(seule) && !/vif|reste/.test(frise));
-          voir('au repos, l’Éclipse', Boolean(tete.querySelector('.tete-signe > svg')) && !tete.querySelector('.tete-signe canvas'));
+          reponse(`voir('trace encore ouverte', lignes.length === 0 && sienne.getAttribute('aria-expanded') === 'false');
+          voir('une étape encore en cours', !vu(phrase) && vu(sienne.querySelector('.frise')) && !/vif|reste/.test(frise));
+          voir('son logo parti', sienne.querySelector('.reflexion-signe').dataset.fait === 'parti');
           voir('ses mots', dedans('.message-body')?.textContent.trim() === 'WebView2 décode l’AVIF.');`),
         ),
       { within: 4000 },
     );
     detail('trace : la réponse finie');
+    const LIGNE = `document.querySelector('#messages .message.assistant > .reflexion')`,
+      ouEst = () => js(`${LIGNE}.getBoundingClientRect().top`);
+    let ou = [];
+    await run(
+      'trace : ouverte puis refermée, au clavier aussi, la ligne reste sous la souris',
+      async () => {
+        await wait(600);
+        ou = [await ouEst()];
+        for (const geste of [ouvrirLaTrace, ouvrirLaTrace, () => press('Enter', 'Enter', 13, '\r'), () => press('Enter', 'Enter', 13, '\r')]) {
+          await geste();
+          await wait(250);
+          ou.push(await ouEst(), await js(`document.querySelectorAll('#messages .trace > .etape').length`));
+        }
+        return true;
+      },
+      async () => {
+        // (Moins d'un pixel, et le même après deux allers-retours : rien ne s'ajoute d'un clic à l'autre.)
+        const [la, ...suite] = ou,
+          places = suite.filter((_, rang) => rang % 2 === 0),
+          etapes = suite.filter((_, rang) => rang % 2);
+        faux = places.every(place => Math.abs(place - la) < 1) && etapes.join() === '7,0,7,0' ? [] : [JSON.stringify(ou)];
+        if (!(await js(`document.activeElement === ${LIGNE}`))) faux.push('le clavier l’a quittée');
+        return faux.length === 0;
+      },
+      { within: 1000 },
+    );
+    detail('trace : sous la souris');
     simulated = null;
     await send('Fetch.disable');
     laidOut = disposee;
@@ -5590,7 +5623,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         if (!(seen.right > 0 && seen.right < 40)) wanted.push(`pas contre la barre : ${seen.right.toFixed(1)} px du bord`);
         if (!(seen.middle > 0 && seen.middle < seen.room)) wanted.push('hors de la planche en hauteur');
         if (seen.position !== 'absolute' || seen.pointer !== 'none') wanted.push('elle prend de la place ou le pointeur');
-        if (!/JetBrains Mono/.test(seen.font)) wanted.push('pas en mono');
+        if (!/Geist Mono/.test(seen.font)) wanted.push('pas en mono');
         await pause(1400);
         const after = JSON.parse(await js(month));
         if (after.shown || after.opacity > 0.01) wanted.push('toujours là 1,4 s après l’arrêt');
@@ -8762,7 +8795,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   /**
    * (22/12) La file du serveur, vue du Studio : une création en cours (imitée : `creation`), trois demandées à la suite ;
    * la première ratée garde sa ligne et sa raison ; « Arrêter », la suivante part ; une ligne retirée, la file vidée. Son
-   * bloc en tête des Prises, entier, aux quatre tailles ; le métal sur la scène, où elle en est au-dessus du bouton.
+   * bloc en tête des Prises, entier, aux quatre tailles ; les carrés sur la scène, où elle en est au-dessus du bouton.
    */
   async function studioQueue() {
     const sized = (width, height) =>
@@ -8820,7 +8853,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       ],
       start = text => text.slice(0, 24);
     await run(
-      'Studio : une création en cours, « Créer ensuite », où elle en est au-dessus, le métal sur la scène',
+      'Studio : une création en cours, « Créer ensuite », où elle en est au-dessus, les carrés sur la scène',
       async () => {
         await sized(1440, 900);
         await click('#studio-open');
@@ -8833,7 +8866,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       async () =>
         (await button()) === 'Créer ensuite' && (await how()) === '46 %' &&
         js(`(() => {
-          const frame = document.querySelector('#studio-view .studio-frame'), live = frame?.querySelector('.studio-en-cours .metal'), stop = document.querySelector('#studio-view .studio-avance .studio-stop'),
+          const frame = document.querySelector('#studio-view .studio-frame'), live = frame?.querySelector('.studio-en-cours .attente'), stop = document.querySelector('#studio-view .studio-avance .studio-stop'),
             tile = document.querySelector('#bobine-view .montage-take.is-coming .studio-en-cours');
           return Boolean(live && stop && tile) && Math.abs(live.getBoundingClientRect().width - frame.getBoundingClientRect().width) < 3;
         })()`),
@@ -9190,11 +9223,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       return js(`(${reponse}.trace.memoire([{ genre: 'retient', ms: 0, resume: '', fait: 'retenu', souvenir: ${JSON.stringify(SOUVENIRS[0])} }]), true)`);
     }, async () => {
       const apres = await js(places),
-        signet = await js(`(() => { const s = ${reponse}.querySelector('.tete-signet'); return s && !s.hidden ? s.dataset.tip : ''; })()`);
+        signet = await js(`(() => { const s = ${reponse}.querySelector('.reflexion-signet'); return s && !s.hidden ? s.dataset.tip : ''; })()`);
       return apres === avant && signet === 'Préfère les réponses courtes.';
     });
     await run('Mémoire : la ligne au clavier, les endroits aux flèches (« Ce projet » grisé sauté)', async () => {
-      await viser('#messages .message.assistant:last-of-type .tete');
+      await viser('#messages .message.assistant:last-of-type .reflexion');
       await entree();
       await js(`(${reponse}.querySelector('.etape > .ligne').focus(), true)`);
       await entree();
@@ -9235,14 +9268,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       const nom = `[...document.querySelectorAll('.projets-corps .coupe')].find(nom => nom.textContent === 'Le logo cité')`;
       if (!(await until(() => js(`Boolean(${nom})`), 4000))) return false;
       await js(`(${nom}.closest('button').click(), true)`);
-      const tete = `document.querySelector('#messages .message.assistant .tete')`;
-      if (!(await until(() => js(`document.getElementById('messages').textContent.includes('La lampe, donc.') && ${tete}?.disabled === false`), 4000))) return false;
-      await js(`(${tete}.click(), true)`);
+      const sienne = `document.querySelector('#messages .message.assistant .reflexion')`;
+      if (!(await until(() => js(`document.getElementById('messages').textContent.includes('La lampe, donc.') && ${sienne}?.disabled === false`), 4000))) return false;
+      await js(`(${sienne}.click(), true)`);
       if (!(await until(() => js(`document.querySelector('#messages .etape .ligne-objet')?.textContent === 'Trouver un logo'`), 3000))) return false;
       await development('history/delete', { id: ANCIENNE, confirm: true });
       await development('history/erase', { id: ANCIENNE, confirm: true });
       if (!(await until(() => js(`!document.getElementById('messages').textContent.includes('Trouver un logo')`), 4000))) return false;
-      return js(`(() => { const tete = ${tete}; if (!document.querySelector('#messages .etape')?.checkVisibility()) tete.click(); return true; })()`);
+      return js(`(() => { if (!document.querySelector('#messages .etape')?.checkVisibility()) ${sienne}.click(); return true; })()`);
     }, () => js(`(() => { const ligne = document.querySelector('#messages .etape > .ligne'), objet = ligne?.querySelector('.ligne-objet'); if (!objet) return false;
       const { fontStyle, color } = getComputedStyle(objet);
       return objet.textContent === 'conversation effacée' && objet.checkVisibility() && fontStyle === 'italic' && ligne.disabled &&
@@ -9817,8 +9850,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             return { ...box, ink };
           },
           // How far the icon shown is from the same drawing made clean: a copy, at the same size and on whole pixels of the
-          // screen, over the page, with nothing of what surrounds it (no layer, no scale, no filter). 0: the same picture;
-          // 1: nothing in common. A blurred icon, moved by a part of a pixel or drawn at another size then stretched, shows.
+          // page (where the browser puts every box at a scale only pretended, as here; on those of the screen at a real one), over
+          // the page, with nothing of what surrounds it (no layer, no scale, no filter). 0: the same picture; 1: nothing in
+          // common. A blurred icon, moved by a part of a pixel or drawn at another size then stretched, shows.
           blurred = async (selector, scale) => {
             const spot = await js(`(() => { const svg = [...document.querySelectorAll(${JSON.stringify(selector)})].find(s => s.getClientRects().length),
               b = svg.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, color: getComputedStyle(svg).color.match(/[\\d.]+/g).slice(0, 3).map(Number) }; })()`);
@@ -9830,7 +9864,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(shown)}), c => c.charCodeAt(0))], { type: 'image/png' })),
                 pen = new OffscreenCanvas(1, 1).getContext('2d'); pen.drawImage(picture, 0, 0);
               const svg = [...document.querySelectorAll(${JSON.stringify(selector)})].find(s => s.getClientRects().length), as = getComputedStyle(svg),
-                box = document.createElement('div'), copy = svg.cloneNode(true), whole = v => Math.round(v * ${scale}) / ${scale};
+                box = document.createElement('div'), copy = svg.cloneNode(true), whole = Math.round;
               box.id = 'clean-icon'; box.popover = 'manual'; copy.removeAttribute('class'); copy.removeAttribute('style');
               Object.assign(box.style, { all: 'initial', position: 'fixed', inset: 'auto', left: '${clip.x}px', top: '${clip.y}px', width: '24px', height: '24px',
                 margin: '0', padding: '0', border: '0', overflow: 'hidden', background: 'rgb(' + [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).join() + ')' });
@@ -10296,7 +10330,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const one = atoms[a], two = atoms[b];
           if (one.element.contains(two.element) || two.element.contains(one.element)) continue;
           if (written(one.element, two.element) || written(two.element, one.element)) continue;
-          // (Sur l'image d'une création ou d'un plan de film : son nom, ▶ et son temps, son métal et son pourcentage, posés
+          // (Sur l'image d'une création ou d'un plan de film : son nom, ▶ et son temps, ses carrés et son pourcentage, posés
           // dessus exprès.)
           const FRAMES = '.creation-cadre, .film-cadre', IMAGES = '.creation-image, .film-voir', frame = one.element.closest(FRAMES);
           if (frame && frame === two.element.closest(FRAMES) && (one.element.closest(IMAGES) || two.element.closest(IMAGES))) continue;
@@ -10377,7 +10411,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             const made = node('span', 'neuf dictee dans-chat'), leave = node('button', 'bouton-icone');
             leave.type = 'button';
             leave.setAttribute('aria-label', 'Ne pas garder la dictée');
-            made.append(leave, vif(writing ? 'filet' : 'voix', { p: 0.6 }), node('span', 'dictee-temps', '12:34'), node('span', 'dictee-dit', 'Dictée : écoute en cours'));
+            made.append(leave, vif('logo', { etat: writing ? 'ecrit' : 'ecoute' }), vif(writing ? 'filet' : 'voix', { p: 0.6 }), node('span', 'dictee-temps', '12:34'), node('span', 'dictee-dit', 'Dictée : écoute en cours'));
             options.append(made);
           };
           const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); demandes.replaceChildren(); demandes.hidden = true; saisie.montrer(null); };
@@ -10388,21 +10422,22 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const reply = ({ ms = 754_000, bilan = { ms, lus: 1760, ecrits: 58 } } = {}) => {
             clear();
             const article = node('article', 'message assistant held-try'), body = node('div', 'message-body'), grid = node('div'),
-              trace = traceDeReponse({ nom: 'Axolithe', outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
+              trace = traceDeReponse({ outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
             trace.relire({ bilan, pensees: [LONG], etapes: [
               { genre: 'pense', ms: 41_000, resume: LONG.slice(0, 80) },
               { genre: 'cherche', ms: 1200, resume: 'phare brume faisceau', recherche: { requete: 'phare brume faisceau', finie: true, resultats: [
                 { adresse: 'https://fr.wikipedia.org/wiki/Phare', site: 'fr.wikipedia.org', titre: 'Phare' }] } },
               { genre: 'commande', ms: 120_000, resume: 'node scripts/faire-la-brume.mjs --entree phare.png --sortie phare-brume.png', issue: 'delai' },
               { genre: 'ecrit', ms: 0, resume: 'C:/Projets/Le phare/notes/reperes-de-lumiere.md', issue: 'refuse' }] });
-            article.append(trace.tete, trace.bloc, trace.seule, body, grid);
+            article.append(body, grid, trace.ligne);
+            trace.morceau({ body });
             messages.append(article);
             return { article, body, grid, trace };
           };
           // Un film, d'après une vue comme le serveur la dit : l'état de chaque plan. « demander » : sa demande, au bout du
           // fil ; « pose » : Axolithe l'écrit au Studio.
           const film = (etats, { demander = false, pose = false } = {}) => {
-            const { article, grid } = reply({ ms: 41_000 }), view = { article, placer: bloc => grid.after(bloc) }, talkId = 'essai', nothing = () => {},
+            const { article, trace } = reply({ ms: 41_000 }), view = { article, trace, placer: bloc => trace.ligne.before(bloc) }, talkId = 'essai', nothing = () => {},
               TEXTES = ['Le phare au crépuscule, la mer se retire', 'La nuit tombe, le faisceau commence à tourner sur les rochers et la mer agitée', 'La lampe s’allume derrière la vitre'],
               seul = mot => ({ mot, liste: [] }),
               vue = { projet: 'inbox', id: 'essai', name: 'Un phare dans la nuit, la mer agitée et la brume au ras de l’eau', revision: '1', secondes: 18, durees: { min: 1, max: 20 },
@@ -10453,7 +10488,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               'la conversation, en bas': () => clear(),
               'un long message, une longue réponse': () => { answered().scrollIntoView({ block: 'start' }); return true; },
               'la fin d’une longue réponse': () => void answered(),
-              'la trace ouverte': () => { const { body, trace } = reply(); body.textContent = LONG; trace.tete.click(); },
+              'la trace ouverte': () => { const { body, trace } = reply(); body.textContent = LONG; trace.ligne.click(); },
               'un film que le Studio écrit': () => film([], { pose: true }),
               'un film dont les plans se demandent': () => film(['a-creer', 'a-creer', 'a-creer'], { demander: true }),
               'un film qui se crée': () => film(['fait', 'encours', 'attend']),
@@ -11933,8 +11968,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         js(`(() => {
           const strip = document.querySelector(${said(chatStrip)}), mic = document.getElementById('dictate'), send = document.getElementById('send');
           if (!strip?.getClientRects().length || ['attach', 'model-choice'].some(id => document.getElementById(id).getClientRects().length)) return false;
-          // (22/12) Ne pas garder, la voix, le temps ; le micro devenu « Garder ce texte ».
-          return ${voiceHigh}(strip.querySelector('.vif.voix')) > 6 && strip.firstElementChild.getAttribute('aria-label') === 'Ne pas garder la dictée' &&
+          // (22/12) Ne pas garder, le logo qui écoute, la voix, le temps ; le micro devenu « Garder ce texte ».
+          const logo = strip.querySelector(':scope > button + .vif.logo[data-etat="ecoute"]');
+          return ${voiceHigh}(strip.querySelector('.vif.voix')) > 6 && logo?.clientWidth === 24 && logo.nextElementSibling.matches('.voix') && strip.firstElementChild.getAttribute('aria-label') === 'Ne pas garder la dictée' &&
             /^\\d:\\d\\d$/.test(strip.querySelector('.dictee-temps').textContent) && mic.getAttribute('aria-label') === 'Garder ce texte' && mic.classList.contains('is-listening') &&
             mic.getAttribute('aria-pressed') === 'true' &&
             document.getElementById('prompt').placeholder === ${said(LISTEN_PLACEHOLDER)} &&
@@ -11951,7 +11987,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await pause(500);
         if (!(await tap('#dictate'))) return false;
         writing =
-          (await until(() => js(`Boolean(document.querySelector('#chat-form .composer-options.is-dictating > .dictee > .vif.filet')) && document.getElementById('dictate').classList.contains('is-busy')`), 1500)) === true;
+          (await until(() => js(`Boolean(document.querySelector('#chat-form .composer-options.is-dictating > .dictee > .vif.logo[data-etat="ecrit"] + .vif.filet')) && document.getElementById('dictate').classList.contains('is-busy')`), 1500)) === true;
         return true;
       },
       async () => {
@@ -13052,7 +13088,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           card = document.getElementById('watermark-choices').closest('.settings-card').getBoundingClientRect(),
           boxes = choices.map(choice => choice.getBoundingClientRect()),
           frames = choices.map(choice => choice.querySelector('.watermark-frame').getBoundingClientRect());
-        return choices.map(choice => choice.dataset.watermark + ' ' + choice.textContent).join('|') === 'aucun Aucun|eclipse L’Éclipse|eclipse-nom L’Éclipse et le nom' &&
+        return choices.map(choice => choice.dataset.watermark + ' ' + choice.textContent).join('|') === 'aucun Aucun|eclipse Le logo|eclipse-nom Avec le nom' &&
           // One beside the other, in the card, as far from its left as from its right; pictures of the same size.
           boxes.every(box => box.top >= card.top && box.bottom <= card.bottom + 0.5) && Math.abs((boxes[0].left - card.left) - (card.right - boxes[2].right)) < 1 &&
           boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left &&
@@ -14088,7 +14124,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
           // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Axolithe ». (0.6.710) In
           // the row of Chat · Studio · Archives.
-          Boolean(document.querySelector('#top > .boule#agent-open')) &&
+          document.querySelector('#top > .boule#agent-open > .vif.logo')?.clientWidth === 32 &&
           !!glass && !!field && Math.round(glass.height) === 38 && glass.bottom <= field.bottom && glass.right <= field.right;
       })()`),
     { within: 1500 },
@@ -14707,7 +14743,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && !document.getElementById('llm-pages') &&
         // Le choisi en tête, sur toute la largeur.
-        rows.every(row => !row.classList.contains('is-chosen') || (row === rows[0] && row.classList.contains('is-head')));
+        rows.every(row => !row.classList.contains('is-chosen') || (row === rows[0] && row.classList.contains('is-head'))) &&
+        // Le logo : à côté du titre, et devant le LLM du chat seulement.
+        document.querySelector('#reg-logo > .vif.logo')?.clientWidth === 40 &&
+        rows.every(row => (row.querySelector('.vif.logo')?.clientWidth ?? 0) === (row.classList.contains('is-head') ? 20 : 0));
     })()`), { within: 2500 });
   await run('Axolithe : « Chercher un LLM » ne montre que ce qui répond, et le dit quand rien ne répond', () =>
     js(`(() => { const field = document.getElementById('llm-search'); field.value = 'aucun modèle de ce nom';
@@ -14748,10 +14787,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         section.querySelector('.help-tip').dataset.help === 'Ce qu’Axolithe fait sans vous demander, service par service.' &&
         !document.getElementById('capacity-agent') && !document.getElementById('agent-accords') &&
         cartes.map(carte => carte.textContent).join('|') === 'Création|Agent' &&
-        cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 175) &&
+        cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 174) &&
         cartes[1].getAttribute('aria-selected') === 'true' && cartes[0].getAttribute('aria-selected') === 'false' &&
         liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le Workspace' &&
-        Math.round(boite.height) === Math.round(14 + 174.5 + 12 + 42 + 14) &&
+        Math.round(boite.height) === Math.round(14 + 173.75 + 12 + 42 + 14) &&
         getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'autorisations-ligne' &&
         // La nuit de la Création est dessinée : un carré de sa lune.
         (() => { const nuit = ${bloc}.querySelector('canvas.lune'), [r, v, b] = nuit.getContext('2d').getImageData(Math.round(nuit.width * 28.5 / 44), Math.round(nuit.height * 0.55), 1, 1).data;

@@ -1,6 +1,6 @@
 /*
  * Les signes : les mêmes dans un onglet, un projet, un plan, une trace. 10 × 10.
- * « En cours » est vivant : vif('goutte'), vivant/vif.mjs. Et ce qui se pose sur une image : l'étiquette, le pourcentage.
+ * « En cours » est le logo vivant, 16 px dans la même place (vivant/vif.css). Et ce qui se pose sur une image : l'étiquette, le pourcentage.
  */
 .signe {
   display: block;
@@ -9,9 +9,8 @@
   height: 10px;
 }
 .signe.a-vous {
-  background: url('../assets/matiere/metal.webp') 45% 0 / 60px 100%;
-  outline: 1.5px solid var(--ivoire);
-  transform: rotate(45deg) scale(0.86);
+  background: var(--ivoire);
+  transform: rotate(45deg) scale(1.12);
 }
 .signe.a-venir {
   border: 1.5px solid #75726b;
@@ -73,7 +72,7 @@
   height: 28px;
   padding: 0 11px;
   border-radius: var(--r-petit);
-  background: var(--etiquette);
+  background: var(--encre);
   color: var(--ivoire);
   font: 400 var(--t-mono) / 1 var(--mono);
   font-variant-numeric: tabular-nums;
@@ -82,13 +81,17 @@
   transition: opacity 0.45s;
   pointer-events: none;
 }
-.pourcentage.part {
+/* `part` : la création est faite ; `muet` : en petit, rien à dire tant qu'elle ne compte pas. */
+.pourcentage:is(.part, .muet) {
   opacity: 0;
 }
-/* Dans une vignette, un plan de film. */
+/* Dans une vignette, un plan de film : dans le coin, pour ne pas cacher l'image. */
 .pourcentage.petit {
-  bottom: 7px;
-  height: 21px;
-  padding: 0 7px;
+  right: 5px;
+  bottom: 5px;
+  left: auto;
+  height: 18px;
+  padding: 0 6px;
   font-size: 11px;
+  transform: none;
 }

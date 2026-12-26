@@ -216,7 +216,7 @@ impl Monde for MondeDesBobines {
     }
 }
 
-/// Le filigrane de Paramètres › Interface (`watermarkSetting`) : L'Éclipse quand rien n'est choisi, rien pour « aucun ».
+/// Le filigrane de Paramètres › Création (`watermarkSetting`) : le logo quand rien n'est choisi, rien pour « aucun ».
 fn filigrane_de(preferences: Option<&Value>) -> Option<Filigrane> {
     let nom = preferences
         .and_then(|p| p.get("watermark"))

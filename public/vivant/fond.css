@@ -276,6 +276,11 @@ body :where(.room):has(~ dialog[open]) .room-grain {
   background: url('../assets/tramage-64.png') repeat;
   opacity: 0.018;
   pointer-events: none;
+  transition: opacity 0.6s;
+}
+/* (Pas pendant l'ouverture : l'écran de démarrage, dont la page prend la place sans que rien ne change, n'en a pas.) */
+html:is([data-scene='lancement'], [data-scene='court']) .room-dither {
+  opacity: 0;
 }
 
 /* Dans Paramètres › Interface, le petit écran de chaque fond (room-pieces.mjs). */

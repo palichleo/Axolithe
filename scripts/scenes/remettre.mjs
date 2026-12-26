@@ -112,7 +112,7 @@ export default {
   ),
   'ranger-trace': seule(async a => {
     await rangee(a);
-    await a.js(`document.querySelector('.message.assistant > .tete').click()`);
+    await a.js(`document.querySelector('.message.assistant > .reflexion').click()`);
     await a.pause(400);
     await a.js(`[...document.querySelectorAll('.trace .ligne')].at(-1).click()`);
     await a.pause(500);

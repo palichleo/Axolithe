@@ -552,7 +552,6 @@ test('download failure keeps configuration, file selection and composer controls
     $: get,
     icon: () => ({}),
     node: () => ({}),
-    axolitheMark: () => [],
     workflowsUI: { setBusy() {} },
     notice: () => {},
     refreshStatus: async () => context.updateControls(),

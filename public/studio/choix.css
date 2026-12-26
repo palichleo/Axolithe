@@ -69,7 +69,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 .is-studio .library-bar-count {
   margin-right: 10px;
   color: var(--ivoire);
-  font: 400 14px/1 var(--jost);
+  font: 400 14px/1 var(--sans);
 }
 .is-studio .library-bar-rule {
   flex: none;
@@ -89,7 +89,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   border: 0;
   background: none;
   color: #e6e1d9;
-  font: 400 13.5px/1 var(--jost);
+  font: 400 13.5px/1 var(--sans);
   cursor: pointer;
 }
 .is-studio .library-act svg {
@@ -149,7 +149,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 }
 .is-studio .studio-confirm-text {
   color: var(--ivoire);
-  font: 400 14px/1.3 var(--jost);
+  font: 400 14px/1.3 var(--sans);
 }
 .is-studio .studio-confirm-note {
   display: -webkit-box;
@@ -158,7 +158,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   margin-top: -4px;
   overflow: hidden;
   color: #aaa7af;
-  font: 400 12.5px/1.35 var(--jost);
+  font: 400 12.5px/1.35 var(--sans);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

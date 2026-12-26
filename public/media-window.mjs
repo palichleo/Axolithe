@@ -34,9 +34,8 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { markdownToHtml } from './markdown.mjs';
 import { dessinerLesFormules } from './composants/formule.mjs';
-import { livePreview } from './live-preview.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, paintLight } from './media-light.mjs';
-import { avancer, vif } from './vivant/vif.mjs';
+import { avancee, graineDe } from './vivant/avancee.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
@@ -1250,15 +1249,15 @@ export function setupMediaWindow({
     given.pieces.replaceChildren(...chips);
     given.pieces.hidden = given.arrow.hidden = !chips.length;
   }
-  /** (0.6.613) The take being made from the one shown (planche Animer): the colours of Flux, the round that fills. */
+  /** (0.6.613) The take being made from the one shown (planche Animer): its squares, or the round that fills. */
   function makingChip() {
     const chip = node('button', 'media-chain-item is-making'),
       flux = node('span', 'media-chain-box is-flux'),
-      metal = metalOf(making.fraction),
-      ring = metal ? { set: fraction => avancer(metal, fraction) } : progressRing(),
+      suite = dessine() ? avancee(flux, { sorte: making.media, graine: making.graine, petit: true }) : null,
+      ring = suite ? { set: fraction => suite.dire({ fraction }) } : progressRing(),
       role = 'Refaite';
     chip.type = 'button';
-    flux.append(metal ?? ring.element);
+    if (!suite) flux.append(ring.element);
     ring.set(Math.max(0.04, making.fraction || 0));
     chip.append(flux, node('span', 'media-chain-number', ''), node('span', 'media-chain-role', role));
     chip.title = 'Voir la prise en cours · ' + role;
@@ -2439,11 +2438,11 @@ export function setupMediaWindow({
    * shows the round that fills, its take heads its conversation in the fil in the colours of Flux until it is made
    * and listed in its place. Made or not, the window is free again; a refusal is said in the bubble of the page.
    */
-  // The take being made, seen as it comes, in the place of the one shown: what the generator has so far over the colours
-  // of Flux, its step and how far it is. Its square of the fil goes to it, the square of the take shown comes back.
-  const live = { layer: null, picture: null, step: null, metal: null };
-  /** Le métal d'une prise en train de se faire, à sa part faite ; rien là où la page ne sait pas dessiner (les essais). */
-  const metalOf = fraction => (globalThis.IntersectionObserver && globalThis.document?.createElement ? vif('metal', { p: fraction || 0 }) : null);
+  // The take being made, seen as it comes, in the place of the one shown: its squares (vivant/avancee.mjs) with what the
+  // generator has so far, and its step. Its square of the fil goes to it, the square of the take shown comes back.
+  const live = { layer: null, step: null, suite: null };
+  /** La page sait dessiner (pas dans les essais). */
+  const dessine = () => Boolean(globalThis.IntersectionObserver && globalThis.document?.createElement);
   function showLive(on) {
     if (on && making) {
       if (!live.layer) {
@@ -2451,25 +2450,29 @@ export function setupMediaWindow({
         live.step = node('p', 'media-live-step');
         live.step.setAttribute('role', 'status');
         live.layer.append(live.step);
-        live.picture = livePreview(node, live.layer);
-      }
-      if (!live.metal) {
-        live.metal = metalOf(making.fraction);
-        if (live.metal) live.step.before(live.metal);
       }
       const zone = $('media-zone');
       if (live.layer.parentNode !== zone) zone.append(live.layer);
+      if (!live.suite && dessine()) {
+        live.suite = avancee(live.layer, { sorte: making.media, graine: making.graine, mot: '' });
+        live.suite.dire({ fraction: making.fraction || null, apercu: making.preview });
+        // Son étape reste par-dessus ses carrés.
+        live.layer.append(live.step);
+      }
       live.step.textContent = making.step || 'En attente…';
     }
     if (live.layer) live.layer.hidden = !(on && making);
   }
   async function make(kind, record, index) {
     const key = takeKey(record, index);
-    making = { kind, key, conversationId: record.conversationId, project: projectOf(record), fraction: 0 };
+    making = { kind, key, conversationId: record.conversationId, project: projectOf(record), media: mediaOf(record), fraction: 0, preview: '', graine: undefined };
     paintMaking();
     let made = null;
     try {
       made = await actions.make(kind, record, index, {
+        onDemande: demande => {
+          if (making?.key === key) making.graine = graineDe(demande);
+        },
         onProgress: (label, fraction, preview) => {
           if (making?.key !== key) return;
           const begins = !making.step;
@@ -2477,24 +2480,25 @@ export function setupMediaWindow({
           // Carried to it as it begins, if its image is still the one looked at.
           if (begins && shown && takeKey(shown.record, shown.index) === key) showLive(true);
           if (live.step) live.step.textContent = making.step;
-          if (preview) live.picture?.show(preview);
+          if (preview) making.preview = preview;
+          if (Number.isFinite(fraction)) making.fraction = fraction;
+          live.suite?.dire({ fraction, apercu: preview ?? '', graine: making.graine });
           if (!Number.isFinite(fraction)) return;
-          making.fraction = fraction;
-          if (live.metal) avancer(live.metal, fraction);
           paintActions();
           givenRing?.set(Math.max(0.04, fraction));
         },
       });
+      // Vue en grand pendant qu'elle se faisait : la grille s'efface sur elle avant de lui laisser la place.
+      if (made) await live.suite?.finir(stillOf(entryOf(made, 0)));
     } catch (error) {
       if (error?.name !== 'AbortError' && error?.message) notice(error.message);
     } finally {
+      // Ratée ou arrêtée : ses carrés s'effacent. La suivante repart de zéro.
+      if (!made) await live.suite?.arreter();
       const done = making;
       making = null;
       showLive(false);
-      live.picture?.clear();
-      // La suivante repart de zéro.
-      live.metal?.remove();
-      live.metal = null;
+      live.suite = null;
       // Its project and its conversation read again: the take made comes in the place of its bar.
       projects.delete(done.project);
       loose.delete(done.conversationId);

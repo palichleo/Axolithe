@@ -312,10 +312,10 @@ export function prepareTakeLight(key, picture, doc = globalThis.document) {
   return light;
 }
 
-// La tuile du favicon (logo/favicon-16.svg) : le croissant seul sur sa tuile sombre.
+// La tuile du favicon (favicon.svg) : le logo sur sa tuile sombre.
 const TILE =
-  "<rect width='16' height='16' rx='3.5' fill='#141318'/>" +
-  "<path d='M2.85 5.56A5.7 5.7 0 1 0 13.15 5.56A5.15 5.15 0 0 1 2.85 5.56Z' fill='#EEE8DE'/>";
+  "<rect width='32' height='32' rx='7' fill='#141318'/>" +
+  "<path fill='#EEE8DE' d='M12 4h3v3h-3zM12 9h3v3h-3zM12 14h3v3h-3zM12 19h3v3h-3zM12 24h3v3h-3zM8 9h3v3h-3zM8 14h3v3h-3zM8 19h3v3h-3zM5 9h2v2h-2zM5 20h2v2h-2zM16 4a11.5 11.5 0 0 1 0 23z'/>";
 
 /**
  * Une prise prête pendant que la page est cachée (logo.md) : un voyant de la couleur d'accent dans le
@@ -334,9 +334,9 @@ export function showTakeReady(doc = document) {
   ready.href =
     'data:image/svg+xml,' +
     encodeURIComponent(
-      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>" +
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>" +
         TILE +
-        `<circle cx='12.7' cy='3.3' r='2.8' fill='${accent}' stroke='#141318' stroke-width='1'/></svg>`,
+        `<circle cx='25.4' cy='6.6' r='5.6' fill='${accent}' stroke='#141318' stroke-width='2'/></svg>`,
     );
   for (const link of links) link.remove();
   head.append(ready);

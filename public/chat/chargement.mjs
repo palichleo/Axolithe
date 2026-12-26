@@ -1,7 +1,7 @@
 /**
- * Un message envoyé pendant que le modèle s'ouvre : « Le modèle se charge · 0:42 · 35 % » sur la ligne d'Axolithe ; dessous,
- * ce qui se passe. Quand le contexte réglé le ralentit, la ligne le dit et en propose un plus petit : un clic le prend, et
- * le modèle se rouvre ; sans clic, rien ne change.
+ * Un message envoyé pendant que le modèle s'ouvre : « Charge Qwen 3 · 35 % » sur la ligne d'Axolithe ; sa bulle dit ce qui se passe.
+ * Ce que le moteur dit d'un modèle qui sera lent se lit au-dessus, à la place de la réponse ; quand le contexte réglé le ralentit,
+ * un plus petit y est proposé : un clic le prend, et le modèle se rouvre ; sans clic, rien ne change.
  */
 import { bouton } from '../composants/bouton.mjs';
 import { eteindre, noeud } from '../composants/noeud.mjs';
@@ -17,21 +17,20 @@ const chaqueSeconde = faire => {
 
 /**
  * `view` : la réponse en cours (sa trace, son corps) ; `etat()` : celui du modèle, tel que le serveur le dit ;
- * `accepter(contexte)` : garde ce contexte et rouvre le modèle ; `attente` : ce que dit la phrase en attendant (après une
- * création, Axolithe revient sur la carte pour répondre).
+ * `nom()` : celui qui s'ouvre ; `accepter(contexte)` : garde ce contexte et rouvre le modèle ; `attente` : ce que dit la bulle en
+ * attendant (après une création, Axolithe revient sur la carte pour répondre).
  */
 export function chargementDuModele({
   view,
+  nom = () => '',
   etat,
   accepter,
   attente = EN_ATTENDANT,
-  now = () => performance.now(),
   every = chaqueSeconde,
 }) {
   const dit = noeud('span'),
     ligne = noeud('p', { classe: 'message-waiting' }, dit);
   let arreter = null,
-    depuis = 0,
     propose = null,
     geste = null;
   /** Le bouton du contexte proposé, le même tant que la proposition ne change pas. */
@@ -54,28 +53,25 @@ export function chargementDuModele({
     if (geste) ligne.append(' ', geste);
   };
   const battre = () => {
-    // Où il en est, quand le moteur sait le dire ; ce qu'il dit d'un modèle qui sera lent ici, à la place de la phrase.
-    const secondes = Math.floor((now() - depuis) / 1000),
-      { progress, notice, suggestedContext } = etat() ?? {};
-    view.trace.charge(
-      `Le modèle se charge · ${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, '0')}` +
-        (Number.isInteger(progress) ? ` · ${progress} %` : ''),
-    );
-    dit.textContent = notice || attente;
+    const { progress, notice, suggestedContext } = etat() ?? {};
+    // Où il en est, quand le moteur sait le dire.
+    view.trace.charge({ nom: nom(), part: Number.isInteger(progress) ? progress / 100 : null, aide: attente });
+    dit.textContent = notice || (suggestedContext ? attente : '');
     proposer(suggestedContext ?? null);
+    // (Le même bloc d'une seconde à l'autre : un clic en cours n'est pas perdu.)
+    if (!dit.textContent) ligne.remove();
+    else if (ligne.parentElement !== view.body) view.body.replaceChildren(ligne);
   };
   return {
     show() {
       if (arreter) return;
-      depuis = now();
       battre();
       arreter = every(battre);
-      view.body.replaceChildren(ligne);
     },
     stop() {
       arreter?.();
       arreter = null;
-      view.trace.charge('');
+      view.trace.charge(null);
       ligne.remove();
     },
   };

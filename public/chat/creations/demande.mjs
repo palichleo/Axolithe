@@ -3,6 +3,7 @@
  * dit son prix, et le compte débité ; elle se demande toujours.
  */
 import { blocDeDemande } from '../demandes/bloc.mjs';
+import { quoiDit } from './mots.mjs';
 import { ligneDesReglages } from './reglages.mjs';
 
 /** Le mot de chaque création ; `plusieurs(n)` : quand il y en a plus d'une. */
@@ -20,6 +21,11 @@ const VERBES = {
 export const verbeDe = request => request.tool || request.call?.function?.name || 'create_image';
 /** Combien il s'en fait d'un coup. */
 export const nombreDe = request => request.series?.total ?? 1;
+const MEDIAS = { create_video: 'video', replace_character: 'video', extend_video: 'video', refilm_video: 'video', interpolate: 'video', create_audio: 'audio', create_object: 'object' };
+/** Ce qu'elle donne : `image`, `video`, `audio` ou `object`. */
+export const mediaDe = request => request.cadre?.media ?? request.mediaType ?? MEDIAS[verbeDe(request)] ?? 'image';
+/** « l’image », « les vidéos » : ce qui se crée, sur la ligne d'Axolithe. */
+export const ceQuiSeCree = request => quoiDit(mediaDe(request), nombreDe(request));
 
 /** « Créer 3 images » ; payante : « Créer une vidéo pour 0,42 $ ». */
 export function titreDe(request) {

@@ -291,7 +291,7 @@ export function setupBande(b) {
           look = soundTodo
             ? ' is-sound is-todo is-sound-todo' + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '')
             : id !== 'plans' ? ' is-sound' : todo ? ' is-todo' + (item.replaces ? ' is-replacing' : '') + (suite ? ' is-suite' : '') + (b.writing?.id === item.id ? ' is-writing' : '') + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '') : '';
-        // Ce qu'il montre, sa place et sa longueur à part. Un plan qui se fait est redessiné à chaque fois : son métal s'y pose.
+        // Ce qu'il montre, sa place et sa longueur à part. Un plan qui se fait est redessiné à chaque fois : ses carrés s'y posent.
         const parts = todo && id === 'plans' ? partsOf(item, b.limits(item)) : null,
           cle = made
             ? null

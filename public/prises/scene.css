@@ -20,7 +20,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--ivoire);
-  font-family: var(--jost);
+  font-family: var(--sans);
 }
 #original-dialog:focus {
   outline: none;
@@ -296,7 +296,7 @@
   border-radius: 2px;
   background: rgba(9, 9, 8, 0.74);
   color: var(--ivoire);
-  font: 500 var(--t-petit) / 1 var(--jost);
+  font: 500 var(--t-petit) / 1 var(--sans);
   white-space: nowrap;
   pointer-events: none;
   zoom: calc(1 / var(--scene-scale, 1));

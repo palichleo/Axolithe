@@ -31,6 +31,10 @@
   padding: 6px 0 0 3px;
   color: var(--gris-2);
 }
+/* Le logo, dans la place d'un signe de 10 px : la colonne ne bouge pas. */
+.demande-signe > .vif.logo:not(.petit) {
+  margin: -7px;
+}
 .demande-dit {
   display: grid;
   grid-template-columns: var(--verbes) minmax(0, 1fr) auto;

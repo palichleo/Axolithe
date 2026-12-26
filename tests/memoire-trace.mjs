@@ -6,6 +6,7 @@ import { contenuDit } from '../public/chat/trace/contenu.mjs';
 import { etapeLue, ligneDite } from '../public/chat/trace/etapes.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+import { lignesDe, poserLaReponse } from './fixtures/trace.mjs';
 
 const souvenir = (plus = {}) => ({ id: 'm1', texte: 'Réponses courtes', ou: 'projet', projet: 'p1', conversation: 'c1', titre: 'Le titre', dit: 'fais court', le: '2026-12-25T10:00:00', oublie: false, ...plus });
 const retient = (fait = 'retenu', plus = {}) => ({ genre: 'retient', ms: 0, resume: '', fait, souvenir: souvenir(plus.souvenir), ...(plus.avant ? { avant: plus.avant } : {}) });
@@ -22,7 +23,6 @@ function reponse(t, etapes, { ici = 'p1', ...outils } = {}) {
     return (tenu = { ...tenu, ...{ corriger: { texte: valeur }, deplacer: { ou: valeur }, oublier: { oublie: true }, remettre: { oublie: false } }[nom] });
   };
   const trace = traceDeReponse({
-    nom: 'Axolithe',
     outils: {
       dire: erreur => appels.push(['dit', erreur]),
       quandChange: () => {},
@@ -33,21 +33,21 @@ function reponse(t, etapes, { ici = 'p1', ...outils } = {}) {
       ...outils,
     },
   });
-  document.body.append(trace.tete, trace.bloc);
+  document.body.append(poserLaReponse(trace, ['C’est noté.']).article);
   trace.relire({ etapes, bilan: { ms: 900 } });
-  const lignes = () => trace.bloc.children.map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(classe => ligne.querySelector(classe).textContent));
-  const signet = () => trace.tete.querySelector('.tete-signet');
+  const lignes = () => lignesDe(trace).map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(classe => ligne.querySelector(classe).textContent));
+  const signet = () => trace.ligne.querySelector('.reflexion-signet');
   return {
     trace,
     appels,
     ouvertes,
     lignes,
     signet,
-    ouvrir: () => trace.tete.click(),
+    ouvrir: () => trace.ligne.click(),
     deplier(rang) {
       passer(200);
-      trace.bloc.children[rang].querySelector('.ligne').click();
-      return trace.bloc.children[rang].querySelector('.puits');
+      lignesDe(trace)[rang].querySelector('.ligne').click();
+      return lignesDe(trace)[rang].querySelector('.puits');
     },
   };
 }
@@ -66,7 +66,7 @@ test('fermée, la réflexion porte un signet qui dit ce qui est retenu ; ouverte
     ['Retenu', 'Réponses courtes', 'Ce projet'],
   ]);
   // Le rappel n'est pas un travail : pas de trait pour lui.
-  assert.equal(r.trace.tete.querySelectorAll('[data-trait]').length, 2);
+  assert.equal(r.trace.ligne.querySelectorAll('[data-trait]').length, 2);
 });
 
 test('« Rappelé » montre chaque phrase et où elle sert ; la bulle dit ce qu’il y avait avant', t => {
@@ -137,7 +137,7 @@ test('un souvenir qui arrive après coup se pose sans rien rouvrir ; la liste re
   r.trace.memoire([retient()]);
   assert.equal(r.signet().hidden, false);
   assert.ok(r.signet().classList.contains('naissant'));
-  assert.equal(r.trace.ouverte(), false);
+  assert.deepEqual([r.trace.ligne.getAttribute('aria-expanded'), r.lignes()], ['false', []]);
   r.ouvrir();
   assert.equal(r.lignes().length, 2);
   r.trace.memoire([]);
@@ -180,7 +180,7 @@ test('une conversation lue se nomme ; une recherche vide le dit et n’a rien à
   ]);
   r.ouvrir();
   assert.deepEqual(r.lignes(), [['Lu', 'Le premier', '12 octobre'], ['Cherché', 'vos conversations : rien', 'Aucune conversation']]);
-  assert.equal(r.trace.bloc.children[1].querySelector('.ligne').getAttribute('aria-expanded'), null);
+  assert.equal(lignesDe(r.trace)[1].querySelector('.ligne').getAttribute('aria-expanded'), null);
 });
 
 test('effacée depuis, une conversation garde sa place : « conversation effacée », grisée, sans clic ni date', t => {
@@ -197,7 +197,7 @@ test('effacée depuis, une conversation garde sa place : « conversation effacé
     ['Cherché', 'vos conversations : logo', '2 conversations'],
     ['Cherché', 'vos conversations : phare', '1 conversation'],
   ]);
-  const [lue] = r.trace.bloc.children;
+  const [lue] = lignesDe(r.trace);
   assert.ok(lue.classList.contains('partie'));
   assert.equal(lue.querySelector('.ligne').disabled, true);
   // Celle qui reste est choisie d'emblée ; la place de l'autre n'est pas un bouton.
@@ -215,7 +215,7 @@ test('un souvenir remplacé : « Remplacé », barré comme un oublié, sans auc
   assert.equal(r.signet().hidden, true);
   r.ouvrir();
   assert.deepEqual(r.lignes(), [['Remplacé', 'Réponses courtes', 'Ce projet']]);
-  assert.ok(r.trace.bloc.children[0].classList.contains('barree'));
+  assert.ok(lignesDe(r.trace)[0].classList.contains('barree'));
   const puits = r.deplier(0);
   assert.equal(puits.querySelector('.prose').textContent, '« fais court »');
   assert.equal(puits.querySelectorAll('button').length, 0, 'ni ses trois endroits, ni « Corriger », ni « Remettre »');
@@ -230,5 +230,5 @@ test('l’événement « memoire » marque « Remplacé » une réponse déjà a
   assert.equal(r.lignes()[0][0], 'Remplacé');
   assert.equal(puits.querySelectorAll('button').length, 0);
   assert.equal(puits.querySelector('.souvenir-avant'), null);
-  assert.equal(r.trace.tete.querySelector('[data-trait]').dataset.tip, 'Remplacé · Réponses courtes');
+  assert.equal(r.trace.ligne.querySelector('[data-trait]').dataset.tip, 'Remplacé · Réponses courtes');
 });

@@ -184,15 +184,16 @@ fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
     let scene = SCENE;
     assert!(scene.contains("dire('scene', 'scène');"));
     assert!(scene.contains("dire('utilisable', 'utilisable');"));
-    // (21/12, décision 12) L'Éclipse s'efface sur place : la barre n'a plus de logo à rejoindre.
-    assert!(scene.contains("const SORTIE = 'place';"));
+    // Le dessin du logo pose le nom que la scène appelle, et l'écran de démarrage lit bien la scène.
+    assert!(LOGO.contains("globalThis.AXO ??=") && scene.contains("new AXO.Axo("));
+    assert!(include_str!("../../dist/index.html").contains(r#"<script src="scene.js"></script>"#));
     assert_eq!(
         (MONTREE, UTILISABLE, PRET, FERME),
         ("scène", "utilisable", "prêt", "Axolithe · fermé")
     );
     assert!(VEILLE.contains("document.title = 'Axolithe · fermé';"));
     assert!(VEILLE.contains("words.pret = 'prêt'"));
-    // La barre de la fenêtre, derrière la page : 40 px, sans l'Éclipse ni accueil, ses boutons à 5 px du bord comme
+    // La barre de la fenêtre, derrière la page : 40 px, sans logo ni accueil, ses boutons à 5 px du bord comme
     // ceux de la page (public/fenetre/fenetre.mjs) tant que la fenêtre a son cadre.
     let barre = include_str!("../../dist/bar.html");
     assert!(barre.contains(".barre { display: flex; align-items: center; height: 40px;"));
@@ -248,5 +249,38 @@ fn la_fenetre_s_ouvre_toujours_entiere_dans_l_ecran() {
     for echelle in [1.5, 1.75, 2.0] {
         ouverte((1920.0, 1080.0), echelle);
         ouverte((1366.0, 768.0), echelle);
+    }
+}
+
+#[test]
+fn pres_de_l_horloge_ivoire_sur_une_barre_sombre_noir_sur_une_claire_a_sa_taille() {
+    let tailles = [
+        (1.0, 16),
+        (1.25, 20),
+        (1.5, 24),
+        (1.75, 32),
+        (2.0, 32),
+        (2.5, 40),
+        (3.0, 48),
+        (4.0, 48),
+    ];
+    for (echelle, cote) in tailles {
+        for (claire, encre) in [(false, [0xee, 0xe8, 0xde]), (true, [0x0b, 0x0b, 0x0b])] {
+            let image = horloge::dessin(claire, echelle);
+            assert_eq!((image.width(), image.height()), (cote, cote), "{echelle}");
+            // Sans tuile (le coin est vide), d'un seul ton.
+            assert_eq!(image.rgba()[3], 0);
+            let pleins: Vec<&[u8; 4]> = image
+                .rgba()
+                .as_chunks()
+                .0
+                .iter()
+                .filter(|point| point[3] == 255)
+                .collect();
+            assert!(
+                !pleins.is_empty() && pleins.iter().all(|point| point[..3] == encre),
+                "{claire} {cote}"
+            );
+        }
     }
 }

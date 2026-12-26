@@ -15,6 +15,7 @@
 //! - `disques` : les disques fixes, où Axolithe peut s'installer.
 //! - `ecran` : ce qu'une fenêtre montre vraiment (Windows).
 //! - `eveil` : l'ordinateur retenu éveillé pendant une création.
+//! - `icones` : la barre des tâches claire ou sombre, et les icônes que Windows doit relire.
 //! - `renommer` : donner un autre nom ou une autre place sans jamais écraser ce qui s'y trouve.
 //! - `systeme` : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau (lib/file-picker.mjs,
 //!   lib/open-folder.mjs, lib/desktop-shortcut.mjs).
@@ -35,6 +36,11 @@ pub mod disques;
 pub mod ecran;
 #[allow(unsafe_code, reason = "retenir la veille est un appel du système")]
 pub mod eveil;
+#[allow(
+    unsafe_code,
+    reason = "suivre le mode de la barre des tâches et faire relire les icônes sont des appels du système"
+)]
+pub mod icones;
 #[allow(
     unsafe_code,
     reason = "appels du système (Job Object, prctl, kill, kqueue), chacun commenté"

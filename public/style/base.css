@@ -24,7 +24,7 @@
   /* Une pièce neuve ne prend pas les lettres de ce qui l'entoure. */
   :where(:scope) {
     color: var(--ivoire);
-    font: 400 var(--t-base) / 1.5 var(--jost);
+    font: 400 var(--t-base) / 1.5 var(--sans);
     letter-spacing: normal;
     text-transform: none;
     -webkit-font-smoothing: antialiased;

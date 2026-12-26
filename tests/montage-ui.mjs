@@ -120,6 +120,7 @@ const enCoursVu = node => ({ depart = '', petit = false } = {}) => {
   return {
     poser: cadre => cadre.children.includes(couche) || cadre.append(couche),
     dire: dit => void Object.assign(couche.vu, dit),
+    finir: async () => {},
     arreter: () => couche.remove(),
   };
 };
@@ -3887,7 +3888,7 @@ test('le serveur renomme la bobine ouverte : son nom est pris, et gardé au proc
   assert.equal(f.ui.state().montage.name, 'Mon film');
 });
 
-test('une prise de la bobine qui se fait : le métal sur la scène, de l’image dont elle part à celle qui vient', async () => {
+test('une prise de la bobine qui se fait : les carrés sur la scène, de l’image dont elle part à celle qui vient', async () => {
   const asked = [];
   let answer = null;
   const f = await setup({
@@ -3907,7 +3908,7 @@ test('une prise de la bobine qui se fait : le métal sur la scène, de l’image
   assert.deepEqual(f.said('montage-caption'), ['En cours']);
   asked[0].onProgress('Étape 3 sur 8', 0.4, '/preview/a.jpg');
   assert.deepEqual([vue().fraction, vue().apercu], [0.4, '/preview/a.jpg']);
-  // Faite : le métal s'en va avec elle.
+  // Faite : les carrés s'en vont avec elle.
   f.runs.push(made(50, 121));
   answer(f.runs.at(-1));
   await settle();

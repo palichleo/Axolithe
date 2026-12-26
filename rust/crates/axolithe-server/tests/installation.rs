@@ -57,7 +57,7 @@ fn page(dossier: &Path) {
     std::fs::create_dir_all(dossier.join("fonts")).unwrap();
     std::fs::write(dossier.join("index.html"), "<!doctype html><title>Axolithe</title>").unwrap();
     std::fs::write(dossier.join("app.js"), "console.log('été');").unwrap();
-    std::fs::write(dossier.join("fonts").join("OFL-Jost.txt"), "licence").unwrap();
+    std::fs::write(dossier.join("fonts").join("OFL-Geist.txt"), "licence").unwrap();
 }
 
 async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {

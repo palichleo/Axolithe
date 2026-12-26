@@ -57,17 +57,16 @@ Any future adaptation of MIT, BSD or Apache-2.0 code must be listed here with it
 
 ## Fonts included in this repository
 
-The interface uses three fonts served by the application itself (`public/fonts/`), so the page loads nothing from the web. Each is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org), whose full text sits beside it. JetBrains Mono is the unmodified release of the [Google Fonts repository](https://github.com/google/fonts); Gloock and Jost (the interface « Salle obscure », 0.6.0) are their latin and latin-ext subsets in WOFF2 as published by [Fontsource](https://fontsource.org) (`@fontsource/gloock`, `@fontsource-variable/jost`), unmodified and renamed. The window of Axolithe carries copies of JetBrains Mono and Jost in `rust/crates/axolithe-app/dist/fonts/`, with the same license texts.
+The interface uses two fonts served by the application itself (`public/fonts/`), so the page loads nothing from the web. Each is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org), whose full text sits beside it. Geist (version 1.800) and Geist Mono (version 1.701) are here as the latin and latin-ext subsets of their variable fonts, in WOFF2. The window of Axolithe carries copies of the two latin files in `rust/crates/axolithe-app/dist/fonts/`, with the same license texts.
 
-| Font           | File                                       | Copyright                                                                                      | License                           |
-| -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------- |
-| JetBrains Mono | `public/fonts/JetBrainsMono-Variable.ttf`  | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 (`OFL-JetBrainsMono.txt`) |
-| Gloock         | `public/fonts/Gloock-latin.woff2`, `public/fonts/Gloock-latin-ext.woff2` | Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock) | OFL-1.1 (`OFL-Gloock.txt`) |
-| Jost           | `public/fonts/Jost-latin.woff2`, `public/fonts/Jost-latin-ext.woff2` | Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost) | OFL-1.1 (`OFL-Jost.txt`) |
+| Font       | File                                                                             | Copyright                                                                                | License                      |
+| ---------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------- |
+| Geist      | `public/fonts/Geist-latin.woff2`, `public/fonts/Geist-latin-ext.woff2`           | Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)      | OFL-1.1 (`OFL-Geist.txt`)     |
+| Geist Mono | `public/fonts/GeistMono-latin.woff2`, `public/fonts/GeistMono-latin-ext.woff2`   | Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)      | OFL-1.1 (`OFL-GeistMono.txt`) |
 
 ## Images, icons and sounds included in this repository
 
-None of them comes from a third party: the textures and marks of the interface (`public/assets/`), its icons (`public/favicon.*`, `public/apple-touch-icon.png`, `public/icon-512.png`), those of the window (`rust/crates/axolithe-app/icons/`, `dist/tramage-64.png`), the watermarks of the exports (`runner/video/watermark/`, `rust/crates/axolithe-media/filigranes/`) and the screenshots of `docs/captures/` are Axolithe's own. The small files under `rust/crates/axolithe-store/essais/ancien/` are made for the tests by `essais/fabriquer.mjs`.
+None of them comes from a third party: the textures and marks of the interface (`public/assets/`), its icons (`public/favicon.*`, `public/apple-touch-icon.png`, `public/icon-512.png`), those of the window (`rust/crates/axolithe-app/icons/`, `dist/tramage-64.png`), the watermarks of the exports (`rust/crates/axolithe-media/filigranes/`, `public/assets/watermark-*.svg`) and the screenshots of `docs/captures/` are Axolithe's own. The small files under `rust/crates/axolithe-store/essais/ancien/` are made for the tests by `essais/fabriquer.mjs`.
 
 ## Libraries included in this repository
 
@@ -148,7 +147,7 @@ The Rust server writes the films of the Bobine, reads the wave and the pictures 
 
 These executables are the unmodified builds of those projects; their sources are those of FFmpeg 8.1 (https://ffmpeg.org/download.html) and of the libraries each build lists. Axolithe passes them file names and numbers on their command line and reads what they write: the GPL of FFmpeg does not extend to Axolithe through that use. An Axolithe installer that ships FFmpeg itself, instead of downloading it, would have to give its license and offer its sources with it. This is the project's own reading, not legal advice.
 
-To unpack those archives the server is built with the Rust libraries `zip` (MIT), `lzma-rs` (MIT) and `tar` (MIT or Apache-2.0). The four watermark pictures of the exports (`rust/crates/axolithe-media/filigranes/`) are Axolithe's own, the same as `runner/video/watermark/`.
+To unpack those archives the server is built with the Rust libraries `zip` (MIT), `lzma-rs` (MIT) and `tar` (MIT or Apache-2.0). The four watermark pictures of the exports (`rust/crates/axolithe-media/filigranes/`) are Axolithe's own.
 
 The agent reads Word, Excel, PowerPoint and LibreOffice documents with `zip` (MIT) and `quick-xml` (MIT, Copyright (c) 2016 Johann Tuffe), both linked into the server.
 

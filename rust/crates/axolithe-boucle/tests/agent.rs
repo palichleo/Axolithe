@@ -2314,6 +2314,34 @@ async fn un_travail_du_projet_par_defaut_est_connu_des_autres_conversations() {
     assert!(consignes(3).ends_with("\n- compteur: compteur : Compte les mots d'un fichier"));
 }
 
+/// Le modèle renomme le dossier qu'il a fait (26/12) : au message suivant, ses consignes sont les mêmes, mot pour mot, et le
+/// moteur n'a que la suite à lire.
+#[tokio::test(flavor = "multi_thread")]
+async fn renommer_son_dossier_ne_change_pas_les_consignes_de_la_conversation() {
+    let monde = monde(vec![
+        vec![
+            appels(&[("write", json!({"path": "ancien/index.html", "content": "<p>Logo</p>"}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("C'est fait."), fin("stop")],
+        vec![
+            appels(&[("move", json!({"moves": [{"from": "ancien", "to": "neuf"}]}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Renommé."), fin("stop")],
+        vec![texte("De rien."), fin("stop")],
+    ]);
+    *monde.modele.travaux.lock().unwrap() = Some(Arc::default());
+    regler(&monde, "tout-autoriser").await;
+    for message in ["Fais un logo", "Change son nom", "Merci"] {
+        un_tour(&monde, message).await;
+    }
+    assert!(monde.workspace.path().join("neuf/index.html").exists());
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 5);
+    assert_eq!(recus[4]["messages"][0], recus[0]["messages"][0]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tout_autoriser_ne_demande_rien() {
     let monde = monde(une_commande_puis_des_mots());

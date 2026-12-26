@@ -3,6 +3,7 @@
  */
 import { FINISH, MAX_STYLES, MODE_OF_VERB, MODES } from '../mots.mjs';
 import { modelOfRequest, proposedValues } from '../valeurs.mjs';
+import { graineDe } from '../../vivant/avancee.mjs';
 
 export function suivreLeChat(studio) {
   const {
@@ -39,7 +40,8 @@ export function suivreLeChat(studio) {
     // (0.6.181) `place`: asked in the Bobine, where it goes there (the server kept it with its job).
     // (0.6.184) `asked`: its request, when it could not be shown (the tools of the Studio not read yet, or
     // read before the engine was ready, when no model is offered): shown once they are (showLate).
-    etat.working = { label: 'Génération en cours…', fraction: null, external: true, animation, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
+    const graine = request ? graineDe({ ...request, plan: request.bobine?.plan }) : undefined;
+    etat.working = { label: 'Génération en cours…', fraction: null, external: true, animation, graine, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
     render();
     etat.working.tell?.();
     return true;
@@ -169,6 +171,7 @@ export function suivreLeChat(studio) {
       external: true,
       chat: true,
       request: take.request,
+      graine: graineDe(take.request),
       timeGiven: take.time,
     };
     // Its time from its go, beside its step, as its card counts it (0.6.93).

@@ -72,29 +72,30 @@ pub enum Cadre {
     Remplit,
 }
 
-/// Les filigranes d'Axolithe (Paramètres › Interface).
+/// Les filigranes d'Axolithe (Paramètres › Création).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filigrane {
-    /// L'Éclipse.
-    Eclipse,
-    /// L'Éclipse et le nom.
-    EclipseNom,
+    /// Le logo.
+    Logo,
+    /// Le logo avec le nom.
+    LogoNom,
 }
 
 impl Filigrane {
-    /// Le nom de la page (public/watermark.mjs) ; « aucun » n'en est pas un.
+    /// Le nom de la page (public/watermark.mjs) ; « aucun » n'en est pas un. « eclipse » et « eclipse-nom » datent de
+    /// l'ancien logo : ces valeurs sont chez les utilisateurs, elles ne changent pas.
     pub fn depuis_nom(nom: &str) -> Option<Filigrane> {
         match nom {
-            "eclipse" => Some(Filigrane::Eclipse),
-            "eclipse-nom" => Some(Filigrane::EclipseNom),
+            "eclipse" => Some(Filigrane::Logo),
+            "eclipse-nom" => Some(Filigrane::LogoNom),
             _ => None,
         }
     }
 
     pub fn nom(self) -> &'static str {
         match self {
-            Filigrane::Eclipse => "eclipse",
-            Filigrane::EclipseNom => "eclipse-nom",
+            Filigrane::Logo => "eclipse",
+            Filigrane::LogoNom => "eclipse-nom",
         }
     }
 
@@ -103,29 +104,29 @@ impl Filigrane {
     /// comptent depuis le dessin.
     fn image(self, faite: u32) -> (u32, u32, (u32, u32, u32, u32), &'static [u8]) {
         match (self, faite) {
-            (Filigrane::Eclipse, 1080) => (
-                169,
-                169,
-                (45, 45, 124, 124),
-                include_bytes!("../filigranes/axolithe-watermark-eclipse-1080.png"),
+            (Filigrane::Logo, 1080) => (
+                154,
+                154,
+                (45, 45, 109, 109),
+                include_bytes!("../filigranes/axolithe-watermark-logo-1080.png"),
             ),
-            (Filigrane::Eclipse, _) => (
+            (Filigrane::Logo, _) => (
+                308,
+                308,
+                (90, 90, 218, 218),
+                include_bytes!("../filigranes/axolithe-watermark-logo-2160.png"),
+            ),
+            (Filigrane::LogoNom, 1080) => (
                 336,
-                336,
-                (89, 89, 247, 247),
-                include_bytes!("../filigranes/axolithe-watermark-eclipse-2160.png"),
+                130,
+                (45, 45, 291, 85),
+                include_bytes!("../filigranes/axolithe-watermark-logo-nom-1080.png"),
             ),
-            (Filigrane::EclipseNom, 1080) => (
-                324,
-                136,
-                (44, 47, 280, 87),
-                include_bytes!("../filigranes/axolithe-watermark-eclipse-nom-1080.png"),
-            ),
-            (Filigrane::EclipseNom, _) => (
-                645,
-                269,
-                (87, 95, 560, 174),
-                include_bytes!("../filigranes/axolithe-watermark-eclipse-nom-2160.png"),
+            (Filigrane::LogoNom, _) => (
+                672,
+                260,
+                (90, 90, 582, 170),
+                include_bytes!("../filigranes/axolithe-watermark-logo-nom-2160.png"),
             ),
         }
     }

@@ -3,7 +3,7 @@
  * le Studio vaut aussi dans le Chat, dès qu'une pièce y pose ce nom pour dire autre chose. C'était « en-cours » : la vitesse
  * d'une réponse qui s'écrit prenait la couche noire d'une création du Studio, et recouvrait la réponse entière.
  *
- * Un nom partagé se dit donc avec son endroit (« .tete-vitesses > .en-cours »), ou devient propre à lui. Les composants, la
+ * Un nom partagé se dit donc avec son endroit (« .reflexion-vitesses > .en-cours »), ou devient propre à lui. Les composants, la
  * base et le vivant sont faits pour servir partout ; les fichiers posés à la racine de la page n'ont pas d'endroit.
  */
 import assert from 'node:assert/strict';
@@ -61,6 +61,6 @@ test('un nom de classe habillé tout seul n’est posé que dans son endroit', (
       croises.push(`« .${nom} » est habillé par ${siens.join(', ')}, et ${module} le pose pour autre chose`);
     }
   assert.ok(noms.size > 300 && modules.length > 80, 'les feuilles et les modules sont bien lus');
-  assert.ok(noms.has('studio-en-cours') && poses(lire('chat/trace/tete.mjs')).has('en-cours'), 'et leurs noms aussi');
+  assert.ok(noms.has('studio-en-cours') && poses(lire('chat/trace/reflexion.mjs')).has('en-cours'), 'et leurs noms aussi');
   assert.deepEqual(croises, []);
 });

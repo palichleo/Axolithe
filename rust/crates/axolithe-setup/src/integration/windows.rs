@@ -101,6 +101,10 @@ pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Proble
         faite.registre = Some(cle.clone());
         ecrire_cle(cle, a_poser).map_err(|erreur| Probleme::new(Code::InstallationEcriture).avec("raison", &erreur))?;
     }
+    // Une installation d'essai n'a rien à faire relire.
+    if !a_poser.emplacements.configuration_redirigee {
+        axolithe_machine::icones::relire_les_icones();
+    }
     Ok(())
 }
 

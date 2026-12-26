@@ -25,18 +25,14 @@ export function seLit(etape) {
 /** Ce qui se passe se voit pendant qu'elle se fait : une commande, une recherche, un allègement, un fichier écrit. */
 export const seMontre = etape => ['commande', 'allege', 'ecrit'].includes(etape.genre) || estUneRecherche(etape);
 
-/**
- * `outils` : ceux du puits, et `lire(appel)` (le contenu d'un appel, au serveur). `clic` : la ligne seule sous la
- * réponse n'ouvre rien d'elle-même, elle ouvre la trace.
- */
-export function ligneDEtape({ outils, clic = null }) {
+/** `outils` : ceux du puits, et `lire(appel)` (le contenu d'un appel, au serveur). */
+export function ligneDEtape({ outils }) {
   const signeDit = noeud('span', { classe: 'ligne-signe' }),
     verbe = noeud('span', { classe: 'ligne-verbe' }),
     objet = noeud('span', { classe: 'ligne-objet coupe' }),
     bout = noeud('span', { classe: 'ligne-bout' }),
-    bouton = noeud('button', { type: 'button', classe: 'ligne', onclick: clic ?? (() => basculer()) }, signeDit, verbe, objet, bout),
+    bouton = noeud('button', { type: 'button', classe: 'ligne', onclick: () => basculer() }, signeDit, verbe, objet, bout, noeud('span', { classe: 'ligne-fleche' }, icone('chev', 'petite'))),
     element = noeud('div', { classe: 'etape' }, bouton);
-  if (!clic) bouton.append(noeud('span', { classe: 'ligne-fleche' }, icone('chev', 'petite')));
   let motif = '',
     entier = '';
   // Le chemin entier du fichier ; sinon ses mots, quand ils sont coupés.
@@ -61,7 +57,7 @@ export function ligneDEtape({ outils, clic = null }) {
     // La lecture de son appel au serveur, faite une fois : `{appel, faite}`.
     lecture = null;
 
-  const ouvrante = () => !clic && seLit(etape),
+  const ouvrante = () => seLit(etape),
     aLire = () => Boolean(!etape.contenu && etape.appel && !etape.vivante && !aSesConversations(etape));
   /** Le contenu de son appel, encore au serveur. */
   function charger() {
@@ -142,7 +138,7 @@ export function ligneDEtape({ outils, clic = null }) {
         motif = motifDit(etape);
         sousLaSouris();
         element.className = ['etape', etape.vivante && 'vive', dite.fort && 'forte', dite.barre && 'barree', dite.parti && 'partie'].filter(Boolean).join(' ');
-        bouton.disabled = !clic && !ouvrante();
+        bouton.disabled = !ouvrante();
       }
       montrer();
     },

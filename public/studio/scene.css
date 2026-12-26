@@ -86,7 +86,7 @@
 .scene img.studio-frame-result {
   cursor: pointer;
 }
-.scene :is(.studio-frame-start, .studio-held-picture, .studio-object-picture, .live-preview) {
+.scene :is(.studio-frame-start, .studio-held-picture, .studio-object-picture) {
   position: absolute;
   inset: 0;
   width: 100%;

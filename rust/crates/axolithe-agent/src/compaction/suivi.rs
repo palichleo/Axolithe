@@ -3,7 +3,7 @@
 //! dépend de la machine. Et le rythme de l'allègement (`rythme`), d'après ce que le moteur reprend de son cache. Le suivi vaut pour un modèle : un autre modèle, et il repart de zéro.
 
 use super::budget::Connu;
-use super::rythme::{Rythme, ajout_seul};
+use super::rythme::{Rythme, ajout_seul, cause_d_une_relecture};
 
 /// Le suivi d'une conversation.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -32,11 +32,14 @@ impl Suivi {
         }
     }
 
-    /// Ce que le moteur a repris de son cache pour une demande (`empreintes`, `entree`, `repris`) : le rythme suit.
-    pub fn cache(&mut self, empreintes: Vec<u64>, entree: Option<u64>, repris: Option<u64>) {
+    /// Ce que le moteur a repris de son cache pour une demande (`empreintes`, `entree`, `repris`) : le rythme suit. Rend
+    /// ce qui a changé depuis la demande d'avant quand il a presque tout relu.
+    pub fn cache(&mut self, empreintes: Vec<u64>, entree: Option<u64>, repris: Option<u64>) -> Option<String> {
         let ajout = ajout_seul(&self.empreintes, &empreintes);
         self.rythme.passage(ajout, entree, repris);
+        let cause = cause_d_une_relecture(&self.empreintes, &empreintes, entree, repris);
         self.empreintes = empreintes;
+        cause
     }
 
     /// Le niveau 1 est appliqué à chaque passage (le moteur relit tout de toute façon).

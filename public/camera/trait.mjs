@@ -115,7 +115,7 @@ export function pinceau({ c, vue, pj, px, sol, metal }) {
   };
   const mot = (texte, x, y, a, sens = 'center') => {
     c.save();
-    c.font = `${13.5 * px}px Jost, sans-serif`;
+    c.font = `${13 * px}px Geist, sans-serif`;
     c.textAlign = sens;
     c.fillStyle = ivoire(a);
     c.shadowColor = '#000';

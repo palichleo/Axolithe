@@ -66,7 +66,7 @@ const connection = (id, preset, extra = {}) => ({
 /** The line of « Vos LLM » named `key`: `{ row, pick, said }`. */
 const lineOf = (remote, key) => {
   const row = remote.lines(false).find(item => item.dataset.line === key);
-  return row && { row, pick: row.children[0], said: row.children[0].children[2] };
+  return row && { row, pick: row.children[0], said: row.children[0].children[1] };
 };
 const settled = async () => {
   for (let turn = 0; turn < 6; turn++) await new Promise(setImmediate);
@@ -206,7 +206,7 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
   assert.deepEqual(fiche.children[1].children.map(item => item.textContent), ['Continuer avec ChatGPT']);
   // Its card of the tab Cloud says it too, the same way.
   const card = remote.rows(false).find(row => row.dataset.account === 'chatgpt');
-  assert.equal(card.children[0].children[2].textContent, 'Session expirée : reconnectez-vous');
+  assert.equal(card.children[0].children[1].textContent, 'Session expirée : reconnectez-vous');
   assert.deepEqual(card.children.map(part => part.className), ['llm-pick', 'provider-actions']);
   // An account never connected has no line.
   server = { ...server, connections: [], chatgpt: { connected: false, expired: false } };
@@ -262,7 +262,7 @@ test('the fiches of the accounts in Axolithe: those still to connect, or one by 
   const cards = remote.rows(false).filter(row => row.dataset.account);
   assert.deepEqual(cards.map(words), all.map(words));
   assert.deepEqual(
-    cards.map(row => row.children[0].children[2].textContent),
+    cards.map(row => row.children[0].children[1].textContent),
     all.map(row => row.children[0].children[1].textContent),
   );
 

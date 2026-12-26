@@ -1,5 +1,5 @@
 /**
- * Le cadre d'une création dans le fil : vide quand Axolithe la propose, sous le métal pendant qu'elle se fait, son image
+ * Le cadre d'une création dans le fil : vide quand Axolithe la propose, sous ses carrés pendant qu'elle se fait, son image
  * ensuite. Du début à la fin c'est le même élément : rien ne saute.
  *
  * Sa forme est celle de ce qui sera fait (`cadre` du serveur : media, largeur, hauteur, secondes) ; sa taille à l'écran
@@ -43,7 +43,7 @@ export function cadreDeCreation(forme = {}) {
     image,
     ouvrir,
     gestes,
-    /** Son métal pendant qu'elle se fait (mener.mjs). */
+    /** Ses carrés pendant qu'elle se fait (mener.mjs, vivant/avancee.mjs). */
     avancee: null,
     media: 'image',
     /** Sa forme : elle change avec un réglage de la demande, ou une fois la prise faite. */

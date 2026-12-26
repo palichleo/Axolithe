@@ -2,6 +2,7 @@ import { plateau } from './camera/plateau.mjs';
 import { nearestFormat } from './formats.mjs';
 import { bordsDuStudio } from './studio/bords.mjs';
 import { creationEnCours } from './studio/encours.mjs';
+import { graineDe } from './vivant/avancee.mjs';
 import { BUSY_HERE, MODE_OF_VERB, PROPOSE } from './studio/mots.mjs';
 import { mediaOf } from './studio/valeurs.mjs';
 import { tenue } from './studio/tenue.mjs';
@@ -125,7 +126,7 @@ export function setupStudio({
   // (0.6.463) Whether that generation made its take all the same (kept): the card alone is to free.
   gpuMade = () => false,
   recoverGPU = async () => {},
-  // The mark of Axolithe drawn with a mask of its own (app.js, axolitheMark): it breathes.
+  // Le logo vivant du Studio tenu par une autre conversation (ecran/dessiner.mjs, awayPanel).
   mark = null,
   // Faux pour un fichier déposé ou un modèle sans vision. Le mouvement reste alors à écrire.
   onAnimate = () => false,
@@ -158,7 +159,7 @@ export function setupStudio({
   unknown = () => null,
   // Son bloc, en tête des Prises (blocDeLaFile).
   queueBlock = null,
-  // Ce qui dessine une création qui se fait : le métal et son pourcentage.
+  // Ce qui dessine une création qui se fait : ses carrés et son pourcentage.
   enCours = creationEnCours,
 }) {
   const $ = id => document.getElementById(id);
@@ -376,7 +377,9 @@ export function setupStudio({
     followAgain,
     // Pour Animer, le Studio suit déjà la lecture de l’image quand les réglages vidéo arrivent.
     followRequest(request) {
-      if (!etat.working?.external || etat.working.chat || etat.working.shown) return;
+      if (!etat.working?.external || etat.working.chat) return;
+      etat.working.graine = graineDe(request);
+      if (etat.working.shown) return;
       etat.working.asked = request;
       showLate();
       render();

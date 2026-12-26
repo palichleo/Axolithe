@@ -37,6 +37,15 @@ export async function dictee(a) {
   await a.remplacer('/api/dictation/', {});
   await a.remplacer('/api/dictation', { installed: true, engine: { state: 'stopped' }, settings: { language: 'fr', words: '' }, maxSeconds: 120 });
 }
+/** Une voix qui parle, l'onde et le logo : le micro factice, lui, ne fait que biper. */
+export const parler = a =>
+  a.js(`import('/vivant/vif.mjs').then(({ animer, vif }) => {
+    const logo = document.querySelector('.dictee .logo'), neuf = vif('logo', { etat: 'ecoute' });
+    neuf.className = logo.className;
+    animer(neuf, 'ecoute', { voix: 0.7 });
+    logo.replaceWith(neuf);
+    document.querySelector('.dictee .voix').replaceWith(vif('voix', { p: 0.75 }));
+  })`);
 /** Une conversation courte ouverte dans le Chat. */
 async function phare(a) {
   await a.poster('/api/preferences', { saveHistory: true });
@@ -78,7 +87,8 @@ export default {
     await a.clic('#dictate');
     await a.attendre(`document.querySelector('.dictee-mots')`, 8_000);
     await a.pause(5000);
-    await a.js(`import('/vivant/vif.mjs').then(({ vif }) => document.querySelector('.dictee .voix').replaceWith(vif('voix', { p: 0.75 })))`);
+    await parler(a);
+    await a.pause(600);
   },
   'e-dicte2': async a => {
     await dictee(a);
@@ -86,8 +96,8 @@ export default {
     await a.clic('#dictate');
     await a.attendre(`document.querySelector('.dictee .voix')`, 8_000);
     await a.pause(5600);
-    // Une voix qui parle : le micro factice, lui, ne fait que biper.
-    await a.js(`import('/vivant/vif.mjs').then(({ vif }) => document.querySelector('.dictee .voix').replaceWith(vif('voix', { p: 0.75 })))`);
+    await parler(a);
+    await a.pause(600);
   },
   'm-modele': async a => {
     await recentes(a);

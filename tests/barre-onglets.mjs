@@ -102,14 +102,26 @@ function ouvertes(t, plus = {}) {
 }
 
 test('chaque onglet dit son nom et son signe, sinon sa dernière prise ; redessiné, il garde ses éléments', t => {
-  const { barre, onglets, noms } = ouvertes(t, { vignette: id => (id === 'b' ? '/v.webp' : '') });
+  const { barre, state, onglets, noms } = ouvertes(t, { vignette: id => (id === 'b' ? '/v.webp' : '') });
   assert.deepEqual(noms(), ['Le phare', 'Le port', 'La digue']);
   const [phare, port, digue] = onglets();
   assert.deepEqual([phare, port, digue].map(onglet => onglet.querySelector('.onglet-corps').getAttribute('aria-current')), [null, null, 'page']);
   assert.equal(port.querySelector('img').getAttribute('src') ?? port.querySelector('img').src, '/v.webp');
   let entendre;
   barre.suivre({ ecouter: (nom, geste) => nom === 'tour' && (entendre = geste) });
+  // Il travaille : le logo vivant, le même d'une étape à l'autre et sous un nom qui change (refait, son geste recommencerait).
+  assert.equal(barre.repond(), false);
+  entendre({ quoi: 'etat', id: 't1', conversationId: 'b', etat: 'modele' });
+  const logo = port.querySelector('canvas');
+  assert.deepEqual([logo.className, logo.getAttribute('role'), logo.getAttribute('aria-label'), logo.getAttribute('aria-hidden')], ['vif logo petit', 'img', 'En cours', null]);
+  entendre({ quoi: 'etat', id: 't1', conversationId: 'b', etat: 'effet' });
+  state.historyItems.find(item => item.id === 'b').title = 'Le port, la nuit';
+  barre.bloquee('c', false);
+  barre.sync();
+  assert.deepEqual([port.querySelector('.coupe').textContent, port.querySelector('canvas') === logo, barre.repond()], ['Le port, la nuit', true, true]);
+  state.historyItems.find(item => item.id === 'b').title = 'Le port';
   entendre({ quoi: 'etat', id: 't1', conversationId: 'b', etat: 'attente' });
+  assert.equal(barre.repond(), false, 'il vous attend');
   assert.equal(port.querySelector('.signe').getAttribute('aria-label'), 'À vous');
   assert.equal(port.querySelector('img'), null, 'le signe prend la place de la vignette');
   assert.deepEqual(onglets(), [phare, port, digue], 'les mêmes éléments');

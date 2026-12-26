@@ -27,7 +27,7 @@ export function blocDuFilm({ arreter, ...gestes }) {
     element,
     /**
      * La vue du serveur. `ecrit` : Axolithe en écrit encore, le nombre de plans n'est pas su ; `arretable` : il y a quoi arrêter.
-     * Rend les ouvertures du métal qui durent encore.
+     * Rend les fins de création qui durent encore.
      */
     mettre({ name, plans: siens, secondes = 0, durees }, { ecrit = false, arretable = false } = {}) {
       nom.textContent = name;

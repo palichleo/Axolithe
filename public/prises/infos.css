@@ -451,7 +451,7 @@
   display: none;
 }
 
-/* « Refaire » en train de se faire : ce que la prise a déjà, le métal qui s'ouvre, l'étape en bas. */
+/* « Refaire » en train de se faire : ses carrés, avec ce que la prise a déjà, et l'étape en bas (vivant/avancee.mjs). */
 #original-dialog.media-window .media-live {
   position: absolute;
   top: var(--frame-top, 28px);
@@ -466,18 +466,9 @@
 #original-dialog.media-window .media-live[hidden] {
   display: none;
 }
-#original-dialog.media-window .media-live > .live-preview {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  opacity: 0;
-  filter: blur(8px);
-  transition: opacity var(--d-moyen);
-}
-#original-dialog.media-window .media-live.has-preview > .live-preview {
-  opacity: 1;
+/* Ici l'étape dit déjà où elle en est ; dans son carré du fil, trop petit, les carrés seuls. */
+#original-dialog.media-window :is(.media-live, .media-chain-box) > .pourcentage {
+  display: none;
 }
 #original-dialog.media-window .media-live-step {
   position: absolute;
@@ -497,8 +488,7 @@
 @media (prefers-reduced-motion: reduce) {
   #original-dialog.media-window :is(.media-panel, .media-panel.is-open, .media-bar),
   #original-dialog.media-window :is(.media-prompt-row.is-moving .media-prompt, .media-more-toggle svg),
-  #original-dialog.media-window :is(.media-more-toggle.is-moving, .media-more-toggle.is-moving.is-open) + .media-rows,
-  #original-dialog.media-window .media-live > .live-preview {
+  #original-dialog.media-window :is(.media-more-toggle.is-moving, .media-more-toggle.is-moving.is-open) + .media-rows {
     transition: none;
   }
 }

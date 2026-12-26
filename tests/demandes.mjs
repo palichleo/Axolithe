@@ -206,7 +206,7 @@ test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une f
   accords.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
   assert.equal(racine.hidden, false);
   assert.equal(racine.querySelector('.demande').getAttribute('aria-label'), 'Autoriser cette commande ?');
-  assert.equal(racine.querySelector('.signe').getAttribute('aria-label'), 'À vous');
+  assert.equal(racine.querySelector('.demande-signe .logo').getAttribute('aria-label'), 'À vous');
   assert.equal(dit(racine, 'demande-verbe'), 'Lancer');
   assert.deepEqual(lignes(racine), ['npm test']);
   assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Toujours autoriser « npm test »']);
@@ -371,7 +371,7 @@ test('un sous-agent : son nom dans la phrase, l’icône de ce qu’il fait à l
   accords.montrer({ tourId: 't1', talkId: 'c1', demande });
   assert.equal(racine.querySelector('.demande').getAttribute('aria-label'), 'Tests des exports : Autoriser cette commande ?');
   // Sa ligne dans le fil porte déjà « À vous ».
-  assert.equal(racine.querySelector('.signe'), null);
+  assert.equal(racine.querySelector('.demande-signe .logo'), null);
   assert.equal(racine.querySelector('.demande-signe use').getAttribute('href'), '#k-lance');
 });
 

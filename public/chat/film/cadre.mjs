@@ -1,20 +1,17 @@
 /**
- * Le cadre d'un plan : vide tant qu'il est à créer, sous le métal pendant qu'il se crée, son image ensuite ; un clic ouvre
+ * Le cadre d'un plan : vide tant qu'il est à créer, sous ses carrés pendant qu'il se crée, son image ensuite ; un clic ouvre
  * alors sa prise. Du début à la fin, le même élément.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { signe } from '../../composants/signe.mjs';
-import { avancee } from '../../vivant/avancee.mjs';
-
-/** Le flou de l'image au départ, à la taille de ce petit cadre, en pixels. */
-const FLOU = 8;
+import { avancee, graineDe } from '../../vivant/avancee.mjs';
 
 /** `ouvrir()` : sa prise, en grand. */
 export function cadreDePlan({ ouvrir }) {
   const image = noeud('img', { alt: '', decoding: 'async', hidden: true }),
     voir = noeud('button', { classe: 'film-voir', type: 'button', disabled: true, 'aria-label': 'Voir en grand', onclick: () => ouvrir() }, image),
     element = noeud('span', { classe: 'film-cadre' }, voir);
-  let metal = null,
+  let suite = null,
     rate = null;
 
   function montrer(adresse) {
@@ -35,29 +32,29 @@ export function cadreDePlan({ ouvrir }) {
     element,
     /** À créer ; `avant` : l'image de la prise qu'il remplacera, voilée ; `echec` : il a raté. */
     vide({ avant = '', echec = false } = {}) {
-      metal?.arreter();
-      metal = null;
+      suite?.arreter();
+      suite = null;
       fermer(echec);
       montrer(avant);
     },
-    /** Il se crée : le métal le couvre, et `dire(ou)` dit où il en est (vivant/avancee.mjs). */
-    creer() {
-      if (metal) return;
+    /** Il se crée : ses carrés le couvrent, et `dire(ou)` dit où il en est (vivant/avancee.mjs). `plan` : son identifiant. */
+    creer(plan) {
+      if (suite) return;
       fermer();
       montrer('');
-      metal = avancee(element, { image, petit: true, flou: FLOU });
+      suite = avancee(element, { image, sorte: 'video', graine: graineDe({ plan }), petit: true });
     },
-    dire: ou => metal?.dire(ou),
-    /** Sa prise est là : `adresse`, son image. Sous le métal, elle passe dessous, et il s'ouvre ; rend la main ensuite. */
+    dire: ou => suite?.dire(ou),
+    /** Sa prise est là : `adresse`, son image. Sous les carrés, la grille s'efface sur elle ; rend la main ensuite. */
     async faire(adresse, nom) {
-      const ouvert = metal;
-      if (ouvert) {
-        await ouvert.finir(adresse);
-        if (metal !== ouvert) return;
-        metal = null;
+      const ouverte = suite;
+      if (ouverte) {
+        await ouverte.finir(adresse);
+        if (suite !== ouverte) return;
+        suite = null;
       }
       fermer();
-      if (adresse || !ouvert) montrer(adresse);
+      if (adresse || !ouverte) montrer(adresse);
       voir.disabled = false;
       voir.setAttribute('aria-label', `Voir en grand : ${nom}`);
     },

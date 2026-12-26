@@ -1,7 +1,7 @@
 /**
  * Les créations du Chat. Une création lancée du Chat se fait dans le Chat, sans ouvrir le Studio ; elle existe dans les
- * deux : une seule prise, deux vues. Son cadre est à sa place dès qu'elle est proposée, sa demande dessous ; acceptée, le
- * métal couvre le cadre et s'ouvre sur l'image ; faite, son nom et ses gestes arrivent.
+ * deux : une seule prise, deux vues. Son cadre est à sa place dès qu'elle est proposée, sa demande dessous ; acceptée, des
+ * carrés couvrent le cadre et laissent voir l'image qui vient ; faite, son nom et ses gestes arrivent.
  *
  * C'est le serveur qui crée, écrit la conversation et décide si une création part sans demander : la page montre, et
  * lui porte vos réponses. Une création payante se demande toujours.
@@ -9,7 +9,7 @@
 import { noeud } from '../../composants/noeud.mjs';
 import { madeHeld, overOf } from '../../creation-mots.mjs';
 import { ajouter, cadresDe, deplacer, laPlace, placer, vider } from './cadres.mjs';
-import { demandeDuPersonnage, nombreDe, verbeDe } from './demande.mjs';
+import { demandeDuPersonnage, mediaDe, nombreDe, verbeDe } from './demande.mjs';
 import { quiDemande, sousLeCadre } from './demander.mjs';
 import { mener } from './mener.mjs';
 import { finDite, serieDite } from './mots.mjs';
@@ -19,7 +19,6 @@ import { motsDeLaSerie } from './serie.mjs';
 import { suitesDesCreations } from './suites.mjs';
 import { CONFIEE, arreter, placeDe, prisesDe, travailDe } from './suivi.mjs';
 
-const MEDIAS = { create_video: 'video', replace_character: 'video', extend_video: 'video', refilm_video: 'video', interpolate: 'video', create_audio: 'audio', create_object: 'object' };
 /** Une réponse que rien ne finit : une création suivie hors d'elle. */
 const SANS_FIN = new AbortController().signal,
   /** Le temps qu'un tour met à finir après sa création, en millisecondes. */
@@ -28,7 +27,7 @@ const SANS_FIN = new AbortController().signal,
 /** Le cadre d'une demande : ce que le serveur en dit, sinon ce que l'appel en montre. */
 export function formeDeLaDemande(request) {
   const { cadre, resolution = {} } = request;
-  return cadre ?? { media: request.mediaType ?? MEDIAS[verbeDe(request)] ?? 'image', largeur: resolution.width, hauteur: resolution.height };
+  return cadre ?? { media: mediaDe(request), largeur: resolution.width, hauteur: resolution.height };
 }
 const appelDe = request => request.call?.id ?? request.requestId;
 /** Comment ce tour a fini ; il finit à l'instant, ou ne le dira pas. */
@@ -200,13 +199,17 @@ export function creationsDuChat({
     return dite;
   }
 
-  /** Celle d'une réponse, vue aussi dans le Studio : il la tient (`auStudio`), ou regarde celle du Chat. */
-  function relaisDe(request, talkId, auStudio) {
+  /**
+   * Celle d'une réponse, vue aussi dans le Studio : il la tient (`auStudio`), ou regarde celle du Chat. La ligne d'Axolithe, sous
+   * la réponse, dit si son modèle se charge encore.
+   */
+  function relaisDe(view, request, talkId, auStudio) {
     const dire = evenement => quandAvance({ ...evenement, request, conversationId: talkId });
     if (auStudio) studio().followAgain?.(request);
     else dire({ type: 'start' });
     return {
-      avance({ fraction, texte, apercu, temps }) {
+      avance({ fraction, texte, apercu, temps, mot }) {
+        view.trace?.creationSeCharge(mot === 'Chargement' && !request.cloud);
         if (auStudio) studio()?.follow?.(texte, fraction, apercu, temps);
         else dire({ type: 'progress', text: texte, fraction, preview: apercu, time: temps });
       },
@@ -228,7 +231,7 @@ export function creationsDuChat({
     const place = view.generations,
       cle = appelDe(request),
       cadre = celleDe(preparer(place, cle, request), request),
-      relais = relaisDe(request, talkId, auStudio),
+      relais = relaisDe(view, request, talkId, auStudio),
       sien = suivis.get(cle)?.finie === false ? suivis.get(cle) : suivreIci(cle);
     let fin;
     try {
@@ -375,7 +378,7 @@ export function creationsDuChat({
           // Acceptée d'une autre fenêtre : on la suit, sans répondre une seconde fois.
           if (reponse === 'ailleurs') permission = '';
         }
-        relais = relaisDe(request, talkId, auStudio);
+        relais = relaisDe(view, request, talkId, auStudio);
         return mener({
           ...commun,
           place,

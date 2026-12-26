@@ -75,6 +75,7 @@
 
 /* Dans le petit chat. */
 body > #chat-panel .lecture-tete {
+  gap: 8px;
   padding-inline: 14px;
 }
 body > #chat-panel .lecture-carres {

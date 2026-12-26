@@ -13,12 +13,20 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use serde_json::Value;
+use serde_json::{Value, json};
+
+use crate::corps::NIVEAU;
 
 /// Une part reprise du cache sous ce rapport de l'entrée (un dixième) : le moteur a presque tout relu.
 const RELU: u64 = 10;
 /// Les passages de suite où tout est relu avant de passer au rythme continu.
 const DE_SUITE: u32 = 2;
+/// Ce qui précède la conversation dans les empreintes d'une demande, dans l'ordre.
+const DEBUT: [&str; 3] = ["la réflexion demandée", "les outils", "les consignes"];
+
+fn presque_tout_relu(entree: u64, repris: u64) -> bool {
+    repris * RELU < entree
+}
 
 /// Le rythme d'une conversation pour un modèle.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,7 +45,7 @@ impl Rythme {
         if !ajout_seul || entree == 0 {
             return;
         }
-        if repris * RELU < entree {
+        if presque_tout_relu(entree, repris) {
             self.relus_de_suite += 1;
             self.continu |= self.relus_de_suite >= DE_SUITE;
         } else {
@@ -52,14 +60,17 @@ impl Rythme {
     }
 }
 
-/// L'empreinte de chaque partie d'une demande, dans l'ordre : ses définitions d'outils, puis chaque message.
+/// L'empreinte de chaque partie d'une demande, dans l'ordre : la réflexion demandée (certains gabarits l'écrivent au
+/// début), ses définitions d'outils, puis chaque message, les consignes en tête (`DEBUT`).
 pub fn empreintes(charge: &Value) -> Vec<u64> {
     let empreinte = |valeur: &Value| {
         let mut hacheur = DefaultHasher::new();
         valeur.to_string().hash(&mut hacheur);
         hacheur.finish()
     };
-    let mut toutes = vec![empreinte(charge.get("tools").unwrap_or(&Value::Null))];
+    let reglee = |cle| charge.get(cle).unwrap_or(&Value::Null);
+    let reflexion = json!([reglee(NIVEAU), reglee("chat_template_kwargs")]);
+    let mut toutes = vec![empreinte(&reflexion), empreinte(reglee("tools"))];
     toutes.extend(
         charge
             .get("messages")
@@ -71,9 +82,30 @@ pub fn empreintes(charge: &Value) -> Vec<u64> {
     toutes
 }
 
-/// La demande `apres` ne fait-elle qu'ajouter à la fin de `avant` (le début inchangé) ?
+/// La demande `apres` ne fait-elle qu'ajouter à la fin de `avant` (le début inchangé, la réflexion demandée à part) ?
 pub fn ajout_seul(avant: &[u64], apres: &[u64]) -> bool {
-    !avant.is_empty() && apres.len() >= avant.len() && apres[..avant.len()] == *avant
+    !avant.is_empty() && apres.len() >= avant.len() && apres[1..avant.len()] == avant[1..]
+}
+
+/// Le moteur a presque tout relu d'une conversation qui continuait : ce qui a changé depuis la demande d'`avant`, pour le
+/// journal. Des parties et un rang, jamais un mot de leur contenu.
+pub fn cause_d_une_relecture(avant: &[u64], apres: &[u64], entree: Option<u64>, repris: Option<u64>) -> Option<String> {
+    if avant.is_empty() || !presque_tout_relu(entree?, repris?) {
+        return None;
+    }
+    let change = |rang: &usize| avant.get(*rang) != apres.get(*rang);
+    let mut parties: Vec<String> = (0..DEBUT.len()).filter(change).map(|rang| DEBUT[rang].into()).collect();
+    if let Some(rang) = (DEBUT.len()..avant.len()).find(change) {
+        let messages = apres.len().saturating_sub(DEBUT.len());
+        parties.push(format!(
+            "la conversation dès le message {} sur {messages}",
+            rang + 1 - DEBUT.len()
+        ));
+    }
+    if parties.is_empty() {
+        parties.push("rien".into());
+    }
+    Some(parties.join(", "))
 }
 
 #[cfg(test)]

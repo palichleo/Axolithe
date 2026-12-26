@@ -39,16 +39,19 @@ export const texteDe = (lus, ...noms) => noms.map(nom => lus[nom]).find(valeur =
 
 /**
  * Les appels d'agent du tour dont `depuis` est le premier message d'Axolithe, dans l'ordre :
- * `{id, nom, genre, arguments, resultat, image}` ; `resultat` null : il n'a rien rendu.
+ * `{id, nom, genre, arguments, resultat, image, place}` ; `resultat` null : il n'a rien rendu ; `place` : sous les mots du
+ * message qui le fait (etapes.mjs, `placeDe`).
  */
 export function appelsDuTour(messages, depuis) {
   const appels = [];
+  let place = -1;
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
     if (rang > depuis && ouvreUnTour(message, rang, messages)) break;
+    if (message?.role === 'assistant') place += 2;
     for (const appel of message?.role === 'assistant' ? (message.tool_calls ?? []) : []) {
       const nom = String(appel?.function?.name ?? '').toLowerCase();
-      if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null });
+      if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null, place });
     }
     const sien = appels.find(appel => appel.id && appel.id === (message?.role === 'tool' ? message.tool_call_id : message?.imageLue));
     if (!sien) continue;
@@ -98,7 +101,8 @@ export function avecLeursAppels(etapes, appels) {
     };
   const dites = etapes.map(etape => {
     const contenu = prendre(etape);
-    return contenu ? { ...etape, contenu } : etape;
+    // (Son appel dit sous quels mots elle s'est passée, même quand un autre message la garde.)
+    return contenu ? { ...etape, contenu, place: contenu.place ?? etape.place } : etape;
   });
   for (const appel of restants) {
     const resultat = appel.resultat ?? '',
@@ -112,6 +116,7 @@ export function avecLeursAppels(etapes, appels) {
       ms: null,
       resume: texteDe(lus, 'command', 'cmd', 'script', 'path', 'filepath', 'pattern', 'query', 'url'),
       contenu: appel,
+      place: appel.place,
       ...(laissee ? { issue: 'arrete' } : resultat.startsWith('Error: the user did not allow') ? { issue: 'refuse' } : {}),
     });
   }

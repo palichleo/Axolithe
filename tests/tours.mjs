@@ -181,18 +181,19 @@ test('la trace reçoit les étapes, le temps et les vitesses du serveur, et chaq
       { quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {}, etapes: [etape], bilan: { ms: 1200 } } },
     ]),
     de = (...noms) => dits.filter(([nom]) => noms.includes(nom));
-  assert.deepEqual(de('montrer'), [['montrer', [], null, 40, undefined], ['montrer', [{ genre: 'pense' }], etape, 900, { lus: 1500, ecrits: 40 }]]);
+  // Ce qu'il a pensé est au-dessus de ses mots, ce qu'il fait ensuite est dessous.
+  assert.deepEqual(de('montrer'), [['montrer', [], null, 40, undefined], ['montrer', [{ genre: 'pense', place: 0 }], { ...etape, place: 1 }, 900, { lus: 1500, ecrits: 40 }]]);
   assert.deepEqual(de('vitesses'), [['vitesses', undefined, { processed: 3, total: 9 }], ['vitesses', { predicted_per_second: 58 }, undefined]]);
   assert.deepEqual(de('pense', 'reponse', 'sortie'), [['pense'], ['reponse'], ['sortie', 'a1', 'ok 1']]);
   // Son texte entier va à sa ligne quand elle finit, jamais deux fois.
   assert.deepEqual(de('penseeFinie'), [['penseeFinie', 'Un phare.']]);
-  assert.deepEqual(de('finir', 'bilan'), [['finir', [etape]], ['bilan', { ms: 1200 }], ['finir']]);
+  assert.deepEqual(de('finir', 'bilan'), [['finir', [{ ...etape, place: 0 }], { rate: false }], ['bilan', { ms: 1200 }], ['finir']]);
 });
 
 test('un outil que le modèle écrit se montre aussitôt, sans toucher à ses mots ; sur un tour repris aussi', async () => {
   const etape = { genre: 'ecrit', ms: 0, resume: 'accueil.html', appel: 'a1' },
     enRoute = { quoi: 'etape', tour: { etat: 'modele', etapes: [{ genre: 'pense' }], etape, ms: 900 } },
-    attendu = ['montrer', [{ genre: 'pense' }], etape, 900, undefined],
+    attendu = ['montrer', [{ genre: 'pense', place: 0 }], { ...etape, place: 1 }, 900, undefined],
     { dits } = await tour([
       { quoi: 'etat', etat: 'modele', tour: { etapes: [], etape: null, ms: 40 } },
       { quoi: 'morceau', morceau: { choices: [{ delta: { reasoning_content: 'Une page.' } }] } },
@@ -205,6 +206,53 @@ test('un outil que le modèle écrit se montre aussitôt, sans toucher à ses mo
     fil.dire({ quoi: 'etat', etat: 'fini', tour: { id: 't1', etat: 'fini', texte: '', fin: {}, etapes: [] } });
   });
   assert.deepEqual(suite.dits.filter(([nom]) => nom === 'montrer').at(-1), attendu);
+});
+
+test('chaque étape reçoit sa place entre les morceaux : les siens en direct, ceux d’avant quand la page revient', async () => {
+  const pense = { genre: 'pense', ms: 1 },
+    lit = { genre: 'lit', ms: 2, resume: 'a.rs' },
+    lance = { genre: 'commande', ms: 3, resume: 'ls' },
+    etat = (nom, etapes, etape = null) => ({ quoi: 'etat', etat: nom, tour: { id: 't1', etat: nom, texte: '', raisonnement: '', fin: {}, ms: 9, etapes, etape } }),
+    dernieres = dits => dits.findLast(([nom]) => nom === 'finir' || nom === 'montrer')[1].map(({ genre, place }) => [genre, place]),
+    // Deux passages qui lisent et lancent, un allègement entre eux, puis la réponse.
+    suite = [
+      etat('outil', [pense, lit, lance]),
+      { quoi: 'suite', note: '' },
+      etat('modele', [pense, lit, lance, { genre: 'allege', ms: 4 }]),
+      etat('outil', [pense, lit, lance, { genre: 'allege', ms: 4 }, pense, lance]),
+      { quoi: 'suite', note: '' },
+      etat('modele', [pense, lit, lance, { genre: 'allege', ms: 4 }, pense, lance, pense]),
+    ],
+    places = [['pense', 0], ['lit', 1], ['commande', 1], ['allege', 2], ['pense', 2], ['commande', 3], ['pense', 4]];
+  const { dits } = await tour([etat('modele', []), ...suite, etat('fini', suite.at(-1).tour.etapes)]);
+  assert.deepEqual(dernieres(dits.filter(([, etapes]) => Array.isArray(etapes))), places);
+  // Rechargée pendant le second passage : ce que ses messages gardent, puis la suite, aux mêmes endroits.
+  const fil = fauxFil(),
+    { ui, vue, dits: dessus } = page(),
+    messages = [{ role: 'user', content: 'Range.' }, { role: 'assistant', content: 'Je lis.', etapes: [pense, lit, lance, { genre: 'allege', ms: 4 }] }],
+    { tour: enCours } = suite[2],
+    api = async () => ({ json: async () => enCours }),
+    fini = reprendreLeTour({ api, fil, ui, conversationId: 'c1', tour: enCours, vue: vue(), messages, debut() {}, fin() {}, relire: async () => {} });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  for (const evenement of suite.slice(3)) fil.dire(evenement);
+  assert.deepEqual(dernieres(dessus), places);
+  fil.dire(etat('fini', suite.at(-1).tour.etapes));
+  await fini;
+  // Une création dit ce qu'elle donne ; seule, ou à plusieurs.
+  const cree = (creation, etape = { genre: 'genere', ms: 0, resume: 'Krea 2' }) => etapeDite({ etat: 'effet', etape, creation }).quoi;
+  assert.deepEqual([cree({ tool: 'create_image' }), cree({ tool: 'create_image', series: { index: 2, total: 3 } }), cree({ call: { function: { name: 'create_video' } } }), cree({ tool: 'create_audio' }), cree(null)], ['l’image', 'les images', 'la vidéo', 'le son', undefined]);
+});
+
+test('un film qui s’écrit se dit sur la ligne, jusqu’à ce qu’il soit écrit ; une réponse ratée le dit à son logo', async () => {
+  const { dits } = await tour([
+      { quoi: 'appel', demande: { kind: 'film' } },
+      { quoi: 'film-plan', appel: 'a1' },
+      { quoi: 'film-ecrit', complet: true },
+      { quoi: 'etat', etat: 'echec', tour: { etat: 'echec', etapes: [], fin: { erreur: 'non' } } },
+    ]),
+    de = nom => dits.filter(([dit]) => dit === nom).map(([, ...quoi]) => quoi);
+  assert.deepEqual(de('occupe'), [[['Écrit', 'les plans du film']], [['Écrit', 'les plans du film']], [null]]);
+  assert.deepEqual(de('finir')[0], [[], { rate: true }]);
 });
 
 test('quelle que soit sa fin, plus rien ne vit sur la ligne de la réponse', async () => {
@@ -384,7 +432,7 @@ test('un tour fini pendant que des événements manquaient : sa réponse entièr
   await fini;
   assert.equal(textes.at(-1), 'Le titre est lisible.');
   assert.equal(poses.findLast(pose => 'complete' in pose).complete, true);
-  assert.deepEqual(dits.filter(([nom]) => ['finir', 'bilan'].includes(nom)).slice(0, 2), [['finir', [{ genre: 'lit' }]], ['bilan', { ms: 900 }]]);
+  assert.deepEqual(dits.filter(([nom]) => ['finir', 'bilan'].includes(nom)).slice(0, 2), [['finir', [{ genre: 'lit', place: 1 }], { rate: false }], ['bilan', { ms: 900 }]]);
 });
 
 test('un tour repris dessine ses mots par paquets, sans en perdre, et dit que le modèle se charge', async () => {
@@ -648,7 +696,7 @@ test('un tour repris à qui des événements ont manqué : ses mots entiers, ses
   fil.trou();
   await laisser();
   assert.equal(textes.at(-1), 'Le titre est lisible');
-  assert.deepEqual(dits.findLast(([nom]) => nom === 'montrer'), ['montrer', [{ genre: 'lit' }], null, 900, undefined]);
+  assert.deepEqual(dits.findLast(([nom]) => nom === 'montrer'), ['montrer', [{ genre: 'lit', place: 0 }], null, 900, undefined]);
   // Les mots arrivés pendant qu'elle le relisait restent.
   fil.trou();
   fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: ', et grand.' } }] } });

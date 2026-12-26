@@ -36,9 +36,10 @@ fn le_suivi_vaut_pour_un_modele_et_suit_son_cache() {
     suivi.pour("qwen");
     suivi.passage(1_000, 500, Some(1_200));
     // Deux passages qui n'ajoutent qu'à la fin, et que le moteur relit en entier : continu.
-    suivi.cache(vec![1, 2], Some(1_200), Some(0));
+    assert_eq!(suivi.cache(vec![1, 2], Some(1_200), Some(0)), None);
     suivi.cache(vec![1, 2, 3], Some(1_400), Some(0));
-    suivi.cache(vec![1, 2, 3, 4], Some(1_600), Some(0));
+    let relu = suivi.cache(vec![1, 2, 3, 4], Some(1_600), Some(0));
+    assert_eq!(relu.as_deref(), Some("rien"));
     assert!(suivi.continu());
     // Le même modèle : rien ne change ; un autre : un suivi neuf.
     suivi.pour("qwen");

@@ -12,7 +12,7 @@
     inset 0 0 0 1px rgba(238, 232, 222, 0.08),
     0 8px 24px rgba(0, 0, 0, 0.5);
   color: var(--ivoire);
-  font: 400 var(--t-petit) / 1.4 var(--jost);
+  font: 400 var(--t-petit) / 1.4 var(--sans);
   letter-spacing: 0;
   text-align: left;
   text-transform: none;

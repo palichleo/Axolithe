@@ -146,7 +146,7 @@ const ligne = view => view.message.querySelector('.message-note');
 const phrase = view => ligne(view)?.querySelector('span')?.textContent ?? ligne(view)?.textContent ?? '';
 const echec = cadre => cadre.querySelector('.creation-echec p')?.textContent ?? '';
 
-test('du début à la fin, le même cadre : proposé à sa forme, sous le métal, puis sa prise', async t => {
+test('du début à la fin, le même cadre : proposé à sa forme, sous les carrés, puis sa prise', async t => {
   const passer = horloge(t),
     { s, reponse, tour, attendue, evenements, ouvertes } = monter(t),
     view = reponse(),
@@ -592,7 +592,7 @@ test('(23/12) laissée à la file pendant qu’elle se fait, pour répondre à u
   const fin = tour(view, demande({ autoAllow: true }), { quitter: quitter.signal });
   await passer(600);
   const [cadre] = cadres(view),
-    [metal, , pourcentage] = enRoute(cadre);
+    [carres, , pourcentage] = enRoute(cadre);
   assert.deepEqual(etats(view), ['encours']);
   // La file la tient, sa réponse finit ; la suivante commence dessous.
   s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
@@ -602,15 +602,15 @@ test('(23/12) laissée à la file pendant qu’elle se fait, pour répondre à u
   creations.finir(view);
   creations.recu('appel1', resultat(appel(), { status: 'queued' }));
   assert.deepEqual([cadres(view), etats(view), creations.suit('appel1')], [[cadre], ['encours'], true]);
-  // Son avancée continue là où elle en était : le même métal, le même pourcentage, et maintenant sa croix.
-  assert.ok(metal && pourcentage);
-  assert.deepEqual(enRoute(cadre), [metal, cadre.querySelector('.creation-arret'), pourcentage]);
+  // Son avancée continue là où elle en était : les mêmes carrés, le même pourcentage, et maintenant sa croix.
+  assert.ok(carres && pourcentage);
+  assert.deepEqual(enRoute(cadre), [carres, cadre.querySelector('.creation-arret'), pourcentage]);
   assert.ok(cadre.querySelector('.creation-arret'));
   s.travail = travail();
   s.file = [];
   await passer(1000);
   assert.deepEqual([cadres(view), etats(view)], [[cadre], ['faite']]);
-  assert.equal(cadre.querySelector('canvas.metal'), null);
+  assert.equal(cadre.querySelector('canvas.attente'), null);
 });
 
 test('(23/12) une série laissée à la file à sa deuxième image : la suite vient dans ses cadres, la première reste', async t => {
@@ -737,8 +737,8 @@ test('(22/12) la conversation rouverte pendant qu’une création s’y fait : s
   assert.equal(creations.recu('appel1', resultat(appel(), { status: 'success', run_id: 'p1' })), true);
 });
 
-/** Son métal, sa croix, et où elle en est. */
-const enRoute = cadre => [cadre.querySelector('canvas.metal'), cadre.querySelector('.creation-arret'), cadre.querySelector('.pourcentage')];
+/** Ses carrés, sa croix, et où elle en est. */
+const enRoute = cadre => [cadre.querySelector('canvas.attente'), cadre.querySelector('.creation-arret'), cadre.querySelector('.pourcentage')];
 test('(23/12) la conversation redessinée pendant qu’une création s’y fait : le même cadre y passe, sans repartir de rien', async t => {
   const passer = horloge(t),
     { s, reponse, relire, creations, evenements } = monter(t),
@@ -750,7 +750,7 @@ test('(23/12) la conversation redessinée pendant qu’une création s’y fait 
   const [cadre] = cadres(avant),
     vivant = enRoute(cadre);
   assert.ok(vivant.every(Boolean));
-  // Redessinée deux fois, avant que le serveur n'ait rien redit : il se fait toujours, sous le même métal, avec sa croix.
+  // Redessinée deux fois, avant que le serveur n'ait rien redit : il se fait toujours, sous les mêmes carrés, avec sa croix.
   for (const [ancienne, view] of [
     [avant, apres],
     [apres, encore],

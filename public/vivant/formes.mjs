@@ -4,53 +4,6 @@
  * de 0 à 1, adoucie), calme (rien ne bouge) et peint(x, y, l, h, sx, sy, sl, sh) : un morceau de la matière, pris dans
  * une nappe de 640 × 400. Une forme de plus s'ajoute à la liste `formes` de vif.mjs.
  */
-const TOUR = Math.PI * 2;
-
-/** Un rond qui respire. */
-export function rond(c, x, y, r, t, graine, force) {
-  c.beginPath();
-  for (let i = 0; i <= 44; i++) {
-    const a = (i / 44) * TOUR,
-      q =
-        r *
-        (1 +
-          force *
-            (0.13 * Math.sin(2 * a + graine) * Math.cos(t * 3.1 + graine) +
-              0.11 * Math.sin(3 * a + 1.7 * Math.sin(t * 1.9 + graine)) * Math.sin(t * 3.7 + 2 * graine) +
-              0.06 * Math.cos(5 * a - graine) * Math.sin(t * 5.3)));
-    c[i ? 'lineTo' : 'moveTo'](x + q * Math.cos(a), y + q * Math.sin(a));
-  }
-  c.closePath();
-}
-function degrade(c, [x0, y0, r0, x1, y1, r1], arrets) {
-  const g = c.createRadialGradient(x0, y0, r0, x1, y1, r1);
-  for (const [ou, couleur] of arrets) g.addColorStop(ou, couleur);
-  return g;
-}
-
-/** En cours : une goutte de métal liquide. Grande pour Axolithe, petite pour un sous-agent, un onglet. */
-export function goutte({ c, l, h, t, graine, peint }) {
-  const r = l * 0.31,
-    x = l / 2,
-    y = h / 2;
-  c.save();
-  c.shadowColor = 'rgba(104,92,255,.8)';
-  c.shadowBlur = l * 0.2;
-  c.fillStyle = '#3b34c6';
-  rond(c, x, y, r, t, graine, 1);
-  c.fill();
-  c.restore();
-  c.save();
-  rond(c, x, y, r, t, graine, 1);
-  c.clip();
-  peint(x - r * 1.3, y - r * 1.3, r * 2.6, r * 2.6, 60 + ((graine * 97) % 330), 60 + ((graine * 53) % 150), 190, 190);
-  c.fillStyle = degrade(c, [x - r * 0.35, y - r * 0.45, 0, x - r * 0.35, y - r * 0.45, r * 0.75], [
-    [0, 'rgba(255,255,255,.62)'],
-    [1, 'rgba(255,255,255,0)'],
-  ]);
-  c.fillRect(0, 0, l, h);
-  c.restore();
-}
 
 /** Le trait en cours d'une frise, une barre d'avancée : contenu, sans couleur, seule la lumière y bouge. */
 export function filet({ c, l, h, graine, px, peint }) {
@@ -85,28 +38,6 @@ export function voix({ c, l, h, t, p, px }) {
     c.lineTo(debut + i * pas, h / 2 + demi);
     c.stroke();
   }
-}
-
-/** La boule d'Axolithe pendant un travail. */
-export function boule({ c, l, h, peint }) {
-  const r = l / 2;
-  c.save();
-  c.beginPath();
-  c.arc(r, r, r - 1, 0, TOUR);
-  c.clip();
-  peint(0, 0, l, h, 150, 60, 280, 280);
-  c.fillStyle = degrade(c, [r, r * 0.92, r * 0.25, r, r, r], [
-    [0, 'rgba(6,6,8,.18)'],
-    [0.7, 'rgba(6,6,8,.42)'],
-    [1, 'rgba(6,6,8,.9)'],
-  ]);
-  c.fillRect(0, 0, l, h);
-  c.fillStyle = degrade(c, [r * 0.7, r * 0.42, 0, r * 0.7, r * 0.42, r * 0.7], [
-    [0, 'rgba(255,255,255,.34)'],
-    [1, 'rgba(255,255,255,0)'],
-  ]);
-  c.fillRect(0, 0, l, h);
-  c.restore();
 }
 
 const CIEL = [
@@ -160,24 +91,4 @@ export function lune({ c, l, h, t, p, calme, toile, peint, brouillon }) {
     }
   c.imageSmoothingEnabled = false;
   c.drawImage(carres, 0, 0, l, h);
-}
-
-/**
- * Une prise en cours, sans WebGL : la matière fixe, ouverte par le milieu à mesure que l'image vient. (Avec WebGL, la
- * même ouverture est dans le dessin de la carte : vif.mjs.)
- */
-export function metalPeint({ c, l, h, graine, p, image }) {
-  const k = Math.max(l / image.width, h / image.height);
-  c.drawImage(image, (l - image.width * k) / 2, (h - image.height * k) / 2, image.width * k, image.height * k);
-  const q = -0.22 + 1.84 * p ** 0.82;
-  if (q <= 0.02) return;
-  c.globalCompositeOperation = 'destination-out';
-  c.beginPath();
-  for (let i = 0; i <= 90; i++) {
-    const a = (i / 90) * TOUR,
-      r = q * (1 + (1 - p) * (0.16 * Math.sin(2 * a + graine) + 0.11 * Math.sin(3 * a + 1.3) + 0.05 * Math.sin(5 * a + graine * 2)));
-    c[i ? 'lineTo' : 'moveTo'](l / 2 + (Math.cos(a) * r * l) / 2, h / 2 + (Math.sin(a) * r * h) / 2);
-  }
-  c.fill();
-  c.globalCompositeOperation = 'source-over';
 }

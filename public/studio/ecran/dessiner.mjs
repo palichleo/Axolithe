@@ -1,6 +1,7 @@
 /**
  * Le Studio redessiné sans rien perdre : le clavier où il était, les listes où elles défilaient.
  */
+import { animer } from '../../vivant/vif.mjs';
 import { INPUTS, PROMPT_TEXT, SCROLLED } from '../mots.mjs';
 
 export function dessiner(studio) {
@@ -9,6 +10,7 @@ export function dessiner(studio) {
     lightUp, scrollAgain, moreBelow,
   } = studio;
   let sketched = false; // the blocks were drawn empty while the tools were read: what comes fades in
+  let logo = null; // celui du Studio tenu : le même d'un dessin à l'autre, son geste ne recommence pas
   /**
    * A work of the page began or ended (0.6.86): the Studio is drawn again when what greys « Générer »
    * changes. Drawn last while its own creation, or a turn of Axolithe, still counted as a work of this
@@ -172,13 +174,13 @@ export function dessiner(studio) {
    */
   function awayPanel() {
     const panel = node('div', 'studio-away'),
-      sign = mark?.(),
       // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
       name = `« ${nameOf(etat.heldIn?.conversation) || 'une autre conversation'} »`;
     panel.setAttribute('role', 'status');
-    if (sign) {
-      sign.classList?.add('studio-away-mark');
-      panel.append(sign);
+    logo ??= mark?.();
+    if (logo) {
+      animer(logo, etat.working ? 'travaille' : 'demande');
+      panel.append(logo);
     }
     panel.append(
       node('p', 'studio-away-kicker', 'Studio occupé'),

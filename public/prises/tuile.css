@@ -86,7 +86,7 @@
     left: 6px;
     top: 12px;
     max-width: calc(100% - 12px);
-    font: 500 var(--t-petit) var(--jost);
+    font: 500 var(--t-petit) var(--sans);
     pointer-events: none;
   }
   .library-reel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

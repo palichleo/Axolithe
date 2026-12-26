@@ -95,6 +95,11 @@ body:not([data-view='studio'], [data-view='library'], [data-take], [data-reglage
     opacity 0.12s linear,
     visibility 0s linear 0.12s;
 }
+/* Cachée ainsi, elle garde sa place, et son logo se dessinerait encore : il la rend. */
+body:not([data-view='studio'], [data-view='library'], [data-take], [data-reglages]) .boule > .logo {
+  display: none;
+  transition: display 0.12s allow-discrete;
+}
 button.boule {
   position: relative;
   display: grid;
@@ -113,53 +118,27 @@ button.boule {
 }
 button.boule:is(:hover, :focus-visible) {
   box-shadow:
-    0 0 34px rgba(90, 60, 220, 0.45),
+    inset 0 0 0 1px rgba(238, 232, 222, 0.42),
     0 10px 30px rgba(0, 0, 0, 0.6);
   transform: scale(1.05);
 }
 #top.tenu .boule {
   cursor: grabbing;
 }
-/* Au survol, elle s'anodise. */
-.boule > .boule-metal {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: url('../assets/matiere/metal.webp') 20% 0 / 190px 100%;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-  opacity: 0;
-  transition:
-    opacity var(--d-petit),
-    background-position 0.8s var(--arrive);
-}
-.boule:is(:hover, :focus-visible) > .boule-metal {
-  background-position: 80% 0;
-  opacity: 1;
-}
-.boule > .icone {
+/* Le logo ; un reflet y suit la souris (petit.mjs). */
+.boule > .logo {
   position: relative;
   z-index: 1;
-  width: 26px;
-  height: 26px;
-  stroke: none;
+  width: 32px;
+  height: 32px;
 }
-/* Il vous attend : un anneau de métal. */
+/* Il vous attend : un anneau. */
 .boule:is([data-state='question'], [data-state='waiting'])::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: url('../assets/matiere/metal.webp') 45% 0 / 160px 100%;
-  box-shadow: 0 0 26px rgba(90, 60, 220, 0.4);
-}
-.boule:is([data-state='question'], [data-state='waiting'])::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: #0a0a09;
+  box-shadow: inset 0 0 0 2px var(--ivoire);
 }
 /* Une création finie : deux ondes. Une ratée, pas encore vue : un point. */
 .boule[data-state='done']::after {

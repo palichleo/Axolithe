@@ -52,5 +52,43 @@ fn une_demande_qui_ne_fait_qu_ajouter_a_la_fin_se_reconnait() {
     assert!(!ajout_seul(&empreintes(&avant), &empreintes(&outils)));
     // Rien d'avant : pas un ajout.
     assert!(!ajout_seul(&[], &empreintes(&avant)));
+    let mut muet = apres.clone();
+    muet["thinking"] = json!("off");
+    assert!(ajout_seul(&empreintes(&avant), &empreintes(&muet)));
     assert_eq!(empreintes(&avant), empreintes(&avant.clone()));
+}
+
+/// Quand le moteur relit tout, le journal dit quelle partie a changé, sans rien en recopier.
+#[test]
+fn la_cause_d_une_relecture_se_dit_sans_un_mot_de_la_conversation() {
+    let demande = |outils: &str, effort: &str, consignes: &str, messages: &[&str]| {
+        let mut tous = vec![json!({"role": "system", "content": consignes})];
+        tous.extend(messages.iter().map(|dit| json!({"role": "user", "content": dit})));
+        empreintes(&json!({"tools": [{"name": outils}], "thinking": effort, "messages": tous}))
+    };
+    let avant = demande("read", "medium", "Secret", &["A", "B"]);
+    let cause = |apres: &[u64]| cause_d_une_relecture(&avant, apres, Some(30_000), Some(0));
+    let dite = |apres: &[u64]| cause(apres).expect("tout relu");
+    assert_eq!(
+        dite(&demande("read", "medium", "Secret 2", &["A", "B", "C"])),
+        "les consignes"
+    );
+    assert_eq!(
+        dite(&demande("write", "low", "Secret", &["A", "B", "C"])),
+        "la réflexion demandée, les outils"
+    );
+    assert_eq!(
+        dite(&demande("read", "medium", "Secret", &["A", "B2", "C"])),
+        "la conversation dès le message 2 sur 3"
+    );
+    assert_eq!(
+        dite(&demande("read", "medium", "Secret", &["A"])),
+        "la conversation dès le message 2 sur 1"
+    );
+    assert_eq!(dite(&demande("read", "medium", "Secret", &["A", "B", "C"])), "rien");
+    // Le cache repris, une conversation qui commence, un service muet : rien à dire.
+    let apres = demande("read", "medium", "Secret 2", &["A"]);
+    assert_eq!(cause_d_une_relecture(&avant, &apres, Some(30_000), Some(3_000)), None);
+    assert_eq!(cause_d_une_relecture(&[], &apres, Some(30_000), Some(0)), None);
+    assert_eq!(cause_d_une_relecture(&avant, &apres, Some(30_000), None), None);
 }

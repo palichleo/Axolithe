@@ -46,9 +46,9 @@ export function tourDuServeur(axolithe) {
     syncGenerating, turnActions, updateControls, endTurn, worksOver, rendreLesMessages, remettreDansLaSaisie, bloquer,
     rerender, suivreLaSuite, persistConversation, nameHere, reponseDuSousAgent, noterRevision,
   } = axolithe;
-  /** La ligne « Le modèle se charge » d'une réponse (chat/chargement.mjs) ; `attente` : ce qu'elle dit en attendant. */
+  /** « Charge Qwen 3 · 35 % » sur la ligne d'une réponse (chat/chargement.mjs) ; `attente` : ce que dit sa bulle en attendant. */
   const modelLoading = (view, attente) =>
-    chargementDuModele({ view, attente, etat: () => state.status, accepter: accepterLeContexte });
+    chargementDuModele({ view, attente, nom: () => activeModel()?.name || state.modelName, etat: () => state.status, accepter: accepterLeContexte });
   /** Le contexte plus petit proposé pendant qu'un modèle s'ouvre, accepté : gardé dans ses réglages, le modèle rouvert avec lui. */
   async function accepterLeContexte(contexte) {
     const id = llmServerId(activeModel() ?? { id: 'current' });
@@ -120,7 +120,7 @@ export function tourDuServeur(axolithe) {
     // (24/12) Une lecture de nombreux fichiers commence : son bloc, au bout de la réponse, sous les mots qu'elle écrit encore.
     lecture: ({ view, lecture }) => {
       const bloc = state.lectures?.neuve(lecture);
-      if (bloc) view.article.append(bloc);
+      if (bloc) view.placerALaFin(bloc);
     },
     // (21/12) Un sous-agent démarre dans la réponse : sa ligne, là où elle en est (chat/sous-agents.mjs).
     sousAgent: ({ view, talkId, evenement }) => {

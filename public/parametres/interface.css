@@ -15,7 +15,7 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font: 400 12.5px/1.2 var(--jost);
+  font: 400 12.5px/1.2 var(--sans);
   text-align: left;
 }
 :where(#settings) .room-screen[aria-checked='true'],

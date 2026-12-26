@@ -11,7 +11,7 @@ const LLM_SHOWN = 8;
 export function listeDesLLM(axolithe) {
   const { $, state, node, icon, llmServerId, openLLMPage, stopEngine, keepSetting, updateControls, prendreLeLLM } = axolithe;
   /**
-   * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat lit. The round, its name, one badge
+   * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat first, the living logo before it (logos.mjs). Its name, one badge
    * (LOCAL or CLOUD), what it is (« Q4_K_M · 20,1 Go », or how a service is linked), its
    * icon Réglages. The services connected and the servers at an address after the local LLMs (remote-llm-ui.mjs). A list
    * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
@@ -56,7 +56,7 @@ export function listeDesLLM(axolithe) {
         said.setAttribute('role', 'alert');
         said.title = refused;
       }
-      pick.append(node('span', 'llm-radio'), head, said);
+      pick.append(head, said);
       pick.disabled = off;
       // Chosen while a remote model answers: the chat comes back to this one at once.
       pick.onclick = () => (state.status?.remote ? void backToLocal(item) : chooseLLM(item.id));
@@ -94,7 +94,10 @@ export function listeDesLLM(axolithe) {
       search = llmSearchRow,
       found = state.llmFound && Date.now() < state.llmFound.until ? state.llmFound.key : '',
       added = found ? lines.find(line => line.dataset?.line === found) : null;
-    lit?.classList.add('is-head');
+    if (lit) {
+      lit.classList.add('is-head');
+      lit.children[0].prepend(axolithe.logoDuLLM);
+    }
     if (added) {
       added.classList.add('is-found');
       if (others.indexOf(added) >= LLM_SHOWN) state.llmShowAll = true;

@@ -2,6 +2,10 @@
 const NOMS = { image: ['Image', 'e'], video: ['Vidéo', 'e'], audio: ['Son', ''], object: ['Objet 3D', ''] };
 const nomDe = media => NOMS[media] ?? NOMS.image;
 
+/** « l’image », « les vidéos » : ce qui se crée, ou ce qui se fait avant. */
+const QUOI = { image: ['l’image', 'les images'], video: ['la vidéo', 'les vidéos'], audio: ['le son', 'les sons'], object: ['l’objet 3D', 'les objets 3D'] };
+export const quoiDit = (media, nombre = 1) => QUOI[media]?.[nombre > 1 ? 1 : 0] ?? '';
+
 /** « Vidéo arrêtée à 42 %. » ; « Images refusées. » */
 export function finDite(media, quoi, { nombre = 1, part = 0 } = {}) {
   const [nom, genre] = nomDe(media),

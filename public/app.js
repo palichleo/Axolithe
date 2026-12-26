@@ -35,7 +35,7 @@ import { setupDictation } from './dictation.mjs';
 import { petitChat } from './chat/petit.mjs';
 import { demander } from './composants/question.mjs';
 import { icone } from './composants/noeud.mjs';
-import { avancer, vif } from './vivant/vif.mjs';
+import { animer, avancer, vif } from './vivant/vif.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { setupTokenControls, setupComputeControls, setupTemperatureControl } from './settings-controls.mjs';
@@ -77,7 +77,7 @@ import { setupFil } from './fil.mjs';
 import { verifierLesMaquettes } from './chat/apercu/dessin.mjs';
 import { maquettesDuChat } from './chat/apercu/maquettes.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
-import { node, icon, axolitheMark } from './page/dessins.mjs';
+import { node, icon } from './page/dessins.mjs';
 import { avis } from './page/avis.mjs';
 import { prisesDuDepart } from './page/prises-du-depart.mjs';
 import { versLeServeur, serveurEnPlace, TAB } from './page/serveur.mjs';
@@ -95,6 +95,7 @@ import { pageDUnLLM } from './parametres/llm/page.mjs';
 import { reglagesGardes } from './parametres/garder.mjs';
 import { moteurs, GENERATION_FOLDERS, isGreyed } from './parametres/moteurs.mjs';
 import { listeDesLLM } from './parametres/llm/liste.mjs';
+import { logosDesParametres } from './parametres/logos.mjs';
 import { pagesDesComptes } from './parametres/comptes.mjs';
 import { reglagesDeLAgent } from './parametres/agent.mjs';
 import { corbeille } from './conversations/corbeille.mjs';
@@ -189,7 +190,7 @@ const axolithe = {
 };
 for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
-  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, listeDesLLM, pagesDesComptes,
+  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes,
   reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, memoireDeLaPage,
   ouverture, dicteeDuChat, axolitheAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
@@ -550,7 +551,7 @@ $('original-dialog').addEventListener('close', () => {
 });
 // (0.6.452) The dictation (public/dictation.mjs): its microphone at the left of « Envoyer », and in the Studio and
 // the Bobine, which it is handed to. While it listens or writes, nothing is sent (updateControls).
-state.dictation = setupDictation({ api, icon, icone, vif, avancer, notice });
+state.dictation = setupDictation({ api, icon, icone, vif, avancer, animer, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
 state.dictation.adopt($('dictate'), 'chat', {
@@ -603,7 +604,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
   gpuError: () => (state.status.toolJob?.blocked ? state.status.toolJob.error || '' : ''),
   // (0.6.463) Its take made and kept all the same: the Studio does not say « Échec » then.
   gpuMade: () => Boolean(state.status.toolJob?.blocked && state.status.toolJob.record),
-  mark: () => axolitheMark()[0],
+  mark: () => vif('logo', { classe: 'studio-away-mark' }),
   recoverGPU: () => recoverGPU(),
   // (0.6.466) `own`: asked for what follows a take of the Studio (its next try, the next request of its queue), which
   // the work of the page is: not held by it, wherever the page is meanwhile.
@@ -1537,6 +1538,8 @@ try {
   state.fil.ecouter('etat', status => axolithe.tabsUI.statut(status));
   axolithe.tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   axolithe.tabsUI.statut(initial.status);
+  // Le LLM répond dans une autre conversation : son logo, dans les Paramètres, le dit (après les onglets, qui le savent).
+  state.fil.ecouter('tour', evenement => evenement?.quoi === 'etat' && axolithe.direLesLogos());
   ecouterLesConversations();
   suivreLesAvis(state.fil);
   verifierLesMaquettes({ fil: state.fil, api, versions: state.maquettes.versions });

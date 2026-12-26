@@ -304,6 +304,9 @@
   .film-cadre {
     height: 48px;
   }
+  .film-prompt {
+    font-size: var(--t-petit);
+  }
 }
 @container film (width < 280px) {
   .film-plan {

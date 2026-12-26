@@ -1,154 +1,167 @@
 /**
- * Une création qui se fait, la même partout : le métal couvre sa place et s'ouvre par le milieu sur l'image qui vient ;
- * où elle en est, en bas, au centre, dans son petit carré noir. Jamais le nom du modèle.
+ * Une création qui se fait, la même partout : des carrés prennent sa place et deviennent des fenêtres sur l'image qui vient
+ * (carres.mjs, attente.mjs) ; où elle en est, dans un petit carré noir : en bas au centre, dans le coin en petit. Jamais le nom
+ * du modèle.
  *
- *   const suite = avancee(cadre, { image });      // `cadre` : l'élément positionné ; `image` : l'<img> sous le métal
+ *   const suite = avancee(cadre, { image, sorte, graine });   // `cadre` : l'élément positionné ; `image` : son <img>, dessous
  *   suite.dire({ mot: 'Chargement' });            // tant qu'elle ne compte pas encore
  *   suite.dire({ fraction: 0.43, apercu });       // `apercu` : l'adresse de l'image qu'elle a jusque-là
- *   await suite.finir(adresse);                   // l'image finie passe sous le métal, qui s'en va avant 100 %
+ *   await suite.finir(adresse);                   // la grille s'efface sur l'image finie ; sans elle, tout s'efface sur place
+ *   suite.arreter();                              // ratée ou arrêtée : tout s'efface sur place
  */
 import { noeud } from '../composants/noeud.mjs';
-import { avancer, vif } from './vif.mjs';
+import { animer, vif } from './vif.mjs';
 
-/** Le chiffre et l'image suivent l'avancée aussi vite que le métal (vif.mjs), fois par seconde. */
-const VITESSE = 4;
-/** À cette distance, l'avancée est arrivée. */
-const PRES = 0.004;
-/** Le flou de l'image au départ, en pixels. */
-const FLOU = 14;
-/** Au plus, en millisecondes : la lecture de l'image finie, puis l'ouverture (une fenêtre cachée ne dessine pas). */
+/** Au plus, en millisecondes : la lecture de l'image finie ; la fin à l'écran (une toile hors de l'écran n'est pas dessinée). */
 const LECTURE = 1500,
-  OUVERTURE = 3000;
+  FIN = 2000;
 /** Le temps que le pourcentage met à s'effacer (signe.css). */
 const EFFACE = 450;
+/** Ces sortes n'ont pas d'aperçu : leurs carrés restent ivoire. */
+const SANS_APERCU = ['audio', 'object'];
 
-/** L'image de cette adresse, lue et prête à se peindre ; lente ou absente, elle n'arrête pas la fin. */
-async function prete(adresse) {
-  if (typeof Image !== 'function') return;
-  const image = new Image();
-  image.src = adresse;
-  await Promise.race([image.decode().catch(() => {}), new Promise(suite => setTimeout(suite, LECTURE))]);
+/**
+ * Le nombre d'une création, le même partout où elle se montre (le fil, le Studio, sa prise en grand) : celui du plan qu'elle
+ * remplit, sinon celui de sa demande et de son rang dans sa série.
+ */
+export function graineDe({ plan, call, requestId, series } = {}) {
+  let h = 2166136261;
+  for (const lettre of String(plan || `${call?.id ?? requestId ?? ''}#${series?.index ?? 1}`)) h = Math.imul(h ^ lettre.charCodeAt(0), 16777619);
+  return 1 + ((h >>> 0) % 1023);
 }
 
-/** `petit` : dans une vignette ou un plan de film. `flou` : celui de l'image au départ. */
-export function avancee(cadre, { image = null, petit = false, flou = FLOU, mot = 'Chargement' } = {}) {
+/** L'image de cette adresse, prête à se peindre ; null quand elle ne se lit pas (ou, `delai` donné, pas à temps). */
+async function lire(adresse, delai) {
+  if (!adresse || typeof Image !== 'function') return null;
+  const image = new Image();
+  image.src = adresse;
+  const lue = image.decode().then(
+    () => image,
+    () => null,
+  );
+  return delai ? Promise.race([lue, new Promise(suite => setTimeout(suite, delai, null))]) : lue;
+}
+
+/** `sorte` : 'image', 'video', 'audio' ou 'object' ; `graine` : graineDe ; `petit` : dans une vignette ou un plan de film. */
+export function avancee(cadre, { image = null, sorte = 'image', graine, petit = false, mot = 'Chargement' } = {}) {
   const calme = matchMedia('(prefers-reduced-motion: reduce)'),
-    metal = vif('metal', { p: 0 }),
     compteur = noeud('span', {
-      classe: petit ? 'pourcentage petit' : 'pourcentage',
+      classe: 'pourcentage',
       role: 'progressbar',
       'aria-label': 'Avancée de la création',
       'aria-valuemin': '0',
       'aria-valuemax': '100',
-    });
+    }),
+    // (La toile dit si sa place est petite : sa mesure, au premier dessin.)
+    toile = vif('attente', { graine, ajuster: etroite => ranger(petit || etroite) });
   let but = 0,
-    ici = 0,
     compte = false,
-    dit = '',
-    peinte = '',
-    demande = 0,
-    avant = 0,
+    reduit = petit,
+    finie = false,
     partie = false,
-    auBout = () => {};
-  cadre.append(metal, compteur);
+    demande = '',
+    demandes = 0,
+    lus = 0,
+    suite = null;
+  cadre.append(toile, compteur);
+  /** Ce qui se joue se voit : ni fenêtre cachée, ni vue fermée, ni « moins d'animations ». */
+  const seVoit = () => !calme.matches && !document.hidden && toile.isConnected && toile.checkVisibility?.() !== false;
+  // L'<img> reste dessous, sans se voir : la toile la montre elle-même, ou pas encore.
+  if (image) image.style.visibility = 'hidden';
+  ranger(petit);
   ecrire(mot);
+  if (sorte === 'video') void lire(image?.getAttribute('src')).then(depart => depart && !finie && animer(toile, 'depart', { image: depart }));
 
+  /** En petit : pas de mot, seulement le pourcentage. */
+  function ranger(etroite) {
+    reduit = etroite;
+    compteur.classList.toggle('petit', reduit);
+    compteur.classList.toggle('muet', reduit && !compte);
+  }
   function ecrire(texte) {
-    if (texte === dit) return;
-    dit = texte;
     compteur.textContent = texte;
     compteur.setAttribute('aria-valuetext', texte);
-    if (compte) compteur.setAttribute('aria-valuenow', String(Math.round(ici * 100)));
+    if (compte) compteur.setAttribute('aria-valuenow', String(Math.round(but * 100)));
+    ranger(reduit);
   }
-  function peindre() {
-    if (compte) ecrire(`${Math.round(ici * 100)}\u00a0%`);
-    if (!image) return;
-    const reste = 1 - ici,
-      filtre = reste ? `blur(${(flou * reste ** 1.3).toFixed(1)}px)` : '';
-    if (filtre === peinte) return;
-    peinte = filtre;
-    image.style.filter = filtre;
-    image.style.transform = reste ? `scale(${(1 + 0.05 * reste).toFixed(3)})` : '';
-  }
-  function pas(heure) {
-    const part = 1 - Math.exp((-VITESSE * Math.min(100, heure - avant)) / 1000);
-    avant = heure;
-    demande = 0;
-    ici = Math.abs(but - ici) <= PRES ? but : ici + (but - ici) * part;
-    peindre();
-    if (ici === but) auBout();
-    else demande = requestAnimationFrame(pas);
-  }
-  /** Vers `but`, en glissant ; d'un coup avec « moins d'animations », ou `net`. */
-  function glisser(net = calme.matches) {
-    avancer(metal, but, { net });
-    if (net || ici === but) {
-      if (demande) cancelAnimationFrame(demande);
-      demande = 0;
-      ici = but;
-      peindre();
-      auBout();
-    } else if (!demande) {
-      avant = performance.now();
-      demande = requestAnimationFrame(pas);
-    }
-  }
+  /** Un aperçu : lu, puis fondu dans le précédent ; arrivé après un plus neuf, ou après la fin, il ne revient pas. */
   function montrer(adresse) {
-    if (!image || !adresse) return;
-    image.hidden = false;
-    // (Le navigateur garde l'image d'avant jusqu'à ce que la suivante soit là.)
-    if (image.getAttribute('src') !== adresse) image.src = adresse;
+    if (adresse === demande || SANS_APERCU.includes(sorte)) return;
+    demande = adresse;
+    const rang = ++demandes;
+    toile.setAttribute('data-apercu', adresse);
+    void lire(adresse).then(lue => {
+      if (!lue || finie || rang < lus) return;
+      lus = rang;
+      animer(toile, 'apercu', { image: lue });
+    });
   }
   function partir() {
-    partie = true;
-    if (demande) cancelAnimationFrame(demande);
-    demande = 0;
-    metal.remove();
+    partie = finie = true;
+    toile.remove();
   }
-  peindre();
 
   return {
     /** `fraction` de 0 à 1 ; sans elle, `mot` dit pourquoi. Un nouvel essai peut la faire reculer. */
-    dire({ fraction = null, mot = '', apercu = '' } = {}) {
-      if (partie) return;
-      montrer(apercu);
+    dire({ fraction = null, mot = '', apercu = '', graine } = {}) {
+      if (finie) return;
+      if (apercu) montrer(apercu);
       compte = Number.isFinite(fraction);
-      if (!compte) return void (mot && ecrire(mot));
-      but = Math.min(1, Math.max(0, fraction));
-      glisser();
+      if (compte) but = Math.min(1, Math.max(0, fraction));
+      // Le chiffre saute ; les carrés le rejoignent en douceur.
+      if (compte) ecrire(`${Math.round(but * 100)}\u00a0%`);
+      else if (mot) ecrire(mot);
+      animer(toile, 'avance', { fraction: compte ? but : null, graine });
     },
-    /** Faite : `adresse`, son image. Rend la main quand le métal n'est plus là. */
+    /** Faite : `adresse`, son image ('' pour un son). Rend la main quand la toile n'est plus là. */
     async finir(adresse = '') {
+      if (finie) return;
+      finie = true;
+      const lue = await lire(adresse, LECTURE);
       if (partie) return;
-      if (adresse) await prete(adresse);
-      if (partie) return;
-      montrer(adresse);
-      but = 1;
+      if (image) {
+        // Dessous avant que la toile s'en aille : rien ne saute.
+        if (adresse) {
+          image.hidden = false;
+          if (image.getAttribute('src') !== adresse) image.src = adresse;
+        }
+        image.style.visibility = '';
+      }
       compte = true;
-      await new Promise(suite => {
-        const secours = setTimeout(() => glisser(true), OUVERTURE);
-        auBout = () => {
-          clearTimeout(secours);
-          suite();
-        };
-        glisser();
-      });
+      but = 1;
+      ecrire('100\u00a0%');
+      compteur.classList.add('part');
+      // (Personne ne la voit : rien à jouer.)
+      if (seVoit())
+        await new Promise(fin => {
+          suite = fin;
+          setTimeout(fin, FIN);
+          animer(toile, 'finit', { image: lue, fini: fin });
+        });
       if (partie) return;
       partir();
-      compteur.classList.add('part');
       setTimeout(() => compteur.remove(), EFFACE);
     },
-    /** Ratée ou arrêtée : plus rien d'elle sur son cadre. */
+    /** Ratée ou arrêtée : plus rien d'elle sur son cadre, ses carrés le temps de s'effacer (rend alors la main à la fin). */
     arreter() {
       if (partie) return;
-      partir();
+      const efface = !finie && seVoit();
+      partie = finie = true;
+      suite?.();
       compteur.remove();
-      if (!image) return;
-      image.hidden = true;
-      image.removeAttribute('src');
-      image.style.filter = image.style.transform = '';
+      if (image) {
+        image.hidden = true;
+        image.removeAttribute('src');
+        image.style.visibility = '';
+      }
+      if (!efface) return toile.remove();
+      return new Promise(fin => {
+        const otee = () => (toile.remove(), fin());
+        setTimeout(otee, FIN);
+        animer(toile, 'rate', { fini: otee });
+      });
     },
-    /** Jusqu'où le métal est ouvert, de 0 à 1. */
-    ou: () => ici,
+    /** Où elle en est, de 0 à 1. */
+    ou: () => but,
   };
 }

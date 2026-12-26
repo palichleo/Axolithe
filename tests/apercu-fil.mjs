@@ -146,7 +146,7 @@ test('aucune erreur écrite pour le modèle ne se montre telle quelle', () => {
 
 test('la trace d’une réponse donne ses maquettes, et elles se remettent à leur place à la relecture', async t => {
   const a = reponse(t, [version(1, 1)]),
-    trace = traceDeReponse({ nom: 'Axolithe', outils: { maquettes: a.maquettes.dire } });
+    trace = traceDeReponse({ outils: { maquettes: a.maquettes.dire } });
   trace.relire({ bilan: null, pensees: [], etapes: [{ genre: 'lit', resume: 'x', ms: 1, appel: 'zero' }, montree('un', 1, 1)] });
   await attendre();
   assert.equal(a.blocs().length, 1);

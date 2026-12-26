@@ -196,7 +196,7 @@ fn un_instant_va_aussi_loin_qu_un_film_peut_aller() {
     assert!(raison(&dans_le_fichier).contains("Plan 1: invalid time"));
 }
 
-/// Le graphe de `Folder.asked` avec L'Éclipse, au caractère près : celui du moteur Python, les couleurs en plus.
+/// Le graphe de `Folder.asked` avec le logo, au caractère près : celui du moteur Python, les couleurs en plus.
 const GRAPHE_FILIGRANE: &str = concat!(
     "[0:v]fps=24:start_time=0,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,",
     "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,trim=end_frame=36,",
@@ -215,8 +215,8 @@ const GRAPHE_FILIGRANE: &str = concat!(
     "[3:a]atrim=start=0:end=3,asetpts=PTS-0/TB,volume=0.3,aresample=48000:first_pts=0,",
     "aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=500:all=1[s0];",
     "[clips][s0]amix=inputs=2:duration=first:normalize=0[sound];",
-    "[4:v]scale=28:28:flags=area,format=rgba[mark];",
-    "[plain][mark]overlay=x=292:y=152:format=auto,format=yuv420p,",
+    "[4:v]scale=26:26:flags=area,format=rgba[mark];",
+    "[plain][mark]overlay=x=295:y=155:format=auto,format=yuv420p,",
     "setparams=range=tv:color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m[film]",
 );
 
@@ -325,43 +325,43 @@ fn le_film_suit_les_instants_de_sa_bobine() {
 
 #[test]
 fn le_filigrane_est_a_4_pour_cent_du_petit_cote_ou_la_ou_tiktok_ne_couvre_rien() {
-    let (large, haut, x, y, octets) = place_du_filigrane(Filigrane::Eclipse, 1920, 1080);
-    assert_eq!(octets, Filigrane::Eclipse.image(1080).3);
-    assert_eq!((large, haut), (169, 169));
+    let (large, haut, x, y, octets) = place_du_filigrane(Filigrane::Logo, 1920, 1080);
+    assert_eq!(octets, Filigrane::Logo.image(1080).3);
+    assert_eq!((large, haut), (154, 154));
     assert_eq!(
-        (x + 124, y + 124),
+        (x + 109, y + 109),
         ((1920.0f64 - 43.2).round() as i64, (1080.0f64 - 43.2).round() as i64)
     );
-    let (large, haut, x, y, octets) = place_du_filigrane(Filigrane::EclipseNom, 1920, 1088);
+    let (large, haut, x, y, octets) = place_du_filigrane(Filigrane::LogoNom, 1920, 1088);
     let rapport: f64 = 1088.0 / 2160.0;
-    assert_eq!(octets, Filigrane::EclipseNom.image(2160).3);
+    assert_eq!(octets, Filigrane::LogoNom.image(2160).3);
     assert_eq!(
         (large, haut),
-        ((645.0 * rapport).round() as u32, (269.0 * rapport).round() as u32)
+        ((672.0 * rapport).round() as u32, (260.0 * rapport).round() as u32)
     );
-    assert!((x as f64 + 560.0 * rapport - (1920.0 - 0.04 * 1088.0)).abs() <= 0.5);
-    assert!((y as f64 + 174.0 * rapport - (1088.0 - 0.04 * 1088.0)).abs() <= 0.5);
-    let (large, haut, x, _, _) = place_du_filigrane(Filigrane::Eclipse, 512, 512);
+    assert!((x as f64 + 582.0 * rapport - (1920.0 - 0.04 * 1088.0)).abs() <= 0.5);
+    assert!((y as f64 + 170.0 * rapport - (1088.0 - 0.04 * 1088.0)).abs() <= 0.5);
+    let (large, haut, x, _, _) = place_du_filigrane(Filigrane::Logo, 512, 512);
     assert_eq!(
         (large, haut),
         (
-            (336.0f64 * 512.0 / 2160.0).round() as u32,
-            (336.0f64 * 512.0 / 2160.0).round() as u32
+            (308.0f64 * 512.0 / 2160.0).round() as u32,
+            (308.0f64 * 512.0 / 2160.0).round() as u32
         )
     );
-    assert!((x as f64 + 247.0 * 512.0 / 2160.0 - (512.0 - 0.04 * 512.0)).abs() <= 0.5);
+    assert!((x as f64 + 218.0 * 512.0 / 2160.0 - (512.0 - 0.04 * 512.0)).abs() <= 0.5);
     for (largeur, hauteur) in [(1088u32, 1920u32), (576, 1024), (448, 768)] {
-        let (_, _, x, y, _) = place_du_filigrane(Filigrane::EclipseNom, largeur, hauteur);
+        let (_, _, x, y, _) = place_du_filigrane(Filigrane::LogoNom, largeur, hauteur);
         let faite = if largeur == 1080 { 1080 } else { 2160 };
         let rapport = f64::from(largeur) / f64::from(faite);
-        let (_, _, (gauche, dessus, _, _), _) = Filigrane::EclipseNom.image(faite);
+        let (_, _, (gauche, dessus, _, _), _) = Filigrane::LogoNom.image(faite);
         assert!((x as f64 + f64::from(gauche) * rapport - f64::from(largeur) * 150.0 / 1080.0).abs() <= 0.5);
         assert!((y as f64 + f64::from(dessus) * rapport - f64::from(hauteur) * 270.0 / 1920.0).abs() <= 0.5);
     }
     // 3:4 n'est pas celui de TikTok : dans le coin.
-    assert!(place_du_filigrane(Filigrane::Eclipse, 768, 1024).3 > 512);
+    assert!(place_du_filigrane(Filigrane::Logo, 768, 1024).3 > 512);
     // Ses images, à la taille que dit sa table.
-    for nom in [Filigrane::Eclipse, Filigrane::EclipseNom] {
+    for nom in [Filigrane::Logo, Filigrane::LogoNom] {
         for faite in [1080, 2160] {
             let (large, haut, _, octets) = nom.image(faite);
             assert_eq!(&octets[12..16], b"IHDR");
@@ -377,7 +377,7 @@ fn le_filigrane_est_un_des_notres_et_pose_en_dernier() {
     assert_eq!(Filigrane::depuis_nom("../../secret.png"), None);
     assert_eq!(Filigrane::depuis_nom("aucun"), None);
     let film = verifier(&Demande {
-        filigrane: Some(Filigrane::Eclipse),
+        filigrane: Some(Filigrane::Logo),
         ..dossier.demande()
     })
     .unwrap();
@@ -394,7 +394,7 @@ fn le_filigrane_est_un_des_notres_et_pose_en_dernier() {
 
 fn pose(dossier: &Dossier, demande: Demande, marques: &[usize]) -> String {
     let mut demande = Demande {
-        filigrane: Some(Filigrane::Eclipse),
+        filigrane: Some(Filigrane::Logo),
         ..demande
     };
     for rang in marques {
@@ -429,7 +429,7 @@ fn le_filigrane_n_est_jamais_pose_sur_une_prise_qui_en_porte_un() {
     let dossier = Dossier::new();
     assert_eq!(
         pose(&dossier, dossier.demande(), &[1]),
-        "[plain][mark]overlay=x=292:y=152:format=auto:enable='not(between(n,36,59))',format=yuv420p,setparams=range=tv:color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m[film]"
+        "[plain][mark]overlay=x=295:y=155:format=auto:enable='not(between(n,36,59))',format=yuv420p,setparams=range=tv:color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m[film]"
     );
     assert_eq!(
         quand(&dossier, dossier.demande(), &[0, 2]),
@@ -897,53 +897,61 @@ async fn le_filigrane_est_dans_le_coin_et_nulle_part_ailleurs() {
     };
     let vrai = vrais_fichiers(&ffmpeg).await;
     let annulation = Annulation::new();
-    let bleu = lavfi(
-        &ffmpeg,
-        &vrai.racine.join("bleu-1080.mp4"),
-        &["color=c=0x2040a0:size=1080x1080:rate=24:duration=1"],
-        &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
-    )
-    .await;
-    let mut films = Vec::new();
-    for filigrane in [Some(Filigrane::Eclipse), None] {
-        let demande = Demande {
-            largeur: 1080,
-            hauteur: 1080,
-            cadence: 24,
-            plans: vec![plan(bleu.clone(), GenrePlan::Video, 0.0, 1.0, Cadre::Remplit, 1.0)],
-            sons: vec![],
-            filigrane,
-        };
-        let sortie = vrai.racine.join(format!("filigrane {}.mp4", filigrane.is_some()));
-        assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
-            .await
-            .unwrap();
-        films.push(images_rvb(&ffmpeg, &sortie, 1080, 1080).await);
-    }
-    let (marque, propre) = (&films[0][12], &films[1][12]);
-    let mut xs = Vec::new();
-    let mut ys = Vec::new();
-    for y in 0..1080 {
-        for x in 0..1080 {
-            let (a, b) = (point(marque, 1080, x, y), point(propre, 1080, x, y));
-            if a.iter().zip(b).map(|(a, b)| (a - b).abs()).max().unwrap() > 24 {
-                xs.push(x);
-                ys.push(y);
+    // Les deux tailles dont le logo a son image : un film de 1080 et de 2160 de petit côté.
+    for cote in [1080_usize, 2160] {
+        let fond = lavfi(
+            &ffmpeg,
+            &vrai.racine.join(format!("bleu-{cote}.mp4")),
+            &[&format!("color=c=0x2040a0:size={cote}x{cote}:rate=24:duration=1")],
+            &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+        )
+        .await;
+        let mut films = Vec::new();
+        for filigrane in [Some(Filigrane::Logo), None] {
+            let demande = Demande {
+                largeur: cote as u32,
+                hauteur: cote as u32,
+                cadence: 24,
+                plans: vec![plan(fond.clone(), GenrePlan::Video, 0.0, 1.0, Cadre::Remplit, 1.0)],
+                sons: vec![],
+                filigrane,
+            };
+            let sortie = vrai
+                .racine
+                .join(format!("filigrane {cote} {}.mp4", filigrane.is_some()));
+            assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+                .await
+                .unwrap();
+            films.push(images_rvb(&ffmpeg, &sortie, cote, cote).await);
+        }
+        let (marque, propre) = (&films[0][12], &films[1][12]);
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        for y in 0..cote {
+            for x in 0..cote {
+                let (a, b) = (point(marque, cote, x, y), point(propre, cote, x, y));
+                // Le dessin lui-même, clair sur le bleu : son ombre ne compte pas.
+                if a.iter().zip(b).map(|(a, b)| a - b).min().unwrap() > 24 {
+                    xs.push(x);
+                    ys.push(y);
+                }
             }
         }
+        assert!(!xs.is_empty(), "le filigrane est dans le film");
+        let (min_x, max_x) = (*xs.iter().min().unwrap(), *xs.iter().max().unwrap());
+        let (min_y, max_y) = (*ys.iter().min().unwrap(), *ys.iter().max().unwrap());
+        // Une case de 64 px à 1080 (128 à 2160), son coin à 4 % de la droite et du bas ; le dessin l'occupe presque
+        // entière.
+        let fois = cote / 1080;
+        let coin = cote - (cote as f64 * 0.04).round() as usize;
+        for (min, max) in [(min_x, max_x), (min_y, max_y)] {
+            assert!(coin - 64 * fois <= min && max < coin, "{cote} : {min} {max}");
+            assert!(max - min >= 56 * fois, "{cote} : {min} {max}");
+        }
+        // Le milieu de la face pleine est ivoire.
+        let face = point(marque, cote, coin - 16 * fois, coin - 32 * fois);
+        assert!(*face.iter().min().unwrap() > 170, "{cote} : {face:?}");
     }
-    assert!(!xs.is_empty(), "le filigrane est dans le film");
-    let (min_x, max_x) = (*xs.iter().min().unwrap(), *xs.iter().max().unwrap());
-    let (min_y, max_y) = (*ys.iter().min().unwrap(), *ys.iter().max().unwrap());
-    assert!(
-        1080 - 43 - 81 - 12 <= min_x && max_x <= 1080 - 43 + 12,
-        "{min_x} {max_x}"
-    );
-    assert!(
-        1080 - 43 - 81 - 12 <= min_y && max_y <= 1080 - 43 + 12,
-        "{min_y} {max_y}"
-    );
-    assert!(*point(marque, 1080, 1080 - 43 - 40, 1080 - 43 - 8).iter().min().unwrap() > 170);
 }
 
 #[tokio::test]
@@ -1126,7 +1134,7 @@ async fn un_film_par_morceaux_est_le_meme_que_d_un_coup() {
     plans[8].a = Some(12.0);
     let demande = Demande {
         plans,
-        filigrane: Some(Filigrane::Eclipse),
+        filigrane: Some(Filigrane::Logo),
         ..base
     };
     let mut film = verifier(&demande).unwrap();
@@ -1135,7 +1143,7 @@ async fn un_film_par_morceaux_est_le_meme_que_d_un_coup() {
     let dossier = vrai.travail.join("deux façons");
     fs::create_dir_all(&dossier).unwrap();
     let filigrane = dossier.join("filigrane.png");
-    fs::write(&filigrane, place_du_filigrane(Filigrane::Eclipse, 320, 180).4).unwrap();
+    fs::write(&filigrane, place_du_filigrane(Filigrane::Logo, 320, 180).4).unwrap();
     let mut lus = Vec::new();
     for morceaux in [false, true] {
         let sortie = vrai.racine.join(format!("morceaux {morceaux}.mp4"));

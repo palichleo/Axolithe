@@ -80,8 +80,8 @@ export async function auPetitChat(a) {
 }
 /** La trace de la dernière réponse. */
 const ouvrirLaTrace = async a => {
-  await a.attendre(`document.querySelector('.message.assistant > .tete')`, 8_000);
-  await a.js(`[...document.querySelectorAll('.message.assistant > .tete')].at(-1).click()`);
+  await a.attendre(`document.querySelector('.message.assistant > .reflexion')`, 8_000);
+  await a.js(`[...document.querySelectorAll('.message.assistant > .reflexion')].at(-1).click()`);
   await a.pause(500);
 };
 const RECHERCHE = { requete: 'galerie photo css grid responsive', finie: true, resultats: [
@@ -123,7 +123,9 @@ const FAIT = (etape, plus) => ({ etape: { ms: 1000, ...etape }, ...plus }),
 export async function avecSousAgents(a, mots, siens, tour = {}, ouverte = enCours) {
   const { messages, vus } = delegues(mots, siens);
   await a.remplacer('/api/sous-agents?conversation=', { sousAgents: vus });
-  return { vus, ...(await ouverte(a, [...SUIVI, ...messages], { ms: 56_000, etat: 'outil', ...tour })) };
+  // (Pendant qu'ils travaillent, l'étape en cours est la sienne : il les suit.)
+  const etape = { genre: 'delegue', resume: `${siens.length} sous-agents`, appels: vus.map(un => un.appel), ms: 9000 };
+  return { vus, ...(await ouverte(a, [...SUIVI, ...messages], { ms: 56_000, etat: 'outil', etape, ...tour })) };
 }
 const GALERIE = [...SUIVI, { role: 'assistant', content: 'J’ajoute maintenant la galerie.', etapes: [] }];
 

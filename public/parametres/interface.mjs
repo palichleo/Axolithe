@@ -3,7 +3,7 @@
  * filtres, les sources de lumière de la dernière prise. Chaque choix se voit tout de suite (room.mjs, applyRoom) et
  * s'enregistre seul (`onChange`). « Réglages d'origine » remet les siens, pas le watermark, qui est dans Création.
  *
- * Le watermark des films exportés (Aucun, L'Éclipse, L'Éclipse et le nom) se garde avec ces préférences : sa rangée et
+ * Le watermark des films exportés (Aucun, Le logo, Avec le nom) se garde avec ces préférences : sa rangée et
  * ses trois images vivent dans la page Création.
  */
 import { choix } from '../composants/choix.mjs';
@@ -12,7 +12,7 @@ import { interrupteur } from '../composants/interrupteur.mjs';
 import { eteindre } from '../composants/noeud.mjs';
 import { DEFAULTS, FILTERS, LIGHTINGS, LIGHTS, ROOMS, applyRoom, roomSettings } from '../room.mjs';
 import { lightingScenes, roomScreen } from '../room-pieces.mjs';
-import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_NAMES, watermarkSetting } from '../watermark.mjs';
+import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_IMAGES, WATERMARK_NAMES, watermarkSetting } from '../watermark.mjs';
 
 export const NO_GRAIN = 'Sans grain : activez-le pour le régler';
 export const SANS_SOURCES = 'Les sources ne valent que pour le fond « Dernière prise »';
@@ -80,7 +80,7 @@ export function setupInterfaceSettings({
     const frame = node('span', 'watermark-frame');
     if (id !== 'aucun') {
       const laid = node('img', 'watermark-mark');
-      laid.src = `/assets/watermark-${id}.svg`;
+      laid.src = `/assets/watermark-${WATERMARK_IMAGES[id]}.svg`;
       laid.alt = '';
       laid.draggable = false;
       frame.append(laid);

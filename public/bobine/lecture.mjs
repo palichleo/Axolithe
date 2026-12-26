@@ -5,6 +5,7 @@
 import { icone } from '../composants/noeud.mjs';
 import { isTodo, linkOf, mono, planAt, planStarts } from '../montage-model.mjs';
 import { imageDeDepart } from '../studio/encours.mjs';
+import { graineDe } from '../vivant/avancee.mjs';
 
 // (0.6.457) How near a cut the head may be and still be at it, in seconds: « Prise précédente » pressed at a cut goes
 // to the one before, not to the one it is at.
@@ -101,7 +102,7 @@ export function setupLecture(b) {
     spare.pause?.();
     spare.hidden = true;
   }
-  /** Une prise de la bobine qui se fait, sur la scène : le métal, de l'image dont elle part à celle qui vient. */
+  /** Une prise de la bobine qui se fait, sur la scène : ses carrés, de l'image dont elle part à celle qui vient. */
   function fluxOf(frame, fait = null, id = '', from = '') {
     if (!fait) {
       b.media?.flux?.arreter();
@@ -110,7 +111,7 @@ export function setupLecture(b) {
     }
     if (b.media.flux?.of !== id) {
       b.media.flux?.arreter();
-      b.media.flux = Object.assign(b.enCours({ depart: from ?? '' }), { of: id });
+      b.media.flux = Object.assign(b.enCours({ depart: from ?? '', sorte: 'video', graine: graineDe({ plan: id }) }), { of: id });
     }
     b.media.flux.poser(frame);
     b.media.flux.dire({ fraction: fait.fraction ?? null, mot: fait.label, apercu: fait.preview });
@@ -192,7 +193,7 @@ export function setupLecture(b) {
       over = inBlank ? '' : said;
     if (b.media.blankWord && b.media.blankWord.textContent !== (inBlank ? word : '')) b.media.blankWord.textContent = inBlank ? word : '';
     if (b.media.caption.textContent !== over) b.media.caption.textContent = over;
-    // (L'image où il arrive, pour le métal quand rien d'autre ne le commence.)
+    // (L'image où il arrive, pour les carrés quand rien d'autre ne le commence.)
     const end = busy && at.plan.photos?.end ? b.recordOf(at.plan.photos.end) : null;
     if (url && seen.kind === 'image') {
       if (picture.dataset.url !== url) Object.assign(picture, { src: url }).dataset.url = url;

@@ -12,7 +12,8 @@ import { CALL_WRITTEN, callAt, closedCalls, ouvreUnTour, spokenText } from './tr
 import { fillCopies } from './session-copies.mjs';
 import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
-import { departDuBloc } from './chat/trace/etapes.mjs';
+import { ceQuiSeCree } from './chat/creations/demande.mjs';
+import { departDuBloc, placeDe } from './chat/trace/etapes.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 /** Le modèle est chargé : il répond, ou le tour en est plus loin. */
@@ -32,15 +33,21 @@ const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind =
 const ACCORDS = ['accord', 'continuer'];
 const attendVotreAccord = tour => tour?.etat === 'attente' && ACCORDS.includes(tour?.attente?.kind);
 
+/** Le modèle va écrire dans son morceau : tout ce qui est déjà fait est au-dessus de ces mots-là. */
+const AVANT_SES_MOTS = ['recu', 'contexte', 'modele'];
+/** Ce que fait le modèle pendant qu'un film s'écrit : aucune étape ne le dit. */
+const PLANS_DU_FILM = ['Écrit', 'les plans du film'];
+
 /**
- * L'étape en cours telle que la frise la montre. Une attente dit qui est attendu : vous, seulement quand le tour attend
+ * L'étape en cours telle que la page la montre. Une attente dit qui est attendu : vous, seulement quand le tour attend
  * vraiment (« votre accord · npm test », « votre réponse · Krea 2 ») ; sinon ce qu'il attend (« son tour », « la fin de
- * la création »).
+ * la création »). Une création dit ce qu'elle donne (`quoi` : « l'image »).
  */
-export const etapeDite = tour =>
-  tour?.etat === 'attente' && tour.etape?.genre === 'attend'
-    ? { ...tour.etape, [attendUnAccord(tour) ? 'accord' : 'reponse']: true }
-    : (tour?.etape ?? null);
+export function etapeDite(tour) {
+  const etape = tour?.etape ?? null;
+  if (tour?.etat === 'attente' && etape?.genre === 'attend') return { ...etape, [attendUnAccord(tour) ? 'accord' : 'reponse']: true };
+  return etape?.genre === 'genere' && tour.creation ? { ...etape, quoi: ceQuiSeCree(tour.creation) } : etape;
+}
 
 /**
  * La demande d'accord suit chaque état du tour : montrée tant qu'il l'attend, retirée dès qu'il n'attend plus (répondu
@@ -113,37 +120,53 @@ function laCreationDuTour() {
 
 /**
  * Les blocs d'un tour, coupés là où la conversation relue les coupe : un message livré pendant le travail ouvre un bloc
- * quand le serveur donne le `bilan` de celui d'avant. Un tour repris en route : `departDuBloc`.
+ * quand le serveur donne le `bilan` de celui d'avant. Un tour repris en route : `departDuBloc`. Chaque étape reçoit sa place entre
+ * les morceaux de son bloc (chat/trace/etapes.mjs, `placeDe`), dès que le serveur la dit : c'est là que la trace la montre.
  */
-function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
-  let dernier = null;
+function blocsDuTour({ debut = 0, avant = 0, posees = 0, places: connues = [], morceaux = 0 } = {}) {
+  let dernier = null,
+    // Le morceau où en est le modèle : un message d'Axolithe, ses mots et ses gestes.
+    morceau = morceaux;
   const coupes = new Map(),
+    places = [...Array(debut).fill(0), ...connues],
     // (Pas su après un redémarrage du serveur : rien.)
     depuis = ms => (Number.isFinite(ms - avant) ? Math.max(0, ms - avant) : undefined),
-    dessiner = (view, etat, tour) =>
-      dessinerLesEtapes(view, etat, {
-        ...tour,
-        etapes: tour?.etapes?.slice(debut),
-        ms: depuis(tour?.ms),
-        bilan: tour?.bloc ?? tour?.bilan,
-      });
+    placees = (etapes, de, a) => etapes?.slice(de, a).map((etape, rang) => ({ ...etape, place: places[de + rang] }));
+  function situer(etat, etapes = []) {
+    for (const etape of etapes.slice(places.length)) places.push(placeDe(etape, morceau));
+    if (AVANT_SES_MOTS.includes(etat)) for (let rang = debut; rang < places.length; rang++) places[rang] = Math.min(places[rang], 2 * morceau);
+  }
+  function dessiner(view, etat, tour) {
+    situer(etat, tour?.etapes);
+    dessinerLesEtapes(view, etat, {
+      ...tour,
+      etapes: placees(tour?.etapes, debut),
+      etape: tour?.etape && { ...tour.etape, place: placeDe(tour.etape, morceau) },
+      ms: depuis(tour?.ms),
+      bilan: tour?.bloc ?? tour?.bilan,
+    });
+  }
   return {
     /** Chaque événement dès qu'il arrive, dans l'ordre. */
     entendre(evenement) {
       if (evenement.quoi === 'etat') dernier = evenement;
+      if (evenement.quoi === 'etat' || evenement.quoi === 'etape') situer(evenement.etat ?? evenement.tour?.etat, evenement.tour?.etapes);
       // Ses étapes viennent d'être posées sur un message d'Axolithe (axolithe-boucle, `Carnet::poser`).
       if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) posees = dernier?.tour?.etapes?.length ?? posees;
+      if (evenement.quoi === 'suite') morceau++;
       if (evenement.quoi !== 'livres' || !evenement.bilan) return;
-      coupes.set(evenement, [debut, posees]);
-      [debut, avant] = [posees, avant + (evenement.bilan.ms ?? NaN)];
+      coupes.set(evenement, placees(dernier?.tour?.etapes, debut, posees));
+      [debut, avant, morceau] = [posees, avant + (evenement.bilan.ms ?? NaN), 0];
+      places.length = Math.min(places.length, debut);
+      situer(dernier?.etat, dernier?.tour?.etapes);
     },
     dessiner,
     /** Des messages livrés : ils rejoignent la conversation ; rend le bloc où va la suite. */
     livrer(ui, { view, talkId, evenement }) {
-      const bornes = coupes.get(evenement),
-        neuf = ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [], coupe: Boolean(bornes) });
-      if (!bornes || !neuf) return view;
-      view.trace.finir(dernier?.tour?.etapes?.slice(...bornes));
+      const coupe = coupes.has(evenement),
+        neuf = ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [], coupe });
+      if (!coupe || !neuf) return view;
+      view.trace.finir(coupes.get(evenement));
       view.trace.bilan(evenement.bilan);
       if (dernier) dessiner(neuf, dernier.etat, dernier.tour);
       ui.scrollToBottom();
@@ -152,10 +175,10 @@ function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
   };
 }
 
-/** Les étapes du tour sur sa ligne et dans sa trace (chat/trace/trace.mjs), telles que cet état les dit. */
+/** Les étapes du tour sur sa ligne et entre ses morceaux (chat/trace/trace.mjs), telles que cet état les dit. */
 function dessinerLesEtapes(view, etat, tour) {
   if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms, tour?.vitesses);
-  view.trace.finir(tour?.etapes);
+  view.trace.finir(tour?.etapes, { rate: etat === 'echec' });
   view.trace.bilan(tour?.bilan);
 }
 /**
@@ -415,6 +438,7 @@ export async function tourParLeServeur(t) {
         output = reasoning = '';
         const request = evenement.demande;
         demandee = quelle(request);
+        if (request.kind === 'film') view.trace.occupe(PLANS_DU_FILM);
         if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
         // Its workflow lacks a file: Axolithe says it, the card offers the download; the turn ends there.
         if (request.missing) {
@@ -489,9 +513,11 @@ export async function tourParLeServeur(t) {
         ui.notice(evenement.message);
         return;
       case 'film-plan':
+        view.trace.occupe(PLANS_DU_FILM);
         ui.planDuFilm({ view, talkId, tourId: id, evenement });
         return;
       case 'film-ecrit':
+        view.trace.occupe(null);
         complete = evenement.complet;
         poser();
         // (Sa demande reste après la réponse : rien ne l'attend ici.)
@@ -770,9 +796,11 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         void demander({ verifier: evenement.fiche });
         return;
       case 'film-plan':
+        view.trace.occupe(PLANS_DU_FILM);
         ui.planDuFilm({ view, talkId: conversationId, tourId: id, evenement });
         return;
       case 'film-ecrit':
+        view.trace.occupe(null);
         void ui.filmEcrit({ view, talkId: conversationId, tourId: id, evenement, arrete: Boolean(signal?.aborted) });
         return;
       case 'film':

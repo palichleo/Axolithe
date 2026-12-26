@@ -718,6 +718,7 @@ const enCoursVu = node => ({ depart = '', petit = false } = {}) => {
   return {
     poser: cadre => cadre.children?.includes(couche) || cadre.append?.(couche),
     dire: dit => void Object.assign(couche.vu, dit),
+    finir: async () => {},
     arreter: () => couche.remove(),
   };
 };

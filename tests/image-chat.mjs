@@ -12,6 +12,7 @@ import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { creationGardee } from '../public/chat/creations/relecture.mjs';
 import { suitesDesCreations } from '../public/chat/creations/suites.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+import { dite, lignesDe } from './fixtures/trace.mjs';
 const call = {
   id: 'call_1',
   type: 'function',
@@ -62,13 +63,12 @@ function readBack(t, messages, options = {}, { films = { relire: () => false, aS
 /** What a reply shows, in its order: its words, and the line of what it does. */
 const shown = reply =>
   reply.children
-    .filter(child => !child.hidden && child.textContent && (child.classList.contains('message-body') || child.classList.contains('etape')))
-    .map(child => child.textContent);
+    .filter(child => !child.hidden && child.textContent && (child.classList.contains('message-body') || child.classList.contains('trace')))
+    .map(child => (child.classList.contains('trace') ? child.children.map(line => line.querySelector('.ligne-objet').textContent) : child.textContent));
 /** The lines of its trace, opened. */
 function lines(reply) {
-  const [head, trace] = reply.children;
-  if (trace.hidden) head.click();
-  return trace.children.map(line => ['verbe', 'objet', 'bout'].map(part => line.querySelector('.ligne-' + part).textContent).join(' · '));
+  if (!lignesDe(reply.trace).length) reply.trace.ligne.click();
+  return lignesDe(reply.trace).map(line => ['verbe', 'objet', 'bout'].map(part => line.querySelector('.ligne-' + part).textContent).join(' · '));
 }
 
 test('restoring repeated model call IDs associates each generation with its following result', t => {
@@ -237,11 +237,11 @@ test('(24/12) une lecture de fichiers relue : son bloc au bout de sa réponse, e
     suite = reponse => reponse.children.filter(un => !un.hidden && /message-body|lecture/.test(un.className) && (un.textContent || un.className === 'lecture')).map(un => (un.className === 'lecture' ? un.querySelector('.lecture-carres').children.length : un.textContent)),
     { replies, failures } = readBack(t, messages);
   assert.deepEqual(replies.map(suite), [['Je lis.', 11], ['Bonjour.'], ['Le total est de 12 €.']]);
-  assert.deepEqual(replies.map(reponse => reponse.querySelector('.tete-duree').textContent), ['6 s', '4 s', '41 s']);
+  assert.deepEqual(replies.map(reponse => reponse.querySelector('.reflexion-duree').textContent), ['6 s', '4 s', '41 s']);
   assert.deepEqual(failures, []);
-  // Sa réponse s'écrit encore : le bloc est tout au bout, après l'étape qui se fait ; les mots suivants viennent au-dessus.
+  // Sa réponse s'écrit encore : le bloc est au bout de ce qu'elle a écrit, contre sa ligne.
   const enCours = readBack(t, messages.slice(0, 3), { live: {} }).replies[0];
-  assert.equal(enCours.children.at(-1).className, 'lecture');
+  assert.deepEqual(enCours.children.slice(-2).map(un => un.className), ['lecture', 'reflexion']);
 });
 
 test('(21/12) a conversation read back keeps in its trace each step its agent ran, with what it did; its words stay alone in the thread', t => {
@@ -269,10 +269,12 @@ test('(21/12) a conversation read back keeps in its trace each step its agent ra
   assert.equal(replies.length, 1);
   const [reply] = replies;
   assert.deepEqual(shown(reply), ['Je cherche.', 'Encore une.', 'Fini.'], 'folded: its words');
-  assert.equal(reply.querySelector('.tete-duree').textContent, '9 s');
+  assert.equal(reply.querySelector('.reflexion-duree').textContent, '9 s');
   assert.deepEqual(lines(reply), ['Lancé · find . -name "*.png" · 3 s', 'Lancer · rm a.png · Refusé', 'Lancé · ls · < 1 s']);
   // Each opens on what it did; the one refused does not.
-  const [found, refused, listed] = reply.children[1].children;
+  // Chacune sous les mots qui l'annoncent, même gardées toutes ensemble par le dernier message.
+  assert.deepEqual(shown(reply), ['Je cherche.', ['find . -name "*.png"'], 'Encore une.', ['rm a.png', 'ls'], 'Fini.']);
+  const [found, refused, listed] = lignesDe(reply.trace);
   found.querySelector('button').click();
   listed.querySelector('button').click();
   assert.deepEqual([found, listed].map(line => line.querySelector('.puits').textContent), ['$ find . -name "*.png"./a.png', '$ lsa.png']);
@@ -293,18 +295,18 @@ test('(21/12) read back while its turn goes on (the page reloaded), the turn goe
       { api: async route => ({ json: async () => ({ id: route.split('/').at(-1), genre: 'commande', nom: 'shell', arguments: JSON.stringify({ command: 'ls' }), resultat: 'a.png' }) }) },
     ),
     { trace } = [...views.values()].at(-1),
-    test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b' },
-    list = { genre: 'commande', ms: 0, resume: 'ls', appel: 'c' };
+    test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b', place: 1 },
+    list = { genre: 'commande', ms: 0, resume: 'ls', appel: 'c', place: 1 };
   trace.montrer([test], list, 900);
-  assert.deepEqual(shown(replies[0]), ['Encore.', 'Lancels< 1 s'], 'what it does now, in the thread, once');
+  assert.deepEqual([shown(replies[0]), dite(trace)], [['Encore.'], ['Lance', 'ls']], 'what it does now, on its line, once');
   // Its call has no result yet: it is under way, not stopped.
   assert.deepEqual(lines(replies[0]), ['Lancé · npm test · 1 s', 'Lance · ls · < 1 s']);
-  assert.deepEqual(shown(replies[0]), ['Encore.'], 'its trace open: said there only');
+  assert.deepEqual([shown(replies[0]), dite(trace)], [['Encore.', ['npm test', 'ls']], 'fini'], 'its trace open: said there only');
   // Over: what it gave is read at the server, not from the conversation read on the way.
   trace.montrer([test, { ...list, ms: 400 }], null, 1300);
   await attendre();
   assert.deepEqual(lines(replies[0]), ['Lancé · npm test · 1 s', 'Lancé · ls · < 1 s']);
-  assert.equal(replies[0].children[1].children[1].querySelector('.puits').textContent, '$ lsa.png');
+  assert.equal(lignesDe(trace)[1].querySelector('.puits').textContent, '$ lsa.png');
   assert.equal(replies.length, 1);
 });
 

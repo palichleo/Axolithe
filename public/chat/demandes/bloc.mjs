@@ -47,11 +47,12 @@ export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bull
   const compte = noeud('span', { classe: 'demande-compte', hidden: true }),
     { objet, suite } = repliable(mono ? 'demande-objet mono' : 'demande-objet', lignes, { bulle }),
     contenu = ecrit && repliable('demande-objet mono demande-ecrit', ecrit.lignes, { reste: ecrit.reste }),
-    gestes = boutons.map(un => bouton(un));
+    gestes = boutons.map(un => bouton(un)),
+    place = noeud('span', { classe: 'demande-signe' });
   const element = noeud(
     'section',
     { classe: seule ? 'demande seule' : 'demande', role: 'group', tabindex: '-1', 'aria-label': nom },
-    noeud('span', { classe: 'demande-signe' }, marque ? icone(marque) : signe(etat)),
+    place,
     noeud(
       'div',
       { classe: titre ? 'demande-dit seul' : 'demande-dit' },
@@ -70,6 +71,7 @@ export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bull
       ),
     ),
   );
+  place.append(marque ? icone(marque) : signe(etat, { grand: true, souris: element }));
   return {
     element,
     nom,

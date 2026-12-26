@@ -2,6 +2,8 @@
  * Créer : ce qui est demandé part à la file, une demande après l’autre.
  */
 import { formatOf } from '../../formats.mjs';
+import { imageDe } from '../../chat/creations/mener.mjs';
+import { graineDe } from '../../vivant/avancee.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
 import { BUSY_HERE, FINISH, MODE_OF_VERB, MODES, OBJECT_PAGE, promptless } from '../mots.mjs';
 import { mediaOf } from '../valeurs.mjs';
@@ -229,6 +231,9 @@ export function creer(studio) {
           render();
         }
       }
+      // Ses carrés : ceux du plan qu'elle remplit dans la bobine, sinon ceux de sa demande (vivant/avancee.mjs).
+      const plan = reel ? wanted.place?.plan : element?.bobine?.plan;
+      work.graine = graineDe({ ...proposed, plan });
       const done = await run(proposed, {
         signal: controller.signal,
         conversationId,
@@ -239,8 +244,10 @@ export function creer(studio) {
         // (0.6.181) Where it goes there: found again by the Bobine when the page is reloaded meanwhile.
         ...(reel && wanted.place ? { bobinePlace: wanted.place } : {}),
         // Dans la file : la suivante peut s'y mettre à son tour.
-        onQueued: id => {
+        onQueued: (id, callId) => {
           work.queued = true;
+          // (Le numéro sous lequel elle est écrite dans le fil.)
+          if (callId) work.graine = graineDe({ call: { id: callId }, plan });
           if (look && id) demandees.set(id, look);
           queued();
           if (etat.working === work && !work.started) {
@@ -276,6 +283,8 @@ export function creer(studio) {
           work.tell?.();
         },
       });
+      // Faite : sur la scène, la grille s'efface avant que sa prise n'y vienne.
+      if (done.record && etat.flux?.of === work) await etat.flux.finir(imageDe(done.record));
       if (done.made) made = '';
       else if (!done.record) {
         // (0.6.714) « Annuler » in the window of the price of a CLOUD creation: stopped, nothing paid.

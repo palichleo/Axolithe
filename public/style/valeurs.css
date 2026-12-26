@@ -34,16 +34,15 @@
   --r-petit: 2px;
   --r-code: 2px;
 
-  /* ---------- les lettres : trois polices, sept tailles, et rien entre deux */
-  --jost: Jost, 'Segoe UI', sans-serif; /* tout ce qui se lit */
-  --gloock: Gloock, serif; /* un titre de page (40), la mise à jour (30, son nombre 42), un personnage (30) */
-  --mono: 'JetBrains Mono', monospace; /* une donnée : durée, taille, chemin, vitesse */
-  --t-petit: 13.5px; /* un intitulé, une précision */
-  --t-bouton: 14.5px; /* un bouton, une ligne, un onglet */
-  --t-base: 15px; /* l'appli */
-  --t-lu: 16.5px; /* la conversation, une saisie */
-  --t-fort: 19px;
-  --t-accueil: 23px; /* la saisie de l'accueil */
+  /* ---------- les lettres : deux polices, sept tailles, et rien entre deux */
+  --sans: Geist, 'Segoe UI', sans-serif; /* tout ce qui se lit ; un titre de page : 600 en 36, serré de 0,028em */
+  --mono: 'Geist Mono', monospace; /* une donnée : durée, taille, chemin, vitesse */
+  --t-petit: 13px; /* un intitulé, une précision */
+  --t-bouton: 14px; /* un bouton, une ligne, un onglet */
+  --t-base: 14.5px; /* l'appli */
+  --t-lu: 16px; /* la conversation, une saisie */
+  --t-fort: 18px;
+  --t-accueil: 22px; /* la saisie de l'accueil */
   --t-mono: 12px; /* 11 dans une petite vignette, 13 dans un tableau */
 
   /* ---------- le mouvement : organique et rapide. Rien ne défile de droite à gauche. */
@@ -58,7 +57,6 @@
   --barre: 40px;
   --saisie: 784px; /* le fil fait 728 */
   --boule: 58px; /* à 16 px du bord ; 58 px plus haut dans la vue des prises */
-  --goutte: 38px; /* dans une colonne de 32 ; dans le petit chat 33, colonne de 34 */
   --studio-gauche: 300px;
 }
 

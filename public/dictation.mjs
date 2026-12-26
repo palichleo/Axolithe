@@ -190,8 +190,8 @@ function refusal(error) {
   return `Le micro n’a pas pu s’ouvrir (${error?.message || error}).`;
 }
 
-/** `icon` : les icônes de la page ; `icone`, `vif` et `avancer` : celles de sa bande, et ce qui vit (vivant/vif.mjs). */
-export function setupDictation({ api, icon, icone, vif, avancer, notice = () => {}, page = globalThis.window }) {
+/** `icon` : les icônes de la page ; `icone`, `vif`, `avancer` et `animer` : celles de sa bande, et ce qui vit (vivant/vif.mjs). */
+export function setupDictation({ api, icon, icone, vif, avancer, animer, notice = () => {}, page = globalThis.window }) {
   const document = page?.document;
   let status = null,
     loading = null,
@@ -401,6 +401,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       rate: context.sampleRate,
       loudest: 0,
       strip: null,
+      logo: null,
       wave: null,
       time: null,
       controller: null,
@@ -782,17 +783,23 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     return made;
   }
   function listening(where, mine) {
+    mine.logo = vif('logo', { etat: 'ecoute' });
     mine.wave = vif('voix');
     mine.time = PLACES[where].clock ? element('span', 'dictee-temps', '0:00') : null;
     mine.time?.setAttribute('aria-hidden', 'true');
     drawLevel(mine, 0);
-    return strip(where, 'Dictée : écoute en cours', mine.wave, ...(mine.time ? [mine.time] : []));
+    return strip(where, 'Dictée : écoute en cours', mine.logo, mine.wave, ...(mine.time ? [mine.time] : []));
   }
-  /** Le temps dit reste à côté du filet : la bande ne change pas de forme. */
-  const writing = mine => strip(mine.where, 'La dictée écrit ce que vous avez dit', vif('filet'), ...(mine.time ? [mine.time] : []));
+  /** Le logo et le temps dit restent de chaque côté du filet : la bande ne change pas de forme. */
+  function writing(mine) {
+    animer(mine.logo, 'ecrit');
+    return strip(mine.where, 'La dictée écrit ce que vous avez dit', mine.logo, vif('filet'), ...(mine.time ? [mine.time] : []));
+  }
   function drawLevel(mine, level) {
     // Le silence reste une ligne qui frémit ; une voix ordinaire remplit la bande.
-    avancer(mine.wave, 0.08 + 1.1 * loudness(level));
+    const voix = loudness(level);
+    avancer(mine.wave, 0.08 + 1.1 * voix);
+    animer(mine.logo, 'ecoute', { voix });
     if (mine.time) mine.time.textContent = clock(mine.samples / mine.rate);
   }
   /** The strip where the dictation is: the bar of the chat (in the place of its choices), the corner of the

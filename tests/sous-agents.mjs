@@ -167,6 +167,10 @@ test('le fil change l’état de chaque ligne : son tour, l’accord à son nom,
   annonce(registre, vue, 'a2', 'c2', 'Traductions allemandes');
   annonce(registre, vue, 'a3', 'c3', 'Changelog 2.4');
   const signes = () => lignes(vue.article).map(ligne => dite(ligne)[0]);
+  // Une étape de plus : le même logo, son geste continue.
+  const logo = lignes(vue.article)[0].querySelector('canvas');
+  fil.etat('c1', 'effet', { etape: { genre: 'commande', resume: 'npm test' } });
+  assert.deepEqual([dite(lignes(vue.article)[0])[2], lignes(vue.article)[0].querySelector('canvas') === logo], ['Lance npm test', true]);
   fil.etat('c2', 'contexte', { etape: { genre: 'attend', resume: 'son tour' } });
   assert.deepEqual(signes(), ['En cours', 'À venir', 'En cours']);
   // La conversation principale pose la demande au nom d'un seul : lui seul vous attend.

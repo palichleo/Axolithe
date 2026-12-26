@@ -9,6 +9,7 @@ import { HELD_WORDS } from '../public/creation-mots.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import { shortDate } from '../public/project-navigation.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
+import { etatDuLLM } from '../public/parametres/logos.mjs';
 import { poserLeMonde } from './fixtures/axolithe.mjs';
 
 /**
@@ -92,6 +93,9 @@ async function settingsUI({
         append(...children) {
           this.children.push(...children);
         },
+        prepend(...children) {
+          this.children = [...children, ...this.children.filter(child => !children.includes(child))];
+        },
         replaceChildren(...children) {
           this.children = children;
         },
@@ -156,6 +160,7 @@ async function settingsUI({
     icone: nom => ({ nom }),
     vif: nom => ({ nom }),
     avancer() {},
+    animer() {},
     // (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : ses propres essais, tests/mise-a-jour.mjs.
     setupMiseAJour: () => ({ chercher: async () => {}, ouverts() {}, reprendre: async () => {}, annoncee: () => false, redemarre() {}, installeeDite: async () => {}, revenue() {} }),
     setupAssets: () => ({ setBusy() {}, pause() {}, quitterLaMaquette() {}, maquettesChangees() {}, dire() {} }),
@@ -199,7 +204,7 @@ async function settingsUI({
     // (21/12) Les Autorisations d'Axolithe (autorisations.mjs) : rien de ces essais.
     setupAutorisations: () => ({ peindre() {}, mode: () => 'agent', menu: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (fenetre/barre.mjs): nothing of these tests.
-    setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {} }),
+    setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {}, repond: () => false }),
     setupRemoteModels: () => ({
       load: async () => ({}),
       rows: () => [],
@@ -344,7 +349,8 @@ async function settingsUI({
     ...pieces,
   };
   // (Ses modules lisent la page, l'heure et le serveur par leurs noms : ceux de l'essai.)
-  poserLeMonde({ document: context.document, fetch: (...args) => context.fetch(...args) });
+  // (Un logo vivant regarde s'il se voit : ici, jamais.)
+  poserLeMonde({ document: context.document, fetch: (...args) => context.fetch(...args), IntersectionObserver: class { observe() {} } });
   const application = APP.slice(0, APP.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(application + '\nthis.app = axolithe;', context);
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -1948,6 +1954,36 @@ test('« Arrêter » is on the line of the local LLM chosen only, at the left of
   assert.deepEqual(ui.calls.slice(after), []);
   // A remote model answers: no local LLM is chosen, no button.
   assert.deepEqual(draw({ state: 'stopped', remote: true })[0], ['llm-pick', 'llm-edit llm-settings']);
+});
+
+test('le logo du LLM : devant celui du chat seulement, le même d’un dessin à l’autre, et il dit ce que fait le modèle', async () => {
+  const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
+    two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
+  let repond = false;
+  const ui = await settingsUI({ pieces: { setupTabs: () => ({ sync() {}, ecrit() {}, repond: () => repond }) } });
+  await ui.open();
+  ui.state.config = { ...ui.state.config, modelPath: one.modelPath, projectorPath: '' };
+  const logos = () => ui.$('llm-list').children.flatMap(row => (row.children[0]?.children ?? []).filter(part => /\blogo\b/.test(part.className)));
+  const dire = status => {
+    ui.state.status = { logs: [], ...status };
+    ui.applyModelLibrary({ models: [one, two], detected: [], errors: [] });
+    ui.updateControls();
+    assert.equal(logos().length, 1);
+    return logos()[0];
+  };
+  const logo = dire({ state: 'stopped' });
+  assert.equal(ui.$('llm-list').children[0].children[0].children[0], logo, 'devant le nom de la ligne en tête');
+  const etats = [logo.getAttribute('data-etat')];
+  for (const [statut, oui] of [[{ state: 'loading', progress: 30 }], [{ state: 'ready' }], [{ state: 'ready' }, true], [{ state: 'stopping' }]]) {
+    repond = Boolean(oui);
+    assert.equal(dire(statut), logo, 'le même élément');
+    etats.push(logo.getAttribute('data-etat'));
+  }
+  assert.deepEqual(etats, ['veille', 'charge', 'repos', 'travaille', 'veille']);
+  // Son avancée est celle du serveur ; inconnue, elle n'est pas inventée. En ligne, rien ne se charge.
+  assert.deepEqual(etatDuLLM({ state: 'loading', progress: 35 }), ['charge', 0.35]);
+  assert.deepEqual(etatDuLLM({ state: 'loading', progress: null }), ['charge', null]);
+  assert.deepEqual([etatDuLLM({ state: 'ready', remote: { id: 'c1' } }), etatDuLLM({ state: 'error' }), etatDuLLM(undefined)], [['repos'], ['veille'], ['veille']]);
 });
 
 test('a local LLM chosen while a remote model answers takes the chat back in one request; refused, nothing changes', async () => {

@@ -246,7 +246,7 @@ pub struct Sortie {
     pub fixe_estime: u64,
     /// La demande dépassait le seuil : elle n'est pas partie, et voici sa taille. La conduite allège, puis recommence.
     pub trop_plein: Option<u64>,
-    /// L'empreinte de chaque partie de la demande (outils, messages) : le début a-t-il changé depuis la précédente ?
+    /// L'empreinte de chaque partie de la demande (`rythme::empreintes`) : le début a-t-il changé depuis la précédente ?
     pub empreintes: Vec<u64>,
 }
 

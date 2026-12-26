@@ -1,6 +1,6 @@
 (() => {
   if (location.hostname !== '127.0.0.1') return;
-  const words = { scene: '', utilisable: '', vol: '', pret: '' };
+  const words = { scene: '', utilisable: '', pret: '' };
   let closed = false;
   const title = () => {
     if (!closed) document.title = ['Axolithe', ...Object.values(words).filter(Boolean)].join(' · ');

@@ -30,7 +30,7 @@
   border-radius: 2px;
   background: rgba(12, 11, 14, 0.8);
   color: var(--ivoire);
-  font: 500 12px/1.2 var(--jost);
+  font: 500 12px/1.2 var(--sans);
   white-space: nowrap;
   pointer-events: none;
 }

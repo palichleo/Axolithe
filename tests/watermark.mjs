@@ -5,9 +5,9 @@ import { fausseLaPage } from './faux/page.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, watermarkSetting } from '../public/watermark.mjs';
 
 // (0.6.187) The watermark of the videos that go out of Axolithe (claude_design/maquettes/watermark-maquette.md),
-// set in Paramètres › Création only, L'Éclipse by default (decision of 21/11).
+// set in Paramètres › Création only, the logo by default (decision of 21/11).
 
-test('the watermark: three choices, L’Éclipse when none is kept or what is kept cannot be read', () => {
+test('the watermark: three choices, the logo when none is kept or what is kept cannot be read', () => {
   assert.deepEqual(WATERMARKS, ['aucun', 'eclipse', 'eclipse-nom']);
   assert.equal(WATERMARK_DEFAULT, 'eclipse');
   assert.deepEqual([undefined, null, '', 'logo', 'aucun', 'eclipse-nom'].map(watermarkSetting), ['eclipse', 'eclipse', 'eclipse', 'eclipse', 'aucun', 'eclipse-nom']);
@@ -31,7 +31,7 @@ function settings(t) {
   return { ui, $, sent, told, choices, chosen };
 }
 
-test('Paramètres › Création, « Watermark des films exportés »: three pictures, their names under them; L’Éclipse when none is kept', t => {
+test('Paramètres › Création, « Watermark des films exportés »: three pictures, their names under them; the logo when none is kept', t => {
   const { ui, $, choices, chosen } = settings(t);
   ui.load({});
   assert.deepEqual(chosen(), ['eclipse']);
@@ -39,8 +39,8 @@ test('Paramètres › Création, « Watermark des films exportés »: three pict
     choices().map(item => [item.dataset.watermark, item.attributes.role, item.className, item.children[1].textContent]),
     [
       ['aucun', 'radio', 'watermark-choice', 'Aucun'],
-      ['eclipse', 'radio', 'watermark-choice', 'L’Éclipse'],
-      ['eclipse-nom', 'radio', 'watermark-choice', 'L’Éclipse et le nom'],
+      ['eclipse', 'radio', 'watermark-choice', 'Le logo'],
+      ['eclipse-nom', 'radio', 'watermark-choice', 'Avec le nom'],
     ],
   );
   assert.equal($('watermark-choices').attributes['aria-disabled'], 'false');
@@ -56,8 +56,8 @@ test('(22/12) the picture of each choice shows its watermark, the one chosen is 
     choices().map(item => [item.tag, item.type, item.children[0].className, item.children[0].children.map(laid => laid.src)]),
     [
       ['button', 'button', 'watermark-frame', []],
-      ['button', 'button', 'watermark-frame', ['/assets/watermark-eclipse.svg']],
-      ['button', 'button', 'watermark-frame', ['/assets/watermark-eclipse-nom.svg']],
+      ['button', 'button', 'watermark-frame', ['/assets/watermark-logo.svg']],
+      ['button', 'button', 'watermark-frame', ['/assets/watermark-logo-nom.svg']],
     ],
   );
   assert.deepEqual(marked(), ['false', 'true', 'false']);

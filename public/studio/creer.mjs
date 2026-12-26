@@ -33,7 +33,8 @@ export function creationsALaMain(axolithe) {
     try {
       const fin = await state.creations.duStudio({
         view,
-        request: proposal,
+        // Dans la bobine, ses carrés sont ceux du plan qu'elle remplit.
+        request: bobinePlace?.plan ? { ...proposal, plan: bobinePlace.plan } : proposal,
         talkId,
         signal,
         dire: ({ texte, fraction, apercu, temps }) => onProgress(texte, fraction, apercu, temps),
@@ -100,7 +101,8 @@ export function creationsALaMain(axolithe) {
     if (chosen) localStorage.setItem(ANIMATE_KEY, chosen);
     return chosen;
   }
-  async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {}) {
+  /** `onDemande(demande)` : celle qui part, pour que ses carrés soient les mêmes dans la vue des prises et dans le fil. */
+  async function makeFromWindow(kind, record, index, { onProgress = () => {}, onDemande = () => {} } = {}) {
     const held = windowMakeHeld(kind);
     if (held) throw Error(held);
     // Animer: its resolution first (it was always made as a small draft), the last one chosen under the keys.
@@ -164,10 +166,16 @@ export function creationsALaMain(axolithe) {
           await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
         ).json();
       if (following) axolithe.studioUI.followRequest(proposal);
+      onDemande(proposal);
       // Dans la file, le serveur la garde ; un service, lui, la reçoit aussitôt.
       const partie = () => work && (work.aPartir = false);
       if (proposal.cloud) partie();
-      const result = await axolithe.creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress, onQueued: partie });
+      // (Dans la file, elle est écrite dans le fil sous le numéro que le serveur lui donne.)
+      const enFile = (_, callId) => {
+        partie();
+        if (callId) onDemande({ call: { id: callId } });
+      };
+      const result = await axolithe.creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress, onQueued: enFile });
       if (following) {
         following = false;
         await axolithe.studioUI.settled(result);

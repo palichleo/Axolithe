@@ -1,67 +1,4 @@
-/* Ce que fait Axolithe : sa ligne en tête de la réponse, la trace qu'elle ouvre, l'étape qui se fait. */
-
-/* Son signe, son nom, la frise, le temps, les vitesses. Un clic ouvre la trace. */
-.tete {
-  display: grid;
-  grid-template-columns: var(--signes) auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  width: 100%;
-  height: 28px;
-  margin: 26px 0 8px;
-  color: var(--gris-1);
-}
-/* La goutte est plus grande que sa case : elle respire. Au repos, l'Éclipse. */
-.tete-signe {
-  position: relative;
-  width: 19px;
-  height: 19px;
-  color: var(--ivoire);
-}
-.tete-signe > .icone {
-  width: 19px;
-  height: 19px;
-  stroke: none;
-}
-.tete-signe > .vif {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  margin: calc(var(--goutte) / -2) 0 0 calc(var(--goutte) / -2);
-  animation: goutte-nait 0.5s var(--arrive);
-}
-@keyframes goutte-nait {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-}
-.tete-nom {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 300px;
-  padding-right: 14px;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
-.tete-nom > .icone {
-  color: var(--gris-2);
-  transition:
-    transform 0.25s,
-    color var(--d-couleur);
-}
-.tete:hover .tete-nom > .icone {
-  color: var(--ivoire);
-}
-.tete[aria-expanded='true'] .tete-nom > .icone {
-  transform: rotate(180deg);
-}
-/* Rien à ouvrir encore. */
-.tete:disabled .tete-nom > .icone {
-  visibility: hidden;
-}
+/* Ce qu'a fait Axolithe : la frise de sa ligne (reflexion.css), et ses étapes, entre les morceaux de sa réponse. */
 
 /* La frise : un trait par étape. La souris les attrape sur toute la hauteur de la ligne. Nombreux, leur écart et leur
    largeur minimale se serrent (`--etapes`, les places voulues) ; au-delà d'un pixel chacun, les premiers sortent à gauche. */
@@ -73,7 +10,7 @@
   height: 18px;
   overflow-x: clip;
 }
-:is(.frise, .tete-charge, .tete-vitesses, .tete-vitesses > span)[hidden] {
+.frise[hidden] {
   display: none;
 }
 .frise > * {
@@ -111,69 +48,13 @@
   background-image: linear-gradient(90deg, rgba(238, 232, 222, 0.6) 0 calc(50% - min(2px, 20%)), transparent 0 calc(50% + min(2px, 20%)), rgba(238, 232, 222, 0.6) 0);
 }
 
-/* Son modèle se charge : à la place de la frise. */
-.tete-charge {
-  font-size: var(--t-petit);
-  font-variant-numeric: tabular-nums;
-}
-.tete-duree {
-  padding-left: 16px;
-  font-size: var(--t-petit);
-  font-variant-numeric: tabular-nums;
-}
-.tete-duree:empty {
-  display: none;
-}
-/* Les vitesses : celle qui se fait est allumée. */
-.tete-vitesses {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-left: 18px;
-  color: var(--gris-2);
-  font: 400 var(--t-mono) / 1 var(--mono);
-  white-space: nowrap;
-}
-.tete-vitesses > span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  transition: color var(--d-petit);
-}
-.tete-vitesses > .en-cours {
-  color: var(--ivoire);
-}
-.tete-vitesses .icone {
-  width: 12px;
-  height: 12px;
-  stroke-width: 1.7;
-}
-.tete-vitesses b {
-  font-weight: 400;
-  text-align: right;
-}
-/* En direct, un chiffre de plus ne pousse rien. */
-.tete-vitesses.en-direct b {
-  min-width: 2ch;
-}
-.tete-vitesses.en-direct > span:first-child b {
-  min-width: 5ch;
-}
-.tete-vitesses > em {
-  margin-left: -5px;
-  font-style: normal;
-}
-
-/* La trace : une ligne par étape, sur son bloc noir. */
+/* La trace : une ligne par étape, sur son bloc noir ; un bloc par endroit où il s'est passé quelque chose. */
 .trace {
   margin: 4px 0 12px var(--signes);
   padding: 8px 14px 8px 10px;
   border-radius: var(--r-bloc);
   background: var(--noir);
   animation: trace-s-ouvre var(--d-petit) var(--arrive);
-}
-.trace[hidden] {
-  display: none;
 }
 @keyframes trace-s-ouvre {
   from {
@@ -245,19 +126,9 @@
   transform: rotate(180deg);
 }
 
-/* Dans le petit chat, moins de place : ni le temps ni l'unité ; au bout d'une ligne, le mot seul, coupé s'il le faut. */
-body > #chat-panel :is(.tete-duree, .tete-vitesses > em, .ligne-temps) {
+/* Dans le petit chat, moins de place : pas de temps ; au bout d'une ligne, le mot seul, coupé s'il le faut. */
+body > #chat-panel .ligne-temps {
   display: none;
-}
-body > #chat-panel .tete {
-  margin-top: 20px;
-}
-body > #chat-panel .tete-nom {
-  max-width: 150px;
-}
-body > #chat-panel .tete-vitesses {
-  gap: 9px;
-  padding-left: 12px;
 }
 body > #chat-panel .ligne {
   grid-template-columns: var(--signes) var(--verbes) minmax(24px, 1fr) minmax(0, auto) 20px;
@@ -265,26 +136,4 @@ body > #chat-panel .ligne {
 body > #chat-panel .ligne-bout {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Le signet, à droite d'« AXOLITHE ⌄ » : la réponse a retenu ou changé quelque chose. Il arrive après elle. */
-.tete-signet {
-  display: flex;
-  color: var(--ivoire);
-}
-.tete-signet[hidden] {
-  display: none;
-}
-.tete-signet.naissant {
-  animation: signet-nait 0.4s var(--arrive) both;
-}
-@keyframes signet-nait {
-  from {
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-}
-.tete-signet > .icone {
-  width: 14px;
-  height: 14px;
 }

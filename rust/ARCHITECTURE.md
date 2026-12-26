@@ -51,6 +51,8 @@ Règles :
 - **`serde_json` avec `preserve_order`** partout : un objet se relit et se réécrit avec ses clés dans leur ordre.
   Les textes envoyés aux modèles sont des fichiers à part (`axolithe-agent/textes/`), recopiés au caractère près.
 - **127.0.0.1 seulement.** Jamais d'écoute sur le réseau.
+- **Les icônes** : l'icône près de l'horloge suit le mode de la barre des tâches (`SystemUsesLightTheme`, réveil par le
+  registre, sans boucle) ; une installation ou une mise à jour fait relire les icônes à Windows (`axolithe-machine/src/icones.rs`).
 - **Un seul programme, deux processus** : `axolithe` (la fenêtre) lance `axolithe serve --controle` à part
   (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`, celle du lancement d'avant dans `serveur.precedent.log`) et le
   retrouve par `axolithe.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec
@@ -701,12 +703,15 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   `public/chat/trace/web.mjs` (les sites d'une recherche et le texte d'une page, dans le puits de leur ligne). Essais :
   `axolithe-net/tests/toile.rs`, `axolithe-outils/tests/web.rs`, `tests/trace-contenu.mjs`, l'étape « pages du web » du
   contrôle d'interface.
-- La trace d'une réponse (maquette du 22/12, `public/chat/trace/`) : `trace.mjs` tient la ligne d'AXOLITHE (`tete.mjs` :
-  sa goutte, `frise.mjs`, la durée, les mots par seconde), les lignes de ses étapes (`etapes.mjs` : ce que chacune dit ;
-  `ligne.mjs` : son dessin) et ce qu'elles ouvrent (`contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`). Repliée, une
-  seule ligne : l'étape en cours ; un clic sur la ligne d'AXOLITHE l'ouvre. Relue, elle vient des `etapes` gardées avec
-  les messages du tour. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
-  n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`.
+- La réflexion d'Axolithe (maquette du 26/12, `public/chat/trace/`) : une seule ligne, toujours la dernière de sa réponse
+  (`reflexion.mjs` : son logo vivant et ce qu'il fait ; finie, son temps et `frise.mjs` ; ses tokens par seconde, celle qui se
+  fait allumée). `trace.mjs` décide ce qu'elle dit, et pose ses étapes entre les morceaux quand on l'ouvre (`etapes.mjs` : ce que
+  chacune dit et sa place ; `ligne.mjs` : son dessin ; ce qu'elles ouvrent : `contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`).
+  La place d'une étape : 2k au-dessus du morceau k (ce qu'il pense), 2k + 1 sous lui (ce qu'il fait) ; en direct, `tours.mjs` compte
+  les morceaux (`suite`) ; relue, elle vient du message qui garde l'étape, ou de celui de son appel. Sans place : au-dessus de tout.
+  `chat/fil/descente.mjs` : un morceau arrive, elle glisse ; on l'ouvre, elle reste sous la souris. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
+  n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`,
+  `tests/descente.mjs`.
 
 Ce que l'étape 6 a décidé en le codant (`axolithe-boucle`, `routes/tours.rs`) :
 - L'arbre de `conduite/` (24/12) : `registre.rs` (les tours vivants, ce que les routes en demandent), `debut.rs` (ce qui commence un
@@ -780,7 +785,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Axolithe : le modèle
   voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un
   fichier écrit hors de tout dossier est posé dans le sien, sans rien remplacer (`dossiers::Rangement`). La
-  liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
+  liste lue par une conversation ne change pas pour les dossiers qu'elle fait, renomme ou retire elle-même : le modèle relirait tout. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
 - Axolithe reste ouvert des jours (25/12) : le résultat d'outil trop long pour le modèle est gardé entier dans
@@ -1242,6 +1247,11 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
 - Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `AXOLITHE_FENETRE_VOILEE=1` (l'installeur :
   compilation de mise au point et `AXOLITHE_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).
+- **L'ouverture** (`axolithe-app/dist/scene.js`, 26/12) : le logo s'allume à mesure du démarrage. Posée dans l'écran de démarrage et dans
+  la page, elle doit y être identique au même instant : le logo avance par pas égaux comptés depuis le lancement, et une vue en retard
+  refait les pas passés. Rien n'y lit donc l'heure, le hasard ou la vue où il est ; `tests/ouverture.mjs` le tient. Son dessin est celui de
+  la page (`public/vivant/axo.js`), donné aux deux par la fenêtre (`mod.rs`, `LOGO`) : jamais de copie dans `dist/`.
+  30 images par seconde pendant le démarrage, 60 pour la fin.
 - Coupures du chat avec de faux moteurs : compiler `axolithe` et `axolithe-juge-relais` en mise au point, puis
   `node rust/juge/coupures.mjs` depuis la racine.
 - Un essai asynchrone prend son dossier avec `axolithe_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne

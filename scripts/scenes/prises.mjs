@@ -1,9 +1,11 @@
 /** Étape 6, voir une prise et les Archives : les prises de la maquette, puis chaque situation. */
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-export const IMAGES = join(process.env.AXOLITHE_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface', 'page', 'images');
+// `AXOLITHE_MAQUETTE` : la page de la maquette (comme pour cote-a-cote.mjs), ses images à côté ; ou le dossier qui la contient.
+const MAQUETTE = process.env.AXOLITHE_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface';
+export const IMAGES = MAQUETTE.endsWith('.html') ? join(dirname(MAQUETTE), 'images') : join(MAQUETTE, 'page', 'images');
 /** Numéro, image, largeur, hauteur, mots, favori ou avis (la maquette, page/lieux.js). */
 const PRISES = [
   [12, 'aurore', 1152, 768, 'Le phare tout petit sous une immense aurore, longue pose, ciel vert et violet.', { favorite: true }],

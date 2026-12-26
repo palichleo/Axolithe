@@ -446,7 +446,7 @@ async fn une_prise_retiree_garde_son_fichier_annuler_la_reprend_changee_elle_est
 #[tokio::test]
 async fn le_filigrane_sur_chaque_fichier_jamais_sur_une_prise_qui_en_porte_un() {
     let banc = banc();
-    *banc.faux.0.filigrane.lock().unwrap() = Some(Filigrane::Eclipse);
+    *banc.faux.0.filigrane.lock().unwrap() = Some(Filigrane::Logo);
     banc.faux.0.marquees.lock().unwrap().insert(id(13));
     banc.changer(bobine(vec![video(1, 12), video(2, 13)], vec![])).await;
     let recus = banc.faux.recus();

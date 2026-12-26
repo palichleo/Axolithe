@@ -10,6 +10,7 @@ import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { vueSousAgent } from '../public/chat/vue-sous-agent.mjs';
 import { reprendreLeTour, tourParLeServeur } from '../public/tours.mjs';
 import { poserPage } from './fixtures/page.mjs';
+import { lignesDe } from './fixtures/trace.mjs';
 
 const laisser = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -31,6 +32,11 @@ function leServeur(script) {
   const dire = evenement => {
     evenements.push(evenement);
     if (evenement.quoi === 'etat') vu = evenement.tour;
+    // (La vue du tour a les mots déjà écrits de la réponse en cours.)
+    if (evenement.quoi === 'morceau') {
+      const { content = '', reasoning_content: pense = '' } = evenement.morceau.choices[0].delta;
+      vu = { ...vu, texte: vu.texte + content, raisonnement: vu.raisonnement + pense };
+    }
     photos.push(structuredClone({ messages: gardes, tour: vu }));
   };
   const finie = etape => {
@@ -87,12 +93,15 @@ function leServeur(script) {
 
 /** Une réponse comme la page la fait (assistantMessage, app.js), dans `hote`. */
 function bloc(hote, parent) {
-  const trace = parent?.trace ?? traceDeReponse({ nom: 'Axolithe', outils: {} }),
-    article = parent?.article ?? noeud('article', { classe: 'message assistant' }, trace.tete, trace.bloc, trace.seule),
-    body = noeud('div', { classe: 'message-body' });
+  const trace = parent?.trace ?? traceDeReponse({ outils: {} }),
+    article = parent?.article ?? noeud('article', { classe: 'message assistant' }, trace.ligne),
+    body = noeud('div', { classe: 'message-body' }),
+    vue = { article, trace, body, note: noeud('div'), placer: element => trace.ligne.before(element) };
   if (!parent) hote.append(article);
-  trace.seule.before(body);
-  return { article, trace, body, note: noeud('div'), placer: element => trace.seule.before(element) };
+  article.trace = trace;
+  vue.placer(body);
+  trace.morceau(vue);
+  return vue;
 }
 const utilisateur = (texte, hote) => {
   const article = noeud('article', { classe: 'message user', texte });
@@ -111,18 +120,21 @@ function laPage(hote) {
   };
   return new Proxy(ui, { get: (moi, nom) => moi[nom] ?? (() => undefined) });
 }
-/** Ce qui se voit : chaque message, et d'Axolithe ses mots, puis les lignes de sa trace ouverte. */
+/** Ce qui se voit : chaque message, et d'Axolithe ses morceaux, ses étapes ouvertes entre eux, puis sa ligne. */
 const dessin = hote =>
   hote.children.map(article => {
     if (!article.classList.contains('assistant')) return article.textContent;
-    const [tete, trace] = ['.tete', '.trace'].map(classe => article.querySelector(classe));
-    if (trace.hidden) tete.click();
+    const { ligne: sienne } = article.trace;
+    if (!lignesDe(article.trace).length) sienne.click();
     return {
       mots: article.querySelectorAll('.message-body').map(body => body.textContent).filter(Boolean),
-      etapes: trace.hidden ? [] : trace.children.map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent).join(' ')),
-      traits: tete.querySelector('.frise').children.length,
-      temps: tete.querySelector('.tete-duree').textContent,
-      vitesses: tete.querySelector('.tete-vitesses').textContent,
+      // Où elles sont : les étapes de chaque bloc, entre les mots.
+      suite: article.children.filter(un => un !== sienne && un.textContent).map(un => (un.className === 'trace' ? un.children.length : un.textContent)),
+      derniere: article.children.at(-1) === sienne,
+      etapes: lignesDe(article.trace).map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent).join(' ')),
+      traits: sienne.querySelector('.frise').children.length,
+      temps: sienne.querySelector('.reflexion-duree').textContent,
+      vitesses: sienne.querySelector('.reflexion-vitesses').textContent,
     };
   });
 
@@ -204,7 +216,7 @@ for (const [nom, script] of Object.entries(TOURS))
       for (const evenement of evenements.slice(rang + 1)) fil.dire(evenement);
       await laisser();
       // (Son bilan arrive avec la fin du tour.)
-      const vu = part => (part.etapes ? [part.etapes, part.temps, part.vitesses] : part);
+      const vu = part => (part.etapes ? [part.etapes, part.suite, part.derniere, part.temps, part.vitesses] : part);
       assert.deepEqual(dessin(hote).map(vu), attendu.map(vu), 'rechargée après ' + rang + ' · ' + evenements[rang].quoi);
     }
   });

@@ -517,6 +517,10 @@ fn confirmer(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>) 
             // Dite finie d'abord : ce qui suit peut attendre un antivirus, et l'utilisateur travaille déjà.
             let fini = finir(plan, "done", String::new(), Some(enfant.id()));
             installation::poser_les_outils(disposition, &plan.version);
+            // Le lanceur que visent les raccourcis vient d'être remplacé (pas celui d'une installation d'essai).
+            if plan.configuration.is_none() {
+                axolithe_machine::icones::relire_les_icones();
+            }
             installation::effacer_anciennes_versions(disposition);
             fini
         }

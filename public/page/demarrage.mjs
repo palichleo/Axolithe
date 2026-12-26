@@ -122,7 +122,7 @@ export function demarrage(axolithe) {
     if (root.dataset.pret !== said) root.dataset.pret = said;
   }
   /**
-   * (0.6.601) Once the Éclipse of the scene of the window no longer moves (desktop/dist/scene.js: `data-scene` gone, or
+   * (0.6.601) Once the logo of the scene of the window has left (axolithe-app/dist/scene.js: `data-scene` gone, or
    * « fin »), three seconds at most; at once in a browser.
    */
   function sceneStill() {
@@ -163,8 +163,8 @@ export function demarrage(axolithe) {
         (async () => {
           const fonts = [...(document.fonts ?? [])].map(face => face.load().catch(() => {}));
           const read = axolithe.studioUI.prefetch();
-          // (0.6.601) In the window of Axolithe, the Studio drawn out of sight once the Éclipse of its start is in place:
-          // its flight is not held by the page at work (sceneStill).
+          // (0.6.601) In the window of Axolithe, the Studio drawn out of sight once the logo of its start has left:
+          // its last images are not held by the page at work (sceneStill).
           await sceneStill();
           await read;
           // Out of sight (the Chat is on screen): its pictures are asked for now, not at the first click on « Studio ».

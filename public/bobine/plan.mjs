@@ -16,6 +16,7 @@ import {
   withPlanPlaced,
   withoutItem,
 } from '../montage-model.mjs';
+import { graineDe } from '../vivant/avancee.mjs';
 import { GAP } from './films.mjs';
 import { NEAR_PIXELS } from './bande.mjs';
 
@@ -170,10 +171,10 @@ export function setupPlan(b) {
       peint = { item, record, frames: null, wave };
     }
     if (made) {
-      // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
+      // Elle se fait : ses carrés et son pourcentage sur le plan, les mêmes d'un dessin à l'autre.
       if (b.live.planOf !== item.id) {
         b.live.plan?.arreter();
-        b.live.plan = b.enCours({ petit: true });
+        b.live.plan = b.enCours({ sorte: 'video', graine: graineDe({ plan: item.id }), petit: true });
         b.live.planOf = item.id;
       }
       b.live.plan.poser(piece);

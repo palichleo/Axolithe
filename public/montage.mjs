@@ -1752,7 +1752,7 @@ export function setupMontage({
     tile.setAttribute('aria-label', (Number.isInteger(take) ? 'Prise ' + take : 'Prise') + ', en cours de création');
     if (live.player?.of !== coming.of) {
       live.player?.arreter();
-      live.player = Object.assign(enCours({ depart: start ?? '', petit: true }), { of: coming.of });
+      live.player = Object.assign(enCours({ depart: start ?? '', sorte: track, graine: coming.graine, petit: true }), { of: coming.of });
     }
     live.player.poser(pick);
     live.player.dire(coming);
@@ -2469,7 +2469,7 @@ export function setupMontage({
     draw();
     return record;
   }
-  /** Le métal d'un plan qui se fait : où il en est. */
+  /** Les carrés d'un plan qui se fait : où il en est. */
   function sayPlan(id) {
     const made = beingMade(id);
     if (made && live.planOf === id) live.plan.dire({ fraction: made.fraction ?? null, mot: made.label, apercu: made.preview });

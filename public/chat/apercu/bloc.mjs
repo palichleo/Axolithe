@@ -2,12 +2,12 @@
  * Les maquettes d'une réponse, dans le fil : un bloc par fichier, à la place où Axolithe l'a montré la dernière fois, avec
  * l'image fixe de sa dernière version. Jamais de maquette vivante ici : un clic l'ouvre dans la vue des prises.
  *
- * Le cadre est celui d'une image créée (creations/cadre.mjs) : le même métal pendant qu'elle se prépare, la même largeur, les
+ * Le cadre est celui d'une image créée (creations/cadre.mjs) : les mêmes carrés pendant qu'elle se prépare, la même largeur, les
  * mêmes coins, la même façon de dire pourquoi il n'y a rien à voir. Son nom est dessous : l'image d'une page se voit entière.
  */
 import { bouton } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
-import { avancee } from '../../vivant/avancee.mjs';
+import { avancee, graineDe } from '../../vivant/avancee.mjs';
 import { ajouter, placeVide } from '../creations/cadres.mjs';
 import { poserLEchec } from '../creations/echec.mjs';
 import { SANS_IMAGE, erreurDite, ligneDite, nomDit } from './mots.mjs';
@@ -35,7 +35,7 @@ export function memeFichier(a, b) {
 function blocDuFichier({ conversation, versions, ouvrir }) {
   const place = placeVide(),
     cadre = ajouter(place, { media: 'image', ...ECRAN });
-  let metal = null,
+  let suite = null,
     dite = '';
   place.classList.add('maquettes');
   // Le signe qu'elle s'agrandit : au survol et au clavier seulement.
@@ -93,8 +93,8 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
       cadre.image.hidden = false;
     }
     cadre.element.setAttribute('aria-label', ['Maquette', nomDit(vue.nom, vue.version), arretee && vue.erreur].filter(Boolean).join(' · '));
-    const fini = metal;
-    metal = null;
+    const fini = suite;
+    suite = null;
     if (arretee) fini?.arreter();
     else await fini?.finir(adresse);
   }
@@ -116,7 +116,7 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
     cadre.etat('encours');
     cadre.ouvrir.disabled = true;
     cadre.element.setAttribute('aria-label', `Maquette en préparation · ${fichier}`);
-    metal ??= avancee(cadre.cadre, { mot: 'En préparation' });
+    suite ??= avancee(cadre.cadre, { graine: graineDe({ requestId: chemin }), mot: 'En préparation' });
   }
 
   return {

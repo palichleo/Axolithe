@@ -52,6 +52,7 @@ export function axolitheAilleurs(axolithe) {
         seenFailure,
       }),
     );
+    axolithe.direLesLogos();
     // While it works, or for its second of colours: said again a few times a second, until it rests.
     if (['working', 'done'].includes(axolithe.petit.boule.dataset.state) && !pillTimer)
       pillTimer = setTimeout(() => {

@@ -1,6 +1,8 @@
 /**
  * Une création que le serveur fait, suivie jusqu'à sa fin. La page ne fait que regarder : fermée, la création continue.
  */
+import { quoiDit } from './mots.mjs';
+
 /** Entre deux regards, en millisecondes : pendant qu'elle se fait, avant qu'elle ne parte, derrière une autre. */
 const PAS = 600,
   DEPART = 400,
@@ -154,12 +156,11 @@ export function avanceeDe({ fraction = null, phase, state = '', previewUrl = '',
     temps: elapsed,
   };
 }
-const QUOI = { image: 'l’image', video: 'la vidéo', audio: 'le son', object: 'l’objet 3D' };
 /** Ce que cette création attend : celle qui se fait, et sa conversation quand ce n'est pas `ici`. */
 export async function apresQuoi(api, ici, titreDe) {
   const travail = await travailEnCours(api).catch(() => null),
     titre = travail?.conversationId && travail.conversationId !== ici ? titreDe(travail.conversationId) : '';
-  return titre ? `Après ${QUOI[travail.media] ?? 'la création'} de « ${titre} »` : 'Après la création en cours';
+  return titre ? `Après ${quoiDit(travail.media) || 'la création'} de « ${titre} »` : 'Après la création en cours';
 }
 /** L'arrête : en route, son travail ; dans la file, sa place. */
 export async function arreter(api, { travail, appel }) {

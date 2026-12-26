@@ -304,19 +304,24 @@ function dictationOn({ status = { installed: true, maxSeconds: 120 }, text = 'un
     return { json: async () => ({}) };
   };
   // Ce qui vit dans la bande : son nom en classe, et chaque niveau qu'elle montre.
-  const niveaux = [];
+  const niveaux = [],
+    gestes = [];
   const dictation = setupDictation({
     api,
     icon: () => fake.document.createElement('svg'),
     icone: () => fake.document.createElement('svg'),
-    vif: nom => new Element(fake.document, 'canvas', { className: 'vif ' + nom }),
+    vif: (nom, { etat } = {}) => {
+      if (etat) gestes.push([etat]);
+      return new Element(fake.document, 'canvas', { className: 'vif ' + nom });
+    },
     avancer: (toile, niveau) => niveaux.push(niveau),
+    animer: (toile, etat, dit) => gestes.push(dit ? [etat, dit.voix] : [etat]),
     notice: message => notices.push(message),
     page: fake.page,
   });
   dictation.adopt(shown.chatMic, 'chat');
   const asked = route => calls.filter(call => call.route === route);
-  return { ...fake, ...shown, dictation, notices, calls, said, asked, niveaux };
+  return { ...fake, ...shown, dictation, notices, calls, said, asked, niveaux, gestes };
 }
 /** What the microphone hears for `seconds`, in pieces of 40 ms, as the worklet hands it. */
 function hear(fake, seconds, level = 0.05) {
@@ -414,7 +419,7 @@ test('greyed, never hidden, and a click says why: no model, no microphone, one b
   assert.deepEqual(fake.notices, ['Ce navigateur ne donne pas le micro à cette page.']);
 });
 
-test('la bande : ne pas garder, la voix, le temps dans le Chat seulement ; le micro garde le texte', async () => {
+test('la bande : ne pas garder, le logo, la voix, le temps dans le Chat seulement ; le micro garde le texte', async () => {
   const fake = dictationOn(),
     dessin = fake.document.createElement('use');
   dessin.setAttribute('href', '#i-mic');
@@ -423,7 +428,7 @@ test('la bande : ne pas garder, la voix, le temps dans le Chat seulement ; le mi
   await fake.dictation.refresh();
   await fake.dictation.toggle('chat');
   const bande = () => fake.options.querySelector('.dictee');
-  assert.deepEqual(bande().children.map(un => un.className), ['bouton-icone', 'vif voix', 'dictee-temps', 'dictee-dit']);
+  assert.deepEqual(bande().children.map(un => un.className), ['bouton-icone', 'vif logo', 'vif voix', 'dictee-temps', 'dictee-dit']);
   assert.equal(fake.prompt.placeholder, LISTEN_PLACEHOLDER);
   // Le même bouton que le micro, à sa place : il garde le texte.
   assert.deepEqual([dessin.getAttribute('href'), fake.chatMic.getAttribute('aria-label')], ['#k-coche', 'Garder ce texte']);
@@ -432,6 +437,8 @@ test('la bande : ne pas garder, la voix, le temps dans le Chat seulement ; le mi
   const calme = fake.niveaux.at(-1);
   hear(fake, 1, 0.2);
   assert.ok(calme > 0 && calme < 0.1 && fake.niveaux.at(-1) > 0.6, String([calme, fake.niveaux.at(-1)]));
+  // Le logo écoute au même niveau ; il ne bouge pas quand on se tait.
+  assert.ok(fake.gestes.every(([etat]) => etat === 'ecoute') && fake.gestes.some(([, voix]) => voix === 0) && fake.gestes.at(-1)[1] > 0.5);
   assert.equal(bande().querySelector('.dictee-temps').textContent, '0:03');
   assert.equal(bande().querySelector('.dictee-dit').getAttribute('role'), 'status');
   // ×, comme Échap : rien n'est écrit, rien n'est demandé, tout revient.
@@ -444,6 +451,24 @@ test('la bande : ne pas garder, la voix, le temps dans le Chat seulement ; le mi
   assert.equal(fake.studioField.querySelector('.dictee-temps'), null);
   assert.ok(fake.studioField.querySelector('.dictee .voix'));
   fake.dictation.cancel();
+});
+
+test('la bande : le logo qui écoutait est celui qui écrit, et part avec elle', async () => {
+  const fake = dictationOn();
+  await fake.dictation.refresh();
+  await fake.dictation.toggle('chat');
+  const logo = fake.options.querySelector('.dictee .logo');
+  hear(fake, 1);
+  let rendre;
+  fake.said.wait = new Promise(resolve => (rendre = resolve));
+  const fin = fake.dictation.toggle('chat');
+  await settled(() => fake.asked('dictation/transcribe').length);
+  assert.deepEqual(fake.options.querySelector('.dictee').children.map(un => un.className), ['bouton-icone', 'vif logo', 'vif filet', 'dictee-temps', 'dictee-dit']);
+  assert.equal(fake.options.querySelector('.dictee .logo'), logo);
+  assert.deepEqual(fake.gestes.at(-1), ['ecrit']);
+  rendre();
+  await fin;
+  assert.equal(fake.options.querySelector('.logo'), null);
 });
 
 test('a microphone cut, a click and its second click, a box closed or full meanwhile', async () => {

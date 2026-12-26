@@ -1,4 +1,4 @@
-/** La ligne « Le modèle se charge » : le temps, ce que le moteur dit, et le contexte plus petit qu'il propose (public/chat/chargement.mjs). */
+/** « Charge Qwen 3 · 35 % » : où il en est, ce que le moteur dit, et le contexte plus petit qu'il propose (public/chat/chargement.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chargementDuModele } from '../public/chat/chargement.mjs';
@@ -7,20 +7,19 @@ import { poserPage } from './fixtures/page.mjs';
 /** Une réponse qui attend son modèle : `dire(statut)` est ce que le serveur en dit une seconde plus tard. */
 function attente(t, { accepter = async () => true, ...options } = {}) {
   poserPage(t);
-  let heure = 0,
-    battre = null,
+  let battre = null,
     statut = { state: 'loading' };
   const dits = [],
     acceptes = [],
     body = document.createElement('div');
   const ligne = chargementDuModele({
-    view: { trace: { charge: texte => dits.push(texte) }, body },
+    view: { trace: { charge: dit => dits.push(dit) }, body },
+    nom: () => 'Qwen 3',
     etat: () => statut,
     accepter: contexte => {
       acceptes.push(contexte);
       return accepter(contexte);
     },
-    now: () => heure,
     every: faire => {
       battre = faire;
       return () => (battre = null);
@@ -36,21 +35,24 @@ function attente(t, { accepter = async () => true, ...options } = {}) {
     bouton: () => body.querySelector('button'),
     dire(suivant) {
       statut = { state: 'loading', ...suivant };
-      heure += 1000;
       battre?.();
     },
     bat: () => Boolean(battre),
   };
 }
 
-test('elle dit depuis quand, où il en est, et ce que le moteur dit de lui à la place de la phrase', t => {
+test('la ligne dit lequel et où il en est, sa bulle ce qui se passe ; ce que le moteur dit de lui se lit au-dessus', t => {
   const r = attente(t, { attente: 'Les prises sont prêtes.' });
   r.ligne.show();
-  assert.deepEqual([r.dit(), r.texte(), r.bouton()], ['Le modèle se charge · 0:00', 'Les prises sont prêtes.', null]);
+  // Rien d'autre à dire : la ligne est à la place de la réponse, seule.
+  assert.deepEqual([r.dit(), r.body.children.length], [{ nom: 'Qwen 3', part: null, aide: 'Les prises sont prêtes.' }, 0]);
   r.dire({ progress: 35, notice: 'Ce modèle sera lent.' });
-  assert.deepEqual([r.dit(), r.texte(), r.bouton()], ['Le modèle se charge · 0:01 · 35 %', 'Ce modèle sera lent.', null]);
+  assert.deepEqual([r.dit(), r.texte(), r.bouton()], [{ nom: 'Qwen 3', part: 0.35, aide: 'Les prises sont prêtes.' }, 'Ce modèle sera lent.', null]);
+  r.dire({ progress: 40 });
+  assert.equal(r.body.children.length, 0);
+  r.dire({ progress: 45, notice: 'Ce modèle sera lent.' });
   r.ligne.stop();
-  assert.deepEqual([r.dit(), r.body.children.length, r.bat()], ['', 0, false]);
+  assert.deepEqual([r.dit(), r.body.children.length, r.bat()], [null, 0, false]);
 });
 
 test('un contexte plus petit est proposé d’un bouton, que seul un clic accepte', async t => {

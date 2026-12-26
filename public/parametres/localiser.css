@@ -22,7 +22,7 @@
 }
 #settings #workflow-editor .settings-header h2 {
   margin: 0;
-  font: 600 16px / 24px var(--jost);
+  font: 600 16px / 24px var(--sans);
   letter-spacing: -0.4px;
 }
 #settings #workflow-editor .icon-button {
@@ -71,7 +71,7 @@
 #settings #workflow-editor .model-group-title {
   margin: 0 0 8px 12px;
   color: var(--text-3);
-  font: 500 10.5px / 10.5px var(--jost);
+  font: 500 10.5px / 10.5px var(--sans);
   letter-spacing: 3.15px;
   text-transform: uppercase;
 }
@@ -94,7 +94,7 @@
 #settings #workflow-editor .set-name {
   display: flow-root;
   overflow: hidden;
-  font-family: var(--jost);
+  font-family: var(--sans);
   line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -118,7 +118,7 @@
 }
 #settings #workflow-editor .set-file > input[data-missing='true']:not(:focus) {
   color: var(--ivoire);
-  font-family: var(--jost);
+  font-family: var(--sans);
 }
 #settings #workflow-editor .set-file > input:hover:enabled {
   border-color: rgba(238, 232, 222, 0.1);
@@ -133,7 +133,7 @@
   display: block;
   padding: 8px 10px;
   border-radius: var(--r-petit);
-  font: 400 14px / 14px var(--jost);
+  font: 400 14px / 14px var(--sans);
   text-align: center;
 }
 #settings #workflow-editor .set-act:hover:enabled {
@@ -158,7 +158,7 @@
   border-radius: var(--r-petit);
   background: var(--room-bg);
   color: var(--text-2);
-  font: 600 12px / 1 var(--jost);
+  font: 600 12px / 1 var(--sans);
   cursor: help;
   user-select: none;
 }
@@ -172,7 +172,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  font: 400 12px / 20.25px var(--jost);
+  font: 400 12px / 20.25px var(--sans);
   cursor: pointer;
 }
 #settings #workflow-editor .set-switch input {

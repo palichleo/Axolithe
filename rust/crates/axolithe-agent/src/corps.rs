@@ -27,7 +27,7 @@ pub const LECTURES_PAR_TOUR: i64 = 8;
 /// La clé de la demande qui porte le niveau de réflexion du tour, celui de ses passages muets compris.
 pub const REFLEXION_DU_TOUR: &str = "reflexionDuTour";
 /// La même dans le corps, jusqu'au modèle local (`corps_a_l_effort`), qui ne la reçoit pas.
-const NIVEAU: &str = "thinking";
+pub(crate) const NIVEAU: &str = "thinking";
 /// Les images d'un message, au plus.
 pub const IMAGES_MAX: usize = 64;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.

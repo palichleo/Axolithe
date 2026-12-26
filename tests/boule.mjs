@@ -136,18 +136,27 @@ function monter(t, garde = {}) {
   return { $, corps, petit, faits, garde, place, tirer, boule: $('agent-open'), tete: $('conv-head') };
 }
 
-test('la boule dit ce qu’Axolithe fait, sans un mot à l’écran : son nom pour qui l’entend, sa bulle, le métal quand il travaille', t => {
+test('la boule dit ce qu’Axolithe fait, sans un mot à l’écran : son nom pour qui l’entend, sa bulle, son logo', t => {
   const { petit, boule, faits } = monter(t);
   assert.deepEqual([boule.getAttribute('aria-label'), boule.dataset.state], ['Parler à Axolithe', 'rest']);
   assert.equal(boule.textContent, '');
+  // Un seul logo, toujours là : son geste en cours n'est jamais coupé.
+  const logo = boule.querySelector('canvas'),
+    geste = () => (assert.deepEqual(boule.querySelectorAll('canvas'), [logo]), logo.getAttribute('data-etat'));
+  assert.equal(geste(), 'repos');
   petit.dire({ state: 'working', text: 'Écrit les prises', fraction: 0.5 });
   assert.equal(boule.getAttribute('aria-label'), 'Écrit les prises · parler à Axolithe');
-  assert.ok(boule.querySelector('canvas'), 'le métal vit');
+  assert.equal(geste(), 'travaille');
   petit.dire({ state: 'question', text: 'Une question sur la 184' });
   assert.deepEqual([boule.dataset.state, boule.dataset.tip], ['question', 'Une question sur la 184']);
-  assert.equal(boule.querySelector('canvas'), null);
+  assert.equal(geste(), 'demande');
+  petit.dire({ state: 'waiting', text: 'À valider : une image' });
+  assert.equal(geste(), 'demande');
+  petit.dire({ state: 'done', text: 'Prise 184 créée' });
+  assert.equal(geste(), 'fini');
   petit.dire({ state: 'failed', text: 'La 71 n’a pas pu être créée', why: 'Le modèle manque.' });
   assert.equal(boule.dataset.tip, 'La 71 n’a pas pu être créée : Le modèle manque.');
+  assert.equal(geste(), 'rate');
   // Ouvert, elle le referme ; le petit chat dit son projet et sa conversation.
   boule.dire('click');
   assert.deepEqual([faits, boule.getAttribute('aria-label')], [['basculer'], 'Refermer le petit chat']);

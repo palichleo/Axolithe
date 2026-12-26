@@ -330,7 +330,7 @@
   top: calc(50% - 11px);
   -webkit-line-clamp: 2;
 }
-/* Sous le métal, son pourcentage dit déjà qu'il se fait ; « En cours » reste pour un lecteur d'écran. */
+/* Sous ses carrés, son pourcentage dit déjà qu'il se fait ; « En cours » reste pour un lecteur d'écran. */
 .montage-piece.is-making:has(> .studio-en-cours) > .montage-piece-name {
   opacity: 0;
 }

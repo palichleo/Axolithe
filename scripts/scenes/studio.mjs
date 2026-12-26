@@ -1,7 +1,7 @@
 /** Étape 7, le Studio : les prises et la bobine de la maquette, puis chaque situation. */
 import { randomUUID } from 'node:crypto';
 import { poser } from './prises.mjs';
-import { dictee } from './chat.mjs';
+import { dictee, parler } from './chat.mjs';
 import { enCours as tourEnCours } from './fil.mjs';
 
 const PROMPT = {
@@ -63,7 +63,37 @@ const enCours = (a, attendent = []) => async ({ conversation }) => {
   await a.remplacer('/api/tools/job', { id: 'travail', state: 'running', progress: 'Génération', fraction: 0.46, elapsed: { ms: 41000, running: true } });
   await a.remplacer('/api/file', { pause: false, max: 20, elements: [un(1, 'encours', 'video', 'LTX 2.5', PROMPT.Vidéo), ...attendent.map(([media, modele, prompt], rang) => un(rang + 2, 'attend', media, modele, prompt))] });
 };
+// Axolithe propose une vidéo depuis le Chat, ouverte dans le Studio : tout y est réglé, « Refuser » et « Créer » en couleur.
+async function proposee(a, plus = {}) {
+  await studio(a, { prompt: '' });
+  await a.clic('#chat-open');
+  await a.pause(600);
+  const modele = await a.js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
+      const { tools } = await (await fetch('/api/studio', { headers: { Authorization: 'Bearer ' + token } })).json();
+      const { id, name } = tools.create_video.find(un => un.name === 'LTX 2.5'); return { id, name }; })()`),
+    dit = 'Un plan fixe de six secondes : le faisceau tourne, la mer reste calme.',
+    { vue, dire } = await tourEnCours(a, [{ role: 'user', content: 'Anime le phare : le faisceau tourne.' }], { ms: 5000, texte: dit, etapes: [{ genre: 'pense', ms: 4000, resume: '' }] }, { titre: 'Le phare, de nuit' }),
+    demande = {
+      requestId: 'demande-1', approvalToken: 'jeton-1', tool: 'create_video', mediaType: 'video', autoAllow: false,
+      workflowId: modele.id, workflowName: modele.name, call: { id: 'appel-1', type: 'function', function: { name: 'create_video', arguments: JSON.stringify({ prompt: PROMPT.Vidéo }) } },
+      plan: { prompt: PROMPT.Vidéo, parameters: { prompt: PROMPT.Vidéo, width: 1344, height: 768, frames: 121, fps: 24, seed: 7 }, editable: { prompt: true, parameters: [{ key: 'frames', type: 'integer', value: 121 }, { key: 'width', type: 'integer', value: 1344 }, { key: 'height', type: 'integer', value: 768 }], references: [] }, references: [] },
+      ...plus, cadre: { media: 'video', largeur: 1344, hauteur: 768, secondes: 5.04 }, choix: [{ cle: 'modele', mot: modele.name, liste: [] }],
+    };
+  await dire({ quoi: 'proposition', demande });
+  await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', attente: demande, etape: { genre: 'attend', pour: 'cree', resume: modele.name, reponse: true, ms: 1000 } } });
+  await a.pause(1100);
+  await a.js(`[...document.querySelectorAll('.demande button')].find(un => un.textContent.trim() === 'Ouvrir dans le Studio').click()`);
+  await a.pause(1800);
+}
 const scenes = {
+  'dictee-dans-la-reponse': async a => {
+    await dictee(a);
+    await proposee(a, { question: 'Plutôt au couchant ou en plein jour ?' });
+    await a.clic('#studio-view .studio-ask-field .dictation-mic');
+    await a.attendre(`document.querySelector('.dictee.dans-ask .voix')`, 8_000);
+    await parler(a);
+    await a.pause(900);
+  },
   'l-cours': async a => {
     await studio(a, { file: enCours(a) });
   },
@@ -119,28 +149,7 @@ const scenes = {
     await a.clic('#bobine-view .montage-piece.is-todo');
     await a.pause(900);
   },
-  // Axolithe propose une vidéo depuis le Chat, ouverte dans le Studio : tout y est réglé, « Refuser » et « Créer » en couleur.
-  'l-propose': async a => {
-    await studio(a, { prompt: '' });
-    await a.clic('#chat-open');
-    await a.pause(600);
-    const modele = await a.js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
-        const { tools } = await (await fetch('/api/studio', { headers: { Authorization: 'Bearer ' + token } })).json();
-        const { id, name } = tools.create_video.find(un => un.name === 'LTX 2.5'); return { id, name }; })()`),
-      dit = 'Un plan fixe de six secondes : le faisceau tourne, la mer reste calme.',
-      { vue, dire } = await tourEnCours(a, [{ role: 'user', content: 'Anime le phare : le faisceau tourne.' }], { ms: 5000, texte: dit, etapes: [{ genre: 'pense', ms: 4000, resume: '' }] }, { titre: 'Le phare, de nuit' }),
-      demande = {
-        requestId: 'demande-1', approvalToken: 'jeton-1', tool: 'create_video', mediaType: 'video', autoAllow: false,
-        workflowId: modele.id, workflowName: modele.name, call: { id: 'appel-1', type: 'function', function: { name: 'create_video', arguments: JSON.stringify({ prompt: PROMPT.Vidéo }) } },
-        plan: { prompt: PROMPT.Vidéo, parameters: { prompt: PROMPT.Vidéo, width: 1344, height: 768, frames: 121, fps: 24, seed: 7 }, editable: { prompt: true, parameters: [{ key: 'frames', type: 'integer', value: 121 }, { key: 'width', type: 'integer', value: 1344 }, { key: 'height', type: 'integer', value: 768 }], references: [] }, references: [] },
-        cadre: { media: 'video', largeur: 1344, hauteur: 768, secondes: 5.04 }, choix: [{ cle: 'modele', mot: modele.name, liste: [] }],
-      };
-    await dire({ quoi: 'proposition', demande });
-    await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', attente: demande, etape: { genre: 'attend', pour: 'cree', resume: modele.name, reponse: true, ms: 1000 } } });
-    await a.pause(1100);
-    await a.js(`[...document.querySelectorAll('.demande button')].find(un => un.textContent.trim() === 'Ouvrir dans le Studio').click()`);
-    await a.pause(1800);
-  },
+  'l-propose': a => proposee(a),
   'l-serre': async a => {
     await studio(a);
     await montrer(a, 5);
@@ -175,6 +184,7 @@ const scenes = {
     await studio(a);
     await a.clic('#studio-view .dictation-mic');
     await a.attendre(`document.querySelector('.dictee.dans-studio .voix')`, 8_000);
+    await parler(a);
     await a.pause(1500);
   },
   'l-objet': async a => {
@@ -183,5 +193,5 @@ const scenes = {
   },
 };
 // La maquette n'ouvre pas ces gestes par une adresse : l'image ne montre que l'application.
-for (const nom of ['format-on-tire-le-coin-en-hauteur', 'menu-des-modeles-du-studio', 'duree-1-on-glisse', 'menu-de-la-bobine', 'menu-d-une-prise-clic-droit', 'dictee-dans-le-studio']) Object.assign(scenes[nom], { seule: true });
+for (const nom of ['format-on-tire-le-coin-en-hauteur', 'menu-des-modeles-du-studio', 'duree-1-on-glisse', 'menu-de-la-bobine', 'menu-d-une-prise-clic-droit', 'dictee-dans-le-studio', 'dictee-dans-la-reponse']) Object.assign(scenes[nom], { seule: true });
 export default scenes;

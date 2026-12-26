@@ -1,0 +1,177 @@
+/* La réflexion d'Axolithe : une seule ligne, la dernière de sa réponse. Sa hauteur ne change pas avec ce qu'elle dit. */
+.reflexion {
+  display: grid;
+  grid-template-columns: var(--signes) auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  margin: 6px 0;
+  color: var(--gris-2);
+  text-align: left;
+}
+/* Il travaille : ce qu'il fait prend la place, le temps et les vitesses sont au bout. */
+.reflexion[data-etat='cours'] {
+  grid-template-columns: var(--signes) minmax(0, 1fr) auto auto;
+}
+:is(.reflexion, .reflexion-phrase, .reflexion-signet, .reflexion-vitesses, .reflexion-vitesses > span)[hidden] {
+  display: none;
+}
+/* Son logo ; parti, sa colonne reste vide. */
+.reflexion-signe {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+}
+.reflexion-signe > .vif {
+  animation: reflexion-nait 0.5s var(--arrive);
+}
+@keyframes reflexion-nait {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+.reflexion-phrase {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.reflexion-phrase > b {
+  flex: none;
+  color: var(--ivoire);
+  font-weight: 500;
+}
+/* Une lumière passe sur ce qu'il fait, de gauche à droite. Trente fois par seconde : redessinée à chaque image d'un écran rapide,
+   elle prenait le tiers d'un cœur à elle seule. */
+.reflexion-objet {
+  overflow: hidden;
+  background: linear-gradient(100deg, var(--gris-2) 42%, var(--ivoire) 50%, var(--gris-2) 58%) 100% 0 / 260% 100%;
+  background-clip: text;
+  color: transparent;
+  text-overflow: ellipsis;
+  animation: reflexion-passe 2.6s steps(78) infinite;
+}
+@keyframes reflexion-passe {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reflexion-objet {
+    background: none;
+    color: var(--gris-1);
+  }
+}
+/* Son temps : au bout tant qu'il travaille ; ensuite devant la frise, avec le signet. */
+.reflexion-duree {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-etat='cours'] > .reflexion-duree {
+  padding: 0 0 0 16px;
+}
+[data-etat='cours'] > .reflexion-duree > .reflexion-chev {
+  display: none;
+}
+/* Le chevron vient sous la souris ; il reste tant que ses étapes sont montrées. Rien à montrer : pas de chevron. */
+.reflexion-chev {
+  display: flex;
+  flex: none;
+  align-self: center;
+  width: 16px;
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.reflexion-chev > .icone {
+  transition: transform 0.25s;
+}
+.reflexion:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) .reflexion-chev {
+  opacity: 1;
+}
+.reflexion[aria-expanded='true'] .reflexion-chev > .icone {
+  transform: rotate(180deg);
+}
+.reflexion > .frise {
+  opacity: 0.62;
+  transition: opacity var(--d-petit);
+}
+.reflexion:is(:hover, [aria-expanded='true']) > .frise {
+  opacity: 1;
+}
+
+/* Le signet : la réponse a retenu ou changé quelque chose. Il arrive après elle. */
+.reflexion-signet {
+  display: flex;
+  color: var(--ivoire);
+}
+.reflexion-signet.naissant {
+  animation: signet-nait 0.4s var(--arrive) both;
+}
+@keyframes signet-nait {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+.reflexion-signet > .icone {
+  width: 14px;
+  height: 14px;
+}
+
+/* Les vitesses : celle qui se fait s'allume, son icône et son nombre ensemble ; l'autre est grise, les deux à la fin. */
+.reflexion-vitesses {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 18px;
+  font: 400 var(--t-mono) / 1 var(--mono);
+  white-space: nowrap;
+}
+.reflexion-vitesses > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: color var(--d-petit);
+}
+.reflexion-vitesses > .en-cours {
+  color: var(--ivoire);
+}
+.reflexion-vitesses .icone {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.7;
+}
+.reflexion-vitesses b {
+  font-weight: 400;
+  text-align: right;
+}
+.reflexion-vitesses > em {
+  margin-left: -5px;
+  font-style: normal;
+}
+
+/* Dans le petit chat, moins de place : ni l'unité, ni le temps tant qu'il travaille. */
+body > #chat-panel .reflexion {
+  min-height: 30px;
+}
+body > #chat-panel :is([data-etat='cours'] > .reflexion-duree, .reflexion-vitesses > em) {
+  display: none;
+}
+body > #chat-panel .reflexion[data-etat='cours'] {
+  grid-template-columns: var(--signes) minmax(0, 1fr) auto;
+}
+body > #chat-panel .reflexion-vitesses {
+  gap: 9px;
+  padding-left: 12px;
+}

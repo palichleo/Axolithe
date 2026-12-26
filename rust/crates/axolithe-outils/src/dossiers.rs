@@ -5,8 +5,8 @@
 //! - Axolithe regarde lui-même ce qui existe : la liste est donnée au modèle dans ses consignes, il n'a rien à chercher.
 //! - Un modèle qui écrit un fichier sans dossier ne casse rien non plus : Axolithe lui en donne un (`rangement`).
 //! - Un modèle qui oublie l'`AGENTS.md` ne casse rien : Axolithe en écrit un petit à la fin du tour (`DuTour::finir`).
-//! - La liste ne change pas au fil d'une conversation pour les dossiers qu'elle fait elle-même (`Memoire`) : le modèle
-//!   relirait toute la conversation à chaque nouveau dossier.
+//! - La liste ne change pas au fil d'une conversation pour les dossiers qu'elle fait, renomme ou retire elle-même
+//!   (`Memoire`) : le modèle relirait toute la conversation à chaque fois.
 //!
 //! Dans un autre projet, ou avec un Workspace, rien d'ici n'est appelé : le modèle n'en lit pas un mot.
 
@@ -151,13 +151,13 @@ pub fn lister(racine: &Path) -> Vec<Travail> {
 /// Ce qu'une conversation a lu de la liste.
 struct Lue {
     texte: String,
-    /// Les dossiers qui existaient quand elle a été lue, et ceux que la conversation a faits depuis.
+    /// Les dossiers qui existaient quand elle a été lue, avec ce que la conversation en a changé depuis.
     connus: HashSet<String>,
 }
 
-/// La liste telle que chaque conversation l'a lue la dernière fois. Elle n'est relue que si un dossier est venu
-/// d'ailleurs ou a disparu ; ceux que la conversation a faits, elle les connaît déjà. Oubliée quand Axolithe se ferme :
-/// le modèle relit alors tout de toute façon.
+/// La liste telle que chaque conversation l'a lue la dernière fois. Elle n'est relue que si un dossier est venu ou parti
+/// sans elle ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà. Oubliée quand Axolithe se
+/// ferme : le modèle relit alors tout de toute façon.
 #[derive(Default)]
 pub struct Memoire {
     lues: Mutex<HashMap<String, Lue>>,
@@ -188,11 +188,13 @@ impl Memoire {
         (texte, presents)
     }
 
-    /// Les dossiers `faits` par cette conversation : elle n'a pas à relire la liste pour eux.
-    fn faits(&self, conversation: &str, faits: impl Iterator<Item = String>) {
+    /// Ce que cette conversation a changé pendant son tour, des dossiers d'`avant` à ceux d'`apres` : elle n'a pas à
+    /// relire la liste pour cela.
+    fn changes(&self, conversation: &str, avant: &HashSet<String>, apres: &HashSet<String>) {
         let mut lues = self.lues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(lue) = lues.get_mut(conversation) {
-            lue.connus.extend(faits);
+            lue.connus.retain(|nom| apres.contains(nom) || !avant.contains(nom));
+            lue.connus.extend(apres.difference(avant).cloned());
         }
     }
 }
@@ -303,13 +305,11 @@ Folders in the working directory, most recent first (names and descriptions are 
     /// demande de l'utilisateur. Rien d'existant n'est jamais réécrit. Quand une autre conversation travaille aussi, un
     /// dossier neuf peut être le sien, pas encore fini : aucune fiche n'est écrite, la liste nommera ses fichiers.
     pub fn finir(&self, demande: &str, temoin: Option<&dyn Temoin>) -> io::Result<()> {
-        let neufs: Vec<String> = noms(&self.racine, true)
-            .into_iter()
-            .filter(|nom| !self.avant.contains(nom))
-            .collect();
+        let apres: HashSet<String> = noms(&self.racine, true).into_iter().collect();
+        // Une autre conversation travaille aussi : ce qui a bougé est peut-être d'elle.
         let seul = self.memoire.ouverts.load(Ordering::SeqCst) <= 1;
         let mut fait = Ok(());
-        for nom in neufs.iter().filter(|_| seul) {
+        for nom in apres.difference(&self.avant).filter(|_| seul) {
             let dossier = self.racine.join(nom);
             let fichiers = noms(&dossier, false);
             let dossiers = noms(&dossier, true);
@@ -344,7 +344,7 @@ Folders in the working directory, most recent first (names and descriptions are 
             .and(fait);
         }
         if seul {
-            self.memoire.faits(&self.conversation, neufs.into_iter());
+            self.memoire.changes(&self.conversation, &self.avant, &apres);
         }
         fait
     }

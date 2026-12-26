@@ -1,19 +1,19 @@
-/** Une création acceptée, dans son cadre : ce qu'elle attend, le métal pendant qu'elle se fait, puis sa prise. */
-import { avancee } from '../../vivant/avancee.mjs';
+/** Une création acceptée, dans son cadre : ce qu'elle attend, ses carrés pendant qu'elle se fait, puis sa prise. */
+import { avancee, graineDe } from '../../vivant/avancee.mjs';
 import { ajouter } from './cadres.mjs';
 import { petiteImage } from './prise.mjs';
 import { CONFIEE, PAS_PARTIE, RETIREE, apresQuoi, depenseArretee, jusquALaFin } from './suivi.mjs';
 
 /** Avant ce délai, l'attente ne se dit pas : la création part tout de suite. */
 const ATTENTE = 400;
-/** L'image qui passe sous le métal à la fin ; un son n'en a pas. */
-const imageDe = record => petiteImage(record) || (record.mediaType ? '' : (record.outputs?.[0]?.originalUrl ?? ''));
+/** L'image qui passe dans les carrés à la fin ; un son n'en a pas. */
+export const imageDe = record => petiteImage(record) || (record.mediaType ? '' : (record.outputs?.[0]?.originalUrl ?? ''));
 
 /**
  * `partir()` : la lance, et rend son travail (suivi.mjs) ; `signal` : arrêtée avec la réponse ; `finie()` : cette réponse est
  * finie ; `arreter(travail)` : par la croix de son cadre ; `dire(ou)` : où elle en est, pour qui la suit aussi. Rend `{ record,
  * erreur, refaire, arretee, part, retiree, perdue, serie }` : `retiree` de la file avant de se faire ; `perdue` de vue sans avoir
- * dit sa fin ; `serie` : celle dont elle est ; `depense` : arrêtée une fois payée, ce que le serveur en dit. `CONFIEE` : laissée à la file en chemin, son métal reste sur son cadre
+ * dit sa fin ; `serie` : celle dont elle est ; `depense` : arrêtée une fois payée, ce que le serveur en dit. `CONFIEE` : laissée à la file en chemin, ses carrés restent sur son cadre
  * (`cadre.avancee`), et continue avec qui la suit ensuite.
  */
 export async function mener({ api, place, cadre, request, talkId, signal, finie, partir, arreter = null, dire = () => {}, poserLaPrise, titreDe }) {
@@ -40,7 +40,7 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
     if (travail === RETIREE) return { record: null, erreur: '', retiree: true };
     if (!travail) return { record: null, erreur: croix ? '' : PAS_PARTIE, arretee: croix, perdue: !croix, part };
     cadre.etat('encours');
-    const metal = (cadre.avancee ??= avancee(cadre.cadre, { image: cadre.image }));
+    const carres = (cadre.avancee ??= avancee(cadre.cadre, { image: cadre.image, sorte: cadre.media, graine: graineDe(request) }));
     const fin = await jusquALaFin(api, travail, {
       request,
       talkId,
@@ -48,16 +48,19 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
       finie,
       dire(ou) {
         part = ou.part ?? part;
-        metal.dire(ou);
+        carres.dire(ou);
         dire(ou);
       },
     });
     if (fin === CONFIEE) throw CONFIEE;
     cadre.arreter();
     if (fin.record) {
-      await metal.finir(imageDe(fin.record));
-      const faits = (fin.record.outputs ?? [{}]).map((_, rang) => (rang ? ajouter(place) : cadre));
-      faits.forEach((un, rang) => poserLaPrise(un, fin.record, rang));
+      const poser = () => (fin.record.outputs ?? [{}]).forEach((_, rang) => poserLaPrise(rang ? ajouter(place) : cadre, fin.record, rang));
+      // Un son n'a pas d'image : son onde est posée d'abord, et les carrés s'effacent sur elle.
+      const son = fin.record.mediaType === 'audio';
+      if (son) poser();
+      await carres.finir(imageDe(fin.record));
+      if (!son) poser();
     }
     return { ...fin, part: fin.part ?? part, serie: travail.proposal?.series ?? null, depense: fin.arretee && travail.cloud ? await depenseArretee(api, request) : '' };
   } catch (erreur) {

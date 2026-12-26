@@ -139,6 +139,11 @@ export default {
     await seCree(a, ANIME, 'Un plan fixe de six secondes : le faisceau tourne, l’aurore ondule.', video(a), { phase: 'creation', fraction: 0.43, previewUrl });
   },
   'r-son-cours': a => seCree(a, 'Ajoute le bruit du ressac.', 'Un ressac régulier, avec un peu de vent.', demande('create_audio', { media: 'audio', secondes: 8 }, [regle('modele', 'MOSS-SoundEffect v2')]), { phase: 'creation', fraction: 0.43 }),
+  'r-serie-cours': async a => {
+    const previewUrl = await vignette('jour');
+    await seCree(a, 'Fais trois versions du phare.', TROIS, demande('create_image', IMAGE, REGLAGES.slice(0, 3), { args: SERIE, series: { id: 'serie', index: 2, total: 3 } }), { phase: 'creation', fraction: 0.43, previewUrl });
+  },
+  'r-objet-cours': a => seCree(a, 'Fais l’hélice du bateau en 3D.', 'Une hélice à trois pales, en titane anodisé.', demande('create_object', { media: 'object' }, [regle('modele', 'TRELLIS')]), { phase: 'creation', fraction: 0.43 }),
   'r-image': a => relue(a, 'Le phare', ids => reponse(PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', 'create_image', faite(ids[1], 'image', TAILLE))),
   'r-serie': a =>
     relue(a, 'Le phare', ids =>

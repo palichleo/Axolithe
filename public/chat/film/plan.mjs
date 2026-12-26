@@ -53,10 +53,10 @@ export function ligneDePlan({ arrive, regler, bouger, ouvrir, refaire, vignette 
     });
     expliquer(heldCause(erreur) || RATEE, geste);
   }
-  /** Son cadre, d'après son état. Rend la fin de l'ouverture du métal, s'il le couvrait. */
+  /** Son cadre, d'après son état. Rend la fin de sa création, si ses carrés le couvraient. */
   function encadrer(avant) {
     const { etat, prise, rang } = plan;
-    if (etat === 'encours') cadre.creer();
+    if (etat === 'encours') cadre.creer(plan.id);
     else if (etat !== 'fait') cadre.vide({ avant: prise?.apercu ?? '', echec: etat === 'echec' });
     else {
       const faite = vignette(prise).then(adresse => cadre.faire(adresse, `plan ${rang}`));
@@ -69,7 +69,7 @@ export function ligneDePlan({ arrive, regler, bouger, ouvrir, refaire, vignette 
     secondes: temps.secondes,
     /**
      * Tel que le serveur le dit : rien ne bouge de ce qui n'a pas changé. `durees` : ce que son modèle sait faire. Rend la fin
-     * de l'ouverture du métal, tant qu'elle dure.
+     * de sa création, tant qu'elle dure.
      */
     mettre(neuf, durees) {
       const mots = JSON.stringify([neuf, durees]);

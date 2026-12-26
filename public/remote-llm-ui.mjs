@@ -628,7 +628,7 @@ export function setupRemoteModels({
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', line.name), node('span', 'llm-tag is-api', line.tag));
-    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', said(line.id)));
+    pick.append(head, node('span', 'llm-path', said(line.id)));
     pick.disabled = busy || off;
     pick.onclick = () => choose(line.id);
     row.append(pick, actions(line.id), ...under(line.id));
@@ -678,7 +678,7 @@ export function setupRemoteModels({
     pick.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', item.name), node('span', 'llm-tag is-api', 'API'));
     if (item.vision) head.append(node('span', 'llm-tag', 'Vision'));
-    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', `${host(item.baseUrl)} · ${item.model}`));
+    pick.append(head, node('span', 'llm-path', `${host(item.baseUrl)} · ${item.model}`));
     pick.disabled = edit.disabled = removing.disabled = busy || off;
     pick.onclick = () => void select(item.id);
     edit.append(icon('edit'));
@@ -737,7 +737,7 @@ export function setupRemoteModels({
       path.setAttribute('role', 'alert');
       path.title = refused;
     }
-    choose.append(node('span', 'llm-radio'), head, path);
+    choose.append(head, path);
     if (!greyed) wholeWhenCut(choose, head.children?.[0]);
     choose.disabled = busy || off;
     if (greyed) {

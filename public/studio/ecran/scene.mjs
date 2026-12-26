@@ -293,6 +293,7 @@ export function scene(studio) {
       // (Le même que sur la scène, avant que le serveur dise son cadre.)
       ratio: shapeOf().ratio,
       fraction: etat.working.fraction,
+      graine: etat.working.graine,
       start: workingStart(),
       kind: { audio: 'audio', object: 'object', image: 'image' }[look?.mode ?? etat.mode] ?? 'video',
     };

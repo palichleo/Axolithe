@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   DEFAULTS,
@@ -216,7 +217,7 @@ test('the room reads the surviving picture when the first file of its batch disa
 test('a take ready out of sight: a dot of the accent on the icon of the tab, until the page is seen again', () => {
   const removed = [],
     listeners = new Map();
-  const links = ['/favicon.ico?v=4', '/favicon.svg?v=4'].map(href => {
+  const links = ['/favicon.ico?v=5', '/favicon.svg?v=5'].map(href => {
     const link = { href };
     link.remove = () => {
       removed.push(href);
@@ -245,10 +246,14 @@ test('a take ready out of sight: a dot of the accent on the icon of the tab, unt
   };
   showTakeReady(doc);
   const ready = head.children.at(-1);
-  assert.deepEqual(removed, ['/favicon.ico?v=4', '/favicon.svg?v=4']);
+  assert.deepEqual(removed, ['/favicon.ico?v=5', '/favicon.svg?v=5']);
   assert.equal(ready.type, 'image/svg+xml');
   const svg = decodeURIComponent(ready.href.slice('data:image/svg+xml,'.length));
-  assert.match(svg, /<rect width='16' height='16' rx='3\.5' fill='#141318'\/>/);
+  // La tuile recopiée est celle de favicon.svg : le même fond, le même dessin.
+  const favicon = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
+  assert.match(favicon, /<rect width="32" height="32" rx="7" fill="#141318"\/>/);
+  assert.match(svg, /<rect width='32' height='32' rx='7' fill='#141318'\/>/);
+  assert.equal(svg.match(/ d='([^']+)'/)[1], favicon.match(/ d="([^"]+)"/)[1]);
   assert.match(svg, /<circle [^>]*fill='#e7c1d2'/);
   // Twice: one dot.
   showTakeReady(doc);

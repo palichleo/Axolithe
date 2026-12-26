@@ -61,15 +61,15 @@ function fausseFenetre({ webgl = true, calme = false, lente = false } = {}) {
 test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand plus rien ne se voit', () => {
   const vue = fausseFenetre(),
     moteur = creerMoteur(vue),
-    toiles = ['goutte', 'boule', 'eclipse', 'metal', 'filet'].map(forme => moteur.vif(forme, { p: 0.3 }));
+    toiles = ['filet', 'voix', 'eclipse', 'attente', 'lune'].map(forme => moteur.vif(forme, { p: 0.3 }));
   assert.equal(vue.contextes, 0, 'rien à l’écran : rien ne démarre');
   assert.equal(vue.enAttente(), 0);
   for (const toile of toiles) vue.voir(toile, true);
   vue.passer(60);
   assert.equal(vue.contextes, 1);
   assert.ok(vue.dessins > 0);
-  // Trois passes par image (la commune, la prise en cours, l'éclipse), 30 images par seconde au plus.
-  assert.ok(vue.traces >= 60 && vue.traces <= 93, String(vue.traces));
+  // Deux passes par image (la commune, l'éclipse : l'attente n'en demande pas), 30 images par seconde au plus.
+  assert.ok(vue.traces >= 40 && vue.traces <= 62, String(vue.traces));
   // Hors de l'écran ou retirés de la page : tout s'arrête, et repart avec le premier qui revient.
   for (const toile of toiles) vue.voir(toile, false);
   vue.passer(2);
@@ -85,12 +85,28 @@ test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand p
   assert.throws(() => moteur.vif('étoile'), /inconnue/);
 });
 
+test('ce qui vit : la nuit des Autorisations ne redemande une image que sous la souris', () => {
+  const vue = fausseFenetre(),
+    moteur = creerMoteur(vue),
+    nuit = moteur.vif('lune', { p: 0 });
+  vue.voir(nuit, true);
+  vue.passer(5);
+  assert.ok(vue.dessins > 0, 'dessinée');
+  assert.equal(moteur.etat().tourne, false);
+  moteur.avancer(nuit, 1);
+  vue.passer(30);
+  assert.equal(moteur.etat().tourne, true);
+  moteur.avancer(nuit, 0);
+  vue.passer(30);
+  assert.equal(moteur.etat().tourne, false);
+});
+
 test('ce qui vit : la carte prépare son dessin sans que la page l’attende, une image fixe est là, puis tout s’anime', async () => {
   const vue = fausseFenetre({ lente: true }),
     moteur = creerMoteur(vue);
   moteur.preparer();
   assert.deepEqual([vue.contextes, vue.dessins], [1, 0], 'préparée avant le premier signe');
-  const toile = moteur.vif('goutte');
+  const toile = moteur.vif('filet');
   vue.voir(toile, true);
   vue.passer(3);
   await Promise.resolve();
@@ -124,7 +140,7 @@ for (const [cas, options] of [['sans WebGL', { webgl: false }], ['avec « moins 
   test(`ce qui vit, ${cas} : une image fixe, refaite seulement quand une prise avance`, async () => {
     const vue = fausseFenetre(options),
       moteur = creerMoteur(vue),
-      toile = moteur.vif('boule', { p: 0.2 });
+      toile = moteur.vif('filet', { p: 0.2 });
     vue.voir(toile, true);
     vue.passer(3);
     await Promise.resolve();
@@ -145,7 +161,7 @@ test('le contexte perdu (la carte reprise), les signes gardent leur image, puis 
     creer = vue.document.createElement;
   vue.document.createElement = nom => (faites.push(creer(nom)), faites.at(-1));
   const moteur = creerMoteur(vue),
-    toile = moteur.vif('goutte');
+    toile = moteur.vif('filet');
   vue.voir(toile, true);
   vue.passer(3);
   const nappe = faites.find(une => une.gestes.webglcontextlost);

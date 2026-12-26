@@ -12,7 +12,7 @@
 //! - Devant elle, l'écran de démarrage (dist/index.html) : la scène du démarrage (dist/scene.js), réglée sur l'horloge
 //!   du lancement de ce programme. La page pose aussi la scène dès sa première image (scene.js, dansLaPage), et quand
 //!   elle l'a dessinée, l'écran de démarrage se ferme sans que rien ne change (`relayer`). La page montre ensuite ses
-//!   morceaux quand ils sont prêts, puis l'Éclipse s'efface sur place. Une page qui ne pose pas la scène
+//!   morceaux quand ils sont prêts, puis le logo s'efface sur place. Une page qui ne pose pas la scène
 //!   garde l'écran jusqu'à ce qu'elle se dise prête. Les temps de chaque lancement sont notés (demarrage.json des
 //!   données) : la scène prévoit sur ceux de cet ordinateur.
 //! - Le serveur : un processus à part (`axolithe serve --controle`), lancé avant même la fenêtre si rien n'écoute sur
@@ -38,6 +38,7 @@
 #[cfg(windows)]
 mod affichage;
 mod fermeture;
+mod horloge;
 mod lancements;
 mod places;
 mod salle;
@@ -84,10 +85,12 @@ const DROITS_DE_LA_PAGE: [&str; 5] = [
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
 ];
-/// L'Éclipse de l'écran de démarrage s'efface sur place devant une page qui ne pose pas la scène (dist/scene.js,
-/// EFFACE), puis il se ferme.
+/// Le logo de l'écran de démarrage s'efface sur place devant une page qui ne pose pas la scène (dist/scene.js, EFFACE),
+/// puis il se ferme.
 const EFFACEMENT: Duration = Duration::from_millis(470);
-/// La scène du démarrage, posée dans la page et lue par l'écran de démarrage et la barre.
+/// Le dessin du logo, celui de la page (public/vivant/logo.mjs) : donné à l'écran de démarrage et à la page avant la scène.
+const LOGO: &str = include_str!("../../../../../public/vivant/axo.js");
+/// La scène du démarrage, posée dans la page et lue par l'écran de démarrage.
 const SCENE: &str = include_str!("../../dist/scene.js");
 /// Ce que la page dit à la fenêtre par son titre, et le cadre qu'elle sait (voir ces deux fichiers).
 const VEILLE: &str = include_str!("veille.js");
@@ -368,7 +371,7 @@ fn fermer_l_ecran_de_demarrage(handle: &AppHandle) {
     }
 }
 
-/// Une page qui ne pose pas la scène est prête, ou une page a trop tardé : l'Éclipse de l'écran de démarrage
+/// Une page qui ne pose pas la scène est prête, ou une page a trop tardé : le logo de l'écran de démarrage
 /// s'efface sur place, puis il laisse la place. Rien après le relais.
 fn devoiler(handle: &AppHandle) {
     {
@@ -712,7 +715,6 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         "historique": historique,
         "fond": en_css(fond),
         "salle": salle,
-        "bord": BORD,
         "barre": BARRE,
     });
     let vues = format!(
@@ -720,7 +722,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         en_css(fond)
     );
     // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
-    let scene = format!("{SCENE}\n;window.axolitheScene?.dansLaPage({reglages});");
+    let scene = format!("{LOGO}\n;{SCENE}\n;window.axolitheScene?.dansLaPage({reglages});");
     let partage = Etat {
         port: AtomicU16::new(cible.port),
         cible,
@@ -840,6 +842,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                     WebviewBuilder::new("splash", WebviewUrl::App("index.html".into()))
                         .background_color(fond)
                         .initialization_script(&ici.scripts.vues)
+                        .initialization_script(LOGO)
                         // Ce qui est arrivé avant qu'il ait fini de se charger, dit de nouveau : un échec très tôt,
                         // ou le serveur qui répond déjà.
                         .on_page_load(|vue, chargement| {
@@ -868,7 +871,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
             // Axolithe », qui arrête tout, même pendant une création.
             let ouvrir = MenuItem::with_id(app, "open", "Ouvrir Axolithe", true, None::<&str>)?;
             let quitter = MenuItem::with_id(app, "quit", "Fermer Axolithe", true, None::<&str>)?;
-            let mut icone = TrayIconBuilder::with_id("axolithe")
+            let icone = TrayIconBuilder::with_id(horloge::ICONE)
+                .icon(horloge::dessin_du_moment(app.handle()))
                 .tooltip("Axolithe")
                 .menu(&Menu::with_items(app, &[&ouvrir, &quitter])?)
                 .show_menu_on_left_click(false)
@@ -887,10 +891,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                         rouvrir(icone.app_handle());
                     }
                 });
-            if let Some(image) = app.default_window_icon() {
-                icone = icone.icon(image.clone());
-            }
             icone.build(app)?;
+            horloge::suivre(app.handle());
             // Le serveur, hors du fil de la fenêtre.
             let handle = app.handle().clone();
             let lance = enfant.take();

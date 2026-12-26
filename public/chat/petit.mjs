@@ -6,18 +6,20 @@
  *   petit.dire(pillView(…));  petit.titre('Le phare', 'Le phare, de nuit');  petit.poser();
  */
 import { boutonIcone } from '../composants/bouton.mjs';
-import { icone, noeud } from '../composants/noeud.mjs';
-import { vif } from '../vivant/vif.mjs';
+import { noeud } from '../composants/noeud.mjs';
+import { animer, vif } from '../vivant/vif.mjs';
 import * as places from './boule.mjs';
+
+/** Ce que fait le logo de la boule, pour chaque état qu'elle dit (conversation-corner.mjs, `pillView`). */
+const GESTES = { rest: 'repos', working: 'travaille', question: 'demande', waiting: 'demande', done: 'fini', failed: 'rate' };
 
 export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fermer }) {
   const boule = noeud(
       'button',
       { classe: 'neuf boule', type: 'button', id: 'agent-open', 'aria-controls': panneau.id },
-      noeud('span', { classe: 'boule-metal' }),
       noeud('i', { classe: 'boule-point' }),
-      icone('eclipse'),
     ),
+    logo = vif('logo', { souris: boule }),
     nom = noeud('span', { classe: 'coupe', id: 'conv-head-title' }),
     tete = noeud(
       'header',
@@ -28,12 +30,12 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     );
   tete.children[1].id = 'conv-large';
   tete.children[2].id = 'conv-fold';
+  boule.append(logo);
   hote.replaceChildren(boule);
   panneau.prepend(tete);
 
   // ---------- ce qu'elle dit
   let vue = { state: 'rest', text: '' },
-    metal = null,
     dite = '';
   function dire(neuve = vue) {
     vue = neuve;
@@ -44,10 +46,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     boule.dataset.state = vue.state;
     boule.setAttribute('aria-label', vue.state === 'rest' || ouvert() ? nomDit : `${nomDit} · parler à Axolithe`);
     boule.dataset.tip = vue.why && !ouvert() ? `${vue.text} : ${vue.why}` : nomDit;
-    if ((vue.state === 'working') === Boolean(metal)) return;
-    metal?.remove();
-    metal = metal ? null : vif('boule');
-    if (metal) boule.prepend(metal);
+    animer(logo, GESTES[vue.state]);
   }
   function titre(projet, conversation) {
     nom.replaceChildren(noeud('span', { classe: 'petit-projet', texte: projet }), noeud('span', { classe: 'petit-trait', texte: '/' }), conversation);

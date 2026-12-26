@@ -58,11 +58,10 @@ const FICHIERS: &[(&str, &[u8])] = &[
     d_axolithe!("assets/matiere/metal.webp"),
     d_axolithe!("assets/matiere/metal-noir.webp"),
     d_axolithe!("assets/matiere/couronne.webp"),
-    d_axolithe!("fonts/Jost-latin.woff2"),
-    d_axolithe!("fonts/Jost-latin-ext.woff2"),
-    d_axolithe!("fonts/Gloock-latin.woff2"),
-    d_axolithe!("fonts/Gloock-latin-ext.woff2"),
-    d_axolithe!("fonts/JetBrainsMono-Variable.ttf"),
+    d_axolithe!("fonts/Geist-latin.woff2"),
+    d_axolithe!("fonts/Geist-latin-ext.woff2"),
+    d_axolithe!("fonts/GeistMono-latin.woff2"),
+    d_axolithe!("fonts/GeistMono-latin-ext.woff2"),
 ];
 
 fn genre(chemin: &str) -> &'static str {

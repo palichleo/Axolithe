@@ -9,6 +9,7 @@ import { compteDit } from '../public/memoire/reglages.mjs';
 import { memoireDuServeur } from '../public/memoire/serveur.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+import { lignesDe, poserLaReponse } from './fixtures/trace.mjs';
 
 const projets = [{ id: 'inbox', name: 'Conversations' }, { id: 'p1', name: 'Page d’accueil' }, { id: 'p2', name: 'Le logo' }];
 const souvenir = (id, plus = {}) => ({ id, texte: 'Phrase ' + id, ou: 'projet', projet: 'p1', conversation: 'c1', titre: 'Le titre', dit: 'dit ' + id, le: '2026-12-25T10:00:00', oublie: false, ...plus });
@@ -274,12 +275,10 @@ test('oublié, un souvenir sort des « Rappelé » à l’écran et de côté, c
     rappel = () => ({ genre: 'rappelle', ms: 0, resume: '3 souvenirs', souvenirs: ['a', 'b', 'c'].map(rappele) });
   /** Une réponse affichée, sa trace ouverte. */
   const affichee = () => {
-    const article = document.createElement('article'),
-      trace = traceDeReponse({ nom: 'Axolithe', outils: { ici: () => 'p1', quandChange: () => {} } });
+    const trace = traceDeReponse({ outils: { ici: () => 'p1', quandChange: () => {} } });
     trace.relire({ etapes: [rappel()], bilan: { ms: 900 } });
-    article.append(trace.tete, trace.bloc);
-    article.trace = trace;
-    trace.tete.click();
+    const { article } = poserLaReponse(trace);
+    trace.ligne.click();
     return article;
   };
   const vue = affichee(),
@@ -298,7 +297,7 @@ test('oublié, un souvenir sort des « Rappelé » à l’écran et de côté, c
     messagesOf: () => $('messages'),
     allAsides: () => [aside],
   });
-  const dit = article => (article.trace.bloc.hidden ? [] : article.trace.bloc.children.map(ligne => ligne.querySelector('.ligne-objet').textContent)),
+  const dit = article => lignesDe(article.trace).map(ligne => ligne.querySelector('.ligne-objet').textContent),
     gardes = tenue => tenue.messages[0].etapes.flatMap(etape => etape.souvenirs.map(un => un.id));
   await memoireUI.gestes.oublier('a');
   assert.deepEqual([dit(vue), dit(cachee)], [['2 souvenirs'], ['2 souvenirs']]);

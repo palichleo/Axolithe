@@ -386,7 +386,7 @@ test('sa bobine n’est plus là : il le dit, et sa demande s’en va', async t 
 
 /* ---------- il se crée */
 
-test('ses plans se créent un à un : le métal et son pourcentage, l’image, un clic qui l’ouvre ; puis il se lit là', async t => {
+test('ses plans se créent un à un : les carrés et leur pourcentage, l’image, un clic qui l’ouvre ; puis il se lit là', async t => {
   const passer = horloge(t),
     essai = monter(t),
     { s, film, evenement, ouvertes } = essai;
@@ -396,7 +396,8 @@ test('ses plans se créent un à un : le métal et son pourcentage, l’image, u
   assert.deepEqual([textes(premier, '.pourcentage'), textes(second, '.pourcentage')], [['Chargement'], []]);
   s.travail = { id: 'job1', state: 'generating', phase: 'creation', fraction: 0.48, previewUrl: '/apercu' };
   await passer(600);
-  assert.deepEqual([textes(premier, '.pourcentage'), image(premier).src], [['48\u00a0%'], '/apercu']);
+  // L'aperçu va dans les carrés, pas dans l'<img> qui est dessous.
+  assert.deepEqual([textes(premier, '.pourcentage'), premier.querySelector('canvas.attente').getAttribute('data-apercu')], [['48\u00a0%'], '/apercu']);
   // Un plan fait ou en cours a sa durée fixe ; l'autre se règle encore.
   assert.deepEqual([premier.querySelector('.duree'), Boolean(second.querySelector('.duree'))], [null, true]);
 

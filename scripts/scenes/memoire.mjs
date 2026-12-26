@@ -148,7 +148,7 @@ async function ouvrirLesOnglets(a, montree) {
   await a.souris(8, 400);
   await a.pause(500);
 }
-const teteDe = (a, rang) => a.js(`document.querySelectorAll('.message.assistant > .tete')[${rang}].click()`);
+const teteDe = (a, rang) => a.js(`document.querySelectorAll('.message.assistant > .reflexion')[${rang}].click()`);
 const ligne = (a, objet) => a.js(`[...document.querySelectorAll('.etape > .ligne')].find(ligne => ligne.querySelector('.ligne-objet').textContent === ${JSON.stringify(objet)}).click()`);
 /** Le haut du fil, comme les images de la maquette. */
 const enHaut = a => a.js(`(() => { let e = document.querySelector('.message'); while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; if (e) e.scrollTop = 0; })()`);

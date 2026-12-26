@@ -339,7 +339,7 @@ impl Conduite {
             self.suivi
                 .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
             self.corriger_le_compact(sortie.mesure.entree);
-            self.suivi.cache(
+            let relu = self.suivi.cache(
                 std::mem::take(&mut sortie.empreintes),
                 sortie.mesure.entree,
                 sortie.mesure.repris,
@@ -351,6 +351,12 @@ impl Conduite {
                 self.vivant.conversation,
                 sortie.mesure.ligne()
             );
+            if let Some(cause) = relu {
+                tracing::info!(
+                    "Contexte de la conversation {} : presque tout relu ; changé depuis la demande d'avant : {cause}.",
+                    self.vivant.conversation
+                );
+            }
             self.changer(|d| {
                 d.compteurs.lectures_comptees = lectures;
                 d.compteurs.repete = repete;

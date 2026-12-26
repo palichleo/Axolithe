@@ -75,7 +75,7 @@ fn page(dossier: &Path) {
     std::fs::create_dir_all(dossier.join("fonts")).unwrap();
     std::fs::write(dossier.join("index.html"), "<!doctype html><title>Axolithe</title>").unwrap();
     std::fs::write(dossier.join("app.js"), "console.log('été');").unwrap();
-    std::fs::write(dossier.join("fonts").join("OFL-Jost.txt"), "licence").unwrap();
+    std::fs::write(dossier.join("fonts").join("OFL-Geist.txt"), "licence").unwrap();
 }
 
 async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
@@ -118,7 +118,7 @@ async fn la_page_est_servie_avec_les_en_tetes_d_avant() {
     );
     let script = demander(&lance, "GET /app.js", &[], "").await;
     assert_eq!((script.statut, script.corps.as_str()), (200, "console.log('été');"));
-    for absent in ["/index.html", "/fonts/OFL-Jost.txt", "/rien.js"] {
+    for absent in ["/index.html", "/fonts/OFL-Geist.txt", "/rien.js"] {
         let reponse = demander(&lance, &format!("GET {absent}"), &[], "").await;
         assert_eq!(reponse.statut, 404, "{absent}");
         assert_eq!(reponse.json()["error"], "Page introuvable.");

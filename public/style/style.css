@@ -64,6 +64,7 @@
 @import url('../chat/videos.css') layer(lieux);
 @import url('../chat/references.css') layer(lieux);
 @import url('../chat/texte.css') layer(lieux);
+@import url('../chat/trace/reflexion.css') layer(lieux);
 @import url('../chat/trace/trace.css') layer(lieux);
 @import url('../chat/trace/puits.css') layer(lieux);
 @import url('../chat/sous-agents.css') layer(lieux);

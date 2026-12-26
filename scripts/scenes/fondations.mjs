@@ -19,7 +19,7 @@ const composants = async a => {
     const mot = choix({ nom: 'Mouvement', choix: [{ id: 'fige', mot: 'Figé' }, { id: '24', mot: '24 i/s' }, { id: 'x', mot: 'Vite', eteint: 'Pas ici' }], choisi: '24', change: dire('mouvement') });
     mot.id = 'essai-choix';
     const inter = interrupteur({ nom: 'Grain', change: dire('grain') }); inter.id = 'essai-interrupteur';
-    const boules = [1, 2, 3].map(() => vif("boule")), taille = (e, n) => noeud('span', { style: 'position:relative;flex:none;width:' + n + 'px;height:' + n + 'px' }, e);
+    const logos = ["travaille", "demande", "veille"].map(etat => vif("logo", { etat })), taille = (e, n) => noeud('span', { style: 'position:relative;flex:none;width:' + n + 'px;height:' + n + 'px' }, e);
     const planche = coin => noeud('section', { classe: 'neuf' + coin, style: 'display:flex;flex-direction:column;gap:22px;padding:28px;background:var(--panneau);border-radius:var(--r-bloc)' },
       rang(bouton({ mot: 'Enregistrer', sorte: 'oui' }), bouton({ mot: 'Annuler', sorte: 'creux' }), bouton({ mot: 'Modifier', sorte: 'clair', icone: 'ecrit' }), bouton({ mot: 'Plus tard', sorte: 'doux' }), bouton({ mot: 'Générer', sorte: 'oui', eteint: 'Aucun modèle' })),
       rang(...['roue', 'dossier', 'grille', 'mic', 'haut', 'copie', 'corb'].map(nom => boutonIcone({ icone: nom, nom })), boutonIcone({ icone: 'haut', nom: 'Envoyer', eteint: 'Rien à envoyer' })),
@@ -28,7 +28,7 @@ const composants = async a => {
       rang(glissiere({ nom: 'Dose', pas: 5, valeur: 70, dit: v => v + ' %' }), interrupteur({ nom: 'Mis', mis: true }), interrupteur({ nom: 'Non' }), interrupteur({ nom: 'Éteint', eteint: 'Aucune carte' })));
     document.body.append(noeud('div', { id: 'planche', style: 'position:fixed;inset:60px 0 0;z-index:50;display:grid;grid-template-columns:660px 660px;gap:24px;place-content:start center;background:#0c0c0c' },
       planche(''), planche(' conversation'),
-      noeud('section', { classe: 'neuf', style: 'display:flex;flex-direction:column;gap:22px;padding:0 28px' }, rang(ouvre, menu, listeA, mot, inter), noeud('div', { style: 'display:flex;gap:24px;margin-left:360px' }, ...boules.map(b => taille(b, 64)), vif('eclipse', { p: .4 }), taille(vif("metal", { p: 0.5 }), 64))),
+      noeud('section', { classe: 'neuf', style: 'display:flex;flex-direction:column;gap:22px;padding:0 28px' }, rang(ouvre, menu, listeA, mot, inter), noeud('div', { style: 'display:flex;gap:24px;margin-left:360px' }, ...logos.map(l => taille(l, 24)), vif('eclipse', { p: .4 }), taille(vif("attente", { graine: 7 }), 64))),
     ));
   })()`);
   const verifier = async (code, quoi) => {

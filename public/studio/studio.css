@@ -87,29 +87,14 @@
   text-align: center;
 }
 .studio-away-mark {
-  display: block;
-  width: 28px;
-  height: 28px;
-  margin-bottom: 6px;
-  overflow: visible;
-  color: var(--text-3);
-  stroke: none;
-}
-.eclipse-ring {
-  fill: none;
-  stroke: var(--ivoire);
-  stroke-opacity: 0.22;
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-.eclipse-sphere {
-  fill: var(--ivoire);
-  stroke: none;
+  width: 32px;
+  height: 32px;
+  margin: -2px 0 4px;
 }
 .studio-away-kicker {
   margin: 0;
   color: var(--text-3);
-  font: 600 10.5px/1.5 var(--jost);
+  font: 600 10.5px/1.5 var(--sans);
   letter-spacing: 0.25em;
   text-transform: uppercase;
 }
@@ -117,12 +102,12 @@
   max-width: 460px;
   margin: 0;
   color: var(--ivoire);
-  font: 400 15px/1.55 var(--jost);
+  font: 400 15px/1.55 var(--sans);
   text-wrap: balance;
 }
 .studio-away-hint {
   max-width: 460px;
   margin: 0;
   color: var(--text-3);
-  font: 400 13px/1.5 var(--jost);
+  font: 400 13px/1.5 var(--sans);
 }

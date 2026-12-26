@@ -30,7 +30,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--ivoire);
-  font: 400 var(--t-base) / 1.5 var(--jost);
+  font: 400 var(--t-base) / 1.5 var(--sans);
 }
 #original-dialog .media-cast .cast-sheet > * {
   flex: none;
@@ -56,7 +56,8 @@
 }
 #original-dialog .media-cast .cast-field-input.cast-sheet-name {
   padding: 0;
-  font: 400 26px / 1.35 var(--gloock);
+  font: 600 23px / 1.35 var(--sans);
+  letter-spacing: -0.028em;
   color: var(--ivoire);
 }
 
@@ -65,7 +66,7 @@
   margin: 0;
   padding: 0 0 8px;
   color: var(--gris-2);
-  font: 400 var(--t-petit) / 1.4 var(--jost);
+  font: 400 var(--t-petit) / 1.4 var(--sans);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -78,7 +79,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--gris-1);
-  font: 400 var(--t-bouton) / 1 var(--jost);
+  font: 400 var(--t-bouton) / 1 var(--sans);
 }
 #original-dialog .media-cast .cast-name.is-first {
   background: rgba(238, 232, 222, 0.11);
@@ -95,7 +96,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--gris-1);
-  font: 400 var(--t-bouton) / 1 var(--jost);
+  font: 400 var(--t-bouton) / 1 var(--sans);
 }
 #original-dialog .media-cast .cast-name-add:hover {
   background: var(--survol);
@@ -108,7 +109,7 @@
   background: var(--creux);
   box-shadow: inset 0 0 0 1px var(--bord-champ);
   color: var(--ivoire);
-  font: 400 var(--t-base) / 1.6 var(--jost);
+  font: 400 var(--t-base) / 1.6 var(--sans);
   transition: box-shadow var(--d-couleur);
 }
 #original-dialog .media-cast :is(.cast-field-input.cast-field-always, .cast-field-input.cast-name-field, .cast-describe-words, .cast-voice-line):hover {
@@ -136,7 +137,7 @@
   padding: 0;
   background: none;
   color: var(--gris-2);
-  font: 400 var(--t-petit) / 1.55 var(--jost);
+  font: 400 var(--t-petit) / 1.55 var(--sans);
 }
 #original-dialog .media-cast .cast-example b {
   color: var(--gris-1);
@@ -179,7 +180,7 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.07),
     0 3px 14px rgba(0, 0, 0, 0.34);
   color: var(--ivoire);
-  font: 500 var(--t-bouton) / 1 var(--jost);
+  font: 500 var(--t-bouton) / 1 var(--sans);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   transition:
     background-position var(--d-grand) var(--arrive),
@@ -212,7 +213,7 @@
   border-radius: var(--r-bouton);
   background: none;
   color: var(--gris-1);
-  font: 500 var(--t-petit) / 1 var(--jost);
+  font: 500 var(--t-petit) / 1 var(--sans);
 }
 #original-dialog .media-cast :is(.cast-sheet-action, .cast-describe-cancel, .cast-way):hover:not([aria-disabled='true']) {
   background: var(--survol);
@@ -252,7 +253,7 @@
 }
 #original-dialog .media-cast .cast-voice-consent {
   color: var(--gris-1);
-  font: 400 var(--t-petit) / 1.5 var(--jost);
+  font: 400 var(--t-petit) / 1.5 var(--sans);
 }
 
 /* Au pied : « Ne plus en faire un personnage ». */
@@ -270,7 +271,7 @@
   box-shadow: 0 0 0 100vmax var(--panneau);
   clip-path: inset(-8px -100vmax -40px);
   color: var(--gris-1);
-  font: 500 var(--t-bouton) / 1 var(--jost);
+  font: 500 var(--t-bouton) / 1 var(--sans);
 }
 #original-dialog .media-cast .cast-sheet-leave svg {
   display: none;

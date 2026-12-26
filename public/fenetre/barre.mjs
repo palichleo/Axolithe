@@ -468,6 +468,8 @@ export function setupTabs({
     nouvel,
     fermerOuvert: () => clore(etat.ouvert),
     ditDe,
+    /** Axolithe répond-il dans une conversation, n'importe laquelle ? (Pas quand il vous attend.) */
+    repond: () => [...toursDe.values()].some(tours => selonLesTours(tours.values()).travaille),
     /** Une conversation supprimée perd son onglet (null : toutes) ; déplacée, il la suit. */
     retiree(id) {
       etat = id ? retiree(etat, id) : depart(state.projectId || 'inbox');

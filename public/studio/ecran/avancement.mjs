@@ -108,10 +108,11 @@ export function avancement(studio) {
     if (!frame || screenMode() === 'audio' || frame.classList?.contains?.('is-finishing')) return;
     if (etat.flux?.of !== etat.working) {
       etat.flux?.arreter();
-      etat.flux = Object.assign(enCours({ depart: workingStart() ?? '' }), { of: etat.working });
+      etat.flux = Object.assign(enCours({ depart: workingStart() ?? '', sorte: screenMode(), graine: etat.working.graine }), { of: etat.working });
     }
     etat.flux.poser(frame);
-    etat.flux.dire({ fraction: known ? etat.working.fraction : null, mot: etat.working.label, apercu: etat.working.preview });
+    const { label, preview, graine } = etat.working;
+    etat.flux.dire({ fraction: known ? etat.working.fraction : null, mot: label, apercu: preview, graine });
   }
   // Les entrées de la demande en cours, même pendant l'écriture de la suivante.
   function workingStart() {
