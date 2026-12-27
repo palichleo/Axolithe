@@ -79,11 +79,12 @@ impl Affectation {
         }
     }
 
-    fn nommer(&self, choisie: Choisie) -> CarteChoisie {
+    pub(super) fn nommer(&self, choisie: Choisie) -> CarteChoisie {
         CarteChoisie {
             rang: self.rang(Some(&choisie.carte)),
             id: Some(choisie.carte),
             chat_reste: choisie.chat_reste,
+            ensemble: choisie.ensemble,
         }
     }
 
@@ -120,6 +121,7 @@ impl Affectation {
         *self.choisie.write().unwrap_or_else(PoisonError::into_inner) = choisie.id.map(|carte| Choisie {
             carte,
             chat_reste: choisie.chat_reste,
+            ensemble: choisie.ensemble,
         });
     }
 
@@ -138,6 +140,7 @@ impl Affectation {
             self.nommer(Choisie {
                 carte: habituelle,
                 chat_reste: false,
+                ensemble: false,
             })
         })
     }

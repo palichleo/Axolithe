@@ -12,7 +12,7 @@
 //! Qu'une famille prenne un format, c'est elle qui le dit (`reads` de son composant), pas le fichier ; ce qui
 //! distingue ses fichiers des autres aussi (`fingerprint`, sinon `signature`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -457,36 +457,87 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
     Ok(Value::Object(objet))
 }
 
-/// Ce qu'écrit la conversion d'un GGUF (`runner/convert.py`), en octets, compté dans son en-tête comme elle le fait : ses
-/// matrices quantifiées en entiers de 8 bits, avec leur échelle et leur note, ses autres tenseurs en blocs en 16 bits,
-/// le reste tel quel. Rien pour un fichier qui n'est pas un GGUF lisible.
+/// Ce qu'écrit la conversion en INT8 (`runner/convert.py`), en octets, comptée dans l'en-tête comme elle le fait : les
+/// matrices réécrites en entiers de 8 bits, avec leur échelle et leur note, les autres tenseurs en blocs d'un GGUF en 16
+/// bits, le reste tel quel. D'un GGUF, les matrices quantifiées ; d'un original en 16 ou 32 bits, celles de ses blocs
+/// (`matrices_des_blocs`). Rien pour un fichier illisible, ni pour un safetensors qui n'est pas un tel original.
 pub fn octets_convertis(chemin: &Path) -> Option<u64> {
-    const GROUPE: u64 = 256;
     const NOTE: u64 = 72;
     let mut fichier = File::open(chemin).ok()?;
     let mut magie = [0u8; 4];
-    if lire_tout(&mut fichier, &mut magie).ok()? < 4 || &magie != b"GGUF" {
-        return None;
-    }
-    let tenseurs = tenseurs_vers_liste(gguf(&mut fichier).ok()?);
+    let gguf_ = lire_tout(&mut fichier, &mut magie).ok()? == 4 && &magie == b"GGUF";
+    let tenseurs = tenseurs_vers_liste(if gguf_ {
+        gguf(&mut fichier).ok()?
+    } else {
+        safetensors(&mut fichier).ok()?.0
+    });
+    let blocs = if gguf_ {
+        None
+    } else {
+        Some(matrices_des_blocs(&tenseurs)?)
+    };
     let octets = tenseurs.iter().map(|(nom, tenseur)| {
-        let forme: Vec<u64> = tenseur
-            .forme
-            .as_array()
-            .map(|tailles| tailles.iter().filter_map(Value::as_u64).collect())
-            .unwrap_or_default();
+        let forme = tailles(tenseur);
         let valeurs = forme.iter().fold(1u64, |total, taille| total.saturating_mul(*taille));
-        if matches!(tenseur.genre.as_str(), "F32" | "F16" | "BF16") {
-            tenseur.octets
-        } else if let ([lignes, colonnes], true) = (forme.as_slice(), nom.ends_with(".weight"))
-            && colonnes % GROUPE == 0
-        {
-            valeurs.saturating_add(lignes.saturating_mul(4)).saturating_add(NOTE)
-        } else {
-            valeurs.saturating_mul(2)
+        let en_entiers = match &blocs {
+            Some(blocs) => blocs.contains(nom.as_str()),
+            None => !plain(&tenseur.genre) && lignes_tournees(nom, &forme),
+        };
+        match forme.as_slice() {
+            [lignes, _] if en_entiers => valeurs.saturating_add(lignes.saturating_mul(4)).saturating_add(NOTE),
+            _ if gguf_ && !plain(&tenseur.genre) => valeurs.saturating_mul(2),
+            _ => tenseur.octets,
         }
     });
     Some(octets.fold(0u64, u64::saturating_add))
+}
+
+/// La largeur d'un groupe de ConvRot (`GROUP` de `runner/convert.py`).
+const GROUPE: u64 = 256;
+
+fn plain(genre: &str) -> bool {
+    matches!(genre, "F32" | "F16" | "BF16")
+}
+
+fn tailles(tenseur: &Tenseur) -> Vec<u64> {
+    tenseur
+        .forme
+        .as_array()
+        .map(|tailles| tailles.iter().filter_map(Value::as_u64).collect())
+        .unwrap_or_default()
+}
+
+/// Une matrice dont les lignes sont un multiple du groupe.
+fn lignes_tournees(nom: &str, forme: &[u64]) -> bool {
+    matches!(forme, [_, colonnes] if nom.ends_with(".weight") && colonnes % GROUPE == 0)
+}
+
+/// Les matrices qu'un original en 16 ou 32 bits verrait réécrites, choisies comme `_original` de `runner/convert.py` :
+/// d'au moins 256 de côté, et semblables (même nom aux numéros près, même forme) dans trois blocs au moins. Rien pour un
+/// fichier qui stocke déjà des poids quantifiés, ni quand aucune couche n'est à écrire.
+fn matrices_des_blocs(tenseurs: &[(String, Tenseur)]) -> Option<HashSet<&str>> {
+    const BLOCS: usize = 3;
+    if tenseurs.iter().any(|(nom, tenseur)| {
+        nom.ends_with(".comfy_quant") && tenseur.genre == "U8"
+            || matches!(tenseur.genre.as_str(), "I8" | "F8_E4M3" | "F8_E5M2")
+    }) {
+        return None;
+    }
+    let numeros = regex::Regex::new(r"\d+").ok()?;
+    let mut sortes: HashMap<(String, Vec<u64>), Vec<&str>> = HashMap::new();
+    for (nom, tenseur) in tenseurs {
+        let forme = tailles(tenseur);
+        if plain(&tenseur.genre) && lignes_tournees(nom, &forme) && forme.iter().all(|taille| *taille >= GROUPE) {
+            let sorte = (numeros.replace_all(nom, "#").into_owned(), forme);
+            sortes.entry(sorte).or_default().push(nom);
+        }
+    }
+    let choisies: HashSet<&str> = sortes
+        .into_values()
+        .filter(|noms| noms.len() >= BLOCS)
+        .flatten()
+        .collect();
+    (!choisies.is_empty()).then_some(choisies)
 }
 
 /// Les `longueur` premières unités UTF-16 d'un texte (comme `slice` de JavaScript), sans couper un caractère.
@@ -623,6 +674,19 @@ pub fn prise(spec: &Value, decrit: &Value) -> Value {
     } else {
         json!({ "how": "refused", "reason": format })
     }
+}
+
+/// Un original en 16 ou 32 bits qu'une famille calcule aussi en INT8 : sa conversion est possible, sans être nécessaire.
+pub fn original_convertible(spec: &Value, decrit: &Value) -> bool {
+    decrit.get("container").and_then(Value::as_str) == Some("safetensors")
+        && matches!(
+            decrit.get("format").and_then(Value::as_str),
+            Some("BF16" | "FP16" | "FP32")
+        )
+        && spec
+            .get("reads")
+            .and_then(Value::as_array)
+            .is_some_and(|formats| formats.iter().any(|lu| lu.as_str() == Some("INT8")))
 }
 
 #[cfg(test)]

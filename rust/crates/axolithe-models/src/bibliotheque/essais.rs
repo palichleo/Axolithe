@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::familles;
-use crate::gguf::nature::essais::{dflash, modele, piece, projecteur};
+use crate::gguf::nature::essais::{dflash, modele, piece, projecteur, tete_a_part};
 
 struct Banc {
     _dossier: tempfile::TempDir,
@@ -866,4 +866,25 @@ fn le_llm_en_usage_n_est_dans_la_liste_qu_une_fois() {
         banc.bibliotheque.retirer(&mut donnees, &id, &banc.familles).unwrap();
         assert_eq!(vus(&donnees, fichier), []);
     }
+}
+
+#[test]
+fn le_dossier_des_devineurs_est_fait_et_rien_n_y_est_un_llm() {
+    let banc = banc();
+    banc.chercher(&Donnees::default());
+    let devineurs = banc.modeles.join("mtp_dflash");
+    assert!(
+        devineurs.is_dir(),
+        "une installation d'avant le reçoit à la première ouverture"
+    );
+    gguf_avec(&devineurs, "dflash.gguf", &dflash(4096, &[2, 14]));
+    gguf_avec(&devineurs, "mtp-qwen.gguf", &tete_a_part("qwen35", 4096));
+    let qwen = banc.modeles.join("LLMs").join("Qwen");
+    gguf_avec(&qwen, "modele.gguf", &modele("qwen35", 4096));
+    // Une tête posée à côté de son modèle n'est pas un second LLM.
+    gguf_avec(&qwen, "mtp-modele.gguf", &tete_a_part("qwen35", 4096));
+    let trouves = banc.chercher(&Donnees::default());
+    assert_eq!(trouves.errors, []);
+    let noms: Vec<&str> = trouves.detected.iter().map(|llm| llm.name.as_str()).collect();
+    assert_eq!(noms, ["Qwen"]);
 }

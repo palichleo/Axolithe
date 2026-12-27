@@ -82,6 +82,7 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "moteur-cartes.json",
     "moteur-reponses.json",
     "conversion.json",
+    "conversion-vitesse.json",
     // À l'utilisateur, hors de la conversation.
     "resources",
     "montages",

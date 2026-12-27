@@ -35,6 +35,8 @@ async fn une_installation_pose_tout_puis_une_version_plus_recente_s_ajoute_a_cot
     assert!(!disposition.racine.join(disposition::JOURNAL).exists());
     let installation = disposition.installation().unwrap();
     assert!(installation.donnees_creees && installation.modeles_crees);
+    // Le dossier des DFLASH et des têtes MTP, prêt à les recevoir.
+    assert!(choix.emplacements.modeles.join("mtp_dflash").is_dir());
     assert_eq!(
         installation.configuration.as_deref(),
         Some(choix.emplacements.configuration.as_path())
@@ -90,6 +92,24 @@ async fn ratee_elle_ne_laisse_rien() {
     assert!(!choix.emplacements.configuration.join("dossiers.json").exists());
     // Le fichier de l'utilisateur, lui, n'est pas touché.
     assert_eq!(fs::read(&choix.emplacements.donnees).unwrap(), b"pas un dossier");
+}
+
+#[tokio::test]
+async fn ratee_apres_les_modeles_elle_les_retire() {
+    let ici = crate::essais_communs::tempdir().unwrap();
+    let racine = ici.path().join("racine");
+    let choix = choix(&racine);
+    let paquet = faux_paquet(ici.path(), "0.7.0");
+    // Un fichier là où le dossier de la configuration doit être : l'installation échoue après les dossiers.
+    fs::create_dir_all(&racine).unwrap();
+    fs::write(&choix.emplacements.configuration, b"pas un dossier").unwrap();
+    installer_le_programme(&choix, &locale(&paquet), &Muet::new())
+        .await
+        .unwrap_err();
+    assert!(
+        !choix.emplacements.modeles.exists(),
+        "les modèles créés ici sont restés"
+    );
 }
 
 #[tokio::test]
@@ -216,7 +236,7 @@ async fn ratee_apres_une_mise_a_jour_coupee_la_version_en_place_reste() {
         .await
         .unwrap_err();
     // Un fichier à la place du dossier des modèles : l'installation échoue une fois la version vérifiée.
-    fs::remove_dir(&choix.emplacements.modeles).unwrap();
+    fs::remove_dir_all(&choix.emplacements.modeles).unwrap();
     fs::write(&choix.emplacements.modeles, b"pas un dossier").unwrap();
     let erreur = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
         .await
@@ -272,7 +292,7 @@ async fn coupee_apres_la_bascule_la_version_en_place_le_reste() {
         })
         .unwrap();
     couper().await;
-    fs::remove_dir(&choix.emplacements.modeles).unwrap();
+    fs::remove_dir_all(&choix.emplacements.modeles).unwrap();
     fs::write(&choix.emplacements.modeles, b"pas un dossier").unwrap();
     installer_le_programme(&choix, &locale(&neuf), &Muet::new())
         .await

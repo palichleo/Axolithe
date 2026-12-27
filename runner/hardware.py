@@ -171,6 +171,11 @@ def device_memory():
     return memory.free, memory.total
 
 
+# What this process may hold of the card beside a chat model that stays open (runner.engine.beside), in bytes; None: all
+# that is free.
+limit = None
+
+
 # Below this, PyTorch holds nothing on the card: what it then lacks is the share Windows keeps.
 AT_REST = 64 * 1024**2
 # How far PyTorch's figure may fall under what it should be before it is not believed.
@@ -214,6 +219,11 @@ def free_bytes(torch, device=device_memory):
     (17/11). The driver counts every program. Every pipeline asks here, and here only.
     (A PyTorch that is not the real one, in a test, is believed as it is; so is one whose
     card is not the one the driver counted.) PyTorch's figure itself may be wrong: see _uncapped."""
+    free = _free_bytes(torch, device)
+    return free if limit is None else max(0, min(free, limit - torch.cuda.memory_reserved()))
+
+
+def _free_bytes(torch, device):
     free, total = torch.cuda.mem_get_info()
     if getattr(torch, '__name__', None) != 'torch':
         return free

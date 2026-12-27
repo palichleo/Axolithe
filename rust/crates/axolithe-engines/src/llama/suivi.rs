@@ -142,12 +142,12 @@ impl Moteur {
                 self.options.constats.refuser(&cle, manque && chargeait);
             }
             let devinait = lance.devine && !sans_places;
-            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent. Un fichier DFLASH, même choisi :
+            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent. Un devineur à part, même choisi :
             // ce moteur s'en souvient à tous les réglages. La mémoire qui manque à l'ouverture a droit à un autre essai ; en
             // pleine réponse, non : la réponse se refait, et retomberait.
             let automatique = contexte.lancement.options.mtp == Mtp::Auto;
-            let dflash = contexte.devineur.as_ref().and_then(|devineur| devineur.dflash.clone());
-            let essai_mtp = devinait && !port_pris && correction.is_none() && (automatique || dflash.is_some());
+            let pose = contexte.devineur.as_ref().and_then(|devineur| devineur.fichier.clone());
+            let essai_mtp = devinait && !port_pris && correction.is_none() && (automatique || pose.is_some());
             let sans_mtp = devinait
                 && chargeait
                 && (essai_mtp || manque || (refuse && correction.is_none()))
@@ -156,8 +156,8 @@ impl Moteur {
                 let cle = self.verrou().constat.cle.clone();
                 let manque = manque && chargeait;
                 self.options.constats.refuser(&cle, manque);
-                if let Some(dflash) = dflash.filter(|_| !manque) {
-                    self.options.constats.refuser(&dflash, false);
+                if let Some(pose) = pose.filter(|_| !manque) {
+                    self.options.constats.refuser(&pose, false);
                 }
             }
             if chargeait

@@ -567,7 +567,7 @@ impl Modeles for ModelesDuServeur {
             // L'en-tête du fichier : hors du fil des demandes.
             let faits = move || {
                 let chemin = std::path::Path::new(&chemin);
-                axolithe_models::faits::faits(chemin, None, &axolithe_models::reglages::Dflash::Auto)
+                axolithe_models::faits::faits(chemin, None, &axolithe_models::reglages::Dflash::Auto, &[])
             };
             tokio::task::spawn_blocking(faits)
                 .await

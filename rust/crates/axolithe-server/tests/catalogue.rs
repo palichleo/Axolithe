@@ -359,3 +359,140 @@ async fn l_etat_dit_le_dossier_des_modeles_qui_manque_puis_plus_rien_a_son_retou
     fs::create_dir_all(&choisi).unwrap();
     dossier_dit(&essai, "").await;
 }
+
+/// Un safetensors en-tête seul (le corps creux) : un original de Krea 2 en BF16, ou sa version en INT8.
+fn krea(chemin: &Path, genre: &str) {
+    let tenseurs = [
+        ("first.weight", vec![6144u64, 64]),
+        ("blocks.0.attn.wq.weight", vec![6144, 6144]),
+        ("blocks.0.mlp.up.weight", vec![512, 256]),
+        ("blocks.1.mlp.up.weight", vec![512, 256]),
+        ("blocks.2.mlp.up.weight", vec![512, 256]),
+    ];
+    let largeur = if genre == "I8" { 1 } else { 2 };
+    let mut place = 0;
+    let mut entete = serde_json::Map::new();
+    for (cle, forme) in tenseurs {
+        let taille = forme.iter().product::<u64>() * largeur;
+        entete.insert(
+            cle.into(),
+            json!({ "dtype": genre, "shape": forme, "data_offsets": [place, place + taille] }),
+        );
+        place += taille;
+    }
+    let texte = Value::Object(entete).to_string().into_bytes();
+    let octets = [&(texte.len() as u64).to_le_bytes()[..], &texte].concat();
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    fs::write(chemin, &octets).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(chemin)
+        .unwrap()
+        .set_len(octets.len() as u64 + place)
+        .unwrap();
+}
+
+/// La fiche que `GET /api/lab` donne du fichier `nom`.
+async fn du_lab(essai: &Essai, nom: &str) -> Value {
+    let lab = demander(&essai.lance, "GET /api/lab", b"").await;
+    assert_eq!(lab.statut, 200, "{}", lab.corps);
+    let files = lab.corps["files"].as_array().unwrap();
+    files
+        .iter()
+        .find(|file| file["file"] == nom)
+        .unwrap_or_else(|| panic!("{nom} : {}", lab.corps))
+        .clone()
+}
+
+#[tokio::test]
+async fn le_lab_dit_les_fichiers_et_ce_que_donnerait_leur_conversion() {
+    let essai = Essai::nouveau().await;
+    essai
+        .lance
+        .etat
+        .moteurs
+        .cartes
+        .poser_un_releve(vec![axolithe_machine::cartes::CarteLue {
+            id: "GPU-essai".into(),
+            name: "Carte d'essai".into(),
+            memory: 2048.0 * 1024.0 * 1024.0,
+            compute_cap: Some(8.6),
+        }]);
+    let modeles = essai.donnees().join("models");
+    let original = modeles.join("diffusion_models").join("krea2_turbo_bf16.safetensors");
+    krea(&original, "BF16");
+    fs::write(modeles.join("casse.gguf"), b"GGUF").unwrap();
+    let fiche = du_lab(&essai, "krea2_turbo_bf16.safetensors").await;
+    assert_eq!(
+        (&fiche["kind"], &fiche["bits"], &fiche["method"], &fiche["used"]),
+        (&json!("image"), &json!("BF16"), &json!("int8"), &json!(true)),
+        "{fiche}"
+    );
+    let octets = fs::metadata(&original).unwrap().len();
+    assert_eq!(fiche["bytes"], json!(octets), "{fiche}");
+    // Pour la carte : il y tient, dit avec sa mémoire ; une taille trop petite dit celle qu'il faut.
+    let carte = essai
+        .post("/api/lab/preview", json!({ "path": original, "carte": true }))
+        .await;
+    assert_eq!(carte.statut, 200, "{}", carte.corps);
+    let prevue = &carte.corps["forecast"];
+    assert_eq!(carte.corps["card"]["name"], "Carte d'essai");
+    assert_eq!(prevue["card"], json!(2048u64 * 1024 * 1024), "{prevue}");
+    assert_eq!(prevue["fits"], json!(true), "{prevue}");
+    assert_eq!(prevue["disk"]["enough"], json!(true), "{prevue}");
+    assert!(prevue["bytes"].as_u64().unwrap() < octets && prevue["seconds"].is_null());
+    let petit = essai
+        .post(
+            "/api/lab/preview",
+            json!({ "path": original, "go": 0.05, "libre": 0.01 }),
+        )
+        .await;
+    assert_eq!(petit.corps["forecast"]["fits"], json!(false), "{}", petit.corps);
+    assert_eq!(petit.corps["forecast"]["advised"], json!(1), "{}", petit.corps);
+    // Lancer sans moteur installé : dit, et rien d'écrit.
+    let lance = essai.post("/api/lab/convert", json!({ "path": original })).await;
+    assert_eq!(lance.corps["code"], "conversion-sans-moteur", "{}", lance.corps);
+    assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn le_lab_fait_prendre_la_version_convertie_puis_supprime_l_original() {
+    let essai = Essai::nouveau().await;
+    let ici = essai.donnees().join("models").join("diffusion_models");
+    // Un fichier des dossiers, et un autre choisi ailleurs.
+    let range = ici.join("krea2_turbo_bf16.safetensors");
+    let ailleurs = essai
+        .racine
+        .path()
+        .join("telechargements")
+        .join("krea2_mien_bf16.safetensors");
+    krea(&range, "BF16");
+    krea(&ailleurs, "BF16");
+    for original in [&range, &ailleurs] {
+        let chemin = json!({ "path": original });
+        let pas = essai.post("/api/lab/use", chemin.clone()).await;
+        assert_eq!(pas.corps["code"], "version-absente", "{}", pas.corps);
+        let garde = essai.post("/api/lab/original", chemin.clone()).await;
+        assert_eq!(garde.corps["code"], "conversion-original-garde", "{}", garde.corps);
+        let convertie = axolithe_models::conversion::cible(original);
+        krea(&convertie, "I8");
+        let prise = essai.post("/api/lab/use", chemin.clone()).await;
+        assert_eq!(prise.statut, 200, "{}", prise.corps);
+        let nom = convertie.file_name().unwrap().to_string_lossy().into_owned();
+        let fiche = du_lab(&essai, &nom).await;
+        assert_eq!(
+            (&fiche["used"], &fiche["method"]),
+            (&json!(true), &Value::Null),
+            "{fiche}"
+        );
+        let octets = fs::metadata(original).unwrap().len();
+        let efface = essai.post("/api/lab/original", chemin).await;
+        assert_eq!(
+            (efface.statut, &efface.corps["freed"]),
+            (200, &json!(octets)),
+            "{}",
+            efface.corps
+        );
+        assert!(!original.exists() && convertie.exists());
+    }
+}

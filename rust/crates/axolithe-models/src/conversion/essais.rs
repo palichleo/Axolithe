@@ -226,3 +226,42 @@ fn axolithe_coupe_au_milieu_le_lancement_suivant_efface_ce_qu_elle_avait_commenc
     m.conversions(GRAND, ecrit(1)).nettoyer();
     assert_eq!(m.fichiers(), ["a.gguf", "autre.safetensors"]);
 }
+
+#[tokio::test]
+async fn la_vitesse_de_la_derniere_conversion_reussie_est_gardee_pour_la_suivante() {
+    let m = Monde::new();
+    let fichier = m.chemin("vitesse.json");
+    let conversions = m.conversions(GRAND, ecrit(100)).avec_vitesse(fichier.clone());
+    assert_eq!(conversions.vitesse(), None);
+    conversions.commencer("w", vec![m.piece("a.gguf", 100)], 0).unwrap();
+    conversions.attendre().await;
+    assert!(conversions.vitesse().unwrap() > 0.0);
+    // Relue au lancement suivant.
+    assert!(m.conversions(GRAND, ecrit(1)).avec_vitesse(fichier).vitesse().is_some());
+}
+
+#[test]
+fn supprimer_un_original_converti_rend_sa_place_et_rien_d_autre() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (original, converti) = (
+        dossier.path().join("a.safetensors"),
+        dossier.path().join("a-int8.safetensors"),
+    );
+    fs::write(&original, [1; 300]).unwrap();
+    // Pas encore converti : il est tout ce qu'on a.
+    assert_eq!(
+        effacer_originaux(std::slice::from_ref(&original)).unwrap_err().code,
+        Code::ConversionOriginalGarde
+    );
+    fs::write(&converti, [2; 100]).unwrap();
+    // Ses octets ont un autre nom ailleurs : l'effacer ne rendrait rien.
+    let autre = dossier.path().join("ailleurs.safetensors");
+    fs::hard_link(&original, &autre).unwrap();
+    assert_eq!(
+        effacer_originaux(std::slice::from_ref(&original)).unwrap_err().code,
+        Code::ConversionOriginalGarde
+    );
+    fs::remove_file(&autre).unwrap();
+    assert_eq!(effacer_originaux(std::slice::from_ref(&original)).unwrap(), 300);
+    assert!(!original.exists() && converti.exists());
+}

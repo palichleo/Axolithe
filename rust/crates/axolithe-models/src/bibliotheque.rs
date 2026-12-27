@@ -763,11 +763,12 @@ impl Bibliotheque {
     }
 
     /// Cherche les LLM (`scan`) dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers cherchés qui existent : un
-    /// dossier par LLM (ou par lot de LLM), et chaque `.gguf` posé là tel quel. Le dossier des modèles et son `LLMs`
-    /// sont faits s'ils manquent.
+    /// dossier par LLM (ou par lot de LLM), et chaque `.gguf` posé là tel quel. Le dossier des modèles, son `LLMs` et
+    /// celui des devineurs sont faits s'ils manquent.
     pub fn chercher(&self, donnees: &Donnees, familles: &Familles) -> Trouves {
         let llms = self.dossier.join("LLMs");
         let _ = fs::create_dir_all(&llms);
+        let _ = fs::create_dir_all(self.dossier.join(arbre::DEVINEURS));
         let generation = Self::dossiers_de_generation(familles);
         let mut parents = vec![llms, self.dossier.clone()];
         parents.extend(

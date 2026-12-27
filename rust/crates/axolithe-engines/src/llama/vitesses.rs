@@ -1,10 +1,10 @@
-//! Ce que la page d'un LLM dit de ce qui devine ses mots suivants (la tête MTP, le fichier DFLASH) : où il en est, et ce que
+//! Ce que la page d'un LLM dit de ce qui devine ses mots suivants (la tête MTP, un devineur à part) : où il en est, et ce que
 //! ce modèle écrit par seconde avec et sans lui, d'après ce que ses lancements ont noté (`constats.rs`). Rien n'est lancé.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use axolithe_models::faits::{Devineur, EtatDevineur, GenreDevineur};
+use axolithe_models::faits::{Devineur, EtatDevineur};
 use axolithe_models::gguf::morceaux;
 use axolithe_models::reglages::{Mtp, Options};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use super::{Moteur, TOUTES_LES_COUCHES};
 use crate::etat::EtatModele;
 
 /// Les clés d'un lancement dans les constats : sans deviner les mots suivants, puis en les devinant. `dflash` : la clé du
-/// fichier (`devineur::cle_dflash`) ; rien : la tête MTP.
+/// devineur à part (`devineur::cle_dflash`) ; rien : la tête MTP du modèle.
 pub(super) fn cles(placee: &str, fichiers: f64, moteur: &str, dflash: Option<&str>) -> (String, String) {
     let constat = |mtp| {
         let options = Options {
@@ -145,11 +145,11 @@ impl Moteur {
                     && moment.cartes.as_ref().is_none_or(|cartes| lue[4] == json!(cartes))
             }
         };
-        let le_sien = |dflash: Option<&str>| match (dflash, devineur.kind) {
-            (None, GenreDevineur::Mtp) => true,
-            (Some(cle), GenreDevineur::Dflash) => lire_dflash(cle)
+        // La tête du modèle n'a pas de fichier à part ; les autres sont reconnus à leur fichier et à sa taille.
+        let le_sien = |pose: Option<&str>| match pose {
+            Some(cle) => lire_dflash(cle)
                 .is_some_and(|(fichier, taille, _)| fichier == devineur.path && taille == octets(Path::new(&fichier))),
-            (None, GenreDevineur::Dflash) | (Some(_), GenreDevineur::Mtp) => false,
+            None => devineur.path.is_empty(),
         };
         let mut vus: BTreeMap<(String, String), Vu> = BTreeMap::new();
         let mut refuses: BTreeSet<String> = BTreeSet::new();
@@ -207,7 +207,7 @@ impl Moteur {
         sert: bool,
     ) -> EtatDevineur {
         let automatique = moment.mtp == Mtp::Auto;
-        let tete = devineur.kind == GenreDevineur::Mtp;
+        let pose = !devineur.path.is_empty();
         if moment.mtp == Mtp::Never {
             return EtatDevineur::Off;
         }
@@ -236,7 +236,7 @@ impl Moteur {
         if !automatique {
             return deja;
         }
-        match devine::avis(&vu.sans, &vu.avec, !tete) {
+        match devine::avis(&vu.sans, &vu.avec, pose) {
             Avis::Refuse => EtatDevineur::Refused,
             Avis::Deborde => EtatDevineur::NoRoom,
             Avis::Ralentit => EtatDevineur::Slower,

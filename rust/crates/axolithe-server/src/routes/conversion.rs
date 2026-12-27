@@ -41,6 +41,7 @@ pub fn construire(donnees: &Path, moteur: &MoteurPython, fil: Arc<Fil>) -> Conve
             fil.publier(Genre::Conversion, vue(etat));
         },
     )
+    .avec_vitesse(donnees.join("conversion-vitesse.json"))
 }
 
 fn vue(etat: &EtatConversion) -> Value {
@@ -93,7 +94,7 @@ async fn commencer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
 }
 
 /// Ce qu'un téléchargement en cours doit encore écrire sur le disque de `cible`.
-fn a_telecharger(etat: &Etat, cible: &Path) -> u64 {
+pub(super) fn a_telecharger(etat: &Etat, cible: &Path) -> u64 {
     let tache = etat.modeles.telechargements.etat();
     if tache.state != EtatTache::Running {
         return 0;

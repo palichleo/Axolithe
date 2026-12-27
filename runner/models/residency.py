@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -76,6 +77,10 @@ def _header(path):
     return header, 8 + length
 
 
+# What was read of the files, and the time it took: (bytes, seconds), for the speed of the disk (runner.speeds).
+READ = [0, 0.0]
+
+
 def _fill(path, view, spans, readers=None):
     """Read stretches of a file into a buffer: `spans` are (offset in the file, offset in the
     buffer, bytes), `view` the buffer's memoryview.
@@ -89,7 +94,7 @@ def _fill(path, view, spans, readers=None):
         for source, target, length in spans
         for done in range(0, length, CHUNK)
     ]
-    turn, failures = iter(pieces), []
+    turn, failures, began = iter(pieces), [], time.perf_counter()
     lock = threading.Lock()
 
     def read():
@@ -120,6 +125,8 @@ def _fill(path, view, spans, readers=None):
         worker.join()
     if failures:
         raise failures[0]
+    READ[0] += sum(length for _source, _target, length in pieces)
+    READ[1] += time.perf_counter() - began
 
 
 def forget_refusal(torch, load=ctypes.CDLL, platform=sys.platform):
@@ -272,6 +279,9 @@ class Residency:
         self.arenas = OrderedDict()
         self.lock = threading.Lock()
         self.stats = dict(hits=0, loads=0, load_seconds=0.0, skipped=0)
+        # What the arenas may lock of the RAM, and take of it in all, beside a chat model that stays open
+        # (runner.engine.beside), in bytes; None: what the reserves allow.
+        self.limits = None
 
     @staticmethod
     def _stamp(path):
@@ -418,6 +428,10 @@ class Residency:
                 return found
         return None
 
+    def _left(self):
+        """What the limits leave of the RAM to the arenas still to come, in bytes."""
+        return float('inf') if self.limits is None else self.limits[1] - sum(a.size for a in self.arenas.values())
+
     def _hopeless(self, size, reserve=None):
         """Whether a whole file would not fit even with every idle arena gone: none is then sent away for it.
         A model too large to be kept whole beside the rest sent away its own part (10 to 14 GiB of locked RAM),
@@ -427,6 +441,8 @@ class Residency:
         except ImportError:
             return False
         idle = sum(arena.size for arena in self.arenas.values() if not arena.users)
+        if self._left() + idle < size:
+            return True
         return psutil.virtual_memory().available + idle - size < (RESERVE if reserve is None else reserve)
 
     def _make_room(self, size, reserve=None, evict=True):
@@ -440,12 +456,12 @@ class Residency:
         # Evict the least recently used arenas until this file fits above the reserve. Never one
         # a store of the running generation reads from: when memory is short (another program
         # holding its own models), this file is read from its mapping instead.
-        while evict and psutil.virtual_memory().available - size < reserve:
+        while evict and (psutil.virtual_memory().available - size < reserve or self._left() < size):
             idle = next((path for path, arena in self.arenas.items() if not arena.users), None)
             if idle is None:
                 break
             self.arenas.pop(idle).release()
-        return psutil.virtual_memory().available - size >= reserve
+        return psutil.virtual_memory().available - size >= reserve and self._left() >= size
 
     def _budget(self, reserve=None):
         """Bytes a part of a model may take of the RAM now, None when nothing can be measured:
@@ -457,6 +473,9 @@ class Residency:
             return None
         reserve = RESERVE if reserve is None else reserve
         memory = psutil.virtual_memory()
+        if self.limits is not None:
+            # (The program that would give way is the chat model.)
+            return max(0, min(memory.available - reserve, self._left()))
         # Page-locked arenas are not in the working set the system reports for this process.
         own = psutil.Process().memory_info().rss + sum(int(arena.pinned) for arena in self.arenas.values())
         others = max(0, memory.total - memory.available - own)
@@ -509,7 +528,9 @@ class Residency:
             # (a later copy from that page then fails with « Copy is larger than memobj size »).
             if data.numel() < MIN_PINNED or not torch.cuda.is_available():
                 return 0
-            room = psutil.virtual_memory().total * PIN_SHARE - sum(int(arena.pinned) for arena in self.arenas.values())
+            share = psutil.virtual_memory().total * PIN_SHARE
+            share = share if self.limits is None else min(share, self.limits[0])
+            room = share - sum(int(arena.pinned) for arena in self.arenas.values())
             length = data.numel()
             if length > room:
                 # Measured: 18.9 GiB asked at 1344 x 768, 15.9 allowed; all of it then stayed

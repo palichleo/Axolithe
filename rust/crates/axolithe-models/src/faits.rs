@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::contexte;
 use crate::effort;
+use crate::gguf::nature::fiche;
 use crate::gguf::{self, Entete, LIMITE_DISPOSITION, morceaux};
 use crate::profils::{self, Automatique};
 use crate::reglages::Dflash;
@@ -227,9 +228,9 @@ pub enum EtatDevineur {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Devineur {
     pub kind: GenreDevineur,
-    /// Le fichier DFLASH en usage ; vide pour une tête MTP.
+    /// Le fichier en usage (DFLASH, ou tête MTP livrée à part) ; vide pour la tête MTP du modèle.
     pub path: String,
-    /// Celui qui est posé à côté du modèle ; vide : aucun.
+    /// Celui qu'Axolithe trouve de lui-même, à côté du modèle ou dans le dossier des devineurs ; vide : aucun.
     pub found: String,
     /// Dit par le moteur, d'après ce qu'il a noté (`Moteur::juger`), comme les deux vitesses.
     pub state: EtatDevineur,
@@ -241,10 +242,13 @@ pub struct Devineur {
     pub without: Option<f64>,
 }
 
-/// Le fichier DFLASH choisi, sinon celui d'à côté, sinon la tête du modèle ; rien : il ne sait pas deviner.
-fn devineur(chemin: &Path, choisi: &Dflash, tete: bool) -> Option<Devineur> {
-    let ecrit = |chemin: std::path::PathBuf| chemin.to_string_lossy().into_owned();
-    let trouve = gguf::dflash::trouver(chemin).map(ecrit);
+/// Le fichier DFLASH choisi, sinon le devineur trouvé (à côté, ou dans les dossiers `devineurs`), sinon la tête du modèle ;
+/// rien : il ne sait pas deviner.
+fn devineur(chemin: &Path, choisi: &Dflash, tete: bool, devineurs: &[PathBuf]) -> Option<Devineur> {
+    let ecrit = |chemin: &Path| chemin.to_string_lossy().into_owned();
+    let trouve = gguf::dflash::trouver(chemin, devineurs);
+    let a_part = *choisi == Dflash::Auto && trouve.as_deref().is_some_and(|trouve| fiche(trouve).tete);
+    let trouve = trouve.as_deref().map(ecrit);
     let (path, state) = match choisi {
         Dflash::Auto => (trouve.clone(), EtatDevineur::Untried),
         Dflash::Choisi(sien) => {
@@ -257,9 +261,10 @@ fn devineur(chemin: &Path, choisi: &Dflash, tete: bool) -> Option<Devineur> {
             (Some(sien.clone()), etat)
         }
     };
-    let kind = if path.is_some() {
+    let pose = path.is_some();
+    let kind = if pose && !a_part {
         GenreDevineur::Dflash
-    } else if tete {
+    } else if pose || tete {
         GenreDevineur::Mtp
     } else {
         return None;
@@ -269,7 +274,8 @@ fn devineur(chemin: &Path, choisi: &Dflash, tete: bool) -> Option<Devineur> {
         path: path.unwrap_or_default(),
         found: trouve.unwrap_or_default(),
         state,
-        auto: kind == GenreDevineur::Dflash,
+        // Un fichier posé l'est exprès.
+        auto: pose,
         with: None,
         without: None,
     })
@@ -312,7 +318,7 @@ pub struct FaitsLlm {
     pub automatic: bool,
     /// Le plus grand contexte qu'on peut lui donner : celui que son en-tête dit, dans les bornes de tous les LLM.
     pub context_max: u32,
-    /// Il a une tête MTP, poids compris, ou un fichier DFLASH à côté de lui : il sait deviner les mots suivants.
+    /// Il a une tête MTP, poids compris, ou un devineur à part : il sait deviner les mots suivants.
     pub mtp: bool,
     /// Le tirage de ses réponses tant que l'utilisateur ne l'a pas réglé.
     #[serde(flatten)]
@@ -326,11 +332,11 @@ pub struct FaitsLlm {
 static GARDES: LazyLock<Mutex<HashMap<String, FaitsLlm>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Les faits du LLM dont le fichier principal est `chemin` ; rien quand il ne se lit pas. `suit` : son moteur a dit qu'il
-/// prend le tirage de ses auteurs, ou non ; `choisi` : son fichier DFLASH.
-pub fn faits(chemin: &Path, suit: Option<bool>, choisi: &Dflash) -> Option<FaitsLlm> {
+/// prend le tirage de ses auteurs, ou non ; `choisi` : son fichier DFLASH ; `devineurs` : les dossiers des devineurs.
+pub fn faits(chemin: &Path, suit: Option<bool>, choisi: &Dflash, devineurs: &[PathBuf]) -> Option<FaitsLlm> {
     let faits = faits_avec(chemin, profils::entete)?;
     // Cherché à chaque fois : ce fichier arrive ou part sans que celui du modèle change.
-    let draft = devineur(chemin, choisi, faits.mtp);
+    let draft = devineur(chemin, choisi, faits.mtp, devineurs);
     Some(FaitsLlm {
         mtp: draft.is_some(),
         draft,
@@ -445,7 +451,7 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         let chemin = dossier.path().join("m.gguf");
         fs::write(&chemin, modele("muse", 4096)).unwrap();
-        let lus = |choisi: &Dflash| faits(&chemin, None, choisi).unwrap();
+        let lus = |choisi: &Dflash| faits(&chemin, None, choisi, &[]).unwrap();
         assert!(!lus(&Dflash::Auto).mtp && lus(&Dflash::Auto).draft.is_none());
         let a_cote = dossier.path().join("dflash-m.gguf");
         fs::write(&a_cote, dflash(4096, &[2, 14])).unwrap();
@@ -477,6 +483,27 @@ mod essais {
         }
     }
 
+    /// Une tête MTP livrée à part, dans le dossier des devineurs : la page dit « MTP » et d'où elle vient.
+    #[test]
+    fn une_tete_mtp_du_dossier_se_dit_avec_son_chemin() {
+        use crate::gguf::nature::essais::{modele, tete_a_part};
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("m.gguf");
+        fs::write(&chemin, modele("qwen35", 4096)).unwrap();
+        let devineurs = [dossier.path().join("mtp_dflash")];
+        fs::create_dir(&devineurs[0]).unwrap();
+        let tete = devineurs[0].join("mtp-m.gguf");
+        fs::write(&tete, tete_a_part("qwen35", 4096)).unwrap();
+        let lus = faits(&chemin, None, &Dflash::Auto, &devineurs).unwrap();
+        let ecrit = tete.to_string_lossy().into_owned();
+        assert!(lus.mtp);
+        assert_eq!(
+            json!(lus.draft),
+            json!({ "kind": "mtp", "path": ecrit, "found": ecrit, "state": "untried", "auto": true,
+                "with": null, "without": null })
+        );
+    }
+
     /// Fermé, un modèle dit le tirage qu'il prendra : celui de ses auteurs quand son gabarit écoute sa force de réflexion, et
     /// ce que son moteur en a dit passe avant. Personne ne le sait encore : rien n'est dit.
     #[test]
@@ -501,7 +528,7 @@ mod essais {
             chemin
         };
         let dit = |chemin: &Path, suit: Option<bool>| {
-            let lus = json!(faits(chemin, suit, &Dflash::Auto).unwrap());
+            let lus = json!(faits(chemin, suit, &Dflash::Auto, &[]).unwrap());
             json!([lus["temperature"], lus["topP"], lus["topK"]])
         };
         let (chat, muse, nano) = (json!([0.7, 0.95, 20]), json!([1.0, 0.95, 64]), json!([1.0, 1.0, 0]));
@@ -561,6 +588,6 @@ mod essais {
                 "temperature": 1.0, "topP": 0.95, "topK": 20, "draft": null
             })
         );
-        assert!(faits(&dossier.path().join("absent.gguf"), None, &Dflash::Auto).is_none());
+        assert!(faits(&dossier.path().join("absent.gguf"), None, &Dflash::Auto, &[]).is_none());
     }
 }

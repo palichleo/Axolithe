@@ -353,6 +353,8 @@ codes! {
     // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
     CarteSansMemoire => "carte-sans-memoire", 503;
     CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
+    // La place laissée par le modèle de chat ouvert n'a pas suffi : la création est refaite, lui sorti.
+    PlaceACoteManquante => "place-a-cote-manquante", 503;
     // Les téléchargements des modèles (lib/model-downloads.mjs, routes /api/downloads).
     TelechargementEnCours => "telechargement-en-cours", 409;
     TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
@@ -827,6 +829,11 @@ codes! {
     ConversionPlace => "conversion-place", 507;
     ConversionSansMoteur => "conversion-sans-moteur", 409;
     ConversionRatee => "conversion-ratee", 500;
+    ConversionOriginalGarde => "conversion-original-garde", 409;
+    ConversionPasEncore => "conversion-pas-encore", 409;
+    LabChat => "lab-chat", 409;
+    LabDeja => "lab-deja", 409;
+    LabInconnu => "lab-inconnu", 409;
     VersionIllisible => "version-illisible", 400;
     VersionInvalide => "version-invalide", 400;
     ModeleNonFourni => "modele-non-fourni", 404;

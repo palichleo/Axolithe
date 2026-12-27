@@ -2,8 +2,25 @@
 //! sous les mêmes noms : un seul dossier sert aux deux, et les réglages n'ont qu'un chemin à donner. Les modèles de
 //! chat gardent leurs dossiers à eux à côté (`LLMs`, `vision`), que ComfyUI n'a pas.
 
-/// Les dossiers qu'un dossier de modèles tient, un par sorte de fichier lue. Aucun n'est fait d'avance : un
-/// téléchargement fait celui qu'il remplit.
+use std::path::{Path, PathBuf};
+
+/// Le dossier des petits modèles qui devinent les mots d'un autre (DFLASH, tête MTP livrée à part). Rien n'y est un LLM à
+/// ouvrir ; `gguf::dflash` dit à qui chacun va.
+pub const DEVINEURS: &str = "mtp_dflash";
+
+/// Ce dossier-là dans chacun de ces dossiers de modèles, chacun une fois.
+pub fn devineurs(modeles: &[&Path]) -> Vec<PathBuf> {
+    let mut dossiers: Vec<PathBuf> = Vec::new();
+    for dossier in modeles.iter().map(|modeles| modeles.join(DEVINEURS)) {
+        if !dossiers.contains(&dossier) {
+            dossiers.push(dossier);
+        }
+    }
+    dossiers
+}
+
+/// Les dossiers qu'un dossier de modèles tient, un par sorte de fichier lue. Seul `DEVINEURS` est fait d'avance : pour les
+/// autres, un téléchargement fait celui qu'il remplit.
 pub const ARBRE: &[&str] = &[
     "diffusion_models",
     "text_encoders",
@@ -17,6 +34,7 @@ pub const ARBRE: &[&str] = &[
     "diffusers",
     "checkpoints",
     "clip_vision",
+    DEVINEURS,
 ];
 
 /// Les autres dossiers où ComfyUI lit la même sorte de fichier.
@@ -88,6 +106,16 @@ mod essais {
             ["latent_upscale_models", "upscale_models"]
         );
         assert_eq!(noms_pour("frame_interpolation"), ["frame_interpolation"]);
+    }
+
+    #[test]
+    fn les_devineurs_ont_leur_dossier_dans_chaque_dossier_de_modeles() {
+        assert!(tous_les_noms().contains(&"mtp_dflash"));
+        let (choisi, propre) = (Path::new("comfy"), Path::new("axolithe"));
+        assert_eq!(
+            devineurs(&[choisi, propre, choisi]),
+            [choisi.join("mtp_dflash"), propre.join("mtp_dflash")]
+        );
     }
 
     #[test]

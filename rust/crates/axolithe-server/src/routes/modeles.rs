@@ -14,6 +14,7 @@ use axolithe_core::{Code, Probleme};
 use axolithe_engines::etat::EtatModele;
 use axolithe_engines::llama::{Moment, Raison};
 use axolithe_engines::reglages::ConfigLlm;
+use axolithe_models::arbre;
 use axolithe_models::bibliotheque::fichiers::{self, Bilan, Fichier};
 use axolithe_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use axolithe_models::dossiers::{DossiersModeles, Racines};
@@ -235,6 +236,12 @@ pub fn nom_du_llm(liste: &[Llm], config: &Value) -> String {
     bibliotheque::nom_en_usage(liste, lu("modelPath"), lu("projectorPath"))
 }
 
+/// Les LLM trouvés dans les dossiers des modèles ; aucun quand ils ne se lisent pas.
+pub(crate) async fn llm_trouves(etat: &Etat, donnees: &Donnees) -> Vec<Llm> {
+    let trouves = async { chercher(&la_bibliotheque(etat).await?, donnees, &etat.modeles.familles).await };
+    trouves.await.map(|trouves| trouves.detected).unwrap_or_default()
+}
+
 /// La recherche lit les dossiers des modèles : hors du fil des demandes.
 async fn chercher(
     bibliotheque: &Bibliotheque,
@@ -247,6 +254,11 @@ async fn chercher(
         .map_err(Probleme::interne)
 }
 
+/// Les dossiers des devineurs : celui du dossier des modèles choisi, et celui d'Axolithe.
+fn devineurs(etat: &Etat, choisi: &Path) -> Vec<PathBuf> {
+    arbre::devineurs(&[choisi, &etat.dossiers.modeles])
+}
+
 /// Les faits d'un LLM réglé ainsi, et où en est ce qui devine ses mots suivants. `cartes` : les siennes, si on les sait.
 fn faits_du_llm(
     etat: &Etat,
@@ -254,12 +266,14 @@ fn faits_du_llm(
     valeurs: &Value,
     moteur: &str,
     cartes: Option<Option<Vec<String>>>,
+    devineurs: &[PathBuf],
 ) -> Option<axolithe_models::faits::FaitsLlm> {
     let chat = &etat.moteurs.chat;
     // Lues comme config.json : celles d'un LLM ont les mêmes clés.
     let regle: ConfigLlm = axolithe_engines::reglages::relire(Some(valeurs));
     let suit = chat.suit_ses_auteurs(&llm.model_path);
-    let mut faits = axolithe_models::faits::faits(Path::new(&llm.model_path), suit, &regle.options.dflash)?;
+    let chemin = Path::new(&llm.model_path);
+    let mut faits = axolithe_models::faits::faits(chemin, suit, &regle.options.dflash, devineurs)?;
     if let Some(devineur) = &mut faits.draft {
         let moment = Moment {
             modele: &llm.model_path,
@@ -318,6 +332,7 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
         .await;
     let faits = {
         let (etat, moteur, actif, reglages) = (etat.clone(), lu("enginePath"), actif.clone(), reglages.clone());
+        let devineurs = devineurs(&etat, &choisi);
         tokio::task::spawn_blocking(move || {
             // Le compte des cartes est celui du LLM en usage : celles d'un autre ne se savent pas.
             let siennes = etat.moteurs.cartes.du_chat();
@@ -328,7 +343,7 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
                     let valeurs = reglages.get(&llm.id).unwrap_or(&Value::Null);
                     (
                         llm.id.clone(),
-                        json!(faits_du_llm(&etat, llm, valeurs, &moteur, cartes)),
+                        json!(faits_du_llm(&etat, llm, valeurs, &moteur, cartes, &devineurs)),
                     )
                 })
                 .collect::<Map<String, Value>>()
@@ -466,7 +481,8 @@ async fn ses_fichiers(
     };
     let autres: Vec<(Llm, Dflash)> = autres.into_iter().map(avec_le_sien).collect();
     let (llm, choisi) = avec_le_sien(llm.clone());
-    tokio::task::spawn_blocking(move || fichiers::lister(&llm, &choisi, &autres))
+    let devineurs = devineurs(etat, &dossiers(etat).await?);
+    tokio::task::spawn_blocking(move || fichiers::lister(&llm, &choisi, &autres, &devineurs))
         .await
         .map_err(Probleme::interne)
 }

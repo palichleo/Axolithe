@@ -29,7 +29,9 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 
 use super::etat::{EtatMoteur, EtatMoteurCreation};
-use super::protocole::{self, AMORCE, BIBLIOTHEQUES_EN_ECHEC, Contenu, LecteurLignes, Ligne, Methode};
+use super::protocole::{
+    self, AMORCE, BIBLIOTHEQUES_EN_ECHEC, Contenu, LecteurLignes, Ligne, Methode, PLACE_A_COTE_MANQUANTE,
+};
 
 /// La sortie d'erreur gardée du moteur (ses derniers caractères), et la part dite quand il s'arrête.
 const ERREURS_GARDEES: usize = 8000;
@@ -698,7 +700,12 @@ impl Pilote {
                 if code.as_deref() == Some(BIBLIOTHEQUES_EN_ECHEC) {
                     let _ = self.bibliotheques.send(message.clone());
                 }
-                Err(Probleme::new(Code::PythonDit).avec("message", message))
+                if code.as_deref() == Some(PLACE_A_COTE_MANQUANTE) {
+                    tracing::info!("création à côté du modèle de chat, place manquante : {message}");
+                    Err(Probleme::new(Code::PlaceACoteManquante))
+                } else {
+                    Err(Probleme::new(Code::PythonDit).avec("message", message))
+                }
             }
             Contenu::Invalide => Err(Probleme::new(Code::PythonReponseInvalide)),
             Contenu::Progression(_) => return,

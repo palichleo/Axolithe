@@ -18,7 +18,7 @@ use tokio::sync::watch;
 
 use super::choix;
 use super::comptes::Comptes;
-use super::devineur::{avec_dflash, sait_dflash, tete_mtp};
+use super::devineur::{a_part, tete_mtp};
 use super::environnement::Variables;
 use super::{
     Contexte, Demarrage, Fin, Lancement, Moteur, TOUTES_LES_COUCHES, environnement, joindre, lire_variable, places,
@@ -246,7 +246,8 @@ impl Moteur {
         let devinable = lancement.chat
             && (choix == Mtp::Always || (choix == Mtp::Auto && lancement.couches_gpu == TOUTES_LES_COUCHES));
         let (moteur, choisi) = (lancement.moteur.clone(), lancement.options.dflash.clone());
-        let (profil, compte, blocs, tirage, dflash) = tokio::task::spawn_blocking(move || {
+        let devineurs = self.dossiers_des_devineurs();
+        let (profil, compte, blocs, tirage, pose) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(axolithe_models::contexte::du_modele);
@@ -262,10 +263,10 @@ impl Moteur {
             });
             let profil = profils::profil(&premier);
             let compte = profils::disposition_comptee(&premier);
-            let dflash = devinable
-                .then(|| avec_dflash(&premier, &choisi, &moteur, demande))
+            let pose = devinable
+                .then(|| a_part(&premier, &choisi, &devineurs, &moteur, demande))
                 .flatten();
-            Ok::<_, Probleme>((profil, compte, blocs, tirage, dflash))
+            Ok::<_, Probleme>((profil, compte, blocs, tirage, pose))
         })
         .await
         .map_err(Probleme::interne)??;
@@ -343,23 +344,23 @@ impl Moteur {
             ajuste: !coupe && aide.as_ref().is_some_and(|aide| aide.connait("--fit")),
             blocs,
         });
-        // Le fichier DFLASH d'abord : il ne sert qu'à cela, et ne se mesure que sur une carte.
-        let a_un_dflash = dflash.is_some();
+        // Le devineur à part d'abord : il ne sert qu'à cela, et ne se mesure que sur une carte.
+        let a_un_fichier = pose.is_some();
         // Celui que l'utilisateur a choisi n'est jamais laissé de côté sans le dire.
-        let perdu = devinable && !a_un_dflash && lancement.options.dflash != Dflash::Auto;
-        let sait = aide.as_deref().map(sait_dflash);
-        if let (Some(sait), Some(cle)) = (sait, dflash.as_ref().and_then(|dflash| dflash.dflash.as_deref())) {
+        let perdu = devinable && !a_un_fichier && lancement.options.dflash != Dflash::Auto;
+        let sait = aide.as_deref().zip(pose.as_ref()).map(|(aide, pose)| pose.su_de(aide));
+        if let (Some(sait), Some(cle)) = (sait, pose.as_ref().and_then(|pose| pose.fichier.as_deref())) {
             self.options.constats.changer(cle, |constat| constat.inconnu = !sait);
         }
-        let dflash = dflash.filter(|_| sur_carte && sait == Some(true));
-        let (devineur, sans) = match dflash {
-            Some(dflash) => (Some(dflash), None),
+        let pose = pose.filter(|_| sur_carte && sait == Some(true));
+        let (devineur, sans) = match pose {
+            Some(pose) => (Some(pose), None),
             None if mtp_voulu => tete_mtp(disposition.as_ref(), aide.as_deref(), lancement.contexte),
             None => (None, None),
         };
         // Automatique : ce qu'Axolithe essaie de lui-même ne se dit pas.
         let sans = sans.filter(|_| choix == Mtp::Always).map(|code| {
-            if code != Code::MoteurMtpAbsent || !a_un_dflash {
+            if code != Code::MoteurMtpAbsent || !a_un_fichier {
                 code
             } else if sur_carte {
                 Code::MoteurMtpInconnu

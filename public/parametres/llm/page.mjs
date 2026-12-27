@@ -47,7 +47,8 @@ export function pageDUnLLM(axolithe) {
       choisi = dflash && values.dflash && values.dflash !== 'auto' ? values.dflash : '',
       mtp = values.mtp ?? 'auto',
       allume = mtp === 'always' || (draft.auto && mtp === 'auto'),
-      chemin = dflash ? choisi || draft.path || draft.found : '';
+      // Une tête MTP livrée à part a son fichier ; celle du modèle n'en a pas.
+      chemin = dflash ? choisi || draft.path || draft.found : draft.path;
     $('llm-draft-name').textContent = dflash ? 'DFLASH' : 'MTP';
     $('llm-draft-speed').textContent = vitesses(draft);
     $('llm-draft-said').dataset.tip = [AIDE_DEVINEUR, MIS_DE_COTE[draft.state]].filter(Boolean).join(' ');

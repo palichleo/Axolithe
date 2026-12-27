@@ -41,6 +41,7 @@ pub mod faits;
 pub mod familles;
 pub mod fichiers;
 pub mod gguf;
+pub mod lab;
 pub mod leger;
 pub mod llama;
 pub mod moe;

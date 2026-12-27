@@ -63,20 +63,20 @@ impl Moteur {
             demandees.as_deref(),
         );
         let automatique = lancement.options.mtp == Mtp::Auto;
-        // Avec et sans les mots devinés, ce sont deux constats. Un fichier DFLASH a les siens ; il a fait tomber ce moteur une
+        // Avec et sans les mots devinés, ce sont deux constats. Un devineur à part a les siens ; il a fait tomber ce moteur une
         // fois : plus jamais avec lui, à aucun réglage.
-        let dflash = contexte
+        let pose = contexte
             .devineur
             .as_ref()
-            .and_then(|devineur| devineur.dflash.as_deref());
-        let (sans, avec) = vitesses::cles(&placee, contexte.fichiers, &lancement.moteur, dflash);
-        let refuse = dflash.is_some_and(|dflash| self.options.constats.lire(dflash).refus >= constats::REFUSE);
+            .and_then(|devineur| devineur.fichier.as_deref());
+        let (sans, avec) = vitesses::cles(&placee, contexte.fichiers, &lancement.moteur, pose);
+        let refuse = pose.is_some_and(|pose| self.options.constats.lire(pose).refus >= constats::REFUSE);
         let mut sans_lui = (refuse && !automatique).then(|| Probleme::new(Code::MoteurMtpRefuse).texte());
         let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
         let mut devineur = contexte
             .devineur
             .as_ref()
-            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec, dflash.is_some())));
+            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec, pose.is_some())));
         let voulu = devineur.is_some();
         // Une carte qui a débordé la dernière fois garde plus de place libre, avec ce qui devine ou non.
         let en_plus = devineur.map_or(0, |_| su_avec.crans);
@@ -151,12 +151,12 @@ impl Moteur {
         if automatique && devineur.is_some() && !placement.entier {
             (devineur, placement) = (None, placer(None));
         }
-        // La conversation et le modèle passent avant eux sur la carte ; avant un fichier DFLASH, le modèle entier.
+        // La conversation et le modèle passent avant eux sur la carte ; avant un devineur à part, le modèle entier.
         let chasse = |placement: &Placement| {
             (
                 placement.conversation_en_vive,
                 placement.couches_gpu == Some(0),
-                dflash.is_some() && !placement.entier,
+                pose.is_some() && !placement.entier,
             )
         };
         if devineur.is_some() && chasse(&placement) != (false, false, false) {
@@ -362,7 +362,7 @@ impl Moteur {
             interieur.contexte_propose = propose;
             interieur.places = places;
             interieur.a_l_essai =
-                places > 1 || devineur.is_some_and(|devineur| automatique || devineur.dflash.is_some());
+                places > 1 || devineur.is_some_and(|devineur| automatique || devineur.fichier.is_some());
             interieur.constat = Suivi::new(constat);
             interieur.constat.en_cours = EnCours::new(places);
             interieur.constat.sans_une_carte = placement.cartes.is_some();

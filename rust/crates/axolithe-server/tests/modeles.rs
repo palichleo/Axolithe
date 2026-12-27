@@ -365,6 +365,49 @@ async fn un_fichier_dflash_se_choisit_verifie_et_se_rend() {
     arreter(lance).await;
 }
 
+/// Le dossier `mtp_dflash` est fait à la première liste ; une tête MTP posée là se dit sur la page du LLM qu'elle sert, et
+/// part avec lui.
+#[tokio::test]
+async fn une_tete_mtp_de_leur_dossier_se_voit_et_part_avec_son_llm() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
+    let lance = lancer_sur(&donnees, &modeles).await;
+    let modele = modeles.join("LLMs").join("Muse").join("m.gguf");
+    piece(&modele, "muse", 2048);
+    let id = ajouter(&lance, "m", &modele, None).await;
+    let vu = async || demander(&lance, "GET /api/models", None).await.1;
+    assert_eq!(vu().await["facts"][&id]["draft"], Value::Null);
+    let range = modeles.join("mtp_dflash");
+    assert!(range.is_dir());
+    // Une couche qui devine sur cinq, et la largeur du modèle.
+    let paires = [
+        texte("general.architecture", "muse"),
+        nombre("muse.block_count", 1),
+        nombre("muse.embedding_length", 2048),
+        nombre("muse.nextn_predict_layers", 1),
+    ];
+    let tete = range.join("mtp-m.gguf");
+    let octets = [
+        &b"GGUF\x03\0\0\0"[..],
+        &0u64.to_le_bytes(),
+        &(paires.len() as u64).to_le_bytes(),
+        &paires.concat(),
+    ];
+    std::fs::write(&tete, octets.concat()).unwrap();
+    let vue = vu().await;
+    let ecrit = tete.to_string_lossy();
+    assert_eq!(
+        vue["facts"][&id]["draft"],
+        json!({ "kind": "mtp", "path": ecrit, "found": ecrit, "state": "untried", "auto": true, "with": null, "without": null })
+    );
+    // Elle n'est pas un LLM à ouvrir.
+    assert_eq!(vue["detected"].as_array().unwrap().len(), 1, "{vue}");
+    let (_, montres) = demander(&lance, &format!("GET /api/models/files?id={id}"), None).await;
+    assert_eq!(montres["files"][1]["name"], "mtp-m.gguf", "{montres}");
+    assert_eq!(montres["files"][1]["keep"], "");
+    arreter(lance).await;
+}
+
 /// « Supprimer aussi ses fichiers » : la page montre la liste, le serveur n'efface qu'elle. Le fichier d'un autre LLM reste, un
 /// chemin de plus ou un fichier changé depuis est refusé, et le LLM ne revient pas par la recherche.
 #[tokio::test]

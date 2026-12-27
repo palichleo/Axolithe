@@ -57,7 +57,7 @@ fn le_modele_part_avec_son_dflash_et_la_vision_qui_sert_a_un_autre_reste() {
         lieu.llm("Muse-INT4.gguf", "mmproj-Muse.gguf"),
         lieu.llm("Muse-Q8.gguf", "mmproj-Muse.gguf"),
     );
-    let fichiers = lister(&sien, &Dflash::Auto, &[(autre, Dflash::Auto)]);
+    let fichiers = lister(&sien, &Dflash::Auto, &[(autre, Dflash::Auto)], &[]);
     assert_eq!(
         dits(&fichiers),
         json!([
@@ -75,6 +75,28 @@ fn le_modele_part_avec_son_dflash_et_la_vision_qui_sert_a_un_autre_reste() {
     assert!(lieu.dossier.path().join("Muse-Q8.gguf").exists());
 }
 
+/// Le DFLASH du dossier des devineurs sert à deux LLM : il reste tant que le second est là.
+#[test]
+fn un_devineur_du_dossier_ne_part_qu_avec_le_dernier_qui_s_en_sert() {
+    let lieu = Lieu::new();
+    lieu.poser("a.gguf", &modele("muse", 4096));
+    lieu.poser("b.gguf", &modele("muse", 4096));
+    lieu.poser("mtp_dflash/devine.gguf", &un_dflash(4096, &[2, 14]));
+    let devineurs = [lieu.dossier.path().join("mtp_dflash")];
+    let (a, b) = (lieu.llm("a.gguf", ""), lieu.llm("b.gguf", ""));
+    let fichiers = lister(&a, &Dflash::Auto, &[(b.clone(), Dflash::Auto)], &devineurs);
+    assert_eq!(
+        dits(&fichiers),
+        json!([["a.gguf", "model", "", []], ["devine.gguf", "dflash", "shared", ["b"]]])
+    );
+    effacer(&fichiers).unwrap();
+    let fichiers = lister(&b, &Dflash::Auto, &[], &devineurs);
+    assert_eq!(
+        dits(&fichiers),
+        json!([["b.gguf", "model", "", []], ["devine.gguf", "dflash", "", []]])
+    );
+}
+
 /// Deux versions d'un modèle côte à côte, un seul DFLASH, au nom de l'une : l'autre s'en sert aussi. Il part avec la dernière.
 #[test]
 fn un_dflash_entre_deux_versions_ne_part_qu_avec_la_derniere() {
@@ -86,7 +108,7 @@ fn un_dflash_entre_deux_versions_ne_part_qu_avec_la_derniere() {
     let devine = lieu.poser("dflash-Muse-INT4.gguf", &un_dflash(4096, &[2, 14]));
     let llm = |nom: &str| lieu.llm(nom, "mmproj-Muse.gguf");
     let (int4, q8) = (llm("Muse-INT4.gguf"), llm("Muse-Q8.gguf"));
-    let fichiers = lister(&int4, &Dflash::Auto, &[(q8.clone(), Dflash::Auto)]);
+    let fichiers = lister(&int4, &Dflash::Auto, &[(q8.clone(), Dflash::Auto)], &[]);
     assert_eq!(
         dits(&fichiers),
         json!([
@@ -98,7 +120,7 @@ fn un_dflash_entre_deux_versions_ne_part_qu_avec_la_derniere() {
     assert_eq!(place(&fichiers), fichiers[0].bytes);
     assert_eq!(effacer(&fichiers).unwrap().removed.len(), 1);
     assert!(vision.exists() && devine.exists());
-    let bilan = effacer(&lister(&q8, &Dflash::Auto, &[])).unwrap();
+    let bilan = effacer(&lister(&q8, &Dflash::Auto, &[], &[])).unwrap();
     assert_eq!(bilan.removed.len(), 3);
     assert!(!vision.exists() && !devine.exists());
 }
@@ -118,7 +140,7 @@ fn un_dflash_choisi_ailleurs_par_un_autre_reste_aussi() {
             .into_owned(),
     );
     let autre = [(lieu.llm("loin/b.gguf", ""), choisi)];
-    let fichiers = lister(&lieu.llm("a.gguf", ""), &Dflash::Auto, &autre);
+    let fichiers = lister(&lieu.llm("a.gguf", ""), &Dflash::Auto, &autre, &[]);
     assert_eq!(fichiers[1].keep, Garde::Shared);
     effacer(&fichiers).unwrap();
     assert!(devine.exists());
@@ -130,7 +152,7 @@ fn un_modele_decoupe_part_avec_tous_ses_morceaux() {
     let morceaux = [1, 2, 3].map(|rang| lieu.poser(&format!("m-0000{rang}-of-00003.gguf"), &[0; 100]));
     fs::remove_file(&morceaux[1]).unwrap();
     let voisin = lieu.poser("m-00001-of-00002.gguf", b"autre");
-    let fichiers = lister(&lieu.llm("m-00001-of-00003.gguf", ""), &Dflash::Auto, &[]);
+    let fichiers = lister(&lieu.llm("m-00001-of-00003.gguf", ""), &Dflash::Auto, &[], &[]);
     let gardes: Vec<Garde> = fichiers.iter().map(|fichier| fichier.keep).collect();
     assert_eq!(gardes, [Garde::Aucune, Garde::Missing, Garde::Aucune]);
     assert_eq!(place(&fichiers), 200);
@@ -157,7 +179,7 @@ fn un_lien_reste_et_ce_qu_il_designe_aussi() {
         essayes.push(("snapshots/m.gguf", lien));
     }
     for (nom, chemin) in essayes {
-        let fichiers = lister(&lieu.llm(nom, ""), &Dflash::Auto, &[]);
+        let fichiers = lister(&lieu.llm(nom, ""), &Dflash::Auto, &[], &[]);
         assert_eq!((fichiers[0].keep, place(&fichiers)), (Garde::Link, 0), "{nom}");
         assert_eq!(effacer(&fichiers).unwrap(), Bilan::default());
         assert!(chemin.exists() && blob.exists());
@@ -168,7 +190,7 @@ fn un_lien_reste_et_ce_qu_il_designe_aussi() {
 fn un_fichier_change_depuis_n_est_pas_efface() {
     let lieu = Lieu::new();
     let (chemin, vision) = (lieu.poser("m.gguf", &[0; 10]), lieu.poser("v.gguf", &[0; 10]));
-    let fichiers = lister(&lieu.llm("m.gguf", "v.gguf"), &Dflash::Auto, &[]);
+    let fichiers = lister(&lieu.llm("m.gguf", "v.gguf"), &Dflash::Auto, &[], &[]);
     fs::write(&chemin, [0; 11]).unwrap();
     assert_eq!(effacer(&fichiers).unwrap_err().code, Code::ModeleFichiersChanges);
     assert!(chemin.exists() && vision.exists());
@@ -187,7 +209,7 @@ fn un_fichier_qui_resiste_est_dit() {
     let tenir = |chemin: &Path| fs::OpenOptions::new().read(true).share_mode(1).open(chemin).unwrap();
     let lieu = Lieu::new();
     let (chemin, vision) = (lieu.poser("m.gguf", &[0; 10]), lieu.poser("v.gguf", &[0; 20]));
-    let lister = || lister(&lieu.llm("m.gguf", "v.gguf"), &Dflash::Auto, &[]);
+    let lister = || lister(&lieu.llm("m.gguf", "v.gguf"), &Dflash::Auto, &[], &[]);
     let tenu = tenir(&chemin);
     assert_eq!(effacer(&lister()).unwrap_err().code, Code::ModeleFichierOuvert);
     assert!(chemin.exists() && vision.exists());

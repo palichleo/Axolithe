@@ -15,7 +15,7 @@ use axolithe_core::file::File;
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_create::distant::creation::Proposer;
 use axolithe_create::monde::{
-    Besoin, CarteChoisie, Directeur, Dirige, Dirigee, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal,
+    Besoin, CarteChoisie, Directeur, Dirige, Dirigee, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal, Placee,
 };
 use axolithe_create::{Createur, OptionsCreateur};
 use axolithe_machine::eveil::{Eveil, Veille};
@@ -83,6 +83,8 @@ pub enum Conduite {
     SansMemoire,
     /// La mémoire de la carte ne suffit pas, celle de la plus grande si.
     TropPetite,
+    /// La place laissée par le modèle de chat ne suffit pas ; sans lui, si.
+    PlaceManquante,
     /// Il écrit l'image et sa fiche, puis échoue (un plantage en rendant la carte).
     EcritPuisEchoue,
     /// Il écrit la fiche, mais pas l'image entière (restée `.png.tmp`), puis échoue.
@@ -106,6 +108,8 @@ pub struct MoteurFaux {
     /// La plus grande carte, quand celle prise n'est pas elle ; et celles que les créations ont prises, dans l'ordre.
     pub grande: Mutex<Option<CarteChoisie>>,
     pub prises: Mutex<Vec<u32>>,
+    /// Où il calcule que la création se fait à côté du modèle de chat.
+    pub placee: Mutex<Option<Placee>>,
 }
 
 impl MoteurFaux {
@@ -157,6 +161,10 @@ impl Moteur for MoteurFaux {
         self.prises.lock().unwrap().push(carte.rang);
     }
 
+    fn placer<'a>(&'a self, _travail: &'a Value) -> Futur<'a, Option<Placee>> {
+        Box::pin(async { self.placee.lock().unwrap().clone() })
+    }
+
     fn plus_grande(&self) -> Option<CarteChoisie> {
         let grande = self.grande.lock().unwrap().clone()?;
         (self.prises.lock().unwrap().last() != Some(&grande.rang)).then_some(grande)
@@ -191,6 +199,8 @@ impl Moteur for MoteurFaux {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
                 // Seule la plus grande carte la tient.
                 Conduite::TropPetite if self.plus_grande().is_none() => Ok(self.ecrire(&travail)),
+                Conduite::PlaceManquante if travail.get("beside").is_none() => Ok(self.ecrire(&travail)),
+                Conduite::PlaceManquante => Err(Probleme::new(Code::PlaceACoteManquante)),
                 Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
                 Conduite::SansMemoire | Conduite::TropPetite => Err(Probleme::new(Code::PythonDit).avec(
                     "message",
@@ -473,6 +483,7 @@ fn banc_complet(
         carte: std::sync::atomic::AtomicU32::new(0),
         grande: Mutex::new(None),
         prises: Mutex::new(Vec::new()),
+        placee: Mutex::new(None),
     });
     let racine = if cfg!(windows) {
         PathBuf::from("C:\\faux")

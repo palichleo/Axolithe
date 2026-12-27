@@ -9,7 +9,9 @@ use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
-use super::{LIMITE_ENTETE, dflash, lire_debut, lire_disposition, lire_metadonnees};
+use super::{
+    LIMITE_DISPOSITION, LIMITE_ENTETE, dflash, lire_debut, lire_disposition, lire_entete_entier, lire_metadonnees,
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Nature {
@@ -19,7 +21,7 @@ pub enum Nature {
     Projecteur,
     /// Il range des textes par leur sens (« embeddings »), il ne répond pas.
     Classement,
-    /// Une pièce faite pour un autre modèle : une table, une tête MTP, un fichier DFLASH, un LoRA.
+    /// Une pièce faite pour un autre modèle : une table, une tête MTP livrée à part, un fichier DFLASH, un LoRA.
     Piece,
     /// Son en-tête ne se lit pas.
     #[default]
@@ -30,8 +32,13 @@ pub enum Nature {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fiche {
     pub nature: Nature,
-    /// La largeur des mots qu'un modèle lit, ou de ceux qu'un projecteur écrit : égales, ils vont ensemble.
+    pub architecture: String,
+    /// La largeur des mots qu'un modèle lit, ou de ceux qu'un projecteur ou une tête MTP écrit : égales, ils vont ensemble.
     pub largeur: Option<u64>,
+    /// Son vocabulaire : sa façon (`tokenizer.ggml.model`) et son découpage (`tokenizer.ggml.pre`) ; vides : pas dits.
+    pub vocabulaire: [String; 2],
+    /// Une tête MTP livrée à part : les couches qui devinent, sans celles de son modèle.
+    pub tete: bool,
     /// Ses couches (`block_count`), quand il les dit.
     pub couches: Option<u64>,
     /// Les couches de son modèle qu'un fichier DFLASH lit (`dflash.rs`) ; vide pour tous les autres.
@@ -48,7 +55,29 @@ fn mot<'a>(metadonnees: &'a Map<String, Value>, cle: &str) -> &'a str {
     metadonnees.get(cle).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// `tenseurs` : ceux du fichier, quand son en-tête tient dans ce qui a été lu (celui d'une pièce est court).
+/// Les couches qui devinent qu'un en-tête annonce (`nextn_predict_layers`).
+fn annoncees(architecture: &str, metadonnees: &Map<String, Value>) -> u64 {
+    nombre(metadonnees, &format!("{architecture}.nextn_predict_layers")).unwrap_or(0)
+}
+
+/// Une tête MTP livrée à part : toutes ses couches devinent (Gemma 4), ou il porte la couche qui devine sans la première
+/// de son modèle (`--mtp` de llama.cpp).
+fn est_une_tete(
+    architecture: &str,
+    metadonnees: &Map<String, Value>,
+    tenseurs: Option<&BTreeMap<String, u64>>,
+) -> bool {
+    let annoncees = annoncees(architecture, metadonnees);
+    annoncees > 0
+        && (nombre(metadonnees, &format!("{architecture}.block_count")) == Some(annoncees)
+            || tenseurs.is_some_and(|tenseurs| {
+                nombre(metadonnees, "split.count").unwrap_or(0) <= 1
+                    && tenseurs.keys().any(|nom| nom.ends_with(".nextn.eh_proj.weight"))
+                    && !tenseurs.keys().any(|nom| nom.starts_with("blk.0."))
+            }))
+}
+
+/// `tenseurs` : ceux du fichier, quand son en-tête a été lu jusqu'à eux (celui d'une pièce est court).
 fn decrire(architecture: &str, metadonnees: &Map<String, Value>, tenseurs: Option<&BTreeMap<String, u64>>) -> Fiche {
     if metadonnees.is_empty() && tenseurs.is_none_or(BTreeMap::is_empty) {
         return Fiche::default();
@@ -81,17 +110,24 @@ fn decrire(architecture: &str, metadonnees: &Map<String, Value>, tenseurs: Optio
     // Un en-tête qui n'annonce aucun tenseur (le premier morceau d'un modèle coupé, parfois) n'en dit rien.
     let sans_mots = !metadonnees.contains_key("tokenizer.ggml.model")
         && tenseurs.is_some_and(|tenseurs| !tenseurs.is_empty() && !tenseurs.contains_key("token_embd.weight"));
+    let tete = est_une_tete(architecture, metadonnees, tenseurs);
+    let rendue = tete
+        .then(|| nombre(metadonnees, &sien("embedding_length_out")))
+        .flatten();
     let classe = nombre(metadonnees, &sien("pooling_type")).is_some_and(|genre| genre > 0)
         || metadonnees.get(&sien("attention.causal")) == Some(&Value::Bool(false));
     Fiche {
-        nature: if sans_mots || devine || !matches!(genre, "" | "model") {
+        nature: if sans_mots || devine || tete || !matches!(genre, "" | "model") {
             Nature::Piece
         } else if classe {
             Nature::Classement
         } else {
             Nature::Discussion
         },
-        largeur: nombre(metadonnees, &sien("embedding_length")),
+        architecture: architecture.to_string(),
+        largeur: rendue.or_else(|| nombre(metadonnees, &sien("embedding_length"))),
+        vocabulaire: ["tokenizer.ggml.model", "tokenizer.ggml.pre"].map(|cle| mot(metadonnees, cle).to_string()),
+        tete,
         couches: nombre(metadonnees, &sien("block_count")),
         // Une couche qui ne se lit pas : ce fichier ne va à personne.
         visees: visees.map_or_else(Vec::new, |visees| {
@@ -119,7 +155,14 @@ pub fn fiche(chemin: &Path) -> Arc<Fiche> {
         }
         let octets = lire_debut(&mut fichier, LIMITE_ENTETE).ok()?;
         let (architecture, metadonnees) = lire_metadonnees(&octets)?;
-        let entier = lire_disposition(&octets, infos.len()).ok();
+        // Une tête à part ne se reconnaît parfois qu'à ses tenseurs, que le vocabulaire repousse : ceux d'un fichier qui
+        // annonce une couche qui devine sont lus jusqu'au bout.
+        let entier = lire_disposition(&octets, infos.len()).ok().or_else(|| {
+            (annoncees(&architecture, &metadonnees) > 0)
+                .then(|| lire_entete_entier(chemin, LIMITE_DISPOSITION).ok())
+                .flatten()
+                .map(|(lue, _)| lue)
+        });
         let fiche = Arc::new(decrire(
             &architecture,
             &metadonnees,
@@ -185,6 +228,37 @@ pub mod essais {
         )
     }
 
+    /// Une tête MTP livrée à part, façon Qwen : l'architecture de son modèle, dont elle n'a que la couche qui devine (la 33e).
+    pub fn tete_a_part(architecture: &str, largeur: u32) -> Vec<u8> {
+        avec(&paires_d_une_tete(architecture, largeur), "blk.32.nextn.eh_proj.weight")
+    }
+
+    fn paires_d_une_tete(architecture: &str, largeur: u32) -> Vec<Paire> {
+        vec![
+            paire_texte("general.architecture", architecture),
+            paire_u32(&format!("{architecture}.embedding_length"), largeur),
+            paire_u32(&format!("{architecture}.block_count"), 33),
+            paire_u32(&format!("{architecture}.nextn_predict_layers"), 1),
+            paire_texte("tokenizer.ggml.model", "gpt2"),
+        ]
+    }
+
+    /// Façon Gemma 4 : une architecture à elle, dont toutes les couches devinent, et qui dit la largeur qu'elle rend.
+    pub fn assistant(architecture: &str, largeur: u32) -> Vec<u8> {
+        let sienne = format!("{architecture}-assistant");
+        avec(
+            &[
+                paire_texte("general.architecture", &sienne),
+                paire_u32(&format!("{sienne}.embedding_length"), 1024),
+                paire_u32(&format!("{sienne}.embedding_length_out"), largeur),
+                paire_u32(&format!("{sienne}.block_count"), 4),
+                paire_u32(&format!("{sienne}.nextn_predict_layers"), 4),
+                paire_texte("tokenizer.ggml.model", "gpt2"),
+            ],
+            "blk.0.attn_q.weight",
+        )
+    }
+
     pub fn avec(paires: &[Paire], tenseur: &str) -> Vec<u8> {
         let mut octets = gguf(3, paires, &[(tenseur.into(), vec![4], 0, 0)]);
         octets.resize(octets.len() + 64, 0);
@@ -226,6 +300,37 @@ pub mod essais {
         for illisible in [b"GGUF\x03\0\0\0".as_slice(), b"rien", b""] {
             assert_eq!(lue(illisible), Fiche::default());
         }
+    }
+
+    #[test]
+    fn une_tete_mtp_livree_a_part_est_une_piece() {
+        assert_eq!(lue(&tete_a_part("qwen35", 4096)).nature, Nature::Piece);
+        assert_eq!(lue(&assistant("gemma4", 4096)).nature, Nature::Piece);
+        // Avec les couches du modèle, c'est un modèle qui a sa tête.
+        let entier = gguf(
+            3,
+            &paires_d_une_tete("qwen35", 4096),
+            &[
+                ("token_embd.weight".into(), vec![4], 0, 0),
+                ("blk.0.attn_q.weight".into(), vec![4], 0, 32),
+                ("blk.32.nextn.eh_proj.weight".into(), vec![4], 0, 64),
+            ],
+        );
+        assert_eq!(lue(&entier).nature, Nature::Discussion);
+        // Un morceau d'un modèle en plusieurs fichiers peut porter la tête sans la première couche.
+        let mut paires = paires_d_une_tete("qwen35", 4096);
+        paires.push(paire_u32("split.count", 3));
+        assert_eq!(
+            lue(&avec(&paires, "blk.32.nextn.eh_proj.weight")).nature,
+            Nature::Discussion
+        );
+        // Un vrai vocabulaire repousse les tenseurs au-delà du début lu d'ordinaire.
+        let mut mots = u32(8);
+        mots.extend(u64(1));
+        mots.extend(texte(&"m".repeat(3 << 20)));
+        let mut paires = paires_d_une_tete("qwen35", 4096);
+        paires.push(("tokenizer.ggml.tokens".into(), 9, mots));
+        assert_eq!(lue(&avec(&paires, "blk.32.nextn.eh_proj.weight")).nature, Nature::Piece);
     }
 
     #[test]

@@ -57,6 +57,8 @@ pub struct Moment<'a> {
 pub struct Choisie {
     pub carte: String,
     pub chat_reste: bool,
+    /// Sur la carte même du modèle de chat, dans la place qu'il y laisse (calculée par le moteur, jamais ici).
+    pub ensemble: bool,
 }
 
 /// La carte de cette création ; rien sur un ordinateur d'une carte ou sans, où il n'y a rien à choisir.
@@ -72,6 +74,7 @@ pub fn choisir(plan: &Plan, besoin: Besoin, moment: &Moment<'_>) -> Option<Chois
         return Some(Choisie {
             carte: habituelle.clone(),
             chat_reste: reste(chat, besoin, moment, plan, habituelle),
+            ensemble: false,
         });
     }
     let choisie_a_la_main = plan.choix.generation == *habituelle;
@@ -95,10 +98,12 @@ pub fn choisir(plan: &Plan, besoin: Besoin, moment: &Moment<'_>) -> Option<Chois
         Some(carte) => Choisie {
             carte,
             chat_reste: true,
+            ensemble: false,
         },
         None => Choisie {
             carte: habituelle.clone(),
             chat_reste: false,
+            ensemble: false,
         },
     })
 }

@@ -114,6 +114,30 @@ def generate(job, config, progress):
         return _generate(args, plan, files, job, config, progress, cleanup)
 
 
+def pieces(job, free_gib):
+    """What a picture asks of its card, for its time to be calculated (runner.placement)."""
+    from runner.models.headers import parameters_of
+    from runner.models.krea2_text import TEXT_ROOM_GIB
+    from runner.placement import Piece, work
+
+    files, asked = job['components'], job['parameters']
+    size = lambda role: Path(files[role]).stat().st_size / 1024**3  # noqa: E731
+    pixels = asked['width'] * asked['height']
+    reserve = RESERVE_GIB + RESERVE_PER_MEGAPIXEL_GIB * pixels / 1024**2 + AHEAD_GIB
+    # (Tokens of 16 x 16 pixels; 28 blocks 6144 wide.)
+    a_pass = work(pixels / 256, parameters_of(files['model']), 28, 6144)
+    # The encoder, whole on the card in 16-bit floats, or passing layer by layer, its table of the tokens (0.8 GiB)
+    # apart (krea2_text.stream_weights): once for a prompt taken as it is, at every token of one it writes itself.
+    # (27/12: 4.9 GiB free beside a chat model, and a picture of 25 s was not begun after four minutes.)
+    whole = 2 * parameters_of(files['textEncoder']) / 1024**3 + TEXT_ROOM_GIB <= free_gib
+    written = job['promptExpansion']['maxTokens'] if asked.get('expandPrompt') and not whole else 0
+    return [
+        Piece(files['textEncoder'], size('textEncoder'), 1.5, passes=1 + written, stays=False),
+        Piece(files['model'], size('model'), reserve, a_pass, asked.get('steps', 8), stage='denoising'),
+        Piece(files['vae'], size('vae'), reserve),
+    ]
+
+
 def finished(latents, velocity, sigma):
     """The finished latent (16, H, W) as a step sees it, for the page: the velocity points from
     it to the noise."""

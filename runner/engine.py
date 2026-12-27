@@ -9,12 +9,14 @@ from pathlib import Path
 import sys
 
 from runner import hardware, warm
+from runner.beside import Lesson, Short, room
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
 from runner.models import forgotten
 from runner.models.headers import whole
 from runner.models.ladder import short
+from runner.models.pool import NoRoom
 from runner.registry import capabilities, family, pipeline, validate_job
 
 
@@ -80,13 +82,13 @@ def _preflight(job, config):
 VRAM_MARGIN = 1024**3
 
 
-def _vram_ceiling(torch, margin=VRAM_MARGIN):
+def _vram_ceiling(torch, margin=VRAM_MARGIN, always=False):
     """Keep PyTorch inside the video memory that is free now, less a margin.
 
     PyTorch keeps freed blocks for reuse and takes new ones while the driver gives any. On
     Windows the driver never refuses: past the card's own memory it hands out system RAM, and
     every step then runs two to three times slower. Under a ceiling PyTorch reuses what it
-    holds instead. Returns whether a ceiling was set.
+    holds instead. Returns whether a ceiling was set. (`always`: beside a chat model that stays open.)
     """
     if torch is None or not torch.cuda.is_available():
         return False
@@ -95,8 +97,10 @@ def _vram_ceiling(torch, margin=VRAM_MARGIN):
     # The ceiling is on all this process holds: with what is free goes what it holds already,
     # a model left on the card by the last generation (runner.models.kept).
     free += torch.cuda.memory_reserved()
-    if free - margin < total * 0.25:  # too little is free for a ceiling to help
+    if not always and free - margin < total * 0.25:  # too little is free for a ceiling to help
         return False
+    if free <= margin:
+        raise Short('No video memory is left beside the chat model')
     torch.cuda.set_per_process_memory_fraction((free - margin) / total)
     return True
 
@@ -112,9 +116,53 @@ def generate(job, config, progress):
         return _generate(job, config, progress)
 
 
+def _made(torch, make, journal, report):
+    """(the creation, whether it took a second attempt), the card its own."""
+    if not _vram_ceiling(torch):
+        return make(), False
+    try:
+        return make(), False
+    except RuntimeError as error:
+        if not short(error, torch):
+            raise
+        # Left below, once the failed attempt's tensors are out of scope.
+        journal.write(event='out of video memory under the ceiling', error=str(error)[:300])
+    finally:
+        torch.cuda.set_per_process_memory_fraction(1.0)
+    # This job needs more than the card has free: better slow than failed, so run
+    # it again without the ceiling, as before.
+    gc.collect()
+    torch.cuda.empty_cache()
+    report(stage='retrying without the video memory ceiling')
+    return make(), True
+
+
+def _made_beside(torch, make):
+    """The creation in the room a chat model leaves (runner.beside.room): never a second attempt without the ceiling, as
+    the memory it would take is the chat model's. What lacks is said (Short), everything given back."""
+    if torch is None or not torch.cuda.is_available():
+        raise Short('No card to share with the chat model')
+    try:
+        _vram_ceiling(torch, always=True)
+        return make()
+    except (RuntimeError, MemoryError) as error:
+        known = isinstance(error, (Short, NoRoom, MemoryError)) or short(error, torch)
+        if not known and 'not enough memory' not in str(error):
+            raise
+        lacking = f'{type(error).__name__}: {error}'[:300]
+    finally:
+        torch.cuda.set_per_process_memory_fraction(1.0)
+    release()
+    raise Short(lacking)
+
+
 def _generate(job, config, progress):
     preflight(job, config)
     module, config = pipeline(job['pipeline']), validate_config(config)
+    # What it keeps to beside a chat model that stays open (runner.beside); None: the card is its own.
+    job, limits = dict(job), job.get('beside')
+    job.pop('beside', None)
+    lesson = Lesson(module, job, config, limits)
     # What a worker killed half-way left in the folder of the outputs, once it is old enough.
     sweep(config)
     journal = Journal(config, job)
@@ -126,39 +174,37 @@ def _generate(job, config, progress):
         gc.collect()
         sys.modules['torch'].cuda.empty_cache()
 
+    watched = None
+
     def report(**data):
         # The picture so far is for the page: kilobytes at every step, nothing to diagnose.
         if 'preview' not in data:
             journal.write(**data)
+            lesson.told(data)
+            if watched is not None:
+                watched.told(data)
         progress(**data)
 
     try:
         import torch
     except ImportError:
         torch = None
+    def make():
+        return module.generate(job, config, report)
+
     try:
-        if not _vram_ceiling(torch):
-            result = module.generate(job, config, report)
+        lesson.begin(torch)
+        if limits is not None:
+            with room(limits) as watched:
+                result, again = _made_beside(torch, make), False
         else:
-            try:
-                result = module.generate(job, config, report)
-            except RuntimeError as error:
-                if not short(error, torch):
-                    raise
-                # Left below, once the failed attempt's tensors are out of scope.
-                result = None
-                journal.write(event='out of video memory under the ceiling', error=str(error)[:300])
-            finally:
-                torch.cuda.set_per_process_memory_fraction(1.0)
-            if result is None:
-                # This job needs more than the card has free: better slow than failed, so run
-                # it again without the ceiling, as before.
-                gc.collect()
-                torch.cuda.empty_cache()
-                report(stage='retrying without the video memory ceiling')
-                result = module.generate(job, config, report)
+            result, again = _made(torch, make, journal, report)
+        if not again:
+            lesson.end(torch)
     except BaseException as error:
         journal.write(event='failed', error=f'{type(error).__name__}: {error}'[:500])
+        if isinstance(error, Short):
+            lesson.end(torch, given_up=True)
         raise
     for left in forgotten.found():
         journal.write(event='weights not read', **left)

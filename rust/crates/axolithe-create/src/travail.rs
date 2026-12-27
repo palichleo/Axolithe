@@ -118,18 +118,20 @@ pub struct Travail {
     pub part_a_l_arret: Option<f64>,
     /// La place dans la file : rendue avec la carte ; gardée tant que la carte ne l'est pas (`gpuBlocked`).
     pub place: Option<Place>,
-    /// Celle de la plus grande carte, quand la première n'a pas suffi.
-    pub place_de_la_plus_grande: Option<Place>,
+    /// Le rang de la carte que cette place tient.
+    pub rang: u32,
+    /// Celle d'une autre carte, quand elle a dû y passer.
+    pub place_de_l_autre_carte: Option<Place>,
     pub bloque: bool,
-    /// Le modèle de chat reste où il est pendant cette création (sur d'autres cartes).
+    /// Le modèle de chat reste où il est pendant cette création.
     pub chat_reste: bool,
 }
 
 impl Travail {
-    /// La carte rendue, avec la plus grande si elle a dû y passer.
+    /// La carte rendue, avec l'autre si elle a dû y passer.
     pub fn rendre_la_place(&mut self) {
         self.place = None;
-        self.place_de_la_plus_grande = None;
+        self.place_de_l_autre_carte = None;
     }
 
     /// Elle se fait encore.

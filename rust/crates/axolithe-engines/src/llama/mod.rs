@@ -78,6 +78,7 @@ use comptes::Comptes;
 use constats::Suivi;
 use debut::Debuts;
 use devineur::Devineur;
+pub use devineur::DossiersDevineurs;
 use environnement::Variables;
 use invites::Invites;
 use lecture::Facon;
@@ -157,6 +158,8 @@ pub struct Moteur {
     en_vue: Mutex<HashMap<String, suffisance::EnVue>>,
     /// La dictée et la voix, qui viendront sur ses cartes ; rien : personne.
     invites: OnceLock<Invites>,
+    /// Où chercher les devineurs à part, en plus d'à côté du modèle (devineur.rs) ; rien : là seulement.
+    devineurs: OnceLock<DossiersDevineurs>,
     /// Le dossier du dernier llama.cpp lancé : ce que Visual C++ doit savoir ouvrir (`demanderait_windows`).
     dossier_moteur: Mutex<Option<PathBuf>>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
@@ -291,6 +294,7 @@ impl Moteur {
             suffisants: Mutex::default(),
             en_vue: Mutex::default(),
             invites: OnceLock::new(),
+            devineurs: OnceLock::new(),
             reprise,
             derniere: Mutex::default(),
             dossier_moteur: Mutex::default(),

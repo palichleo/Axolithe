@@ -65,6 +65,9 @@ fn main() -> ExitCode {
         ("le_moteur_tombe_en_devinant_la_reponse_se_refait", || {
             le_moteur_tombe_en_devinant_la_reponse_se_refait().boxed_local()
         }),
+        ("un_devineur_du_dossier_des_modeles_part_avec_le_chat", || {
+            un_devineur_du_dossier_des_modeles_part_avec_le_chat().boxed_local()
+        }),
         ("une_creation_tient_la_carte", || {
             une_creation_tient_la_carte().boxed_local()
         }),
@@ -1047,6 +1050,29 @@ async fn le_moteur_tombe_en_devinant_la_reponse_se_refait() {
         .collect();
     assert_eq!(devines[..2], [true, false], "{devines:?}");
     assert!(devines[2..].iter().all(|devine| !devine), "{devines:?}");
+    arreter(lance).await;
+}
+
+/// Le fichier DFLASH posé dans `mtp_dflash`, loin de son modèle : le moteur du chat le reçoit.
+async fn un_devineur_du_dossier_des_modeles_part_avec_le_chat() {
+    let lieu = Lieu::new("devineur");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.racine.join("chat");
+    let moteur = lieu.faux(&dossier, json!({ "aide": faux::AIDE_DFLASH }));
+    let (octets, dflash) = faux::modele_et_son_dflash(2);
+    let modele = lieu.modeles.join("modele.gguf");
+    std::fs::write(&modele, octets).unwrap();
+    let range = lieu.modeles.join("mtp_dflash").join("devine.gguf");
+    std::fs::create_dir_all(range.parent().unwrap()).unwrap();
+    std::fs::write(&range, dflash).unwrap();
+    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": 999, "mtp": "always" });
+    let regle = demander(&lance, "POST", "/api/config", &config.to_string()).await;
+    assert_eq!(regle.statut, 200, "{}", regle.texte());
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let args = Lieu::lancements(&dossier)[0]["args"].clone();
+    let args: Vec<String> = serde_json::from_value(args).unwrap();
+    assert!(args.contains(&range.to_string_lossy().into_owned()), "{args:?}");
     arreter(lance).await;
 }
 
@@ -2496,6 +2522,7 @@ async fn deux_cartes_une_image_se_fait_a_cote_du_chat() {
         rang: 1,
         id: Some(RTX3090.into()),
         chat_reste: false,
+        ensemble: false,
     };
     assert_eq!(cartes.choisir(besoin(Media::Image)).await, grande);
     assert_eq!(cartes.generation().await.1.as_deref(), Some(RTX3090));
@@ -2515,6 +2542,7 @@ async fn deux_cartes_une_image_se_fait_a_cote_du_chat() {
         rang: 0,
         id: Some(RTX4070.into()),
         chat_reste: true,
+        ensemble: false,
     };
     assert_eq!(cartes.choisir(besoin(Media::Image)).await, petite);
     assert_eq!(cartes.choisir(besoin(Media::Audio)).await, petite);

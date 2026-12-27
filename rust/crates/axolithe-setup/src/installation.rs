@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_models::arbre::DEVINEURS;
 use serde::{Deserialize, Serialize};
 
 use crate::canal::Telechargeable;
@@ -467,6 +468,8 @@ async fn installer_avec_journal(
     // Les données et les modèles.
     creer(&e.donnees)?;
     creer(&e.modeles)?;
+    // Prêt à recevoir les DFLASH et les têtes MTP livrés à part.
+    creer(&e.modeles.join(DEVINEURS))?;
 
     let deja = disposition.installation();
     // Posé par une version d'avant le changement de nom : rien n'y change tant que celle-ci n'a pas marché (`passage`).
@@ -569,6 +572,7 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
         let _ = fs::remove_file(disposition.racine.join(disposition::INSTALLATION));
         // Les données et les modèles créés ici, s'ils sont restés vides (rien n'a pu y être mis).
         if journal.modeles_crees {
+            let _ = fs::remove_dir(e.modeles.join(DEVINEURS));
             let _ = fs::remove_dir(&e.modeles);
         }
         if journal.donnees_creees {

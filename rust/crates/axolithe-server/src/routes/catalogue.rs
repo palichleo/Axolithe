@@ -533,7 +533,7 @@ pub async fn liste_actuelle(etat: &Etat) -> Result<Vec<Value>, Probleme> {
 
 /// Ce que l'ancien serveur refusait pendant un autre travail (`/api/generation/*`) : une création, une réponse du
 /// chat, une fenêtre de choix ; un film exporté ; l'arrêt.
-fn libre(etat: &Etat) -> Result<(), Probleme> {
+pub(super) fn libre(etat: &Etat) -> Result<(), Probleme> {
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture));
     }
@@ -722,12 +722,18 @@ async fn changer_de_version(State(etat): State<Etat>, entetes: HeaderMap, corps:
     ) else {
         return Err(Probleme::new(Code::VersionInvalide).into());
     };
+    prendre_version(&etat, id, chemin).await?;
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// La version à `chemin` prise par le modèle du workflow `id` (choisie dans « Modèles », ou convertie).
+pub(super) async fn prendre_version(etat: &Etat, id: String, chemin: PathBuf) -> Result<(), Probleme> {
     let suivi = etat.clone();
     let id_livre = id.clone();
     let livre = hors_du_fil(move || suivi.catalogue.catalogue.livre(&id_livre, &suivi.catalogue.familles))
         .await?
         .ok_or_else(|| Probleme::new(Code::ModeleNonFourni))?;
-    let liste = liste_actuelle(&etat).await?;
+    let liste = liste_actuelle(etat).await?;
     let listee = liste
         .iter()
         .find(|w| w.get("id").and_then(Value::as_str) == Some(id.as_str()))
@@ -767,7 +773,7 @@ async fn changer_de_version(State(etat): State<Etat>, entetes: HeaderMap, corps:
             Ok(suivant.avec_champ("enabled", propose).en_valeur())
         })
         .await?;
-        garder_workflow(&etat, suivant).await?;
+        garder_workflow(etat, suivant).await?;
     } else {
         let (livre_ici, chemin_ici) = (livre.clone(), chemin.clone());
         let versions_ici = versions.clone();
@@ -782,7 +788,7 @@ async fn changer_de_version(State(etat): State<Etat>, entetes: HeaderMap, corps:
         if let (Some(dit), Some(listee)) = (dit, &listee)
             && dit != (listee.get("enabled") != Some(&Value::Bool(false)))
         {
-            let maintenant = liste_actuelle(&etat).await?;
+            let maintenant = liste_actuelle(etat).await?;
             if let Some(sien) = maintenant
                 .iter()
                 .find(|w| w.get("id").and_then(Value::as_str) == Some(id.as_str()))
@@ -791,11 +797,11 @@ async fn changer_de_version(State(etat): State<Etat>, entetes: HeaderMap, corps:
                 if let Some(objet) = sien.as_object_mut() {
                     objet.insert("enabled".into(), json!(dit));
                 }
-                garder_workflow(&etat, sien).await?;
+                garder_workflow(etat, sien).await?;
             }
         }
     }
-    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+    Ok(())
 }
 
 /// `POST /api/generation/reset` : un workflow livré repris tel que livré ; les réglages gardés pour ses versions partent

@@ -53,15 +53,15 @@ pub struct Fichier {
     pub keep: Garde,
 }
 
-/// Les fichiers de ce LLM : chaque morceau du modèle, sa vision, son DFLASH.
-fn siens(llm: &Llm, choisi: &Dflash) -> Vec<(Role, PathBuf)> {
+/// Les fichiers de ce LLM : chaque morceau du modèle, sa vision, ce qui devine ses mots (DFLASH ou tête MTP à part).
+fn siens(llm: &Llm, choisi: &Dflash, devineurs: &[PathBuf]) -> Vec<(Role, PathBuf)> {
     let modele = Path::new(&llm.model_path);
     let vision = (!llm.projector_path.is_empty()).then(|| PathBuf::from(&llm.projector_path));
     morceaux(modele)
         .into_iter()
         .map(|morceau| (Role::Model, morceau))
         .chain(vision.map(|vision| (Role::Vision, vision)))
-        .chain(dflash::sien(modele, choisi).map(|dflash| (Role::Dflash, dflash)))
+        .chain(dflash::sien(modele, choisi, devineurs).map(|dflash| (Role::Dflash, dflash)))
         .collect()
 }
 
@@ -73,13 +73,45 @@ fn marque(infos: &fs::Metadata) -> String {
     format!("{}-{}", infos.len(), date.map_or(0, |date| date.as_nanos()))
 }
 
-/// Les fichiers de `llm`, et ce que chacun devient si on les efface. `autres` : les autres LLM de la liste.
-pub fn lister(llm: &Llm, choisi: &Dflash, autres: &[(Llm, Dflash)]) -> Vec<Fichier> {
+/// Un fichier et ce qu'il devient si on l'efface, `used_by` : ce qui s'en sert d'autre.
+fn decrire(role: Role, chemin: PathBuf, used_by: Vec<String>) -> Fichier {
+    let infos = fs::symlink_metadata(&chemin).ok();
+    // (Tenu par un autre programme, il ne se laisse pas compter : l'effacer dira pourquoi il reste.)
+    let ordinaire = infos.as_ref().is_some_and(fs::Metadata::is_file)
+        && disque::nombre_de_noms(&chemin).map_or(true, |noms| noms == 1);
+    let keep = if infos.is_none() {
+        Garde::Missing
+    } else if !used_by.is_empty() {
+        Garde::Shared
+    } else if ordinaire {
+        Garde::Aucune
+    } else {
+        Garde::Link
+    };
+    Fichier {
+        name: nom_seul(&chemin),
+        role,
+        bytes: fs::metadata(&chemin).map_or(0, |infos| infos.len()),
+        stamp: infos.as_ref().map(marque).unwrap_or_default(),
+        used_by,
+        keep,
+        path: chemin.to_string_lossy().into_owned(),
+    }
+}
+
+/// Le fichier d'un modèle de création, seul (l'original d'une conversion).
+pub fn seul(chemin: &Path) -> Fichier {
+    decrire(Role::Model, chemin.to_path_buf(), Vec::new())
+}
+
+/// Les fichiers de `llm`, et ce que chacun devient si on les efface. `autres` : les autres LLM de la liste ; `devineurs` :
+/// les dossiers des devineurs.
+pub fn lister(llm: &Llm, choisi: &Dflash, autres: &[(Llm, Dflash)], devineurs: &[PathBuf]) -> Vec<Fichier> {
     let des_autres: Vec<(&str, Vec<(Role, PathBuf)>)> = autres
         .iter()
-        .map(|(autre, choisi)| (autre.name.as_str(), siens(autre, choisi)))
+        .map(|(autre, choisi)| (autre.name.as_str(), siens(autre, choisi, devineurs)))
         .collect();
-    let decrire = |(role, chemin): (Role, PathBuf)| {
+    let lu = |(role, chemin): (Role, PathBuf)| {
         let path = chemin.to_string_lossy().into_owned();
         let le_meme = |(_, autre): &(Role, PathBuf)| {
             meme_fichier(&autre.to_string_lossy(), &path) || disque::meme_fichier(autre, &chemin)
@@ -89,30 +121,9 @@ pub fn lister(llm: &Llm, choisi: &Dflash, autres: &[(Llm, Dflash)]) -> Vec<Fichi
             .filter(|(_, fichiers)| fichiers.iter().any(le_meme))
             .map(|(nom, _)| (*nom).to_string())
             .collect();
-        let infos = fs::symlink_metadata(&chemin).ok();
-        // (Tenu par un autre programme, il ne se laisse pas compter : l'effacer dira pourquoi il reste.)
-        let ordinaire = infos.as_ref().is_some_and(fs::Metadata::is_file)
-            && disque::nombre_de_noms(&chemin).map_or(true, |noms| noms == 1);
-        let keep = if infos.is_none() {
-            Garde::Missing
-        } else if !used_by.is_empty() {
-            Garde::Shared
-        } else if ordinaire {
-            Garde::Aucune
-        } else {
-            Garde::Link
-        };
-        Fichier {
-            name: nom_seul(&chemin),
-            role,
-            bytes: fs::metadata(&chemin).map_or(0, |infos| infos.len()),
-            stamp: infos.as_ref().map(marque).unwrap_or_default(),
-            used_by,
-            keep,
-            path,
-        }
+        decrire(role, chemin, used_by)
     };
-    siens(llm, choisi).into_iter().map(decrire).collect()
+    siens(llm, choisi, devineurs).into_iter().map(lu).collect()
 }
 
 /// Ceux qui partent.

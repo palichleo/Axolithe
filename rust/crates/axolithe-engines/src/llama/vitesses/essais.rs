@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axolithe_models::faits::GenreDevineur;
 use serde_json::json;
 
 use super::super::arguments::cle_placee;

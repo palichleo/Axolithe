@@ -15,10 +15,11 @@ use axolithe_engines::llama::choix::Systeme;
 use axolithe_engines::llama::constats::Constats;
 use axolithe_engines::llama::part::Parts;
 use axolithe_engines::llama::retenues::Retenues;
-use axolithe_engines::llama::{Lancement, Moteur, Options, Raison};
+use axolithe_engines::llama::{DossiersDevineurs, Lancement, Moteur, Options, Raison};
 use axolithe_engines::reglages::{self as reglages_llm, ConfigLlm};
 use axolithe_engines::telechargement::Catalogue;
 use axolithe_engines::voix::{self, Voix};
+use axolithe_models::arbre;
 use axolithe_models::llama::{Builds, VERSIONS};
 use axolithe_models::reglages as reglages_du_llm;
 use axolithe_store::reglages::{self, Cle};
@@ -187,6 +188,11 @@ impl Moteurs {
             Arc::new(move || modeles.read().unwrap_or_else(PoisonError::into_inner).clone())
                 as Arc<dyn Fn() -> PathBuf + Send + Sync>
         };
+        // Les devineurs à part du chat : dans le dossier des modèles choisi, et dans celui d'Axolithe.
+        let devineurs: DossiersDevineurs = {
+            let (lire, sien) = (lire_modeles.clone(), dossiers.modeles.clone());
+            Arc::new(move || arbre::devineurs(&[&lire(), &sien]))
+        };
         // Le catalogue des téléchargements est livré avec Axolithe, à côté de sa page (`runner/downloads.json`).
         let catalogue = Arc::new(Catalogue::new(
             dossiers
@@ -268,7 +274,9 @@ impl Moteurs {
             })
         });
         Moteurs {
-            chat: moteur(Qui::Chat).avec_ses_invites(&dictee, &voix),
+            chat: moteur(Qui::Chat)
+                .avec_ses_invites(&dictee, &voix)
+                .avec_les_devineurs(devineurs),
             rouvre: AtomicUsize::new(0),
             dictee,
             voix,
@@ -310,6 +318,11 @@ impl Moteurs {
     /// elles y sont.
     pub async fn ceder_la_carte_sans_le_chat(&self) {
         let sienne = self.cartes.carte_de_la_generation();
+        // Un ordinateur d'une carte, le modèle de chat resté dessus : elles y sont aussi, comme quand il la laisse.
+        if sienne.is_none() {
+            tokio::join!(self.dictee.ceder(), self.voix.ceder());
+            return;
+        }
         let sur_la_sienne = |cartes: Option<Vec<String>>| {
             sienne
                 .as_ref()

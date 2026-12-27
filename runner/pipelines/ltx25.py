@@ -3,6 +3,7 @@
 from contextlib import ExitStack, nullcontext
 import gc
 import math
+import os
 import sys
 import time
 
@@ -69,6 +70,30 @@ def first_pass_size(parameters, components, guided=False):
     if min(width, height) * 32 < TWO_PASS_SIDE:
         return None
     return (width + 1) // 2 * 32, (height + 1) // 2 * 32
+
+
+def pieces(job, free_gib):
+    """What a video asks of its card, for its time to be calculated (runner.placement). None for one that reads more
+    than pictures: what its clips add is not counted here."""
+    from runner.models.headers import parameters_of
+    from runner.placement import Piece, work
+
+    files, asked = job['components'], job['parameters']
+    if not pictures_only(job['references']):
+        return None
+    weights = lambda role: os.path.getsize(files[role]) / 1024**3  # noqa: E731
+    parameters, frames = parameters_of(files['model']), (asked['frames'] - 1) // 8 + 1
+    first, size = first_pass_size(asked, files), (asked['width'], asked['height'])
+    sizes = [(first, len(DISTILLED_SIGMAS)), (size, len(REFINE_SIGMAS))] if first else [(size, len(DISTILLED_SIGMAS))]
+    found, told = [Piece(files['textEncoder'], weights('textEncoder'), TEXT_GIB + TEXT_MARGIN_GIB)], 0
+    for (width, height), count in sizes:
+        # (48 blocks 4096 wide.)
+        a_pass = work(width // 32 * (height // 32) * frames, parameters, 48, 4096)
+        working = working_gib(asked, width, height, 0) + AHEAD_GIB
+        found.append(Piece(files['model'], weights('model'), working, a_pass, count, 'generating video', told))
+        told += count
+    floor = decode_floor_gib((1, 128, frames, size[1] // 32, size[0] // 32))
+    return [*found, Piece(files['vae'], weights('vae'), floor)]
 
 
 # (0.6.242) « Changer la caméra »: a clip filmed again by this model and the CrossView-Warp IC-LoRA, a

@@ -95,6 +95,9 @@ fn main() -> ExitCode {
         ("le_fichier_dflash_choisi_ailleurs", || {
             le_fichier_dflash_choisi_ailleurs().boxed()
         }),
+        ("un_devineur_de_leur_dossier_sert_au_modele", || {
+            un_devineur_de_leur_dossier_sert_au_modele().boxed()
+        }),
         ("le_fichier_dflash_sur_deux_cartes", || {
             le_fichier_dflash_sur_deux_cartes().boxed()
         }),
@@ -988,7 +991,7 @@ fn modele_mtp(tete: &str) -> Vec<u8> {
             ("qwen35.embedding_length", 2048),
             ("qwen35.attention.head_count", 8),
         ],
-        &["token_embd.weight", tete],
+        &["token_embd.weight", "blk.0.attn_q.weight", tete],
     )
 }
 
@@ -1209,7 +1212,7 @@ impl Lieu {
             cartes: None,
         };
         let modele = std::path::Path::new(&lancement.modele);
-        let lus = axolithe_models::faits::faits(modele, None, &Dflash::Auto).unwrap();
+        let lus = axolithe_models::faits::faits(modele, None, &Dflash::Auto, &[]).unwrap();
         let mut devineur = lus.draft.unwrap();
         moteur.juger(&moment, &mut devineur);
         json!([devineur.state, devineur.with, devineur.without])
@@ -1464,6 +1467,69 @@ async fn le_fichier_dflash_choisi_ailleurs() {
         dit,
         "Le fichier DFLASH choisi ne peut pas servir : il est absent, abîmé ou fait pour un autre modèle."
     );
+    plus_rien(&lieu);
+}
+
+/// Rien à côté du modèle : un DFLASH, puis une tête MTP livrée à part, posés dans le dossier des devineurs servent d'eux-mêmes,
+/// et la page dit d'où ils viennent.
+async fn un_devineur_de_leur_dossier_sert_au_modele() {
+    let lieu = lieu_dflash("devineurs", 180.0, 2, &json!({}));
+    let devineurs = lieu.dossier.join("mtp_dflash");
+    std::fs::create_dir(&devineurs).unwrap();
+    let dflash = devineurs.join("devine.gguf");
+    std::fs::rename(lieu.dossier.join("dflash-modele.gguf"), &dflash).unwrap();
+    let tete = devineurs.join("mtp-modele.gguf");
+    let attendus = [
+        (
+            &dflash,
+            "--spec-type draft-dflash2",
+            "--spec-draft-n-max 7 --spec-draft-sampling probabilistic",
+            "dflash",
+        ),
+        (&tete, "--spec-type draft-mtp", "--spec-draft-n-max 2", "mtp"),
+    ];
+    for (fichier, genre, suite, dit) in attendus {
+        if fichier == &tete {
+            std::fs::remove_file(&dflash).unwrap();
+            let octets = entete(
+                &[("general.architecture", "muse"), ("tokenizer.ggml.model", "gpt2")],
+                &[
+                    ("muse.block_count", 5),
+                    ("muse.embedding_length", 2048),
+                    ("muse.nextn_predict_layers", 1),
+                ],
+                &["blk.4.nextn.eh_proj.weight"],
+            );
+            std::fs::write(&tete, octets).unwrap();
+        }
+        let dossiers = vec![devineurs.clone()];
+        let moteur = lieu
+            .moteur_avec(carte_de(24576.0))
+            .avec_les_devineurs(Arc::new(move || dossiers.clone()));
+        let (lance, avis) = lancer_et_lire(&lieu, &moteur, lieu.lancement_entier()).await;
+        let attendu = format!("{genre} --spec-draft-model {} {suite}", fichier.display());
+        let args = arguments_de(&lance);
+        assert!(args.contains(&attendu), "{dit} : {args}");
+        assert_eq!(avis, "", "{dit}");
+        let lus =
+            axolithe_models::faits::faits(&lieu.modele, None, &Dflash::Auto, std::slice::from_ref(&devineurs)).unwrap();
+        let mut devineur = lus.draft.unwrap();
+        assert_eq!(json!(devineur.kind), dit);
+        assert_eq!(devineur.path, fichier.to_string_lossy());
+        // Ses lancements sont retrouvés à son fichier.
+        let lancement = lieu.lancement_entier();
+        let moment = Moment {
+            modele: &lancement.modele,
+            projecteur: &lancement.projecteur,
+            contexte: lancement.contexte,
+            couches_gpu: lancement.couches_gpu,
+            moteur: &lancement.moteur,
+            mtp: Mtp::Auto,
+            cartes: None,
+        };
+        moteur.juger(&moment, &mut devineur);
+        assert_eq!(json!(devineur.state), "used", "{dit}");
+    }
     plus_rien(&lieu);
 }
 

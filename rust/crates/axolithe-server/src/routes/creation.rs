@@ -12,7 +12,7 @@ use axolithe_core::file::Genre;
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_create::distant::creation::{Generer, SourceEntree, Sources};
 use axolithe_create::execution::Acceptation;
-use axolithe_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur};
+use axolithe_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur, Placee};
 use axolithe_create::reglages::Niveau;
 use axolithe_create::{Createur, OptionsCreateur};
 use axolithe_engines::python::etat::EtatMoteur;
@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 use crate::corps;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
+use crate::routes::cartes::a_cote::{Trajet, retenir, voir_revenir};
 use crate::securite::{cle_media, cle_media_valide};
 
 pub fn routes() -> Router<Etat> {
@@ -286,6 +287,16 @@ impl Moteur for MoteurDuServeur {
         }
     }
 
+    fn placer<'a>(&'a self, travail: &'a Value) -> Futur<'a, Option<Placee>> {
+        Box::pin(async move { self.etat().ok()?.moteurs.cartes.placer(travail).await })
+    }
+
+    fn seul(&self) {
+        if let Ok(etat) = self.etat() {
+            etat.moteurs.cartes.seul();
+        }
+    }
+
     fn plus_grande(&self) -> Option<CarteChoisie> {
         self.etat().ok()?.moteurs.cartes.plus_grande()
     }
@@ -395,7 +406,12 @@ impl ModeleDeChat for ChatDuServeur {
                     let historique =
                         preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false));
                     let garder = historique.then_some(conversation);
-                    etat.moteurs.ceder_la_carte(&etat.file, garder).await
+                    let (pose, depart) = (etat.moteurs.chat.pose(), std::time::Instant::now());
+                    let etait = etat.moteurs.ceder_la_carte(&etat.file, garder).await;
+                    if etait {
+                        retenir(&etat, pose, Trajet::Sortie, depart.elapsed()).await;
+                    }
+                    etait
                 }
                 None => false,
             }
@@ -406,7 +422,13 @@ impl ModeleDeChat for ChatDuServeur {
         Box::pin(async move {
             let Some(etat) = self.etat() else { return Ok(()) };
             let config = super::moteurs::config(&etat).await?;
-            etat.moteurs.reprendre_la_carte(etait, &config).await
+            let depart = std::time::Instant::now();
+            etat.moteurs.reprendre_la_carte(etait, &config).await?;
+            if etait {
+                // (Il se charge encore : son retour finit quand il est prêt.)
+                tokio::spawn(voir_revenir(etat, depart));
+            }
+            Ok(())
         })
     }
 

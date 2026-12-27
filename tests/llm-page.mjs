@@ -104,6 +104,13 @@ test('la ligne de ce qui devine : absente sans rien à deviner, DFLASH ou MTP, s
   const mtp = poser(t, { faits: { draft: tete({ without: 66 }) } });
   assert.deepEqual(['llm-draft-name', 'llm-draft-speed'].map(id => mtp.$(id).textContent), ['MTP', '66 tok/s sans']);
   assert.deepEqual([mtp.$('draft-path').value, mtp.$('draft-pick').hidden, mtp.$('draft-reset').hidden], ['', true, true]);
+  // Une tête MTP livrée à part : son fichier, là où Axolithe l'a trouvée.
+  const TETE = 'D:/modeles/mtp_dflash/mtp-muse.gguf';
+  const aPart = poser(t, { faits: { draft: tete({ path: TETE, found: TETE, auto: true, state: 'untried' }) } });
+  assert.deepEqual(
+    [aPart.$('llm-draft-name').textContent, aPart.$('draft-path').value, aPart.$('draft-pick').hidden, aPart.$('draft-reset').hidden],
+    ['MTP', TETE, true, true],
+  );
   assert.deepEqual([vitesses({ with: 108 }), vitesses({ with: null, without: null }), vitesses({ with: 0, without: 5 })], ['108 tok/s avec', '', '0 tok/s avec, 5 sans']);
   const aide = 'Il devine les mots suivants, pour écrire plus vite.';
   const dites = Object.fromEntries(

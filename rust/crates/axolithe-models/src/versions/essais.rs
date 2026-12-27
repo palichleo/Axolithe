@@ -674,3 +674,119 @@ fn chaque_officiel_est_un_int8_qu_axolithe_telecharge() {
     }
     assert_eq!(vus, 8);
 }
+
+/// Un original de Krea 2 en 16 bits : trois blocs qui se réécrivent en INT8, et ce qui reste en 16 bits.
+fn original_krea() -> Vec<(&'static str, Vec<u64>)> {
+    vec![
+        ("first.weight", vec![6144, 64]),
+        ("blocks.0.attn.wq.weight", vec![6144, 6144]),
+        ("blocks.0.mlp.up.weight", vec![512, 256]),
+        ("blocks.1.mlp.up.weight", vec![512, 256]),
+        ("blocks.2.mlp.up.weight", vec![512, 256]),
+    ]
+}
+
+#[test]
+fn un_original_en_16_bits_sert_tel_quel_et_peut_se_convertir_en_int8() {
+    let m = monde();
+    let original = m.modeles.join("krea2_turbo_bf16.safetensors");
+    poids(&original, &original_krea(), "BF16", None);
+    let krea = livre("krea2");
+    let liste = m.versions.liste(&krea, None).unwrap();
+    let version = &liste["versions"][0];
+    assert_eq!(
+        (version["how"].as_str(), version["format"].as_str()),
+        (Some("direct"), Some("BF16")),
+        "{liste}"
+    );
+    // Les trois blocs en entiers (leur échelle par ligne et leur note), le reste en 16 bits : ce que le moteur écrit.
+    let blocs = 3 * (512 * 256 + 512 * 4 + 72);
+    let reste = (6144 * 64 + 6144 * 6144) * 2;
+    assert_eq!(version["convertBytes"], json!(blocs + reste), "{liste}");
+    assert!(version.get("official").is_none(), "{liste}");
+    let pieces = m.versions.a_convertir(&krea, &original).unwrap();
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(
+        (pieces[0].octets, pieces[0].vers.clone()),
+        (blocs + reste, cible(&original))
+    );
+    // Converti : l'original le dit, et la version convertie s'ajoute à côté.
+    poids(&cible(&original), &original_krea(), "I8", None);
+    let liste = m.versions.liste(&krea, None).unwrap();
+    let de = liste["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["file"] == "krea2_turbo_bf16.safetensors")
+        .unwrap();
+    assert_eq!(de["converted"], json!(cible(&original).to_string_lossy()));
+}
+
+/// Un fichier ajouté d'ailleurs, converti à côté de lui : sa version convertie se liste et se prend comme une autre.
+#[test]
+fn la_conversion_d_un_fichier_ajoute_d_ailleurs_est_une_de_ses_versions() {
+    let m = monde();
+    let ailleurs = tempfile::tempdir().unwrap();
+    let original = ailleurs.path().join("krea2_perso_bf16.safetensors");
+    poids(&original, &original_krea(), "BF16", None);
+    poids(&cible(&original), &original_krea(), "I8", None);
+    let familles = familles();
+    let registre = Arc::new(Registre::new(
+        familles.clone(),
+        Box::new(DossierSeul(m.modeles.clone())),
+        Box::new(|| None),
+        None,
+        Box::new(|_| Ok(())),
+    ));
+    let versions = VersionsDesModeles::new(
+        familles,
+        registre,
+        Some(&json!({ "added": { "krea2": [original] } })),
+        Box::new(|_| Ok(())),
+    );
+    let liste = versions.liste(&livre("krea2"), None).unwrap();
+    let fichiers: Vec<&str> = liste["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fichiers,
+        ["krea2_perso_bf16-int8.safetensors", "krea2_perso_bf16.safetensors"],
+        "{liste}"
+    );
+}
+
+#[test]
+fn ce_qui_n_a_rien_a_gagner_ne_propose_aucune_conversion() {
+    let m = monde();
+    let krea = livre("krea2");
+    // Déjà en INT8 ou en FP8 : rien. Un original sans bloc répété : le moteur n'aurait aucune couche à écrire.
+    poids(&m.modeles.join("a-int8.safetensors"), &original_krea(), "I8", None);
+    poids(&m.modeles.join("b-fp8.safetensors"), &original_krea(), "F8_E4M3", None);
+    poids(
+        &m.modeles.join("c-seul.safetensors"),
+        &original_krea()[..2],
+        "BF16",
+        None,
+    );
+    let liste = m.versions.liste(&krea, None).unwrap();
+    let versions = liste["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 3, "{liste}");
+    for version in versions {
+        assert!(version.get("convertBytes").is_none(), "{version}");
+    }
+    assert!(
+        m.versions
+            .a_convertir(&krea, &m.modeles.join("a-int8.safetensors"))
+            .unwrap()
+            .is_empty()
+    );
+    // Un original qu'Axolithe ne sait pas réécrire : il ne dit pas qu'il n'en a pas besoin.
+    let refus = m
+        .versions
+        .a_convertir(&krea, &m.modeles.join("c-seul.safetensors"))
+        .unwrap_err();
+    assert_eq!(refus.code, Code::ConversionPasEncore);
+}

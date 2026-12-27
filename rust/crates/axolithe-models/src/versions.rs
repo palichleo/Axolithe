@@ -28,7 +28,9 @@ use serde_json::{Map, Value, json};
 
 use crate::conversion::{Piece, cible};
 use crate::familles::Familles;
-use crate::fichiers::{composant_des_versions, correspond, decrire, familles_de, octets_convertis, prise};
+use crate::fichiers::{
+    composant_des_versions, correspond, decrire, familles_de, octets_convertis, original_convertible, prise,
+};
 use crate::registre::{AEnregistrer, Registre};
 use crate::workflows::catalogue::Versions as VersionsDuCatalogue;
 use crate::workflows::regles::verifier;
@@ -45,7 +47,7 @@ fn verrou<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Deux chemins du même fichier (sous Windows, sans la casse).
-fn meme(a: &Path, b: &Path) -> bool {
+pub fn meme(a: &Path, b: &Path) -> bool {
     crate::dossiers::meme_chemin(a, b)
 }
 
@@ -236,7 +238,7 @@ struct Fait {
     parametres: Option<Map<String, Value>>,
     second: bool,
     comment: String,
-    /// À convertir : ce que sa conversion écrira.
+    /// Convertible (un GGUF, un original en 16 ou 32 bits) : ce que sa conversion écrira.
     convertis: Option<u64>,
 }
 
@@ -322,6 +324,29 @@ pub fn avec_reglages(workflow: &Workflow, garde: Option<&Value>, familles: &Fami
         }
     }
     verifier(&Value::Object(suivant), familles).unwrap_or_else(|_| workflow.clone())
+}
+
+/// Ce que supprimer l'original à `chemin`, converti, efface : lui, et son second fichier converti qu'aucune autre version
+/// ne prend.
+pub fn originaux<'a>(versions: impl Iterator<Item = &'a Map<String, Value>> + Clone, chemin: &Path) -> Vec<PathBuf> {
+    let second = |version: &Map<String, Value>| {
+        version
+            .get("companion")
+            .and_then(|second| second.get("path"))
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+    };
+    let sienne = |version: &Map<String, Value>| {
+        let chemin_version = version.get("path").and_then(Value::as_str);
+        chemin_version.is_some_and(|sien| meme(Path::new(sien), chemin))
+    };
+    let sien = versions.clone().find(|v| sienne(v)).and_then(second).filter(|sien| {
+        cible(sien).is_file()
+            && !versions
+                .clone()
+                .any(|autre| !sienne(autre) && second(autre).as_ref() == Some(sien))
+    });
+    std::iter::once(chemin.to_path_buf()).chain(sien).collect()
 }
 
 /// Le modèle d'un workflow : sa famille, le rôle et la spec du composant dont ses versions sont des fichiers.
@@ -499,7 +524,9 @@ impl VersionsDesModeles {
                     .map(str::to_string),
                 parametres,
                 second: est_second(recette, &decrit, chemin),
-                convertis: (comment == "convert").then(|| octets_convertis(chemin)).flatten(),
+                convertis: (comment == "convert" || comment == "direct" && original_convertible(modele.spec, &decrit))
+                    .then(|| octets_convertis(chemin))
+                    .flatten(),
                 comment,
                 dit,
             })
@@ -554,10 +581,17 @@ impl VersionsDesModeles {
                 ici.push(chemin);
             }
         }
+        // Les ajoutés, et la version convertie que chacun a à côté de lui.
         let ajoutes: Vec<PathBuf> = liste_de(etat.get("added").and_then(|a| a.get(&modele.famille)))
             .iter()
             .filter_map(Value::as_str)
             .map(PathBuf::from)
+            .flat_map(|c| {
+                let convertie = cible(&c);
+                [Some(c), convertie.is_file().then_some(convertie)]
+                    .into_iter()
+                    .flatten()
+            })
             .filter(|c| !ici.iter().any(|autre| meme(autre, c)))
             .collect();
         ici.into_iter()
@@ -780,6 +814,12 @@ impl VersionsDesModeles {
             })
         };
         let premiere = texte(version.get("path")).and_then(piece);
+        // Un original en 16 ou 32 bits que rien ne sait réécrire le dit, plutôt que « pas besoin ».
+        let format = version.get("format").and_then(Value::as_str);
+        if premiere.is_none() && matches!(format, Some("BF16" | "FP16" | "FP32")) {
+            let fichier = version.get("file").and_then(Value::as_str).unwrap_or_default();
+            return Err(Probleme::new(Code::ConversionPasEncore).avec("fichier", fichier));
+        }
         // Le second déjà converti sert tel quel ; le premier déjà converti se dit à qui le redemande.
         let second = texte(version.get("companion").and_then(|c| c.get("path")))
             .and_then(piece)
@@ -806,6 +846,25 @@ impl VersionsDesModeles {
             .filter_map(|r| r.get("companion").and_then(|c| c.get("role")).and_then(Value::as_str))
             .map(str::to_string)
             .collect()
+    }
+
+    /// Ajoute le fichier à `chemin`, pris ailleurs, à ceux de la famille (avec sa version convertie, à côté).
+    pub fn ajouter(&self, famille: &str, chemin: &Path) -> Result<(), Probleme> {
+        let dit = chemin.to_string_lossy().into_owned();
+        self.changer(|etat| {
+            let Some(Value::Object(ajoutes)) = etat.get_mut("added") else {
+                return Ok(false);
+            };
+            let liste = ajoutes.entry(famille).or_insert_with(|| json!([]));
+            let Some(liste) = liste.as_array_mut() else {
+                return Ok(false);
+            };
+            if liste.iter().any(|c| c.as_str() == Some(&dit)) {
+                return Ok(false);
+            }
+            liste.push(json!(dit));
+            Ok(true)
+        })
     }
 
     /// Garde la version à `chemin` comme celle du modèle de `livre` (`use`) ; la livrée est la règle, gardée en oubliant

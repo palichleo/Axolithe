@@ -18,6 +18,8 @@ pub const AMORCE: &str =
     "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module('runner',run_name='__main__')";
 /// Le code d'erreur du moteur pour une bibliothèque qui ne s'importe pas.
 pub const BIBLIOTHEQUES_EN_ECHEC: &str = "LIBRARIES_FAILED";
+/// Celui d'une création à qui la place laissée par le modèle de chat n'a pas suffi (runner/beside.py).
+pub const PLACE_A_COTE_MANQUANTE: &str = "BESIDE_SHORT";
 
 /// Ce que le moteur sait faire (runner/protocol.py, `known`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,6 +29,7 @@ pub enum Methode {
     Generate,
     Frames,
     MakeScene,
+    Place,
     Release,
     Unload,
     Shutdown,
@@ -40,6 +43,7 @@ impl Methode {
             Methode::Generate => "generate",
             Methode::Frames => "frames",
             Methode::MakeScene => "make_scene",
+            Methode::Place => "place",
             Methode::Release => "release",
             Methode::Unload => "unload",
             Methode::Shutdown => "shutdown",
@@ -55,6 +59,7 @@ impl Methode {
             | Methode::Preflight
             | Methode::Frames
             | Methode::MakeScene
+            | Methode::Place
             | Methode::Release
             | Methode::Unload
             | Methode::Shutdown => false,
@@ -69,6 +74,7 @@ impl Methode {
             | Methode::Preflight
             | Methode::Frames
             | Methode::MakeScene
+            | Methode::Place
             | Methode::Release
             | Methode::Unload
             | Methode::Shutdown => Duration::from_secs(60),

@@ -37,12 +37,16 @@ def stream_weights(model, load, device):
     """
     from accelerate.utils import set_module_tensor_to_device
 
+    from runner.models import pool
+
     for prefix, module in model.named_modules():
         names = [name for name, _ in module.named_parameters(recurse=False)]
         if not names:
             continue
 
         def bring(module, _inputs, names=names, prefix=prefix):
+            if pool.watch is not None:
+                pool.watch()
             for name in names:
                 value = load(prefix + '.' + name if prefix else name)
                 # In its own precision: without it, the precision of the empty model (float32).

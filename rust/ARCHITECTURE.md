@@ -293,6 +293,7 @@ Choisir un dossier dans l'une oublie les accords de « hors projet » donnés po
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
+Un original en 16 ou 32 bits d'une famille qui lit l'INT8 se convertit aussi. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) : fichiers et pourquoi non, prévision pour une carte ou une taille (`axolithe_models::lab`, où s'ajoute une autre méthode sans changer les routes), conversion, « L'utiliser », original supprimé. Le temps annoncé vient de la dernière conversion réussie (`conversion-vitesse.json`).
 
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
@@ -438,6 +439,20 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   (`suivre_le_chat`), et avant que celui-ci ne revienne d'une vidéo (`laisser_la_place`). Une création que cette carte
   ne tient pas est refaite d'elle-même sur la plus grande (`passer_sur_la_plus_grande`). Le moteur lancé sur la petite
   connaît la plus grande (`AXOLITHE_LARGEST_CARD`) : ce qu'il dit pouvoir faire se compte sur elle.
+- **Créer à côté du modèle de chat ouvert** (27/12, `routes/cartes/a_cote.rs`, `runner/beside.py`, `runner/placement.py`), sur
+  une carte ou plusieurs : dans la place qu'il laisse sur la sienne, sur une autre, ou lui sorti puis rouvert. Le moteur
+  calcule le temps de chaque façon avec ce que cet ordinateur a montré (`engine-speeds.json` : la liaison de chaque carte,
+  la vitesse de chaque famille ; `DureesDuChat` : ce que ce modèle met à sortir et à revenir), et la plus courte est prise.
+  Aucun seuil. Dès qu'une chose manque (jamais vu, famille qui ne dit pas ce qu'elle demande, moteur qui tarde), c'est
+  comme toujours, et cette création-là apprend. Le moteur ne prend jamais plus que la place dite, et refait la comparaison en
+  route : la place n'a pas suffi, ou finir serait plus long que tout refaire (`BESIDE_SHORT`) : la même création se refait,
+  le modèle sorti. Le journal du serveur dit pourquoi une création se fait comme toujours.
+  - Son propre doute (`runner/speeds.py`) : la première création d'un genre sur une carte apprend, la deuxième vérifie ; à côté du
+    chat, pas avant. Un gain plus petit que l'erreur déjà faite sur ce genre ne compte pas. Une erreur s'oublie peu à peu, et une
+    création abandonnée en route compte pour ce qu'elle a coûté.
+- **Jamais la qualité pour la vitesse** (Léo, 27/12) : mêmes poids, même précision, mêmes étapes, mêmes recouvrements,
+  quelle que soit la carte et la place. De petits détails peuvent changer d'une carte à l'autre ; un vrai défaut dans
+  l'image, et l'idée part.
 - **Le modèle de chat reste sur sa carte** pendant une création faite sur une autre (`chat_a_part`), quand il y est
   entier (`Pose::entier`), ou quand sa part en mémoire vive est à lui (`Pose::reserve`) et que ce qui en reste libre suffit
   à la création. Entier : par le compte d'Axolithe, ou, pour un modèle ordinaire seul sur une carte, quand ses fichiers
@@ -470,7 +485,11 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
   (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise ; dès huit réponses quand il en fait gagner
   20 %. Retiré dès qu'il fait perdre du temps, que le moteur le refuse ou s'arrête. Rien n'en est dit.
-- **Un fichier DFLASH posé à côté d'un modèle** (`gguf/dflash.rs`, 24/12) suit le même réglage, avant la tête MTP. Il est là
+- **Les devineurs livrés à part** (`gguf/dflash.rs`, 27/12) : un fichier DFLASH ou une tête MTP, posés à côté du modèle ou
+  dans `mtp_dflash` (celui du dossier des modèles choisi et celui d'Axolithe ; ses fichiers, pas ses sous-dossiers ;
+  l'installeur et la liste des LLM le font). Reconnus à leur en-tête, jamais à leur nom ; un DFLASH passe avant une tête.
+- **Un fichier DFLASH posé à côté d'un modèle** (`gguf/dflash.rs`, 24/12) suit le même réglage, avant la tête MTP ; une tête à
+  part suit les mêmes règles que lui. Il est là
   exprès : en Automatique, il sert dès le premier lancement de chaque réglage (25/12), et se retire s'il devine presque
   toujours à côté, ou si le modèle a déjà été plus rapide sans lui. Reconnu à son en-tête (même largeur, couches lues que le
   modèle a), son nom départage. Sa place compte dans le placement ; le modèle n'y perd jamais d'être entier sur la carte. Il

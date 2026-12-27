@@ -76,6 +76,18 @@ pub struct CarteChoisie {
     pub id: Option<String>,
     /// Le modèle de chat, sur une autre, reste ouvert pendant la création.
     pub chat_reste: bool,
+    /// Il reste ouvert sur cette carte même : la création se fait dans la place qu'il y laisse.
+    pub ensemble: bool,
+}
+
+/// Une création qui se fait à côté du modèle de chat ouvert, d'après le calcul du moteur.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placee {
+    pub carte: CarteChoisie,
+    /// Le moteur y est déjà.
+    pub deja: bool,
+    /// Ce qu'elle peut prendre de la carte et de la mémoire vive, pour le moteur (`beside`).
+    pub place: Value,
 }
 
 /// Le moteur Python, vu d'une création.
@@ -86,6 +98,13 @@ pub trait Moteur: Send + Sync {
     }
     /// La création a sa place dans la file : cette carte est la sienne, le moteur y passe à son `pret` suivant.
     fn prendre(&self, _carte: CarteChoisie) {}
+    /// Le modèle de chat ouvert, la création à côté de lui quand c'est la façon la plus courte ; rien quand il vaut
+    /// mieux qu'il sorte, ou que cela ne se calcule pas.
+    fn placer<'a>(&'a self, _travail: &'a Value) -> Futur<'a, Option<Placee>> {
+        Box::pin(async { None })
+    }
+    /// Le modèle de chat n'est plus à côté de la création en cours, là où elle est.
+    fn seul(&self) {}
     /// La plus grande carte, quand la création en cours en a pris une autre ; rien sinon.
     fn plus_grande(&self) -> Option<CarteChoisie> {
         None

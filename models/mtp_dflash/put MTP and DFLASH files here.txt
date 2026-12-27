@@ -1,0 +1,4 @@
+Put DFLASH and separate MTP head GGUF files here, directly in this folder.
+Axolithe reads their header and gives each one to the chat model it was made for, whatever its name.
+They are never listed as models to open.
+Weights are local only and ignored by Git.

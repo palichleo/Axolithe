@@ -36,6 +36,8 @@ pub enum Cle {
     PrereglagesStudio,
     /// La dernière durée de chaque création, par workflow et par taille (generation-timing.json).
     DureesGeneration,
+    /// Ce que chaque modèle de chat met à laisser sa carte à une création et à revenir, vu la dernière fois.
+    DureesDuChat,
     /// Les versions des modèles choisies, leurs réglages et « Proposé à Axolithe » (model-versions.json).
     VersionsModeles,
     /// Les choix de l'utilisateur sur ses modèles : défauts par usage, mots réécrits, modèles CLOUD ajoutés et
@@ -71,6 +73,7 @@ impl Cle {
             Cle::EtatWorkflows => "workflow-natives",
             Cle::PrereglagesStudio => "studio-presets",
             Cle::DureesGeneration => "generation-timing",
+            Cle::DureesDuChat => "chat-timing",
             Cle::VersionsModeles => "model-versions",
             Cle::ChoixModeles => "model-choices",
             Cle::Dictee => "dictee",

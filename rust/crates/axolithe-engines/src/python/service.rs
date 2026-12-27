@@ -132,6 +132,8 @@ impl Drop for EnChemin<'_> {
 /// Le temps laissé à la première vérification d'un moteur qui vient de changer de carte. Une minute n'a pas suffi pendant
 /// que d'autres programmes occupaient le disque.
 const PREMIERE_VERIFICATION: Duration = Duration::from_secs(180);
+/// Le temps donné au moteur pour dire où faire une création : au-delà, elle se fait comme toujours.
+const REPONSE: Duration = Duration::from_secs(1);
 
 /// Le moteur Python des créations, avec son environnement. Se clone.
 #[derive(Clone)]
@@ -535,6 +537,27 @@ impl MoteurPython {
             self.0.tout_neuf.store(false, Ordering::SeqCst);
         }
         vu
+    }
+
+    /// Où faire cette création, le modèle de chat ouvert (`place`, runner/beside.py) : il calcule, sans toucher à une
+    /// carte. Rien d'un moteur qui n'est pas prêt, qui ne sait pas ou qui tarde (`REPONSE`) : comme toujours.
+    pub async fn placer(&self, demande: Value) -> Option<Value> {
+        let etat = self.0.moteur.etat();
+        if etat.state != EtatMoteur::Ready || etat.busy {
+            return None;
+        }
+        let demandee = self
+            .0
+            .moteur
+            .demander(Methode::Place, demande, OptionsDemande::default());
+        match tokio::time::timeout(REPONSE, demandee).await {
+            Ok(Ok(reponse)) => Some(reponse),
+            Ok(Err(probleme)) => {
+                tracing::warn!("place d'une création à côté du modèle de chat : {probleme}");
+                None
+            }
+            Err(_) => None,
+        }
     }
 
     /// La carte rendue ; avec `reserve` (octets : le modèle de chat qui revient), les fichiers gardés en mémoire

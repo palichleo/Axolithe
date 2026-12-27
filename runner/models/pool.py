@@ -42,6 +42,14 @@ PIECE = GiB // 4
 PIECE_RESERVE = GiB // 2
 
 
+# Called at each layer given to the card, when a creation has not all the time it may take (runner.beside.Watch).
+watch = None
+
+
+class NoRoom(RuntimeError):
+    """The card has not what a job computes with (require)."""
+
+
 def require(label, working_gib, smaller, measured=None):
     """Refuses, in the user's words, a job whose own tensors would not find their place in the
     video memory that is free now. The weights are not counted: a share of them stays on the card
@@ -66,7 +74,7 @@ def require(label, working_gib, smaller, measured=None):
     if free < need:
         said = lambda value: f'{value:.1f}'.replace('.', ',')  # noqa: E731
         advice = f', ou réduisez {smaller}' if smaller else ''
-        raise RuntimeError(
+        raise NoRoom(
             f'{label} demande environ {said(need)} Go de mémoire vidéo libre pour cette création ; '
             f'{said(free)} Go sont libres. Fermez ce qui occupe la carte graphique{advice}.'
         )
@@ -310,6 +318,8 @@ class WeightPool:
         return total
 
     def bundle(self, location):
+        if watch is not None:
+            watch()
         if location in self.gpu:
             return self.gpu[location]
         if location in self.recent:

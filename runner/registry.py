@@ -159,7 +159,12 @@ def validate_job(job):
         'loras',
         'references',
     )
-    fields(job, (*required, 'promptExpansion', 'outputName'), required, label='resolved job')
+    fields(job, (*required, 'promptExpansion', 'outputName', 'beside'), required, label='resolved job')
+    if 'beside' in job:
+        # What it may take beside a chat model that stays open (runner.beside).
+        fields(job['beside'], ('vramGiB', 'lockedGiB', 'ramGiB', 'awaySeconds'), label='room beside the chat model')
+        for name, value in job['beside'].items():
+            number(value, name, 0, 10**6)
     if type(job['schemaVersion']) is not int or job['schemaVersion'] != 1:
         raise ValueError('Unsupported job schema version')
     if 'outputName' in job:

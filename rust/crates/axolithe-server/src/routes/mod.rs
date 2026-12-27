@@ -26,6 +26,7 @@ pub(crate) mod extensions;
 pub mod file;
 mod film;
 pub mod installation;
+pub mod lab;
 pub mod lectures;
 pub mod llama;
 pub mod machine;
@@ -70,6 +71,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(moteurs::routes())
         .merge(catalogue::routes())
         .merge(conversion::routes())
+        .merge(lab::routes())
         .merge(creation::routes())
         .merge(file::routes())
         .merge(film::vue::routes())

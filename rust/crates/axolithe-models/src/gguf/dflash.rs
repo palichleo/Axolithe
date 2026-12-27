@@ -1,6 +1,7 @@
-//! Un fichier DFLASH : le petit modèle que des auteurs livrent à côté du leur, et qui en devine les mots suivants. Son
-//! en-tête dit pour qui il est fait : la même largeur de mots, et des couches lues (`dflash.target_layers`) que ce
-//! modèle a. Son nom ne sert qu'à départager.
+//! Les petits modèles que des auteurs livrent à part du leur, et qui en devinent les mots suivants : un fichier DFLASH, ou
+//! une tête MTP. Ils sont posés à côté du modèle, ou dans le dossier des devineurs (`arbre::DEVINEURS`). Leur en-tête dit
+//! pour qui ils sont faits : la même largeur de mots, le même vocabulaire, et des couches lues (`dflash.target_layers`)
+//! que ce modèle a, ou la même architecture pour une tête. Leur nom ne sert qu'à départager.
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use serde_json::Value;
 use super::mtp::{nombre, par_jeton};
 use super::nature::{Fiche, Nature, fiche};
 use super::{LIMITE_ENTETE, defaut, entete};
+use crate::moe;
 use crate::reglages::Dflash;
 
 /// L'architecture qu'il dit.
@@ -21,22 +23,29 @@ pub const ARCHITECTURE: &str = "dflash";
 const LOT: f64 = 2048.0;
 const CALCUL: f64 = 512.0;
 
-/// Ce fichier est-il un DFLASH fait pour `lui` ?
+/// Ce fichier devine-t-il les mots de `lui` ?
 fn va_a(lui: &Fiche, fichier: &Fiche) -> bool {
+    let dit_pareil = |(un, autre): (&String, &String)| un.is_empty() || autre.is_empty() || un == autre;
     lui.largeur.is_some()
         && fichier.largeur == lui.largeur
-        && !fichier.visees.is_empty()
-        && fichier
-            .visees
-            .iter()
-            .all(|visee| lui.couches.is_some_and(|couches| *visee < couches))
+        && lui.vocabulaire.iter().zip(&fichier.vocabulaire).all(dit_pareil)
+        && if fichier.tete {
+            fichier.architecture == lui.architecture
+                || fichier.architecture.strip_suffix("-assistant") == Some(&lui.architecture)
+        } else {
+            !fichier.visees.is_empty()
+                && fichier
+                    .visees
+                    .iter()
+                    .all(|visee| lui.couches.is_some_and(|couches| *visee < couches))
+        }
 }
 
-/// Le fichier DFLASH de `modele` : celui que l'utilisateur a choisi s'il peut servir, sinon rien ; sans choix, celui qui est
-/// posé à côté de lui.
-pub fn sien(modele: &Path, choisi: &Dflash) -> Option<PathBuf> {
+/// Le devineur de `modele` : le DFLASH que l'utilisateur a choisi s'il peut servir, sinon rien ; sans choix, celui qui est
+/// trouvé à côté de lui ou dans les dossiers `devineurs`.
+pub fn sien(modele: &Path, choisi: &Dflash, devineurs: &[PathBuf]) -> Option<PathBuf> {
     match choisi {
-        Dflash::Auto => trouver(modele),
+        Dflash::Auto => trouver(modele, devineurs),
         Dflash::Choisi(chemin) => {
             let chemin = PathBuf::from(chemin);
             convient(modele, &chemin).is_ok().then_some(chemin)
@@ -63,12 +72,17 @@ pub fn convient(modele: &Path, fichier: &Path) -> Result<(), Probleme> {
     Err(Probleme::new(code).avec("nom", nom))
 }
 
-/// Le fichier DFLASH posé à côté de `modele`, fait pour lui ; de plusieurs, celui de son nom, puis le plus léger.
-pub fn trouver(modele: &Path) -> Option<PathBuf> {
+/// Le devineur fait pour `modele`, posé à côté de lui ou dans les dossiers `devineurs` ; de plusieurs, un DFLASH avant une
+/// tête MTP, puis celui de son nom, puis le plus léger.
+pub fn trouver(modele: &Path, devineurs: &[PathBuf]) -> Option<PathBuf> {
     let lui = fiche(modele);
     lui.largeur?;
-    let siens = std::fs::read_dir(modele.parent()?)
-        .ok()?
+    let siens = modele
+        .parent()
+        .into_iter()
+        .chain(devineurs.iter().map(PathBuf::as_path))
+        .filter_map(|dossier| std::fs::read_dir(dossier).ok())
+        .flatten()
         .filter_map(Result::ok)
         .map(|entree| entree.path())
         .filter(|chemin| chemin.extension().is_some_and(|fin| fin.eq_ignore_ascii_case("gguf")))
@@ -76,7 +90,11 @@ pub fn trouver(modele: &Path) -> Option<PathBuf> {
     let nom = nom_en_bas(modele);
     siens.max_by_key(|chemin| {
         let octets = std::fs::metadata(chemin).map_or(u64::MAX, |infos| infos.len());
-        (en_commun(&nom, &nom_en_bas(chemin)), Reverse((octets, chemin.clone())))
+        (
+            !fiche(chemin).tete,
+            en_commun(&nom, &nom_en_bas(chemin)),
+            Reverse((octets, chemin.clone())),
+        )
     })
 }
 
@@ -84,11 +102,15 @@ fn nom_en_bas(chemin: &Path) -> String {
     chemin.file_stem().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-/// Les lettres par lesquelles commencent le nom du modèle et celui que porte son fichier DFLASH (« dflash-Muse-9B-Q4 »,
-/// « Muse-9B.dflash »).
-fn en_commun(modele: &str, dflash: &str) -> usize {
-    let porte = dflash
-        .split(ARCHITECTURE)
+/// Les lettres par lesquelles commencent le nom du modèle et celui que porte son devineur (« dflash-Muse-9B-Q4 »,
+/// « Muse-9B.dflash », « mtp-Muse-9B », « Muse-9B-assistant »).
+fn en_commun(modele: &str, devineur: &str) -> usize {
+    let marques = devineur
+        .replace(ARCHITECTURE, "|")
+        .replace("mtp", "|")
+        .replace("assistant", "|");
+    let porte = marques
+        .split('|')
         .map(|part| part.trim_matches(['-', '_', '.', ' ']))
         .find(|part| !part.is_empty())
         .unwrap_or_default();
@@ -100,20 +122,25 @@ fn en_commun(modele: &str, dflash: &str) -> usize {
 }
 
 /// Ce qu'il prend sur la carte en plus de son modèle, en octets : ses poids, sa mémoire de `contexte` jetons, gardée en
-/// 16 bits (une couche à fenêtre glissante n'en garde que sa fenêtre, à chacune des `places` qui se la partagent), et ce
-/// qu'il lit des couches du modèle. Rien : il n'est pas entier.
+/// 16 bits (une couche à fenêtre glissante d'un DFLASH n'en garde que sa fenêtre, à chacune des `places` qui se la
+/// partagent), et ce qu'il lit des couches du modèle, ou les tampons d'une tête MTP. Rien : il n'est pas entier.
 pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
     if defaut(fichier).is_some() {
         return None;
     }
     let lu = entete(fichier, LIMITE_ENTETE)?;
+    let jetons = f64::from(contexte);
+    if fiche(fichier).tete {
+        let dit = |cle: &str| nombre(&lu.architecture, &lu.metadonnees, cle);
+        let memoire = dit("nextn_predict_layers")? * par_jeton(&lu.architecture, &lu.metadonnees) * jetons;
+        return Some(lu.taille as f64 + memoire + moe::tampons(dit("embedding_length")?, jetons));
+    }
     let dit = |cle: &str| nombre(ARCHITECTURE, &lu.metadonnees, cle);
     let liste = |cle: &str| {
         lu.metadonnees
             .get(&format!("{ARCHITECTURE}.{cle}"))
             .and_then(Value::as_array)
     };
-    let jetons = f64::from(contexte);
     let couches = dit("block_count")?;
     let glissantes = liste("attention.sliding_window_pattern").map_or(0.0, |couches| {
         couches.iter().filter(|glisse| **glisse == Value::Bool(true)).count() as f64
@@ -129,7 +156,7 @@ pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
 #[cfg(test)]
 mod essais {
     use super::super::lecteur::fabrique::*;
-    use super::super::nature::essais::{avec, dflash, modele, projecteur};
+    use super::super::nature::essais::{assistant, avec, dflash, modele, projecteur, tete_a_part};
     use super::*;
 
     #[test]
@@ -147,22 +174,22 @@ mod essais {
         let q4 = poser("Muse-9B-INT4-Q4.gguf", &modele("muse", 4096));
         let q8 = poser("Muse-9B-Q8_0.gguf", &modele("muse", 4096));
         poser("mmproj-F16.gguf", &projecteur(4096, 27));
-        assert_eq!(trouver(&q4), None);
+        assert_eq!(trouver(&q4, &[]), None);
         // D'une autre largeur, ou qui lit une couche que ce modèle n'a pas (il en a 32) : pas pour lui.
         poser("dflash-Muse-9B-INT4-Q4.gguf", &dflash(2048, &[2, 14]));
         poser("dflash-Muse-9B.gguf", &dflash(4096, &[2, 32]));
-        assert_eq!(trouver(&q4), None);
+        assert_eq!(trouver(&q4, &[]), None);
         // Le seul qui va, quel que soit son nom.
         let seul = poser("autre-chose.gguf", &lourd(dflash(4096, &[2, 31]), 64));
-        assert_eq!(trouver(&q4), Some(seul.clone()));
+        assert_eq!(trouver(&q4, &[]), Some(seul.clone()));
         // Plusieurs : le plus léger, sauf quand un nom en désigne un.
         let leger = poser("devineur.gguf", &dflash(4096, &[2, 31]));
-        assert_eq!(trouver(&q4), Some(leger));
+        assert_eq!(trouver(&q4, &[]), Some(leger));
         let sien = poser("Muse-9B-Q8_0.DFlash.gguf", &lourd(dflash(4096, &[2, 31]), 512));
-        assert_eq!(trouver(&q8), Some(sien.clone()));
+        assert_eq!(trouver(&q8, &[]), Some(sien.clone()));
         let du_q4 = poser("dflash-Muse-9B-INT4-Q8.gguf", &lourd(dflash(4096, &[2, 31]), 512));
-        assert_eq!((trouver(&q4), trouver(&q8)), (Some(du_q4), Some(sien)));
-        assert_eq!(trouver(&dossier.path().join("absent.gguf")), None);
+        assert_eq!((trouver(&q4, &[]), trouver(&q8, &[])), (Some(du_q4), Some(sien)));
+        assert_eq!(trouver(&dossier.path().join("absent.gguf"), &[]), None);
     }
 
     #[test]
@@ -178,8 +205,8 @@ mod essais {
         let a_cote = poser(dossier.path().join("dflash-m.gguf"), &dflash(4096, &[2, 14]));
         let choisi = poser(ailleurs.join("autre.gguf"), &dflash(4096, &[2, 31]));
         let choix = |chemin: &Path| Dflash::Choisi(chemin.to_string_lossy().into_owned());
-        assert_eq!(sien(&lui, &Dflash::Auto), Some(a_cote));
-        assert_eq!(sien(&lui, &choix(&choisi)), Some(choisi.clone()));
+        assert_eq!(sien(&lui, &Dflash::Auto, &[]), Some(a_cote));
+        assert_eq!(sien(&lui, &choix(&choisi), &[]), Some(choisi.clone()));
         let coupe = dflash(4096, &[2, 31]);
         for (nom, octets, code) in [
             ("vision.gguf", projecteur(4096, 27), Code::DflashAttendu),
@@ -191,9 +218,103 @@ mod essais {
             let refuse = poser(ailleurs.join(nom), &octets);
             assert_eq!(convient(&lui, &refuse).unwrap_err().code, code, "{nom}");
             // Jamais remplacé en silence par celui d'à côté.
-            assert_eq!(sien(&lui, &choix(&refuse)), None, "{nom}");
+            assert_eq!(sien(&lui, &choix(&refuse), &[]), None, "{nom}");
         }
-        assert_eq!(sien(&lui, &choix(&ailleurs.join("absent.gguf"))), None);
+        assert_eq!(sien(&lui, &choix(&ailleurs.join("absent.gguf")), &[]), None);
+    }
+
+    /// Le dossier des devineurs sert à chaque LLM que ses fichiers devinent, reconnu à leur en-tête.
+    #[test]
+    fn un_devineur_du_dossier_va_a_ceux_qu_il_devine_et_a_eux_seuls() {
+        let dossier = tempfile::tempdir().unwrap();
+        let poser = |nom: &str, octets: &[u8]| {
+            let chemin = dossier.path().join(nom);
+            std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+            std::fs::write(&chemin, octets).unwrap();
+            chemin
+        };
+        let devineurs = [dossier.path().join("mtp_dflash")];
+        let qwen = poser("LLMs/Qwen.gguf", &modele("qwen35", 4096));
+        let frere = poser("LLMs/Qwen-Q8.gguf", &modele("qwen35", 4096));
+        let gemma = poser("LLMs/Gemma.gguf", &modele("gemma4", 2048));
+        let trouve = |lui: &Path| trouver(lui, &devineurs);
+        assert_eq!(trouve(&qwen), None, "pas encore de dossier");
+        // Une tête MTP d'une autre architecture, puis d'une autre largeur : à personne ici.
+        poser("mtp_dflash/mtp-llama.gguf", &tete_a_part("llama", 4096));
+        poser("mtp_dflash/mtp-etroite.gguf", &tete_a_part("qwen35", 1024));
+        assert_eq!((trouve(&qwen), trouve(&gemma)), (None, None));
+        let tete = poser("mtp_dflash/mtp-Qwen.gguf", &tete_a_part("qwen35", 4096));
+        let sienne = poser("mtp_dflash/gemma-assistant.gguf", &assistant("gemma4", 2048));
+        assert_eq!(trouve(&qwen), Some(tete.clone()));
+        assert_eq!(trouve(&frere), Some(tete.clone()));
+        assert_eq!(trouve(&gemma), Some(sienne));
+        // Un DFLASH passe avant une tête MTP ; choisi à la main, le sien gagne toujours.
+        let dflash_du_dossier = poser("mtp_dflash/devine.gguf", &dflash(4096, &[2, 14]));
+        assert_eq!(trouve(&qwen), Some(dflash_du_dossier.clone()));
+        assert_eq!(trouve(&gemma).unwrap().file_name().unwrap(), "gemma-assistant.gguf");
+        let choisi = poser("ailleurs/choisi.gguf", &dflash(4096, &[3]));
+        let choix = Dflash::Choisi(choisi.to_string_lossy().into_owned());
+        assert_eq!(sien(&qwen, &choix, &devineurs), Some(choisi));
+        assert_eq!(sien(&qwen, &Dflash::Auto, &devineurs), Some(dflash_du_dossier));
+        // Posé à côté du modèle, son nom le désigne avant ceux du dossier.
+        let a_cote = poser("LLMs/dflash-Qwen.gguf", &dflash(4096, &[2, 14]));
+        assert_eq!(trouve(&qwen), Some(a_cote));
+    }
+
+    /// Deux modèles de même largeur, au vocabulaire différent : le devineur de l'un ne va pas à l'autre.
+    #[test]
+    fn un_devineur_d_un_autre_vocabulaire_n_est_pas_pour_lui() {
+        let dossier = tempfile::tempdir().unwrap();
+        let devineurs = [dossier.path().to_path_buf()];
+        let lui = dossier.path().join("llama.gguf");
+        let entete = |vocabulaire: &str| {
+            avec(
+                &[
+                    paire_texte("general.architecture", "llama"),
+                    paire_u32("llama.embedding_length", 4096),
+                    paire_u32("llama.block_count", 32),
+                    paire_texte("tokenizer.ggml.model", "gpt2"),
+                    paire_texte("tokenizer.ggml.pre", vocabulaire),
+                ],
+                "token_embd.weight",
+            )
+        };
+        let fait_pour = |vocabulaire: &str| {
+            std::fs::write(&lui, entete(vocabulaire)).unwrap();
+            trouver(&lui, &devineurs).is_some()
+        };
+        let devine = avec(
+            &[
+                paire_texte("general.architecture", "dflash"),
+                paire_u32("dflash.embedding_length", 4096),
+                liste_de_couches(&[2, 14]),
+                paire_texte("tokenizer.ggml.model", "gpt2"),
+                paire_texte("tokenizer.ggml.pre", "qwen2"),
+            ],
+            "fc.weight",
+        );
+        std::fs::write(dossier.path().join("dflash.gguf"), devine).unwrap();
+        assert!(fait_pour("qwen2"));
+        assert!(!fait_pour("llama-bpe"));
+    }
+
+    fn liste_de_couches(couches: &[u32]) -> Paire {
+        let mut octets = u32(4);
+        octets.extend(u64(couches.len() as u64));
+        octets.extend(couches.iter().flat_map(|couche| u32(*couche)));
+        ("dflash.target_layers".into(), 9, octets)
+    }
+
+    /// Ses poids et la mémoire de sa couche.
+    #[test]
+    fn la_place_d_une_tete_livree_a_part_compte_ses_poids_et_sa_memoire() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("mtp.gguf");
+        let tete = tete_a_part("qwen35", 4096);
+        std::fs::write(&chemin, &tete).unwrap();
+        let prise = |contexte| super::octets(&chemin, contexte, 1).unwrap();
+        assert!(prise(8192) > tete.len() as f64);
+        assert!(prise(32_768) > prise(8192));
     }
 
     /// Les nombres de celui de Muse Glimmer 1.5 (30B), sans ses 1,75 Gio de poids : 312 Mio de plus.

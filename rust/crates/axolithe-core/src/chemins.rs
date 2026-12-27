@@ -313,6 +313,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "moteur-reponses.json",
     "reel-exports.json",
     "conversion.json",
+    "conversion-vitesse.json",
     "conversation-gardee",
     "skills",
     "extensions",

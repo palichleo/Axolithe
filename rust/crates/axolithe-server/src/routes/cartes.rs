@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::etat::{Etat, Interieur};
 
+pub mod a_cote;
 mod creation;
 mod dictee;
 
@@ -237,14 +238,13 @@ impl Affectation {
         // La dictée lui laisse la place avant qu'elle soit comptée.
         etat.moteurs.dictee.s_effacer().await;
         let planificateur = self.planificateur(&etat).await;
-        if !planificateur.rien_a_choisir() {
-            let lues = planificateur.cartes().iter().map(|carte| async move {
-                let lue = self.memoire_de(&carte.id).await?;
-                Some((carte.id.clone(), lue.libre))
-            });
-            let lues = futures_util::future::join_all(lues).await;
-            *self.libres.write().unwrap_or_else(PoisonError::into_inner) = lues.into_iter().flatten().collect();
-        }
+        // (Sur une seule carte, rien à choisir pour lui : ce qu'il en tiendra se saura par là, a_cote.rs.)
+        let lues = planificateur.cartes().iter().map(|carte| async move {
+            let lue = self.memoire_de(&carte.id).await?;
+            Some((carte.id.clone(), lue.libre))
+        });
+        let lues = futures_util::future::join_all(lues).await;
+        *self.libres.write().unwrap_or_else(PoisonError::into_inner) = lues.into_iter().flatten().collect();
         self.peripheriques(Ligne::Llm).await
     }
 
@@ -339,6 +339,21 @@ impl Affectation {
 
     fn dernier(&self) -> Option<Plan> {
         self.deja_lu()?.dernier()
+    }
+
+    /// La carte qui fait les créations (la plus grande tant qu'aucun plan n'en a choisi), son nom et sa mémoire en octets ;
+    /// rien sans carte connue.
+    pub async fn la_carte_des_creations(&self) -> Option<(String, f64)> {
+        let planificateur = self.planificateur(&self.etat()?).await;
+        let sienne = self
+            .dernier()
+            .and_then(|plan| plan.placement.generation.first().cloned());
+        let cartes = planificateur.cartes();
+        cartes
+            .iter()
+            .find(|carte| Some(&carte.id) == sienne.as_ref())
+            .or_else(|| cartes.iter().max_by(|a, b| a.memory.total_cmp(&b.memory)))
+            .map(|carte| (carte.name.clone(), carte.memory))
     }
 
     /// La carte habituelle des créations, pour la file : celle de la voix aussi. Une création peut en prendre une autre
@@ -480,9 +495,13 @@ async fn qui_suffisent(etat: &Etat, planificateur: &Planificateur, config: Confi
 }
 
 /// Le modèle de chat local est sur d'autres cartes que celle du moteur des créations (`chatApart`) : tout entier, ou
-/// avec une part en mémoire vive que la création en cours lui laisse (creation.rs). Faux sur un ordinateur d'une carte :
-/// le moteur des créations n'en reçoit aucune.
+/// avec une part en mémoire vive que la création en cours lui laisse (creation.rs). Ou sur la sienne, quand la création
+/// en cours se fait dans la place qu'il y laisse (a_cote.rs). Sinon, faux sur un ordinateur d'une carte : le moteur des
+/// créations n'en reçoit aucune.
 pub fn chat_a_part(etat: &Etat) -> bool {
+    if etat.moteurs.cartes.ensemble() {
+        return local(etat) && etat.moteurs.chat.etat_seul() == EtatModele::Ready;
+    }
     let Some(carte) = etat.moteurs.cartes.carte_de_la_generation() else {
         return false;
     };

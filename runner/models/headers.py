@@ -97,6 +97,19 @@ def header(path):
         return _header(path)
 
 
+_COUNTED = {}
+
+
+def parameters_of(path):
+    """How many weights a file's layers hold (each file once, as long as it stays the same)."""
+    status = Path(path).stat()
+    key = str(path), status.st_size, status.st_mtime_ns
+    if key not in _COUNTED:
+        shapes = [entry['shape'] for name, entry in header(path).items() if name != '__metadata__']
+        _COUNTED[key] = sum(math.prod(shape) for shape in shapes if len(shape) > 1)
+    return _COUNTED[key]
+
+
 def _header(path):
     path = Path(path)
     file_size = path.stat().st_size

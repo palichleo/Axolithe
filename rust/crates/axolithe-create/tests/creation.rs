@@ -717,6 +717,91 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
     assert!(chat.journal().is_empty(), "{:?}", chat.journal());
 }
 
+/// À côté du modèle de chat, sur la carte de ce rang : ce que le moteur a calculé.
+fn a_cote(rang: u32, deja: bool) -> axolithe_create::monde::Placee {
+    axolithe_create::monde::Placee {
+        carte: axolithe_create::monde::CarteChoisie {
+            rang,
+            id: Some(format!("carte {rang}")),
+            chat_reste: true,
+            ensemble: deja,
+        },
+        deja,
+        place: serde_json::json!({ "vramGiB": 5.5, "lockedGiB": 14.0, "ramGiB": 18.0 }),
+    }
+}
+
+/// Une seule carte : la création se fait dans la place que le modèle de chat y laisse. Il ne sort pas, il répond
+/// pendant ce temps, et le moteur sait ce qu'il peut prendre. Quand le moteur ne le calcule pas : comme toujours.
+#[tokio::test]
+async fn une_creation_se_fait_a_cote_du_modele_de_chat_sur_sa_carte() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let chat = std::sync::Arc::new(ChatFaux::new());
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    *banc.moteur.placee.lock().unwrap() = Some(a_cote(0, true));
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let proposee = proposer_une_image(&banc, 71).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    attendre_que("la création chez le moteur", async || {
+        let recus = banc.moteur.recus().len();
+        if recus == 1 { Ok(()) } else { Err(recus.to_string()) }
+    })
+    .await;
+    let tenues: Vec<Lieu> = banc.file.vue().into_iter().flat_map(|vue| vue.lieux).collect();
+    assert!(!tenues.contains(&Lieu::ModeleChat), "{tenues:?}");
+    assert_eq!(banc.moteur.recus()[0]["beside"]["vramGiB"], 5.5);
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Reussit;
+    banc.createur.arreter(None, None).unwrap();
+    assert_eq!(attendre(&banc).await["state"], "cancelled");
+    assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+    // Deux de suite : la seconde aussi.
+    for graine in [72, 73] {
+        let proposee = proposer_une_image(&banc, graine).await;
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        assert_eq!(attendre(&banc).await["state"], "done");
+    }
+    assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+    *banc.moteur.placee.lock().unwrap() = None;
+    let proposee = proposer_une_image(&banc, 74).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    assert_eq!(chat.journal(), ["cédé"]);
+    assert!(banc.moteur.recus().last().unwrap().get("beside").is_none());
+}
+
+/// La place n'a pas suffi : la même création, à la lettre, le modèle de chat sorti puis revenu ; l'utilisateur n'en voit
+/// qu'une attente. Partie sur une autre carte, elle revient sur la sienne, dont elle tient encore la place.
+#[tokio::test]
+async fn une_creation_a_qui_la_place_manque_se_refait_comme_toujours() {
+    for (rang, deja, prises) in [(0, true, vec![0, 0]), (1, false, vec![0, 1, 0])] {
+        let dossier = axolithe_essais::dossier().unwrap();
+        let chat = std::sync::Arc::new(ChatFaux::new());
+        let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+        *banc.moteur.placee.lock().unwrap() = Some(a_cote(rang, deja));
+        *banc.moteur.grande.lock().unwrap() = Some(axolithe_create::monde::CarteChoisie::default());
+        *banc.moteur.conduite.lock().unwrap() = Conduite::PlaceManquante;
+        let proposee = proposer_une_image(&banc, 81).await;
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{fini}");
+        assert_eq!(*banc.moteur.prises.lock().unwrap(), prises);
+        let mut recus = banc.moteur.recus();
+        assert_eq!(recus.len(), 2);
+        assert!(recus[0].as_object_mut().unwrap().remove("beside").is_some());
+        assert_eq!(recus[0], recus[1]);
+        assert_eq!(chat.journal(), ["cédé"]);
+        attendre_que("les cartes rendues", async || {
+            let vue = banc.file.vue();
+            if vue.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{vue:?}"))
+            }
+        })
+        .await;
+    }
+}
+
 /// La carte prise à côté du modèle de chat n'a pas la place : la création passe d'elle-même sur la plus grande, dont le
 /// modèle de chat sort puis où il revient. Un autre échec, ou la plus grande déjà prise : il est dit, comme avant.
 #[tokio::test]
