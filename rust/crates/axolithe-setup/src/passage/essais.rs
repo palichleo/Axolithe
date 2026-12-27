@@ -9,7 +9,7 @@ use crate::source::SourcePaquet;
 
 /// Une installation sous l'ancien nom, et la version neuve qui tourne et a fait ses preuves : ses données ont pris le nom neuf.
 struct Chez {
-    ici: tempfile::TempDir,
+    ici: crate::essais_communs::Dossier,
     disposition: Disposition,
     donnees: PathBuf,
 }
@@ -24,7 +24,7 @@ fn vieillir(chemin: &Path) -> PathBuf {
 }
 
 async fn d_avant() -> Chez {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let choix = choix(ici.path());
     let provenance = Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.349")));
     let (disposition, _) = installer_le_programme(&choix, &provenance, &Muet::new()).await.unwrap();

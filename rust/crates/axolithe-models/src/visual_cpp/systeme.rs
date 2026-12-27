@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 
-use super::Poste;
+use super::{Poste, Version, entete};
 
 /// Ce que les moteurs chargent : sans l'une d'elles, Windows ne les ouvre pas. Le même paquet de Microsoft les pose.
 const BIBLIOTHEQUES: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
@@ -30,6 +30,13 @@ pub struct Systeme;
 impl Poste for Systeme {
     fn manque(&self) -> bool {
         cfg!(windows) && BIBLIOTHEQUES.iter().any(|nom| !system32().join(nom).is_file())
+    }
+
+    fn version(&self) -> Option<Version> {
+        // Les trois viennent du même paquet de Microsoft : celle de C++ dit la sienne.
+        cfg!(windows)
+            .then(|| entete::du_fichier(&system32().join("msvcp140.dll")))
+            .flatten()
     }
 
     fn signataire(&self, fichier: &Path) -> BoxFuture<'static, Option<String>> {

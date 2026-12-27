@@ -18,8 +18,8 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
 use super::environnement::{
-    Environnement, EtatPreparation, OptionsEnvironnement, Os, Systeme, dossier_ordinaire, environnement_verifie,
-    variables,
+    Environnement, EtatPreparation, OptionsEnvironnement, Os, Systeme, bibliotheques_de_torch, dossier_ordinaire,
+    environnement_verifie, variables,
 };
 use super::etat::{EtatMoteur, EtatMoteurCreation};
 use super::materiel::{InterrogerNvidia, Materiel, materiel, nvidia_smi, selon_le_systeme};
@@ -424,7 +424,12 @@ impl MoteurPython {
     /// suivante le fera. (Un Python choisi par l'utilisateur n'est pas concerné.)
     pub fn demanderait_windows(&self) -> bool {
         let options = self.0.environnement.options();
-        self.reglages().python.is_none() && options.systeme.os == Os::Windows && options.visual_cpp.manque()
+        self.reglages().python.is_none()
+            && options.systeme.os == Os::Windows
+            && options
+                .visual_cpp
+                .pour(&bibliotheques_de_torch(&options.dossier))
+                .manque()
     }
 
     /// Au lancement : le moteur démarre avec l'application si son environnement est là (ou un Python de

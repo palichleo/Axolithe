@@ -272,7 +272,7 @@ pub fn au_lancement(etat: &Etat) {
             return;
         }
         // Personne n'a rien demandé : le premier message l'ouvrira.
-        if lui.moteurs.chat.demanderait_windows() {
+        if lui.moteurs.chat.demanderait_windows_pour(&config.engine_path) {
             return;
         }
         if let Err(probleme) = lui

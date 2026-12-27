@@ -664,6 +664,10 @@ impl Modeles for ModelesDuServeur {
         }
     }
 
+    fn repartie(&self, conversation: &str) {
+        self.dossiers.repartir(conversation);
+    }
+
     fn agent<'a>(
         &'a self,
         projet: &'a str,

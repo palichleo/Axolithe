@@ -1,8 +1,10 @@
 //! Microsoft Visual C++ : les moteurs (llama.cpp, PyTorch) s'en servent, un Windows neuf ne l'a pas. Une seule pièce pour
 //! l'installateur et le programme : manque-t-il ; sinon le fichier officiel de Microsoft, téléchargé, sa signature
 //! vérifiée avant d'être lancé, posé sans fenêtre à lui (Windows demande l'accord de l'utilisateur : c'est la seule
-//! question), puis relu. Rien sous Linux ni Mac, où il ne manque jamais.
+//! question), puis relu. Un Visual C++ plus ancien que ce qui a fait un moteur (`entete`) manque aussi, pour lui. Rien sous
+//! Linux ni Mac, où il ne manque jamais.
 
+mod entete;
 mod systeme;
 
 use std::path::{Path, PathBuf};
@@ -12,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 use axolithe_core::{Annulation, Code, Probleme};
 use futures_util::future::BoxFuture;
 
+pub use entete::Version;
 pub use systeme::Systeme;
 
 /// L'adresse permanente de la dernière version, x64 et ARM64 ensemble (learn.microsoft.com, « Latest supported Visual
@@ -25,13 +28,19 @@ const TAILLE_MAX: u64 = 200 << 20;
 /// Le nom que porte la signature de Microsoft sur ce fichier.
 const SIGNATAIRE: &str = "Microsoft Corporation";
 /// « Réussi, un redémarrage le finit » (3010), « un redémarrage est lancé » (1641), de Windows Installer. Ses autres codes
-/// (posé, déjà plus récent : 1638, refusé : 1602) ne décident rien : ce qui compte est relu.
+/// ne décident rien tant qu'il manque (refusé : 1602) : ce qui compte est relu.
 const REDEMARRAGE: [i32; 2] = [3010, 1641];
+/// « Réussi », « une version au moins aussi récente est déjà là ».
+const DERNIER_LA: [i32; 2] = [0, 1638];
 
 /// Ce que l'ordinateur fait pour lui (faux dans les essais).
 pub trait Poste: Send + Sync {
     /// Une de ses bibliothèques n'est pas là.
     fn manque(&self) -> bool;
+    /// La version de celui qui est là ; rien : illisible, ou un système qui n'en a pas.
+    fn version(&self) -> Option<Version> {
+        None
+    }
     /// Le nom de qui a signé ce fichier ; rien : pas signé, changé depuis, ou d'une signature à laquelle Windows ne se
     /// fie pas.
     fn signataire(&self, fichier: &Path) -> BoxFuture<'static, Option<String>>;
@@ -74,6 +83,8 @@ pub struct VisualCpp {
     poste: Arc<dyn Poste>,
     tour: Arc<Tour>,
     demande: bool,
+    /// Le dossier du moteur à ouvrir (`pour`) ; rien : seule son absence compte.
+    moteur: Option<Arc<Path>>,
 }
 
 impl VisualCpp {
@@ -84,6 +95,7 @@ impl VisualCpp {
             poste,
             tour: Arc::default(),
             demande: true,
+            moteur: None,
         }
     }
 
@@ -105,8 +117,23 @@ impl VisualCpp {
         }
     }
 
+    /// Le même, pour le moteur rangé dans `dossier` : trop ancien pour lui, il manque aussi.
+    pub fn pour(&self, dossier: &Path) -> Self {
+        VisualCpp {
+            moteur: Some(dossier.into()),
+            ..self.clone()
+        }
+    }
+
     pub fn manque(&self) -> bool {
-        self.poste.manque()
+        self.poste.manque() || self.trop_ancien()
+    }
+
+    fn trop_ancien(&self) -> bool {
+        self.moteur.as_deref().is_some_and(|moteur| {
+            let pose = self.poste.version();
+            pose.is_some_and(|pose| entete::exigee(moteur).is_some_and(|voulue| voulue > pose))
+        })
     }
 
     /// Le pose s'il manque. Arrêté par `annulation`, le téléchargement s'arrête ; lancé, il finit de lui-même.
@@ -206,7 +233,13 @@ impl VisualCpp {
         if !self.manque() {
             return Ok(());
         }
-        tracing::warn!("Visual C++ toujours absent après son installation, code {code:?}");
+        // Toujours plus ancien que le moteur, mais le dernier de Microsoft est là (posé, ou « déjà là ») : rien d'autre à
+        // demander, le moteur essaie.
+        if !self.poste.manque() && code.is_some_and(|code| DERNIER_LA.contains(&code)) {
+            tracing::warn!("Visual C++ reste plus ancien que le moteur, code {code:?}");
+            return Ok(());
+        }
+        tracing::warn!("Visual C++ toujours absent ou trop ancien après son installation, code {code:?}");
         if code.is_some_and(|code| REDEMARRAGE.contains(&code)) {
             Err(Probleme::new(Code::VisualCppARedemarrer))
         } else {

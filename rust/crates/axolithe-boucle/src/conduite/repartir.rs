@@ -177,6 +177,7 @@ impl Boucle {
         let gardee = Value::Object(entree.clone());
         let Depart { mut restent, message } = couper(messages_de(&gardee), gardee["incomplete"] == true, &message)?;
         restent.push(message);
+        self.services.modeles.repartie(&conversation);
         entree.insert("id".into(), json!(conversation));
         entree.insert("messages".into(), json!(restent));
         entree.insert("incomplete".into(), json!(true));

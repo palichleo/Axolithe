@@ -825,7 +825,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un
   fichier écrit hors de tout dossier est posé dans le sien, sans rien remplacer (`dossiers::Rangement`). La
   liste lue par une conversation ne change plus : le modèle relirait tout. Un dossier venu ou parti sans elle se dit avec le message
-  suivant (`DuTour::depuis`) ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà. Les accords
+  suivant (`DuTour::depuis`) ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà, sauf après
+  « Régénérer » ou « Modifier » : tout ce qui diffère de la liste se redit (`Memoire::repartir`). Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place, et les
   conversations sans projet qui y ont écrit le rejoignent, d'après leur journal de changements : `changements::travaux` ; refusé tant que l'une répond).
@@ -1040,7 +1041,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   (mesuré le 27/12 avec trois modèles : 41 réponses justes sur 54 avant, 46 après). Chaque demande commence donc
   exactement par la précédente, pour le cache du moteur comme pour celui d'un service en ligne. En mémoire vive, à côté du suivi de
   l'allègement ; un allègement, un autre modèle ou une fermeture font tout redire une fois. Quand la place manque, ces ajouts
-  partent les premiers. Font encore relire, exprès : la première prise d'un projet (ses outils apparaissent), une création ratée, le
+  partent les premiers. Les outils qui partent d'une prise sont là dès le départ tant qu'ils prennent un vingtième de la fenêtre au
+  plus et que le modèle peut créer (27/12, `corps::PART_AVANT_LA_PREMIERE`) : un appel qui nomme une prise absente est refusé, et le
+  dit. Dans une plus petite, ils attendent la première prise du projet, et tout est alors relu une fois. Mesuré dans un projet vide,
+  pour 5 000 jetons de plus : Qwen 4 et Qwen3.5 9B, 59 réponses justes sur 60 avant comme après ; Glimmer, 18 puis 20 sur 20. À la
+  première image, Qwen 4 relit 395 jetons au lieu de 18 266. Font encore relire, exprès : une création ratée, le
   résultat d'une création laissée à la file quand il arrive. Essais : `axolithe-boucle/tests/agent/dites.rs`, qui nomment la partie
   fautive.
 - La plus longue réponse (23/12, `axolithe_models::sortie`, `maxOutputTokens`) : `null`, « Automatique », est le défaut ; un nombre est
@@ -1311,7 +1316,9 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Les programmes livrés tiennent Visual C++ en eux (`+crt-static`) : un Windows neuf ne l'a pas, et ne les ouvrirait pas ;
   `fabriquer.mjs` refuse d'emballer un programme qui le demande. llama.cpp et PyTorch en ont besoin quand même : il est
   posé quand il manque (`axolithe-models/src/visual_cpp.rs` : le fichier officiel de Microsoft, sa signature vérifiée avant de
-  le lancer), par l'installeur (sa ligne) et par le programme au moment où un moteur en a besoin. Rien sous Linux ni Mac.
+  le lancer), par l'installeur (sa ligne) et par le programme au moment où un moteur en a besoin. Présent mais plus ancien que
+  l'éditeur de liens écrit dans les programmes du moteur (`visual_cpp/entete.rs`, llama.cpp et PyTorch), il est posé comme
+  s'il manquait ; un moteur fait entièrement avec LLVM ne dit rien, et n'est pas vérifié. Rien sous Linux ni Mac.
 - Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
 - Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `AXOLITHE_FENETRE_VOILEE=1` (l'installeur :
   compilation de mise au point et `AXOLITHE_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).
@@ -1342,7 +1349,8 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   Aucun réglage ne le change. La dictée aussi : 314 mots faux au lieu de 318, sur 6 590 ; la voix garde ses 16 bits, ce qu'elle dit en 8 n'a pas été
   mesuré (`Lancement::seize`). Le petit contexte de ce qui devine les mots reste en 16 bits : en 8, MTP prend plus de place (son
   tampon de calcul grossit) et DFLASH n'en gagne que 0,17 Go, sans écrire plus vite. Si llama.cpp le refuse pour un modèle (des têtes qui ne se rangent pas par blocs de 32 valeurs, pas
-  d'attention rapide : `profils::refuse_les_8_bits`), il se rouvre sans l'option, et c'est retenu pour les deux (`llama/retenues.rs`).
+  d'attention rapide : `profils::refuse_les_8_bits`), il se rouvre sans l'option, et c'est retenu pour les deux (`llama/retenues.rs`),
+  sous les `LLAMA_ARG_*` de l'ordinateur : l'une d'elles changée ou retirée, les 8 bits se réessaient.
 - Le contexte réglé n'est jamais changé au lancement. Quand la place manque sur la carte, dans l'ordre (`moe/conversation.rs`) :
   les experts en mémoire vive, le projecteur au processeur, la conversation en mémoire vive (`--no-kv-offload`, et c'est dit), le
   processeur seul.
@@ -1356,7 +1364,8 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   effacée dès la reprise, avec toute conversation supprimée, à la fermeture et au lancement ; rien sans historique.
   C'est celle qui demande la création (27/12, `File::conversation`). Poussée de sa place par un autre (un modèle n'en a souvent
   qu'une), elle y revient d'abord de la mémoire vive du moteur, si c'est plus court que la relire (`Reprise::ramener`). Le journal
-  dit à chaque création ce qui est gardé, ou pourquoi rien ne l'est.
+  dit à chaque création ce qui est gardé, ou pourquoi rien ne l'est. Le disque doit ensuite garder libre dix fois ce fichier, 2 Gio au
+  moins, et jamais plus de 5 % de sa taille ; pareil pour le début commun (`a_la_place`).
 - Du moment où une réponse demande une création qui prendra la carte jusqu'à la fin de son tour, un titre et un souvenir attendent
   (`File::retenir_les_questions`) : ils pousseraient la conversation, et retarderaient l'image. Une lecture de fichiers continue.
 - **Le début commun** (`llama/debut.rs`, 24/12) : les outils que toute conversation lit avant son premier mot (les consignes avec, quand

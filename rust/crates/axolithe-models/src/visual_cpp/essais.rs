@@ -19,6 +19,9 @@ struct Faux {
     code: i32,
     pose: bool,
     lances: AtomicUsize,
+    /// La version de celui qui est là, puis de celui que l'installation met.
+    version: Mutex<Option<Version>>,
+    apportee: Version,
     /// Ce qui a été lancé, lu au moment de le lancer.
     lu: Mutex<Vec<u8>>,
 }
@@ -30,6 +33,8 @@ fn faux(code: i32, pose: bool) -> Arc<Faux> {
         code,
         pose,
         lances: AtomicUsize::new(0),
+        version: Mutex::default(),
+        apportee: (14, 51),
         lu: Mutex::default(),
     })
 }
@@ -37,6 +42,10 @@ fn faux(code: i32, pose: bool) -> Arc<Faux> {
 impl Poste for Arc<Faux> {
     fn manque(&self) -> bool {
         self.manque.load(Ordering::SeqCst)
+    }
+
+    fn version(&self) -> Option<Version> {
+        *self.version.lock().unwrap()
     }
 
     fn signataire(&self, _fichier: &Path) -> BoxFuture<'static, Option<String>> {
@@ -53,6 +62,7 @@ impl Poste for Arc<Faux> {
             tokio::time::sleep(Duration::from_millis(200)).await;
             if moi.pose {
                 moi.manque.store(false, Ordering::SeqCst);
+                *moi.version.lock().unwrap() = Some(moi.apportee);
             }
             Some(moi.code)
         })
@@ -244,6 +254,99 @@ async fn arrete_ou_sans_le_droit_de_demander_rien_n_est_fait() {
     assert_eq!(poste.lances.load(Ordering::SeqCst), 0);
 }
 
+/// Un programme de Windows réduit à son en-tête : la version de son éditeur de liens et les bibliothèques qu'il charge.
+fn programme(chemin: &Path, liens: (u8, u8), charge: &[&str]) {
+    let mut octets = vec![0u8; 0x1000];
+    let mettre = |octets: &mut Vec<u8>, ou: usize, quoi: &[u8]| octets[ou..ou + quoi.len()].copy_from_slice(quoi);
+    mettre(&mut octets, 0, b"MZ");
+    mettre(&mut octets, 0x3c, &0x80u32.to_le_bytes());
+    mettre(&mut octets, 0x80, b"PE\0\0");
+    mettre(&mut octets, 0x86, &1u16.to_le_bytes()); // une section
+    mettre(&mut octets, 0x94, &240u16.to_le_bytes()); // la taille de la partie « optionnelle »
+    mettre(&mut octets, 0x98, &0x20bu16.to_le_bytes()); // 64 bits
+    mettre(&mut octets, 0x9a, &[liens.0, liens.1]);
+    mettre(&mut octets, 0x98 + 112 + 8, &0x2000u32.to_le_bytes()); // la table des imports
+    let section = 0x98 + 240;
+    mettre(&mut octets, section + 8, &0x800u32.to_le_bytes());
+    mettre(&mut octets, section + 12, &0x2000u32.to_le_bytes());
+    mettre(&mut octets, section + 16, &0x800u32.to_le_bytes());
+    mettre(&mut octets, section + 20, &0x400u32.to_le_bytes());
+    for (rang, nom) in charge.iter().enumerate() {
+        let ou = 0x200 + rang * 0x40;
+        mettre(&mut octets, 0x400 + rang * 20 + 12, &(0x2000 + ou as u32).to_le_bytes());
+        mettre(&mut octets, 0x400 + ou, nom.as_bytes());
+    }
+    std::fs::write(chemin, octets).unwrap();
+}
+
+/// Un Visual C++ là, mais plus ancien que ce qui a fait le moteur : le moteur s'y arrêterait net. Il est mis à jour.
+#[tokio::test]
+async fn trop_ancien_pour_le_moteur_il_est_pose_comme_s_il_manquait() {
+    let poste = faux(0, true);
+    poste.manque.store(false, Ordering::SeqCst);
+    *poste.version.lock().unwrap() = Some((14, 30));
+    let banc = banc(&poste).await;
+    let moteur = tempfile::tempdir().unwrap();
+    // llama.cpp officiel : la plupart de ses fichiers, faits avec LLVM, disent 14.0 ; sa partie CUDA dit la vraie.
+    programme(&moteur.path().join("llama-server.exe"), (14, 0), &["VCRUNTIME140.dll"]);
+    programme(
+        &moteur.path().join("ggml-cuda.dll"),
+        (14, 44),
+        &["KERNEL32.dll", "MSVCP140.dll"],
+    );
+    // Une bibliothèque qui ne se sert pas de Visual C++ ne demande rien, d'où qu'elle vienne.
+    programme(&moteur.path().join("autre.dll"), (14, 90), &["KERNEL32.dll"]);
+    std::fs::write(moteur.path().join("abime.dll"), b"MZ").unwrap();
+    let pour_lui = banc.visual_cpp.pour(moteur.path());
+    assert!(!banc.visual_cpp.manque(), "sans moteur, il est là");
+    assert!(pour_lui.manque(), "pour ce moteur, il est trop ancien");
+    assurer(&pour_lui).await.0.unwrap();
+    assert_eq!(poste.lances.load(Ordering::SeqCst), 1);
+    assert!(!pour_lui.manque());
+}
+
+/// Ce qui suffit n'est pas remplacé ; un moteur qui apporte le sien, ou dont rien ne le demande, ne demande rien.
+#[test]
+fn assez_recent_ou_sans_besoin_rien_n_est_demande() {
+    let ici = tempfile::tempdir().unwrap();
+    let moteur = ici.path();
+    let poste = faux(0, true);
+    poste.manque.store(false, Ordering::SeqCst);
+    let pour_lui = VisualCpp::new(String::new(), PathBuf::new(), Arc::new(poste.clone())).pour(moteur);
+    programme(&moteur.join("c10.dll"), (14, 44), &["msvcp140.dll"]);
+    for (version, manque) in [((14, 43), true), ((14, 44), false), ((14, 51), false), ((15, 0), false)] {
+        *poste.version.lock().unwrap() = Some(version);
+        assert_eq!(pour_lui.manque(), manque, "{version:?}");
+    }
+    *poste.version.lock().unwrap() = Some((14, 30));
+    programme(&moteur.join("msvcp140.dll"), (14, 44), &[]);
+    assert!(
+        !pour_lui.manque(),
+        "le sien, à côté de lui, passe avant celui de Windows"
+    );
+}
+
+/// Microsoft n'a pas plus récent que ce qui a fait le moteur : le moteur essaie, sans redemander à chaque départ.
+/// Refusé, lui, il se dit.
+#[tokio::test]
+async fn pose_et_toujours_plus_ancien_le_moteur_essaie() {
+    let moteur = tempfile::tempdir().unwrap();
+    programme(&moteur.path().join("torch_cpu.dll"), (14, 99), &["MSVCP140.dll"]);
+    for (code, pose, reussi) in [
+        (0, true, true),
+        (1638, false, true),
+        (1602, false, false),
+        (3010, false, false),
+    ] {
+        let poste = faux(code, pose);
+        poste.manque.store(false, Ordering::SeqCst);
+        *poste.version.lock().unwrap() = Some((14, 30));
+        let banc = banc(&poste).await;
+        let fait = assurer(&banc.visual_cpp.pour(moteur.path())).await.0;
+        assert_eq!(fait.is_ok(), reussi, "{code}");
+    }
+}
+
 /// La vraie vérification de Windows : un fichier sans signature, un fichier signé, puis le même changé d'un octet.
 #[cfg(windows)]
 #[tokio::test]
@@ -271,6 +374,12 @@ async fn windows_dit_qui_a_signe_et_refuse_un_fichier_change() {
     let tenu = tenir(&programme).unwrap();
     assert!(Systeme.poser(&programme).await.is_some_and(|code| code != 0));
     drop(tenu);
-    // Ce poste compile avec Visual C++ : rien n'y manque.
+    // Ce poste compile avec Visual C++ : rien n'y manque, et il est au moins aussi récent que ce programme d'essai.
     assert!(!Systeme.manque());
+    let moi = ici.path().join("moi");
+    std::fs::create_dir(&moi).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), moi.join("essai.exe")).unwrap();
+    let voulue = entete::exigee(&moi).expect("un programme Rust charge vcruntime140");
+    let posee = Systeme.version().unwrap();
+    assert!(voulue.0 == 14 && voulue <= posee, "{voulue:?} {posee:?}");
 }

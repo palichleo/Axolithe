@@ -186,6 +186,8 @@ pub struct Disponibles {
     pub resources: Vec<Value>,
     pub outputs: Vec<Value>,
     pub takes: Vec<Value>,
+    /// Tout se dit, même ce qui part d'une prise quand il n'y en a encore aucune.
+    pub tout: bool,
 }
 
 /// Ce projet n'a-t-il encore rien à nommer ?
@@ -196,7 +198,7 @@ pub fn rien_encore(disponibles: &Value) -> bool {
 impl Disponibles {
     /// Rien à nommer encore : ni prise, ni référence, ni image jointe.
     fn aucune(&self) -> bool {
-        self.images == 0 && self.resources.is_empty() && self.outputs.is_empty() && self.takes.is_empty()
+        !self.tout && self.images == 0 && self.resources.is_empty() && self.outputs.is_empty() && self.takes.is_empty()
     }
 
     /// `availability(available)` : rien quand `available` n'est pas donné.
@@ -204,6 +206,7 @@ impl Disponibles {
         let donne = disponibles?;
         let images = entier(champ(Some(donne), "images")).filter(|n| *n > 0).unwrap_or(0);
         Some(Disponibles {
+            tout: donne.get("tout") == Some(&Value::Bool(true)),
             images,
             resources: liste(Some(donne), "resources")
                 .iter()
@@ -747,7 +750,8 @@ impl Catalogue<'_> {
             if capacite == 0 {
                 continue;
             }
-            // Ce qui part d'une prise attend la première ; c'est ensuite toujours là, avec les mêmes mots.
+            // Ce qui part d'une prise attend la première quand la place manque (`corps::offerts`) ; c'est ensuite toujours là, avec les
+            // mêmes mots.
             if rien_encore {
                 if vrai(champ(spec, "required")) {
                     return None;

@@ -1073,11 +1073,16 @@ impl Builds {
             ("state", json!("trying")),
             ("step", json!(format!("Essai de llama.cpp {tag} ({})…", candidat.label))),
         ]);
+        // Un Visual C++ trop ancien pour ce build : Windows l'ouvre, et il s'arrête net plus tard. Il est mis à jour.
+        let visual_cpp = self.visual_cpp().pour(serveur.parent().unwrap_or(&dossier));
+        if !self.visual_cpp().manque() && visual_cpp.manque() {
+            self.assurer_visual_cpp(&visual_cpp, annulation).await.map_err(Ok)?;
+        }
         let mut essai = self.essayer_le_serveur(&serveur).await;
         // Une bibliothèque lui manque, et Visual C++ avec : un Windows neuf, où aucun des autres ne démarrerait non plus.
         // Il est posé, puis le même build essayé ; sans lui, l'installation s'arrête là.
-        if matches!(essai, Some((Some(SANS_BIBLIOTHEQUE), _))) && self.visual_cpp().manque() {
-            self.assurer_visual_cpp(annulation).await.map_err(Ok)?;
+        if matches!(essai, Some((Some(SANS_BIBLIOTHEQUE), _))) && visual_cpp.manque() {
+            self.assurer_visual_cpp(&visual_cpp, annulation).await.map_err(Ok)?;
             essai = self.essayer_le_serveur(&serveur).await;
         }
         let sortie = match essai {
@@ -1267,7 +1272,7 @@ impl Builds {
     }
 
     /// Visual C++ posé, en disant où il en est.
-    async fn assurer_visual_cpp(&self, annulation: &Annulation) -> Result<(), Probleme> {
+    async fn assurer_visual_cpp(&self, visual_cpp: &VisualCpp, annulation: &Annulation) -> Result<(), Probleme> {
         let dire = |pas: Pas| {
             let mut champs = vec![("step", json!(pas.texte()))];
             match pas {
@@ -1280,7 +1285,7 @@ impl Builds {
             }
             self.dire(&champs);
         };
-        self.visual_cpp().assurer(annulation, &dire).await
+        visual_cpp.assurer(annulation, &dire).await
     }
 
     fn tournent(&self) -> Vec<String> {

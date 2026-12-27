@@ -3,6 +3,7 @@
 //! reconnus à leur chemin, leur taille et leur date : en changer un la redemande. Les cartes, elles, sont regardées à
 //! chaque lancement : une carte retirée se voit. Ce qu'un vrai lancement dément est oublié.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -36,6 +37,8 @@ struct Reponse {
 pub struct Retenues {
     sondes: Arc<dyn Sondes>,
     dites: Garde<Reponse>,
+    /// Ce que cet ordinateur règle pour llama.cpp (`LLAMA_ARG_*`), trié.
+    reglees: Vec<(String, String)>,
 }
 
 /// Un fichier, tel qu'il est maintenant ; rien : absent, et sa réponse ne se garde pas.
@@ -71,10 +74,41 @@ fn cle_mesure(demande: &AMesurer<'_>) -> Option<String> {
 
 impl Retenues {
     pub fn new(sondes: Arc<dyn Sondes>, fichier: Option<PathBuf>) -> Self {
+        Retenues::avec(sondes, fichier, std::env::vars_os())
+    }
+
+    /// Le même, sur ces variables d'environnement.
+    fn avec(
+        sondes: Arc<dyn Sondes>,
+        fichier: Option<PathBuf>,
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Self {
+        let mut reglees: Vec<(String, String)> = variables
+            .into_iter()
+            .map(|(nom, valeur)| {
+                let nom = nom.to_string_lossy().into_owned();
+                // Sous Windows, le nom se lit sans tenir compte de la casse.
+                let nom = if cfg!(windows) { nom.to_ascii_uppercase() } else { nom };
+                (nom, valeur.to_string_lossy().into_owned())
+            })
+            .filter(|(nom, _)| nom.starts_with("LLAMA_ARG_"))
+            .collect();
+        reglees.sort();
         Retenues {
             sondes,
             dites: Garde::new(fichier),
+            reglees,
         }
+    }
+
+    /// La clé d'un refus des 8 bits : un réglage de l'ordinateur peut le causer (`LLAMA_ARG_FLASH_ATTN=off`), il ne vaut
+    /// donc que sous les mêmes. Sans aucun, la clé du modèle ouvert : les refus déjà retenus restent connus.
+    fn cle_seize(&self, moteur: &Path, modele: &Path) -> Option<String> {
+        let cle = cle_ouvert(moteur, modele)?;
+        if self.reglees.is_empty() {
+            return Some(cle);
+        }
+        Some(json!([cle, self.reglees]).to_string())
     }
 }
 
@@ -133,11 +167,12 @@ impl Sondes for Retenues {
     }
 
     fn refuse_les_8_bits(&self, moteur: &Path, modele: &Path) -> bool {
-        cle_ouvert(moteur, modele).is_some_and(|cle| self.dites.lire(&cle).seize)
+        self.cle_seize(moteur, modele)
+            .is_some_and(|cle| self.dites.lire(&cle).seize)
     }
 
     fn retenir_le_refus(&self, moteur: &Path, modele: &Path) {
-        if let Some(cle) = cle_ouvert(moteur, modele) {
+        if let Some(cle) = self.cle_seize(moteur, modele) {
             self.dites.changer(&cle, |reponse| reponse.seize = true);
         }
     }
@@ -193,5 +228,32 @@ mod essais {
             assert_eq!(retenues.mesure_connue(&demande).map(|mesure| mesure.poids), Some(poids));
         }
         assert!(!retenues.refuse_les_8_bits(&moteur, &modele));
+    }
+
+    /// `LLAMA_ARG_FLASH_ATTN=off` posé un jour sur l'ordinateur fait refuser les 8 bits : retiré, le refus ne vaut plus.
+    #[test]
+    fn un_refus_sous_un_reglage_de_l_ordinateur_ne_vaut_que_sous_lui() {
+        let dossier = tempfile::tempdir().unwrap();
+        let (moteur, modele) = (dossier.path().join("llama-server"), dossier.path().join("m.gguf"));
+        std::fs::write(&moteur, b"m").unwrap();
+        std::fs::write(&modele, b"GGUF").unwrap();
+        let garde = dossier.path().join("moteur-reponses.json");
+        let avec = |variables: &[(&str, &str)]| {
+            let variables: Vec<(OsString, OsString)> = variables.iter().map(|(n, v)| (n.into(), v.into())).collect();
+            Retenues::avec(Arc::new(super::super::choix::Systeme), Some(garde.clone()), variables)
+        };
+        let off = [("LLAMA_ARG_FLASH_ATTN", "off")];
+        avec(&off).retenir_le_refus(&moteur, &modele);
+        assert!(
+            !avec(&[]).refuse_les_8_bits(&moteur, &modele),
+            "retiré, les 8 bits se réessaient"
+        );
+        assert!(
+            avec(&off).refuse_les_8_bits(&moteur, &modele),
+            "remis, le refus est connu"
+        );
+        // Un refus sans réglage reste, même quand un réglage sans rapport avec le moteur change.
+        avec(&[("PATH", "a")]).retenir_le_refus(&moteur, &modele);
+        assert!(avec(&[("PATH", "b")]).refuse_les_8_bits(&moteur, &modele));
     }
 }

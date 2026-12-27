@@ -77,6 +77,8 @@ struct FauxModele {
     creation: AtomicBool,
     /// Il répond pendant une création (`Modeles::repond_pendant_une_creation`).
     ouvert: AtomicBool,
+    /// Sa fenêtre, en jetons ; 0 : pas connue.
+    fenetre: std::sync::atomic::AtomicU64,
     /// Il se charge : rien ne l'interrompt, même une réponse arrêtée. Et combien de réponses l'attendent.
     se_charge: AtomicBool,
     attendu: AtomicUsize,
@@ -162,6 +164,7 @@ impl Modeles for FauxModeles {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.0.clone();
         let vision = self.0.voit.load(Ordering::SeqCst);
+        let fenetre = Some(self.0.fenetre.load(Ordering::SeqCst)).filter(|jetons| *jetons > 0);
         let local = !self.distant();
         let copies = local || self.0.annonce.load(Ordering::SeqCst);
         let fournisseur = match *self.0.service.lock().unwrap() {
@@ -180,7 +183,7 @@ impl Modeles for FauxModeles {
                     vision,
                     copies,
                     sortie: Sortie::Choisie(4096),
-                    fenetre: None,
+                    fenetre,
                     nom: "faux".into(),
                     fournisseur,
                 },
@@ -1605,10 +1608,16 @@ async fn tous_les_passages_d_un_tour_disent_le_meme_effort() {
 }
 
 /// Le gabarit écrit les outils puis les consignes au tout début de la demande : un mot qui y change fait relire toute la
-/// conversation au moteur. La première prise d'un projet y apporte une fois ce qui part d'une prise ; ensuite, une
-/// vidéo, une autre image, un autre message ou un autre passage du tour n'y changent plus rien.
+/// conversation au moteur. La première prise d'un projet y apporte une fois ce qui part d'une prise quand le modèle n'a qu'une
+/// petite fenêtre ; dans une grande, c'est là dès le départ. Ensuite, une vidéo, une autre image, un autre message ou un autre
+/// passage du tour n'y changent plus rien.
 #[tokio::test(flavor = "multi_thread")]
 async fn le_debut_de_la_demande_ne_change_pas_quand_la_conversation_a_de_nouvelles_prises() {
+    le_debut_ne_change_pas(32_768).await;
+    le_debut_ne_change_pas(262_144).await;
+}
+
+async fn le_debut_ne_change_pas(fenetre: u64) {
     let creations = Arc::new(FaussesCreations::default());
     creations.finie.store(true, Ordering::SeqCst);
     let propose = || {
@@ -1624,6 +1633,8 @@ async fn le_debut_de_la_demande_ne_change_pas_quand_la_conversation_a_de_nouvell
         creations,
     );
     monde.modele.voit.store(true, Ordering::SeqCst);
+    monde.modele.fenetre.store(fenetre, Ordering::SeqCst);
+    let grande = fenetre > 100_000;
     let fiche = |id: u32, media: &str, take: i64| {
         json!({"mediaType": media, "id": format!("0000000{id}-3f2a-4b1c-8d7e-9a0b1c2d3e4f"), "conversationId": CONVERSATION,
             "workflowId": "ltx", "workflowName": "LTX 2.5", "prompt": "Un phare.", "provider": "native",
@@ -1667,17 +1678,15 @@ async fn le_debut_de_la_demande_ne_change_pas_quand_la_conversation_a_de_nouvell
             .map(|outil| outil["function"]["name"].as_str().unwrap().to_string())
             .collect()
     };
-    // Avant la première prise : seulement les outils qui créent de rien.
+    // Avant la première prise, dans une petite fenêtre : seulement les outils qui créent de rien.
     let (avant, apres) = (noms(&recus[0]), noms(&recus[1]));
     assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
     for nom in ["upscale", "extend_video", "local_read_output"] {
-        assert!(
-            !avant.iter().any(|n| n == nom) && apres.iter().any(|n| n == nom),
-            "{nom} : {avant:?} {apres:?}"
-        );
+        assert_eq!(avant.iter().any(|n| n == nom), grande, "{nom} : {avant:?}");
+        assert!(apres.iter().any(|n| n == nom), "{nom} : {apres:?}");
     }
     assert_eq!(recus[0]["messages"][0], recus[1]["messages"][0], "les consignes");
-    for (rang, deux) in recus.windows(2).enumerate().skip(1) {
+    for (rang, deux) in recus.windows(2).enumerate().skip(usize::from(!grande)) {
         for (avant, apres) in liste_de(&deux[0]["tools"]).iter().zip(liste_de(&deux[1]["tools"])) {
             assert_eq!(avant, apres, "un outil a changé après la demande {rang}");
         }
@@ -2090,8 +2099,8 @@ async fn le_resultat_d_une_creation_reste_tel_que_le_modele_l_a_lu() {
     ];
     let monde = monde_avec(axolithe_essais::dossier().unwrap(), reponses, livres(), creations);
     monde.modele.voit.store(true, Ordering::SeqCst);
-    // Un projet qui a déjà quelque chose : ses outils ne changeront plus.
-    une_image_du_studio(&monde).await;
+    // Une grande fenêtre : ses outils n'attendent pas la première prise.
+    monde.modele.fenetre.store(262_144, Ordering::SeqCst);
     let commencer = async |mots: &str, voulu: &str| {
         let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
         let id = vue["id"].as_str().unwrap().to_string();

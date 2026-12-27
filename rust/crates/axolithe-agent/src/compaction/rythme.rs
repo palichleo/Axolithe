@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 
 use crate::corps::NIVEAU;
 
-/// Une part reprise du cache sous ce rapport de l'entrée (un dixième) : le moteur a presque tout relu.
+/// Une part reprise du cache sous ce rapport de l'entrée (un dixième) : le moteur a presque tout relu. Une part relue au-dessus de ce
+/// rapport de ce qu'il avait déjà lu : le journal dit pourquoi.
 const RELU: u64 = 10;
 /// Les passages de suite où tout est relu avant de passer au rythme continu.
 const DE_SUITE: u32 = 2;
@@ -90,8 +91,9 @@ pub fn ajout_seul(avant: &[u64], apres: &[u64]) -> bool {
 
 /// Le moteur a presque tout relu d'une conversation qui continuait : ce qui a changé depuis la demande d'`avant`, pour le
 /// journal. Des parties et un rang, jamais un mot de leur contenu.
-pub fn cause_d_une_relecture(avant: &[u64], apres: &[u64], entree: Option<u64>, repris: Option<u64>) -> Option<String> {
-    if avant.is_empty() || !presque_tout_relu(entree?, repris?) {
+pub fn cause_d_une_relecture(avant: &[u64], apres: &[u64], lus: Option<u64>, repris: Option<u64>) -> Option<String> {
+    let lus = lus?;
+    if avant.is_empty() || lus.saturating_sub(repris?) * RELU <= lus {
         return None;
     }
     let change = |rang: &usize| avant.get(*rang) != apres.get(*rang);

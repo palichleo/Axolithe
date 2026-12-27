@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::avis::{Avis, avis_a_poser, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
 use crate::catalogue::Catalogue;
+use crate::compaction::estimation::OCTETS_PAR_JETON;
 use crate::dites::{Dites, Ligne};
 use crate::formulation::{
     Formulation, contexte_des_prises, dossiers_depuis, ecran, maquette_a_l_ecran, messages_capables, resultats_locaux,
@@ -344,7 +345,14 @@ pub struct Contexte<'a> {
     pub table: Option<&'a crate::directeur::Etat>,
     /// Ce qui a déjà été dit dans la conversation, à côté des mots de l'utilisateur.
     pub dites: &'a Dites,
+    /// Ce que le modèle peut lire et écrire, en jetons ; rien : pas su.
+    pub fenetre: Option<u64>,
 }
+
+/// Ce que les outils qui partent d'une prise peuvent prendre de la fenêtre, tant que le projet n'en a aucune : un vingtième. Là, ils
+/// y sont dès le départ, et la première création ne fait rien relire ; la conversation est allégée un vingtième plus tôt, au pire.
+/// Dans une petite fenêtre, ils attendent la première prise, et tout est alors relu une fois.
+const PART_AVANT_LA_PREMIERE: u64 = 20;
 
 /// Ce que `includeTools` rend : les outils (vides : aucun), et ce qui aura été dit une fois la demande partie.
 pub struct Outils {
@@ -524,8 +532,8 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         if !contexte.prises.is_empty() {
             du_message.extend(crate::remarques::plusieurs_nommees(messages_page));
             du_message.extend(avis_a_poser(messages_page));
-            du_message.extend(crate::prises::nommees_absentes(messages_page, contexte.prises));
         }
+        du_message.extend(crate::prises::nommees_absentes(messages_page, contexte.prises));
         lignes.extend(du_message.into_iter().map(Ligne::de_ce_message));
         lignes
     };
@@ -538,10 +546,46 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let page = liste(Some(charge), "messages");
     dites.dire(page, &ecrits, champ(Some(demande), MONTRE).cloned(), lignes, bloc);
     dites.poser(&mut messages, &ecrits);
+    let (mut definitions, offertes) = offerts(contexte, messages_page, false, &dites);
+    // Sans rien pour créer, aucune première prise ne viendra d'ici : ce qui parle de prises n'a pas à être lu.
+    if !capable && !definitions.is_empty() {
+        let (tous, avec_tous) = offerts(contexte, messages_page, true, &dites);
+        let en_plus = octets(&tous).saturating_sub(octets(&definitions)) / OCTETS_PAR_JETON;
+        let place = contexte.fenetre.map_or(0, |fenetre| fenetre / PART_AVANT_LA_PREMIERE);
+        (definitions, dites) = if en_plus <= place {
+            (tous, avec_tous)
+        } else {
+            (definitions, offertes)
+        };
+    } else {
+        dites = offertes;
+    }
+    if let Some(objet) = charge.as_object_mut() {
+        objet.insert("messages".into(), Value::Array(messages));
+        if !definitions.is_empty() {
+            objet.insert("tools".into(), Value::Array(definitions.clone()));
+            objet.insert("tool_choice".into(), json!("auto"));
+            objet.insert("parallel_tool_calls".into(), json!(false));
+        }
+    }
+    Outils { definitions, dites }
+}
+
+fn octets(definitions: &[Value]) -> u64 {
+    definitions.iter().map(|outil| outil.to_string().len() as u64).sum()
+}
+
+/// Les outils de la création offerts à cette demande. `tout` : ceux qui partent d'une prise aussi, même quand le projet n'en a encore
+/// aucune. Et ce qui en a été dit.
+fn offerts(contexte: &Contexte<'_>, messages_page: &[Value], tout: bool, dites: &Dites) -> (Vec<Value>, Dites) {
+    let mut dites = dites.clone();
+    let capable = contexte.formulation == Formulation::Capable;
+    let demande = contexte.demande;
     let mut definitions: Vec<Value> = Vec::new();
     let outils_permis = champ(Some(demande), "tools") != Some(&Value::Bool(false));
     if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
         let disponibles = json!({
+            "tout": tout,
             "images": images_jointes(messages_page),
             "resources": crate::references::montres(contexte.references).iter().map(|item| {
                 let mut objet = Map::new();
@@ -585,9 +629,11 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     // Au plafond des lectures, l'appel est refusé (`passage::interpreter`) et l'outil reste : retiré, tout ce qui le suit dans la
     // demande, la conversation entière, serait relu, et payé chez un service.
     let lectures_permises = champ(Some(demande), "resources") != Some(&Value::Bool(false));
-    // Rien à regarder tant que le projet n'a ni prise ni référence.
-    let a_regarder =
-        capable || !contexte.prises.is_empty() || !contexte.creations.is_empty() || !contexte.references.is_empty();
+    let a_regarder = capable
+        || tout
+        || !contexte.prises.is_empty()
+        || !contexte.creations.is_empty()
+        || !contexte.references.is_empty();
     if lectures_permises && a_regarder {
         definitions.push(outil_references(contexte.formulation, contexte.vision));
         if contexte.vision {
@@ -598,15 +644,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             });
         }
     }
-    if let Some(objet) = charge.as_object_mut() {
-        objet.insert("messages".into(), Value::Array(messages));
-        if !definitions.is_empty() {
-            objet.insert("tools".into(), Value::Array(definitions.clone()));
-            objet.insert("tool_choice".into(), json!("auto"));
-            objet.insert("parallel_tool_calls".into(), json!(false));
-        }
-    }
-    Outils { definitions, dites }
+    (definitions, dites)
 }
 
 /// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs), avec le

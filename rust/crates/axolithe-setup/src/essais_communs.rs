@@ -33,6 +33,27 @@ pub fn faux_paquet(ici: &Path, version: &str) -> PathBuf {
     vers
 }
 
+/// `tempfile::tempdir`, pour les essais qui installent : une installation d'essai note une clé dans le registre de Windows,
+/// elle part avec le dossier.
+pub struct Dossier(tempfile::TempDir);
+
+pub fn tempdir() -> std::io::Result<Dossier> {
+    tempfile::tempdir().map(Dossier)
+}
+
+impl Dossier {
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Dossier {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        crate::integration::retirer_les_cles_sous(self.0.path());
+    }
+}
+
 pub fn choix(racine: &Path) -> Choix {
     Choix {
         emplacements: crate::emplacements::Emplacements::rediriger(racine),

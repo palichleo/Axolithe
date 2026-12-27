@@ -20,6 +20,8 @@ pub struct Suivi {
     pub dites: Dites,
     /// Les empreintes de la dernière demande, et le rythme de l'allègement.
     empreintes: Vec<u64>,
+    /// Ses jetons, comptés par le modèle.
+    lus: Option<u64>,
     rythme: Rythme,
     /// Il réfléchit malgré un budget nul : ses passages muets la coupent par son gabarit.
     pub reflechit_quand_meme: bool,
@@ -37,13 +39,17 @@ impl Suivi {
     }
 
     /// Ce que le moteur a repris de son cache pour une demande (`empreintes`, `entree`, `repris`) : le rythme suit. Rend
-    /// ce qui a changé depuis la demande d'avant quand il a presque tout relu.
-    pub fn cache(&mut self, empreintes: Vec<u64>, entree: Option<u64>, repris: Option<u64>) -> Option<String> {
+    /// ce qui a changé depuis la demande d'avant quand il en a relu une bonne part, et combien de jetons déjà lus.
+    pub fn cache(&mut self, empreintes: Vec<u64>, entree: Option<u64>, repris: Option<u64>) -> Option<(u64, String)> {
         let ajout = ajout_seul(&self.empreintes, &empreintes);
         self.rythme.passage(ajout, entree, repris);
-        let cause = cause_d_une_relecture(&self.empreintes, &empreintes, entree, repris);
+        let lus = std::mem::replace(&mut self.lus, entree)
+            .zip(entree)
+            .map(|(avant, entree)| avant.min(entree));
+        let cause = cause_d_une_relecture(&self.empreintes, &empreintes, lus.or(entree), repris);
         self.empreintes = empreintes;
-        cause
+        let relus = lus.or(entree)?.saturating_sub(repris?);
+        cause.map(|cause| (relus, cause))
     }
 
     /// Le niveau 1 est appliqué à chaque passage (le moteur relit tout de toute façon).

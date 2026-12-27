@@ -39,7 +39,7 @@ fn le_suivi_vaut_pour_un_modele_et_suit_son_cache() {
     assert_eq!(suivi.cache(vec![1, 2], Some(1_200), Some(0)), None);
     suivi.cache(vec![1, 2, 3], Some(1_400), Some(0));
     let relu = suivi.cache(vec![1, 2, 3, 4], Some(1_600), Some(0));
-    assert_eq!(relu.as_deref(), Some("rien"));
+    assert_eq!(relu, Some((1_400, "rien".to_string())));
     assert!(suivi.continu());
     // Le même modèle : rien ne change ; un autre : un suivi neuf.
     suivi.pour("qwen");

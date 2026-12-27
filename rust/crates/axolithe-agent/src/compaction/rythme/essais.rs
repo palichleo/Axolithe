@@ -88,7 +88,9 @@ fn la_cause_d_une_relecture_se_dit_sans_un_mot_de_la_conversation() {
     assert_eq!(dite(&demande("read", "medium", "Secret", &["A", "B", "C"])), "rien");
     // Le cache repris, une conversation qui commence, un service muet : rien à dire.
     let apres = demande("read", "medium", "Secret 2", &["A"]);
-    assert_eq!(cause_d_une_relecture(&avant, &apres, Some(30_000), Some(3_000)), None);
+    assert_eq!(cause_d_une_relecture(&avant, &apres, Some(30_000), Some(28_000)), None);
+    let relue_en_partie = cause_d_une_relecture(&avant, &apres, Some(30_000), Some(12_000));
+    assert!(relue_en_partie.is_some_and(|cause| cause.starts_with("les consignes")));
     assert_eq!(cause_d_une_relecture(&[], &apres, Some(30_000), Some(0)), None);
     assert_eq!(cause_d_une_relecture(&avant, &apres, Some(30_000), None), None);
 }

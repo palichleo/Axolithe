@@ -151,7 +151,9 @@ pub fn lister(racine: &Path) -> Vec<Travail> {
 /// Ce qu'une conversation a lu de la liste.
 struct Lue {
     texte: String,
-    /// Les dossiers qui existaient quand elle a été lue, avec ce que la conversation en a changé depuis.
+    /// Les dossiers qui existaient quand elle a été lue.
+    lus: HashSet<String>,
+    /// Les mêmes, avec ce que la conversation en a changé depuis.
     connus: HashSet<String>,
 }
 
@@ -173,6 +175,7 @@ impl Memoire {
         }
         let lue = lues.entry(conversation.to_owned()).or_insert_with(|| Lue {
             texte: liste(&lister(racine), &noms(racine, false)),
+            lus: presents.clone(),
             connus: presents.clone(),
         });
         let mut venus = Vec::new();
@@ -188,6 +191,15 @@ impl Memoire {
             liste(&venus, &[])
         };
         (lue.texte.clone(), venus, enumerer(&partis))
+    }
+
+    /// « Régénérer » ou « Modifier » retire des tours de `conversation` : ce qu'ils avaient changé, plus rien ne le dit. Tout ce
+    /// qui diffère de la liste se redit avec ses messages (`DuTour::depuis`) ; la liste, elle, ne bouge pas, rien n'est à relire.
+    pub fn repartir(&self, conversation: &str) {
+        let mut lues = self.lues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(lue) = lues.get_mut(conversation) {
+            lue.connus.clone_from(&lue.lus);
+        }
     }
 
     /// Ce que cette conversation a changé pendant son tour, des dossiers d'`avant` à ceux d'`apres` : elle n'a pas à

@@ -13,7 +13,7 @@ async fn installe(ici: &Path, racine: &Path, choix_modifie: impl FnOnce(&mut Cho
 
 #[tokio::test]
 async fn reparer_remet_ce_qui_manque_et_rien_d_autre() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, paquet) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let version = disposition.version("0.7.0");
     fs::write(version.join("public/index.html"), b"abime").unwrap();
@@ -35,7 +35,7 @@ async fn reparer_remet_ce_qui_manque_et_rien_d_autre() {
 
 #[tokio::test]
 async fn desinstaller_garde_les_creations_sauf_case_cochee() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let e = &choix.emplacements;
     fs::create_dir_all(e.donnees.join("output")).unwrap();
@@ -56,7 +56,7 @@ async fn desinstaller_garde_les_creations_sauf_case_cochee() {
 #[tokio::test]
 async fn desinstaller_dit_ou_elle_en_est() {
     for tout in [false, true] {
-        let ici = tempfile::tempdir().unwrap();
+        let ici = crate::essais_communs::tempdir().unwrap();
         let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
         fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
         let dites = std::cell::RefCell::new(Vec::new());
@@ -79,7 +79,7 @@ async fn desinstaller_dit_ou_elle_en_est() {
 /// Une autre installation a réécrit `dossiers.json` (commun à la machine) depuis : désinstaller celle-ci le laisse.
 #[tokio::test]
 async fn desinstaller_garde_le_dossiers_json_d_une_autre_installation() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let commun = choix.emplacements.configuration.join("dossiers.json");
     let autre = serde_json::json!({ "programme": ici.path().join("autre"), "donnees": "/a", "modeles": "/b" });
@@ -92,7 +92,7 @@ async fn desinstaller_garde_le_dossiers_json_d_une_autre_installation() {
 
 #[tokio::test]
 async fn les_cases_cochees_retirent_les_donnees_mais_jamais_un_dossier_de_modeles_choisi() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let a_lui = ici.path().join("ses-modeles");
     fs::create_dir_all(&a_lui).unwrap();
     fs::write(a_lui.join("modele.safetensors"), b"poids").unwrap();
@@ -119,7 +119,7 @@ async fn les_cases_cochees_retirent_les_donnees_mais_jamais_un_dossier_de_modele
 
 #[tokio::test]
 async fn les_donnees_cochees_sans_les_modeles_gardent_les_modeles_dedans() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let e = &choix.emplacements;
     assert!(e.modeles.starts_with(&e.donnees));
@@ -135,7 +135,7 @@ async fn les_donnees_cochees_sans_les_modeles_gardent_les_modeles_dedans() {
 
 #[tokio::test]
 async fn axolithe_ouvert_refuse_la_desinstallation() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = ecoute.local_addr().unwrap().port();
@@ -153,7 +153,7 @@ async fn axolithe_ouvert_refuse_la_desinstallation() {
 
 #[tokio::test]
 async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     fs::write(paquet::avec_suffixe(&disposition.installeur(), ".ancien"), b"x").unwrap();
     fs::write(paquet::avec_suffixe(&disposition.lanceur(), ".ancien"), b"x").unwrap();
@@ -170,7 +170,7 @@ async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
 /// données et les raccourcis ne sont jamais touchés.
 #[tokio::test]
 async fn une_mise_a_jour_coupee_se_finit_ou_se_defait() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, ancien) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     assert!(mise_a_jour_a_finir(&disposition).is_none());
     fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
@@ -227,7 +227,7 @@ async fn une_mise_a_jour_coupee_se_finit_ou_se_defait() {
 
 #[tokio::test]
 async fn un_installeur_plus_recent_met_a_jour_et_garde_tout() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
     let neuf = ici.path().join("neuf");
@@ -262,7 +262,7 @@ async fn un_installeur_plus_recent_met_a_jour_et_garde_tout() {
 /// elles restent à Axolithe (une désinstallation suivante sait encore les retirer).
 #[tokio::test]
 async fn une_reinstallation_retrouve_les_creations_gardees() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("r");
     let maison = ici.path().join("Mon Disque é").join("Axolithe");
     let (disposition, choix, paquet) = installe(ici.path(), &racine, |c| {
@@ -300,7 +300,7 @@ async fn une_reinstallation_retrouve_les_creations_gardees() {
 
 #[tokio::test]
 async fn une_mise_a_jour_par_l_installeur_copie_d_abord_la_base() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let donnees = &choix.emplacements.donnees;
     fs::write(donnees.join("axolithe.sqlite"), b"mes conversations").unwrap();
@@ -327,7 +327,7 @@ async fn une_mise_a_jour_par_l_installeur_copie_d_abord_la_base() {
 /// L'installeur écrit : la mise à jour lancée par Axolithe, une réparation, une désinstallation attendent leur tour.
 #[tokio::test]
 async fn une_seule_ecriture_a_la_fois_dans_l_installation() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, _, paquet) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let tenu = verrou::ecrire_dans(&disposition.racine, Duration::ZERO).unwrap();
     let paquet = SourcePaquet::Fichier(paquet);
@@ -345,7 +345,7 @@ async fn une_seule_ecriture_a_la_fois_dans_l_installation() {
 /// seulement celui du programme. Sans quoi il cherchait Axolithe ouvert dans un dossier de données vide.
 #[tokio::test]
 async fn un_installeur_lance_d_ailleurs_connait_les_dossiers_de_l_installation() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("r");
     let (disposition, choix, _) = installe(ici.path(), &racine, |c| {
         c.emplacements
@@ -364,7 +364,7 @@ async fn un_installeur_lance_d_ailleurs_connait_les_dossiers_de_l_installation()
 /// Le manifeste de la version en place disparu ou abîmé : le paquet le remet, comme le reste.
 #[tokio::test]
 async fn reparer_remet_aussi_le_manifeste() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let (disposition, _, paquet) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
     let version = disposition.version("0.7.0");
     let manifeste = version.join(paquet::MANIFESTE);
@@ -382,7 +382,7 @@ async fn reparer_remet_aussi_le_manifeste() {
 /// Les conversations rangées sous le dossier des modèles : retirer les modèles ne les emporte pas.
 #[tokio::test]
 async fn les_modeles_retires_laissent_les_conversations_rangees_dedans() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let modeles = ici.path().join("Modeles");
     let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |c| {
         c.emplacements.modeles = modeles.clone();

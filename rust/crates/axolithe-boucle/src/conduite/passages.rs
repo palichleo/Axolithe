@@ -370,9 +370,9 @@ impl Conduite {
                 self.vivant.conversation,
                 sortie.mesure.ligne()
             );
-            if let Some(cause) = relu {
+            if let Some((relus, cause)) = relu {
                 tracing::info!(
-                    "Contexte de la conversation {} : presque tout relu ; changé depuis la demande d'avant : {cause}.",
+                    "Contexte de la conversation {} : {relus} jetons déjà lus ont été relus ; changé depuis la demande d'avant : {cause}.",
                     self.vivant.conversation
                 );
             }

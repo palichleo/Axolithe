@@ -52,7 +52,7 @@ async fn une_installation_trop_profonde_est_refusee_sans_rien_ecrire() {
     if !cfg!(windows) {
         return;
     }
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let paquet = faux_paquet(ici.path(), "0.7.0");
     let mut choix = choix(&ici.path().join("racine"));
     choix.creation_possible = true;

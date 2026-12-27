@@ -180,6 +180,7 @@ async fn commencer_dedans(
     let message = if nouveau.regenerer {
         let depart = repartir::couper(messages, incomplete, &nouveau.message)?;
         messages = depart.restent;
+        services.modeles.repartie(&conversation);
         depart.message
     } else {
         nouveau.message.clone()

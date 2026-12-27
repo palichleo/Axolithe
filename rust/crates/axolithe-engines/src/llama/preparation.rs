@@ -92,11 +92,26 @@ impl Moteur {
 
     /// Ouvrir un modèle ferait demander Visual C++ à Windows : aucun départ sans geste de l'utilisateur ne le fait.
     pub fn demanderait_windows(&self) -> bool {
-        self.options.visual_cpp.manque()
+        let dossier = self
+            .dossier_moteur
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        dossier.map_or_else(
+            || self.options.visual_cpp.manque(),
+            |dossier| self.options.visual_cpp.pour(&dossier).manque(),
+        )
     }
 
-    /// Posé s'il manque, en le disant sous le modèle et dans son journal.
-    async fn assurer_visual_cpp(&self, arret: &Annulation) -> Result<(), Probleme> {
+    /// Le même, avant le premier départ : pour le llama.cpp réglé.
+    pub fn demanderait_windows_pour(&self, moteur: &str) -> bool {
+        self.options.visual_cpp.pour(dossier_de(moteur)).manque()
+    }
+
+    /// Posé s'il manque à ce moteur ou s'il est trop ancien pour lui, en le disant sous le modèle et dans son journal.
+    async fn assurer_visual_cpp(&self, moteur: &str, arret: &Annulation) -> Result<(), Probleme> {
+        let dossier = dossier_de(moteur);
+        *self.dossier_moteur.lock().unwrap_or_else(PoisonError::into_inner) = Some(dossier.into());
         let dit = Mutex::new(String::new());
         let dire = |pas: Pas| {
             let texte = pas.texte();
@@ -110,6 +125,7 @@ impl Moteur {
         };
         self.options
             .visual_cpp
+            .pour(dossier)
             .assurer(arret, &dire)
             .await
             .map_err(|probleme| {
@@ -152,7 +168,7 @@ impl Moteur {
             verifier::fichier(&morceau.to_string_lossy(), &etiquette, true)?;
         }
         // Avant d'interroger le moteur : sans Visual C++, Windows ne l'ouvre pas.
-        self.assurer_visual_cpp(&arret).await?;
+        self.assurer_visual_cpp(&lancement.moteur, &arret).await?;
         let fichiers: f64 = morceaux
             .iter()
             .map(PathBuf::as_path)
@@ -218,6 +234,8 @@ impl Moteur {
             }
             choisies = Some(choisi.variables);
         }
+        // Le llama.cpp choisi pour ce modèle peut en demander un plus récent que celui réglé.
+        self.assurer_visual_cpp(&lancement.moteur, &arret).await?;
         if arret.est_annulee() {
             return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
         }
@@ -440,4 +458,8 @@ impl Moteur {
 fn sans_gabarit(disposition: &Disposition) -> bool {
     let dit = |cle: &str| disposition.metadonnees.contains_key(cle);
     dit("tokenizer.ggml.model") && !dit("tokenizer.chat_template")
+}
+
+fn dossier_de(moteur: &str) -> &Path {
+    Path::new(moteur).parent().unwrap_or(Path::new(""))
 }

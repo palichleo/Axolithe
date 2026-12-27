@@ -373,6 +373,7 @@ pub async fn construire(
         tours_max: catalogue.tours_max,
         table: catalogue.table.as_ref(),
         dites,
+        fenetre: modele.fenetre,
     };
     let outils = corps::avec_outils(&mut charge, &contexte);
     Ok(Construit {

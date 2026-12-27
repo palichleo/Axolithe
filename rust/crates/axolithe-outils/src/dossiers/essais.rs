@@ -233,3 +233,20 @@ fn pendant_qu_une_autre_conversation_travaille_aucune_fiche_n_est_ecrite_a_sa_pl
     b.finir("Le travail de b", None).expect("fiche");
     assert!(essai.lire("de-b/AGENTS.md").contains("Le travail de b"));
 }
+
+/// « Régénérer » et « Modifier » retirent le tour qui avait renommé son dossier : plus rien dans la conversation ne le dit, et la
+/// liste, qui ne bouge pas, garde l'ancien nom. La différence se redit.
+#[test]
+fn repartie_la_conversation_reapprend_ce_que_le_tour_retire_avait_change() {
+    let essai = Essai::new();
+    essai.ecrire("logo-ancien/AGENTS.md", "# Un logo\n");
+    let premier = essai.tour("a");
+    let lue = premier.consignes();
+    fs::rename(essai.racine().join("logo-ancien"), essai.racine().join("logo-neuf")).expect("renommé");
+    premier.finir("Change son nom", None).expect("fiche");
+    drop(premier);
+    essai.memoire.repartir("a");
+    let second = essai.tour("a");
+    assert_eq!(second.consignes(), lue, "le début ne bouge pas : rien à relire");
+    assert_eq!(second.depuis(), Some(("- logo-neuf: Un logo", "logo-ancien")));
+}

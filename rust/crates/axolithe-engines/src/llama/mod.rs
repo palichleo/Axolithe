@@ -50,6 +50,7 @@ pub mod verifier;
 mod vitesses;
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
@@ -156,6 +157,8 @@ pub struct Moteur {
     en_vue: Mutex<HashMap<String, suffisance::EnVue>>,
     /// La dictée et la voix, qui viendront sur ses cartes ; rien : personne.
     invites: OnceLock<Invites>,
+    /// Le dossier du dernier llama.cpp lancé : ce que Visual C++ doit savoir ouvrir (`demanderait_windows`).
+    dossier_moteur: Mutex<Option<PathBuf>>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
     reprise: Option<Reprise>,
     /// La dernière demande de l'utilisateur telle qu'elle est partie, et de quelle conversation : de quoi l'y faire revenir quand
@@ -290,6 +293,7 @@ impl Moteur {
             invites: OnceLock::new(),
             reprise,
             derniere: Mutex::default(),
+            dossier_moteur: Mutex::default(),
             debuts,
             reserve,
             client: axolithe_net::client_local().map_err(|probleme| probleme.to_string()),

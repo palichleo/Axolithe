@@ -51,6 +51,8 @@ pub trait Modeles: Send + Sync {
     }
     /// Le sous-agent de cette conversation a rendu son travail : le modèle de cet ordinateur n'a plus à la garder.
     fn congedier(&self, _conversation: &str) {}
+    /// « Régénérer » ou « Modifier » retire des tours de cette conversation : ce qui était retenu d'eux part avec.
+    fn repartie(&self, _conversation: &str) {}
     /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
     /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (le défaut de ce trait, pour les essais).
     /// `conversation` : celle du tour, pour ce qu'elle a déjà lu de ses dossiers de travail (`axolithe_outils::dossiers`).

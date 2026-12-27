@@ -32,7 +32,7 @@ impl axolithe_models::visual_cpp::Poste for SansVisualCpp {
 /// le redemande avant lui. Les moteurs, eux, ne demandent rien.
 #[tokio::test]
 async fn visual_c_manquant_a_sa_ligne_et_passe_avant_les_moteurs() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let mut choix = choix(&ici.path().join("racine"));
     let paquet = faux_paquet(ici.path(), "0.7.0");
     let source = || Provenance::Locale(SourcePaquet::Fichier(paquet.clone()));
@@ -113,7 +113,7 @@ fn gguf(chemin: &std::path::Path) {
 
 #[tokio::test]
 async fn le_modele_choisi_pendant_l_installation_est_pris_et_le_journal_dit_les_fichiers() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let choix = choix(&ici.path().join("racine"));
     let paquet = faux_paquet(ici.path(), "0.7.0");
     let fichier = ici.path().join("Modèles").join("essai-Q4_K_M.gguf");
@@ -176,7 +176,7 @@ async fn le_modele_choisi_pendant_l_installation_est_pris_et_le_journal_dit_les_
 
 #[tokio::test]
 async fn annulee_une_installation_neuve_ne_laisse_rien() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("racine");
     let choix = choix(&racine);
     let paquet = faux_paquet(ici.path(), "0.7.0");
@@ -201,7 +201,7 @@ async fn annulee_une_installation_neuve_ne_laisse_rien() {
 
 #[test]
 fn la_place_s_additionne_par_disque() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let mut choix = choix(&ici.path().join("racine"));
     choix.dictee = true;
     choix.moteurs = true;
@@ -226,7 +226,7 @@ fn la_dictee_pese_ce_que_pesent_ses_fichiers() {
 /// note part avec la dernière chose faite.
 #[tokio::test]
 async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let mut choix = choix(&ici.path().join("racine"));
     let ancien = ici.path().join("ancien");
     std::fs::create_dir_all(ancien.join("history")).unwrap();
@@ -278,7 +278,7 @@ async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
 /// Désinstallé en gardant ses créations, réinstallé, puis « Annuler » : ce qui était là avant cette installation reste.
 #[tokio::test]
 async fn annulee_une_reinstallation_garde_les_creations_et_les_modeles_d_avant() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("racine");
     let premier = choix(&racine);
     let provenance = Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.0")));

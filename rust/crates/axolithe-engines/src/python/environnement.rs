@@ -234,6 +234,13 @@ pub fn interprete(dossier: &Path, os: Os) -> PathBuf {
     }
 }
 
+/// Où PyTorch range ses bibliothèques sous Windows : ce qui les a faites dit le Visual C++ qu'il leur faut.
+pub(crate) fn bibliotheques_de_torch(dossier: &Path) -> PathBuf {
+    ["venv", "Lib", "site-packages", "torch", "lib"]
+        .iter()
+        .fold(dossier.to_path_buf(), |chemin, nom| chemin.join(nom))
+}
+
 /// Ce sur quoi une vérification a passé : la vérification elle-même, les versions de Python et d'uv, le chemin du
 /// Python, et les bibliothèques demandées (runner/uv.lock, runner/pyproject.toml). Rien sans verrou à lire.
 ///
@@ -777,7 +784,8 @@ impl Environnement {
         // PyTorch a besoin de Visual C++ pour s'ouvrir ; Python et uv apportent ce qu'il leur faut.
         if self.0.options.systeme.os == Os::Windows {
             let dire = |pas: Pas| self.avancer(&pas.texte());
-            self.0.options.visual_cpp.assurer(annulation, &dire).await?;
+            let visual_cpp = self.0.options.visual_cpp.pour(&bibliotheques_de_torch(&dossier));
+            visual_cpp.assurer(annulation, &dire).await?;
         }
         let python = self.interprete();
         let tampon = dossier.join(VERIFIEE);

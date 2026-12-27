@@ -19,6 +19,8 @@ mod linux;
 mod mac;
 #[cfg(windows)]
 mod windows;
+#[cfg(all(test, windows))]
+pub use windows::retirer_les_cles_sous;
 #[cfg(windows)]
 pub use windows::{SANS_FENETRE, vise};
 

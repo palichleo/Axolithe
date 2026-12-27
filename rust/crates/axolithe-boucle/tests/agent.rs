@@ -106,6 +106,8 @@ struct FauxModele {
     rappele: std::sync::atomic::AtomicBool,
     /// L'ouvrir ferait demander Visual C++ à Windows (`Modeles::ouvrir_demanderait_windows`).
     sans_visual_cpp: std::sync::atomic::AtomicBool,
+    /// Les conversations reparties d'un message (« Régénérer », « Modifier »).
+    reparties: std::sync::Mutex<Vec<String>>,
     /// Sa mémoire est pleine jusqu'à ce que ceci soit ouvert (`Modeles::accueillir`), et les sous-agents qui l'ont rendue.
     plein: Mutex<Option<Annulation>>,
     congedies: Mutex<Vec<String>>,
@@ -316,6 +318,10 @@ impl Modeles for ModelesAgent {
 
     fn creation_tient_le_chat(&self) -> bool {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn repartie(&self, conversation: &str) {
+        self.modele.reparties.lock().unwrap().push(conversation.to_string());
     }
 
     fn ouvrir_demanderait_windows(&self) -> bool {
@@ -4451,8 +4457,11 @@ async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
     // Redemandé, le même message repart une seule fois ; répondu, plus rien ne la bloque.
     let mut encore = nouveau("");
     encore.regenerer = true;
+    assert!(monde.modele.reparties.lock().unwrap().is_empty());
     let vue = monde.boucle.commencer(encore).await.unwrap();
     attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    // Ce qui était retenu du tour retiré (les dossiers de travail) est oublié.
+    assert_eq!(*monde.modele.reparties.lock().unwrap(), [CONVERSATION]);
     assert_eq!(echanges(&monde).await, ["user : Bonjour.", "assistant : Jamais."]);
     assert_eq!(monde.boucle.bloque(CONVERSATION).await.unwrap(), None);
 }

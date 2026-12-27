@@ -15,7 +15,7 @@ fn nettoyer(choix: &Choix) {
 
 #[tokio::test]
 async fn une_installation_pose_tout_puis_une_version_plus_recente_s_ajoute_a_cote() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("racine");
     let choix = choix(&racine);
     let paquet = faux_paquet(ici.path(), "0.7.0");
@@ -75,7 +75,7 @@ async fn une_installation_pose_tout_puis_une_version_plus_recente_s_ajoute_a_cot
 
 #[tokio::test]
 async fn ratee_elle_ne_laisse_rien() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("racine");
     let choix = choix(&racine);
     let paquet = faux_paquet(ici.path(), "0.7.0");
@@ -94,7 +94,7 @@ async fn ratee_elle_ne_laisse_rien() {
 
 #[tokio::test]
 async fn un_paquet_d_un_autre_systeme_est_refuse() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let source = ici.path().join("s");
     crate::essais_communs::fausse_version(&source, "x");
     let chemin = ici.path().join("autre.zip");
@@ -121,7 +121,7 @@ async fn un_paquet_d_un_autre_systeme_est_refuse() {
 
 #[tokio::test]
 async fn coupee_elle_se_reprend_ou_s_annule() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let paquet = faux_paquet(ici.path(), "0.7.0");
     for annuler in [false, true] {
         let racine = ici.path().join(format!("racine-{annuler}"));
@@ -156,7 +156,7 @@ async fn coupee_elle_se_reprend_ou_s_annule() {
 /// ailleurs, ce qu'elle avait posé part.
 #[tokio::test]
 async fn une_premiere_installation_coupee_se_retrouve_ou_se_defait() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let racine = ici.path().join("racine");
     let paquet = faux_paquet(ici.path(), "0.7.0");
     let maison = ici.path().join("Un autre disque").join("Axolithe");
@@ -201,7 +201,7 @@ async fn une_premiere_installation_coupee_se_retrouve_ou_se_defait() {
 /// était là avant, n'est jamais retirée.
 #[tokio::test]
 async fn ratee_apres_une_mise_a_jour_coupee_la_version_en_place_reste() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let choix = choix(&ici.path().join("racine"));
     let ancien = faux_paquet(ici.path(), "0.7.0");
     let (disposition, _) = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
@@ -234,7 +234,7 @@ async fn ratee_apres_une_mise_a_jour_coupee_la_version_en_place_reste() {
 /// place le reste, que l'installeur rouvert abandonne la mise à jour ou la rate.
 #[tokio::test]
 async fn coupee_apres_la_bascule_la_version_en_place_le_reste() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let choix = choix(&ici.path().join("racine"));
     let ancien = faux_paquet(ici.path(), "0.7.0");
     let (disposition, _) = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
@@ -285,7 +285,7 @@ async fn coupee_apres_la_bascule_la_version_en_place_le_reste() {
 /// Le nouveau lanceur retiré par un antivirus avant d'être mis à sa place : celui que les raccourcis visent y est encore.
 #[test]
 fn un_outil_qui_ne_se_pose_pas_laisse_celui_d_avant() {
-    let ici = tempfile::tempdir().unwrap();
+    let ici = crate::essais_communs::tempdir().unwrap();
     let place = ici.path().join("Axolithe.exe");
     fs::write(&place, b"d'avant").unwrap();
     assert!(mettre_en_place(&ici.path().join("Axolithe.exe.neuf"), &place).is_err());

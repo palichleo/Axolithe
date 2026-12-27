@@ -156,6 +156,28 @@ pub fn retirer_cle(cle: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Les clés d'essai des installations faites sous `dossier`.
+#[cfg(test)]
+pub fn retirer_les_cles_sous(dossier: &Path) {
+    let utilisateur = RegKey::predef(HKEY_CURRENT_USER);
+    for (essais, programme) in [
+        (ESSAIS.to_string(), "Axolithe".to_string()),
+        (avant(ESSAIS), avant("Axolithe")),
+    ] {
+        let Ok(parent) = utilisateur.open_subkey_with_flags(essais.trim_end_matches('\\'), KEY_READ) else {
+            continue;
+        };
+        for racine in parent.enum_keys().flatten().collect::<Vec<_>>() {
+            let cle = format!(r"{essais}{racine}\Uninstall\{programme}");
+            if lire_valeur(&utilisateur, &cle, "InstallLocation").is_some_and(|ou| Path::new(&ou).starts_with(dossier))
+            {
+                // Une autre qui se range au même moment : sans gravité.
+                let _ = retirer_cle(&cle);
+            }
+        }
+    }
+}
+
 /// Le parent des clés d'essai (`Emplacements::rediriger`).
 const ESSAIS: &str = r"Software\Axolithe-Essais\";
 
@@ -215,5 +237,26 @@ mod essais {
         assert_eq!(lire_valeur(&racine, &cle, "DisplayName"), None);
         // Retirer une clé absente n'est pas une erreur.
         retirer_cle(&cle).unwrap();
+    }
+
+    /// Un essai qui installe range derrière lui : la clé de son dossier part avec lui, sous l'un ou l'autre nom.
+    #[test]
+    fn le_dossier_d_essai_emporte_la_cle_de_son_installation() {
+        let ici = crate::essais_communs::tempdir().unwrap();
+        let emplacements = crate::emplacements::Emplacements::rediriger(ici.path());
+        let disposition = crate::disposition::Disposition::depuis_dossier(&emplacements.programme);
+        let a_poser = APoser {
+            emplacements: &emplacements,
+            disposition: &disposition,
+            version: "0.7.0",
+            bureau: false,
+            taille: 1,
+        };
+        let cle = emplacements.registre.clone().unwrap();
+        ecrire_cle(&cle, &a_poser).unwrap();
+        let racine = RegKey::predef(HKEY_CURRENT_USER);
+        assert!(lire_valeur(&racine, &cle, "DisplayName").is_some());
+        drop(ici);
+        assert_eq!(lire_valeur(&racine, &cle, "DisplayName"), None);
     }
 }
