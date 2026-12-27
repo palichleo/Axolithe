@@ -9,11 +9,13 @@
  *   const logo = vif('logo', { etat: 'travaille' }); // le logo ; `animer(logo, 'ecrit', { vitesse: 58 })`, ses états : logo.mjs
  *
  * Rien à arrêter ni à défaire : une toile retirée de la page, cachée ou hors de l'écran n'est plus dessinée, et quand
- * il n'en reste aucune, ou que la fenêtre est cachée, tout s'arrête. Avec « moins d'animations », ou sans WebGL : une
+ * il n'en reste aucune, ou que la fenêtre est cachée, tout s'arrête. Entre deux images, il dort jusqu'au créneau de la
+ * page (cadence.mjs) : il ne se réveille pas à chaque image de l'écran. Avec « moins d'animations », ou sans WebGL : une
  * belle image fixe, redessinée seulement quand une avancée change. La même en attendant que la nappe soit prête ;
  * `preparerLeVif` la prépare d'avance, une fois la page ouverte (fond.mjs). Le logo et l'attente d'une création se passent
  * d'elle : seuls à l'écran, ils ne l'ouvrent pas ; au repos, le logo ne redemande une image que pour son reflet.
  */
+import { attenteDe, creneau, maintenant } from './cadence.mjs';
 import * as carres from './carres.mjs';
 import * as astre from './eclipse.mjs';
 import { BRUIT, ajouter, preparer } from './gl.mjs';
@@ -22,8 +24,6 @@ import * as logos from './logo.mjs';
 
 const LARGE = 640,
   HAUT = 400,
-  // 30 images par seconde au plus.
-  PAS = 1000 / 30,
   IMAGE = '/assets/matiere/nappe.webp';
 const DESSIN = `precision highp float;uniform vec2 R;uniform float T,Z,S;uniform sampler2D C;
 ${BRUIT}
@@ -230,10 +230,16 @@ export function creerMoteur(vue = globalThis) {
     }
     return quand;
   }
+  /** La prochaine image : au créneau d'après, sans un réveil d'ici là. */
+  function dormir(heure) {
+    const attente = attenteDe(creneau(heure) + 1, maintenant(vue, heure));
+    demande = vue.setTimeout(() => (demande = vue.requestAnimationFrame(tour)), attente);
+  }
   function tour(heure) {
     demande = 0;
     if (page.hidden || !visibles.size) return;
-    if (net || heure - dernier >= PAS - 2) {
+    // Une image par créneau au plus (30 par seconde) ; `net` : un changement après un long repos se voit tout de suite.
+    if (net || creneau(heure) > creneau(dernier)) {
       const passees = (heure - dernier) / 1000,
         dt = Math.min(0.08, passees);
       net = false;
@@ -244,9 +250,11 @@ export function creerMoteur(vue = globalThis) {
       }
       dessiner(dt, passees);
     }
+    // (Réveillé pendant qu'il dessinait, la carte prête : une seule boucle.)
+    if (demande) return;
     // Rien ne bouge (moins d'animations, sans WebGL, un logo au repos) : jusqu'au prochain changement.
     const quand = prochaine();
-    if (!quand) demande = vue.requestAnimationFrame(tour);
+    if (!quand) dormir(heure);
     else if (quand < Infinity) sommeil = vue.setTimeout(reveiller, quand * 1000);
   }
   function reveiller() {

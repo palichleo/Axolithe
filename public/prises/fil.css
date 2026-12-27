@@ -106,7 +106,7 @@
   );
   background-size: 300% 300%;
   cursor: default;
-  animation: media-flux 3.2s linear infinite;
+  animation: media-flux 3.2s steps(96) infinite;
 }
 :root[data-motion='fige'] #original-dialog .media-fil-take.is-making {
   animation-play-state: paused;

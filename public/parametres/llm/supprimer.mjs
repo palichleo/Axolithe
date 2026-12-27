@@ -22,7 +22,8 @@ export function supprimerUnLLM(axolithe) {
     illisible = '',
     avec = false,
     encours = false,
-    lecture = 0;
+    // La lecture de ses fichiers en cours (`AbortController`).
+    lecture = null;
 
   const dire = refus => {
     $('llm-supprimer-refus').textContent = refus || '';
@@ -67,15 +68,16 @@ export function supprimerUnLLM(axolithe) {
   }
   /** La liste de ses fichiers, demandée au serveur. */
   async function lire() {
-    const rang = ++lecture;
+    lecture?.abort();
+    const celle = (lecture = new AbortController());
     let lue = null,
       refus = '';
     try {
-      lue = await (await api('models/files?id=' + encodeURIComponent(cible))).json();
+      lue = await (await api('models/files?id=' + encodeURIComponent(cible), undefined, { signal: celle.signal })).json();
     } catch (error) {
       refus = error.message;
     }
-    if (rang !== lecture) return;
+    if (celle !== lecture) return;
     liste = lue;
     illisible = refus;
     peindre();
@@ -106,6 +108,9 @@ export function supprimerUnLLM(axolithe) {
     if (encours || isGreyed($('llm-supprimer-oui')) || state.operation) return;
     const fichiers = avec ? liste.files : undefined;
     encours = true;
+    // Confirmé avant que sa liste soit lue : elle ne sert plus, et il n'y sera plus.
+    lecture?.abort();
+    lecture = null;
     dire('');
     peindre();
     try {

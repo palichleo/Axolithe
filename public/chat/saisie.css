@@ -187,11 +187,19 @@
   color: var(--ivoire);
   font-weight: 500;
 }
+/* Un nom de dossier très long laisse sa place au modèle. */
+.composer-tools .workspace-choice {
+  flex-shrink: 1000;
+  max-width: 214px;
+}
 /* Un dossier disparu, un modèle parti : barrés, leur bulle dit pourquoi. */
 .workspace-choice.is-missing .workspace-choice-text,
 .model-choice.is-off .model-choice-text {
   color: var(--gris-2);
   text-decoration: line-through;
+}
+.workspace-choice.is-missing {
+  color: var(--ivoire);
 }
 
 /* Ce que fait Axolithe, quand rien d'autre ne le dit. Quand la place manque, elle cède toute la sienne avant le dossier et
@@ -241,7 +249,9 @@
 .context-ring-fill {
   stroke-dasharray: 100;
   stroke-dashoffset: calc(100 - var(--context-used, 0));
-  transition: stroke-dashoffset 0.5s;
+  /* Trente pas par seconde : glissé à chaque image d'un écran rapide, ce petit cercle faisait redessiner toute la fenêtre
+     pendant qu'une réponse s'écrit. */
+  transition: stroke-dashoffset 0.5s steps(15, jump-start);
 }
 
 /* La dictée prend la place des outils (composants/dictee.css) ; le micro devient « Garder ce texte ». */

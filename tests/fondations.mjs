@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { creerMoteur } from '../public/vivant/vif.mjs';
 import { allure, cadence, poserEssence } from '../public/vivant/essence.mjs';
+import { PAS, caler } from '../public/vivant/cadence.mjs';
 import { lieuDeLaPage } from '../public/vivant/fond.mjs';
 
 const lire = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8');
 
 /**
  * Une fausse fenêtre : ses images avancent quand l'essai le dit ; `webgl` : elle a une carte graphique ou non ;
- * `lente` : la carte dit quand un dessin est prêt, et ne l'est qu'une fois `vue.prete` vrai.
+ * `lente` : la carte dit quand un dessin est prêt, et ne l'est qu'une fois `vue.prete` vrai ; `hz` : les images de son écran.
  */
-function fausseFenetre({ webgl = true, calme = false, lente = false } = {}) {
+function fausseFenetre({ webgl = true, calme = false, lente = false, hz = 60 } = {}) {
   const demandes = [],
     attentes = [],
     observes = new Map(),
@@ -51,8 +52,8 @@ function fausseFenetre({ webgl = true, calme = false, lente = false } = {}) {
     voir: (cible, oui) => observes.get(cible)([{ target: cible, isIntersecting: oui }]),
     cacher(oui) { vue.document.hidden = oui; for (const geste of ecoutes.visibilitychange ?? []) geste(); },
     heure: 1000,
-    /** `combien` images de l'écran, à 60 par seconde. */
-    passer(combien) { for (let i = 0; i < combien; i++) { vue.heure += 1000 / 60; for (const une of attentes.splice(0)) if (une.a <= vue.heure) une.geste(); else attentes.push(une); for (const geste of demandes.splice(0)) geste(vue.heure); } },
+    /** `combien` images de l'écran, à `hz` par seconde. */
+    passer(combien) { for (let i = 0; i < combien; i++) { vue.heure += 1000 / hz; for (const une of attentes.splice(0)) if (une.a <= vue.heure) une.geste(); else attentes.push(une); for (const geste of demandes.splice(0)) geste(vue.heure); } },
     enAttente: () => demandes.length,
   });
   return vue;
@@ -274,4 +275,90 @@ test('chaque icône demandée existe dans la page', async () => {
   }
   assert.deepEqual([...demandees].filter(([icone]) => !connues.has(icone)), []);
   assert.equal(connues.size >= 70, true);
+});
+
+/* ---------- au repos, la fenêtre n'est dessinée que quand quelque chose change (vivant/cadence.mjs) */
+
+test('sur un écran rapide, les signes et l’essence dorment entre deux images : un réveil par image, 30 par seconde au plus', () => {
+  const vue = fausseFenetre({ hz: 240 }),
+    moteur = creerMoteur(vue),
+    filet = moteur.vif('filet'),
+    essence = poserEssence(vue.document.createElement('canvas'), vue.document.createElement('canvas'), vue),
+    /** Une seconde d'écran : les réveils demandés, et ce qui a été dessiné. */
+    uneSeconde = (chaqueImage = () => {}) => {
+      const [reveils, traces] = [vue.reveils, vue.traces];
+      for (let i = 0; i < 240; i++) (chaqueImage(), vue.passer(1));
+      return [vue.reveils - reveils, vue.traces - traces];
+    };
+  vue.voir(filet, true);
+  vue.passer(480);
+  let [reveils, images] = uneSeconde();
+  assert.ok(images >= 29 && images <= 31 && reveils <= images + 1, `le filet : ${reveils} réveils, ${images} images`);
+  // Dit à chaque image de l'écran qu'il a changé, il n'est pas dessiné plus souvent.
+  [reveils, images] = uneSeconde(() => moteur.avancer(filet, Math.random()));
+  assert.ok(images <= 31 && reveils <= 32, `le filet, sans cesse changé : ${reveils} réveils, ${images} images`);
+  vue.voir(filet, false);
+  essence.mettre(true);
+  for (const [etat, moins, plus] of [['travail', 23, 25], ['repos', 8, 9]]) {
+    essence.suivre({ etat });
+    vue.passer(1440);
+    [reveils, images] = uneSeconde();
+    assert.ok(images >= moins && images <= plus && reveils <= images + 1, `l’essence, ${etat} : ${reveils} réveils, ${images} images`);
+  }
+});
+
+test('une animation sans fin est calée sur les créneaux, de moins d’un créneau ; une qui finit reste comme elle est', () => {
+  const une = (iterations, startTime, delay) => {
+      const animation = { startTime, delay, effect: { getTiming: () => ({ iterations, delay: animation.delay }), updateTiming: neuf => (animation.delay = neuf.delay) } };
+      return (caler(animation), animation.delay);
+    },
+    reste = heure => ((heure % PAS) + PAS) % PAS;
+  for (const [debut, retard] of [[12.5, 0], [1234.567, -200], [99.99, -800]]) {
+    const neuf = une(Infinity, debut, retard);
+    assert.ok(Math.min(reste(debut + neuf), PAS - reste(debut + neuf)) < 0.01, String(neuf));
+    assert.ok(neuf <= retard && retard - neuf < PAS);
+  }
+  assert.equal(une(1, 12.5, 0), 0);
+  assert.equal(une(Infinity, null, -200), -200);
+});
+
+test('toute animation sans fin d’une feuille de style est en steps(), chacun de ses pas sur un créneau (30 par seconde au plus)', async () => {
+  const fautes = [];
+  let vues = 0;
+  for (const nom of (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/')).filter(nom => nom.endsWith('.css') && !nom.startsWith('vendor/'))) {
+    // Les images-clés d'abord, mises de côté : il reste les règles.
+    const images = new Map();
+    const feuille = (await lire(nom))
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, (_, anim, corps) => {
+        const places = [...corps.matchAll(/([^{}]+)\{/g)].flatMap(([, liste]) => liste.split(',').map(un => ({ from: 0, to: 1 })[un.trim()] ?? parseFloat(un) / 100));
+        images.set(anim, [...new Set([0, 1, ...places])].sort((a, b) => a - b));
+        return '';
+      });
+    const regles = [...feuille.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, qui, corps]) => ({ qui: qui.trim(), corps })),
+      lue = (corps, propriete) => corps.match(new RegExp('(?:^|;)\\s*' + propriete + ':\\s*([^;]+)'))?.[1].trim(),
+      duree = texte => {
+        const [, calc, sur, nombre, unite] = texte.match(/calc\(\s*([\d.]+)s\s*\/\s*([\d.]+)\s*\)|(?:^|\s)([\d.]+)(m?s)\b/) ?? [];
+        return calc ? (1000 * calc) / sur : nombre * (unite === 's' ? 1000 : 1);
+      },
+      pas = texte => Number(texte?.match(/steps\(\s*(\d+)/)?.[1]);
+    for (const { qui, corps } of regles) {
+      if (/animation-iteration-count:\s*infinite/.test(corps)) fautes.push(`${nom} : ${qui} : écrivez-la en « animation: »`);
+      const animation = lue(corps, 'animation');
+      if (!animation || !/\binfinite\b/.test(animation)) continue;
+      const laquelle = [...images.keys()].find(anim => animation.split(/\s+/).includes(anim));
+      // La règle, et ce que d'autres lui changent (« :nth-child »).
+      for (const autre of [{ qui, corps }, ...regles.filter(une => une.qui.startsWith(qui + ':nth-child'))]) {
+        vues++;
+        const temps = duree(lue(autre.corps, 'animation-duration') ?? animation),
+          n = pas(lue(autre.corps, 'animation-timing-function') ?? animation),
+          places = images.get(laquelle);
+        if (!n) fautes.push(`${nom} : « ${laquelle} » (${autre.qui}) n'est pas en steps()`);
+        else if (places.some((place, i) => i && Math.abs(Math.round(((place - places[i - 1]) * temps) / n / PAS) * PAS - ((place - places[i - 1]) * temps) / n) > 0.05 || (i && ((place - places[i - 1]) * temps) / n < PAS - 0.05)))
+          fautes.push(`${nom} : « ${laquelle} » (${autre.qui}) : ses pas ne tombent pas sur les créneaux (${temps} ms, steps(${n}))`);
+      }
+    }
+  }
+  assert.ok(vues >= 18, `${vues} animations sans fin lues`);
+  assert.deepEqual(fautes, []);
 });

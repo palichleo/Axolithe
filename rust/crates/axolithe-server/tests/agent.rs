@@ -101,11 +101,12 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
         .as_str()
         .unwrap()
         .to_string();
-    // Pas de Workspace au début : l'agent travaille sur tout l'ordinateur. La capacité est allumée par défaut.
+    // Pas de Workspace au début : l'agent part du dossier personnel, qui est dit. La capacité est allumée par défaut.
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
+    let maison = axolithe_outils::workspace::maison();
     assert_eq!(
         vue,
-        json!({"agent": true, "creation": true, "workspace": null, "niveaux": {}, "retenus": [], "avertis": []})
+        json!({"agent": true, "creation": true, "workspace": null, "niveaux": {}, "retenus": [], "avertis": [], "personnel": maison})
     );
     let choisi = poster(
         &lance,
@@ -134,7 +135,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     assert_eq!(sans["workspace"], Value::Null);
     // Le projet par défaut sans Workspace : le dossier d'où l'agent part ; ailleurs, rien n'en est dit.
     assert!(Path::new(sans["travaux"].as_str().unwrap()).ends_with("travaux"));
-    assert!(gardee.get("travaux").is_none());
+    assert!(gardee.get("travaux").is_none() && gardee.get("personnel").is_none());
     // Un dossier qui n'existe pas est refusé, et l'ancien reste.
     let absent = poster(
         &lance,

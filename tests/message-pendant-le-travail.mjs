@@ -100,7 +100,6 @@ function bloc(hote, parent) {
   if (!parent) hote.append(article);
   article.trace = trace;
   vue.placer(body);
-  trace.morceau(vue);
   return vue;
 }
 const utilisateur = (texte, hote) => {
@@ -120,7 +119,7 @@ function laPage(hote) {
   };
   return new Proxy(ui, { get: (moi, nom) => moi[nom] ?? (() => undefined) });
 }
-/** Ce qui se voit : chaque message, et d'Axolithe ses morceaux, ses étapes ouvertes entre eux, puis sa ligne. */
+/** Ce qui se voit : chaque message, et d'Axolithe ses morceaux, puis sa ligne, ses étapes ouvertes dessous. */
 const dessin = hote =>
   hote.children.map(article => {
     if (!article.classList.contains('assistant')) return article.textContent;
@@ -128,9 +127,9 @@ const dessin = hote =>
     if (!lignesDe(article.trace).length) sienne.click();
     return {
       mots: article.querySelectorAll('.message-body').map(body => body.textContent).filter(Boolean),
-      // Où elles sont : les étapes de chaque bloc, entre les mots.
-      suite: article.children.filter(un => un !== sienne && un.textContent).map(un => (un.className === 'trace' ? un.children.length : un.textContent)),
-      derniere: article.children.at(-1) === sienne,
+      // Où elles sont : ses mots, sa ligne, ses étapes en un bloc.
+      suite: article.children.filter(un => un.textContent).map(un => (un === sienne ? 'sa ligne' : un.className === 'trace' ? un.children.length : un.textContent)),
+      derniere: article.children.findLast(un => un.className !== 'trace') === sienne,
       etapes: lignesDe(article.trace).map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent).join(' ')),
       traits: sienne.querySelector('.frise').children.length,
       temps: sienne.querySelector('.reflexion-duree').textContent,

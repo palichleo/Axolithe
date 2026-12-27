@@ -1,41 +1,49 @@
-/** La ligne d'Axolithe ne saute pas (public/chat/fil/descente.mjs) : elle descend sous un morceau qui arrive, et reste sous la souris quand on l'ouvre. */
+/** La ligne d'Axolithe ne saute pas (public/chat/fil/descente.mjs) : elle descend sous un morceau qui arrive, et reste sous la souris quand sa trace s'ouvre sous elle. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { descenteDuFil } from '../public/chat/fil/descente.mjs';
 
 /**
- * Un fil de `haut` pixels à l'écran : ce qui précède la réponse (`avant`), ses mots (`mots`), sa ligne (34), ce qui suit (50).
- * `grandir(mots)` : elle a écrit ; la page va à la fin du fil si elle la suit (`colle`), puis le navigateur mesure.
+ * Un fil de `haut` pixels à l'écran : ce qui précède la réponse (`avant`), ses mots (`mots`), sa ligne (34), sa trace ouverte, ce
+ * qui suit (`apres`, et 50). `grandir(mots)` : elle a écrit ; la page va à la fin du fil si elle la suit (`colle`), puis le
+ * navigateur mesure. `basculer(trace)` : un clic ouvre une trace de cette hauteur, ou la ferme (0).
  */
-function fil({ haut = 600, avant = 100, mots = 0, calme = false, entiers = false } = {}) {
+function fil({ haut = 600, avant = 100, mots = 0, apres = 0, calme = false, entiers = false } = {}) {
   let mesurer = null,
-    minuterie = null;
+    minuterie = null,
+    trace = 0;
   const glisses = [],
-    messages = { style: {} },
-    pied = () => parseFloat(messages.style.paddingBottom) || 0,
-    contenu = () => avant + mots + 34 + pied() + 50,
+    avecElle = [],
+    defiles = [],
+    contenu = () => avant + mots + 34 + trace + apres + 50,
     zone = {
       clientHeight: haut,
       scrollTop: 0,
       get scrollHeight() {
         return Math.max(haut, contenu());
       },
-      scrollTo({ top }) {
+      getBoundingClientRect: () => ({ top: 40 }),
+      scrollTo({ top, behavior }) {
+        if (behavior) defiles.push(behavior);
         const la = Math.min(Math.max(0, top), this.scrollHeight - haut);
         this.scrollTop = entiers ? Math.floor(la) : la;
       },
     },
-    article = { parentElement: messages },
+    article = { getBoundingClientRect: () => ({ top: 40 + avant - zone.scrollTop, bottom: 40 + avant + mots + 34 + trace - zone.scrollTop }) },
     ligne = {
       hidden: false,
       isConnected: true,
       offsetParent: article,
+      offsetHeight: 34,
       transform: 'none',
       get offsetTop() {
         return mots;
       },
       closest: () => article,
-      getBoundingClientRect: () => ({ top: avant + mots - zone.scrollTop }),
+      get nextElementSibling() {
+        return trace ? { matches: classe => classe === '.trace', animate: ([{ transform }]) => (avecElle.push(transform), { cancel() {} }) } : null;
+      },
+      getBoundingClientRect: () => ({ top: 40 + avant + mots - zone.scrollTop }),
       animate(images, options) {
         const glisse = { de: images[0].transform, vers: images[1].transform, ...options, annulee: false };
         glisses.push(glisse);
@@ -65,15 +73,20 @@ function fil({ haut = 600, avant = 100, mots = 0, calme = false, entiers = false
     descente = descenteDuFil({ zone, view });
   const vers = () => zone.scrollTo({ top: Infinity });
   return {
-    zone, ligne, descente, glisses, pied, vers,
+    zone, ligne, descente, glisses, avecElle, defiles, vers,
     ecran: () => ligne.getBoundingClientRect().top,
-    changer: valeur => (mots = valeur),
+    /** La ligne et le bout de sa trace se voient. */
+    vue: () => [ligne.getBoundingClientRect().top >= 40, article.getBoundingClientRect().bottom <= 40 + haut],
+    basculer(valeur) {
+      trace = valeur;
+      // (Plus court, le navigateur ramène le fil à sa fin.)
+      zone.scrollTop = Math.min(zone.scrollTop, zone.scrollHeight - haut);
+      descente.basculee(ligne, valeur > 0);
+      mesurer?.();
+    },
     grandir(valeur, { colle = false } = {}) {
       mots = valeur;
-      if (colle) {
-        descente.suivreLaFin();
-        vers();
-      }
+      if (colle) vers();
       mesurer();
     },
     finie: () => minuterie?.(),
@@ -140,38 +153,104 @@ test('« moins d’animations », une ligne cachée, une réponse finie : elle s
 });
 
 test('ouverte ou refermée, la ligne cliquée reste sous la souris, même dans une conversation courte', () => {
-  // Longue, on est au milieu : le fil défile de ce qui s'ouvre au-dessus d'elle.
-  const f = fil({ avant: 2000, mots: 400 });
-  f.zone.scrollTop = 1700;
+  // Longue, on est au milieu, et sa trace tient sous elle : rien ne défile.
+  const f = fil({ avant: 2000, mots: 200, apres: 900 });
+  f.zone.scrollTop = 2000;
   f.descente.suivre(f.ligne, true);
   const ici = f.ecran();
-  f.descente.surPlace(f.ligne, () => f.changer(700));
-  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.pied()], [ici, 2000, 0]);
-  f.descente.surPlace(f.ligne, () => f.changer(400));
-  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.pied()], [ici, 1700, 0]);
-  assert.deepEqual(f.glisses, []);
-  // Courte : elle n'a pas de quoi défiler, elle reçoit dessous ce qui manque, et le rend.
+  f.basculer(300);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.vue()], [ici, 2000, [true, true]]);
+  f.basculer(0);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.glisses], [ici, 2000, []]);
+  // Courte : pareil, et rien ne lui est ajouté.
   const court = fil({ avant: 60, mots: 40 }),
-    la = court.ecran();
-  court.descente.surPlace(court.ligne, () => court.changer(240));
-  assert.deepEqual([court.ecran(), court.zone.scrollTop, court.pied()], [la, 200, 416]);
-  court.descente.surPlace(court.ligne, () => court.changer(40));
-  assert.deepEqual([court.ecran(), court.zone.scrollTop, court.pied()], [la, 0, 0]);
-  // Ce qui arrive ensuite prend d'abord cette place.
-  court.descente.surPlace(court.ligne, () => court.changer(240));
-  court.grandir(340, { colle: true });
-  assert.equal(court.pied(), 316);
-  court.grandir(900, { colle: true });
-  assert.equal(court.pied(), 0);
+    [la, longueur] = [court.ecran(), court.zone.scrollHeight];
+  court.basculer(200);
+  assert.deepEqual([court.ecran(), court.zone.scrollTop, court.zone.scrollHeight], [la, 0, longueur]);
+  court.basculer(0);
+  assert.deepEqual([court.ecran(), court.zone.scrollTop], [la, 0]);
+});
+
+test('ce qui s’ouvre dépasse du fil : il glisse juste de ce qu’il faut, et la ligne ne sort pas par le haut', () => {
+  // Au bout du fil : il va à sa nouvelle fin, d'un mouvement ; refermée, tout est comme avant.
+  const f = fil({ avant: 2000, mots: 200 });
+  f.vers();
+  const ici = f.ecran();
+  f.basculer(300);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.vue(), f.defiles], [ici - 300, f.zone.scrollHeight - 600, [true, true], ['smooth']]);
+  assert.equal(f.descente.presDeLaFin(), true, 'il suit encore sa fin');
+  f.basculer(0);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop], [ici, f.zone.scrollHeight - 600]);
+  // Au milieu, d'autres réponses dessous : de quoi voir son bout et ses gestes, pas plus.
+  const milieu = fil({ avant: 2000, mots: 200, apres: 900 });
+  milieu.zone.scrollTop = 1700;
+  milieu.basculer(300);
+  assert.deepEqual([milieu.zone.scrollTop, milieu.vue()], [1700 + 284, [true, true]]);
+  assert.equal(milieu.descente.presDeLaFin(), false);
+  // Refermée, elle est encore sous la souris.
+  const la = milieu.ecran();
+  milieu.basculer(0);
+  assert.equal(milieu.ecran(), la);
+  // Plus haute que le fil : la ligne en haut, le début de la trace dessous. Tout près de la fin, il ne la suit pas pour autant.
+  const haute = fil({ avant: 2000, mots: 200 });
+  haute.vers();
+  haute.basculer(560);
+  assert.deepEqual([haute.ecran(), haute.vue(), haute.descente.presDeLaFin()], [40 + 18, [true, false], false]);
+  haute.zone.scrollTop += 20;
+  assert.equal(haute.descente.presDeLaFin(), true, 'vous êtes descendu : il la suit');
+  haute.zone.scrollTop -= 20;
+  haute.basculer(0);
+  assert.equal(haute.descente.presDeLaFin(), true);
+  // « Moins d'animations » : il y va sans glisser.
+  const calme = fil({ avant: 2000, mots: 200, calme: true });
+  calme.vers();
+  calme.basculer(300);
+  assert.deepEqual([calme.vue(), calme.defiles], [[true, true], ['instant']]);
+});
+
+test('sa trace ouverte, ses mots arrivent au-dessus d’elle : au bout du fil, ni elle ni ses étapes ne bougent à l’écran', () => {
+  const f = fil({ avant: 2000, mots: 200 });
+  f.vers();
+  f.descente.suivre(f.ligne, true);
+  f.basculer(300);
+  const ici = f.ecran();
+  f.grandir(248, { colle: true });
+  f.grandir(272, { colle: true });
+  assert.deepEqual([f.ecran(), f.glisses], [ici, []]);
+  // Remonté dans le fil : elle descend, et sa trace avec elle, d'un même mouvement.
+  f.zone.scrollTop -= 200;
+  f.grandir(320);
+  assert.deepEqual([f.glisses.map(({ de }) => de), f.avecElle], [['translateY(-48px)'], ['translateY(-48px)']]);
+});
+
+test('sa trace plus haute que le fil, pendant qu’il écrit : la ligne descend sous ses mots, puis le fil les suit ; elle ne sort jamais', () => {
+  const f = fil({ avant: 2000, mots: 200 });
+  f.vers();
+  f.descente.suivre(f.ligne, true);
+  f.basculer(900);
+  const la = f.zone.scrollTop;
+  f.grandir(300);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop, f.glisses.at(-1).de], [40 + 18 + 100, la, 'translateY(-100px)'], 'de la place dessous : elle descend');
+  f.grandir(900);
+  assert.deepEqual([f.ecran(), f.zone.scrollTop > la], [40 + 600 - 34 - 50, true], 'elle s’arrête au bas du fil');
+  const [bas, combien] = [f.ecran(), f.glisses.length];
+  f.grandir(948);
+  assert.deepEqual([f.ecran(), f.glisses.length], [bas, combien], 'ses mots montent, elle ne bouge plus');
+  // Remonté pour lire : rien ne vous ramène.
+  f.zone.scrollTop -= 300;
+  const ici = f.zone.scrollTop;
+  f.grandir(1200);
+  assert.equal(f.zone.scrollTop, ici);
 });
 
 test('ouverte et refermée dix fois, elle n’a pas bougé d’un pixel : les restes du défilement ne s’ajoutent pas', () => {
-  const f = fil({ avant: 2000, mots: 400, entiers: true });
+  const f = fil({ avant: 2000, mots: 400, apres: 900, entiers: true });
   f.zone.scrollTop = 1700;
+  f.basculer(300.6);
   const ici = f.ecran();
   for (let fois = 0; fois < 10; fois++)
-    for (const mots of [700.6, 400]) {
-      f.descente.surPlace(f.ligne, () => f.changer(mots));
+    for (const trace of [0, 300.6]) {
+      f.basculer(trace);
       assert.ok(Math.abs(f.ecran() - ici) < 1, `${fois} : ${f.ecran()} au lieu de ${ici}`);
     }
 });

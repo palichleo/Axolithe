@@ -66,7 +66,8 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
 
   assert.deepEqual(objetDe(DEHORS), { verbe: 'Écrire', lignes: ['F:\\Documents\\notes.md'], mono: true });
   assert.equal(titreDe(DEHORS), 'Autoriser l’écriture de ce fichier ?');
-  assert.equal(phraseDe(DEHORS), 'Il est hors du Workspace.');
+  assert.equal(phraseDe({ ...DEHORS, choisi: 'Recettes' }), 'C’est hors du dossier «\u00a0Recettes\u00a0».');
+  assert.equal(phraseDe(DEHORS), 'C’est hors du dossier choisi.');
   const lire = { ...DEHORS, outil: 'read', genre: 'lecture', toujours: 'lecture-dehors' };
   assert.equal(objetDe(lire).verbe, 'Lire');
   assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
@@ -87,7 +88,7 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true };
   assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
   assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
-  assert.equal(phraseDe(partout), 'Ce projet n’a pas de Workspace. L’accord vaut pour tout le projet.');
+  assert.equal(phraseDe(partout), 'Aucun dossier choisi. L’accord vaut pour tout le projet.');
 
   // D'une page, l'adresse entière ; d'une recherche, ses mots, et où ils partent.
   const page = { ...COMMANDE, outil: 'webfetch', genre: 'web', lieu: 'dehors', raison: 'adresse', detail: 'docs.rs', adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue', toujours: 'site' };
@@ -155,7 +156,7 @@ test('ranger : ce qui ne bougera pas, et que tout pourra revenir', () => {
   }
   assert.equal(phrase({ pris: 3, absents: 2, refuses: 1 }), `3 ne bougent pas : leur nom est déjà pris. 2 n’existent pas. 1 ne peut pas bouger. ${FIN}`);
   // Un accord qui vaut pour tout le projet le dit d'abord ; sinon, l'absence de Workspace ne se dit pas.
-  assert.equal(phrase({ pris: 1 }, { raison: 'sans-workspace', unique: true }), `Ce projet n’a pas de Workspace. L’accord vaut pour tout le projet. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
+  assert.equal(phrase({ pris: 1 }, { raison: 'sans-workspace', unique: true }), `Aucun dossier choisi. L’accord vaut pour tout le projet. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
   assert.equal(phrase({}, { raison: 'sans-workspace', unique: false }), FIN);
   // Qui demande, et ce qui se lance tout seul, restent devant.
   assert.equal(phrase({ pris: 1 }, { qui: 'Tri', raison: 'se-lance' }), `Demandé par « Tri ». Ce qui est écrit là peut se lancer tout seul, plus tard. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
@@ -192,15 +193,37 @@ test('« Toujours autoriser » dit ce qu’il retiendra', () => {
   assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm ci\nrm -rf x' }), '');
   assert.equal(toujoursDit({ ...COMMANDE, toujours: 'site', detail: 'docs.rs' }), 'Toujours autoriser ce site');
   assert.equal(toujoursDit({ ...COMMANDE, toujours: 'recherche' }), 'Toujours autoriser les recherches');
-  assert.equal(toujoursDit({ ...DEHORS, lieu: 'dedans', toujours: 'ecriture-dedans' }), 'Toujours autoriser dans le Workspace');
-  assert.equal(toujoursDit(DEHORS), 'Toujours autoriser hors du Workspace');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dehors' }), 'Toujours autoriser hors du Workspace');
+  assert.equal(toujoursDit({ ...DEHORS, lieu: 'dedans', toujours: 'ecriture-dedans' }), 'Toujours autoriser dans le dossier');
+  assert.equal(toujoursDit(DEHORS), 'Toujours autoriser hors du dossier');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dehors' }), 'Toujours autoriser hors du dossier');
   assert.equal(toujoursDit({ ...DEHORS, toujours: null }), '');
   // Hors du Workspace, un dossier seulement ; sans dossier à nommer, rien à retenir.
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }), 'Toujours autoriser dans « Documents »');
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/moi/notes/' }), 'Toujours autoriser dans « notes »');
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier' }), '');
   assert.equal(toujoursDit({ ...DEHORS, raison: 'se-lance', toujours: 'ecriture-dossier', dossier: 'F:\\Projet\\.git\\config' }), 'Toujours autoriser ce fichier');
+});
+
+test('un dossier introuvable : le message attend, trois choix ; « Réessayer » le redit s’il manque toujours', async t => {
+  let choisi = false;
+  const { racine, accords, envoyes } = monter(t, { choisirUnDossier: async () => choisi }),
+    demande = { kind: 'dossier', id: 'd1', nom: 'Recettes', chemin: 'F:\\Documents\\Recettes', encore: false };
+  accords.montrer({ tourId: 't', talkId: 'c', demande });
+  assert.equal(dit(racine, 'demande-titre'), 'Le dossier «\u00a0Recettes\u00a0» est introuvable');
+  assert.equal(dit(racine, 'demande-phrase'), 'Renommé, supprimé, ou disque débranché. Votre message attend.');
+  assert.deepEqual(mots(racine), ['Choisir un dossier', 'Réessayer', 'Répondre sans fichiers']);
+  // La fenêtre refermée sans choix : rien n'est parti, la demande se répond encore.
+  leBouton(racine, 'Choisir un dossier').click();
+  await attendre();
+  assert.deepEqual(envoyes, []);
+  leBouton(racine, 'Réessayer').click();
+  await attendre();
+  assert.deepEqual(envoyes, [['t', 'd1', 'retry']]);
+  accords.montrer({ tourId: 't', talkId: 'c', demande: { ...demande, id: 'd2', encore: true } });
+  assert.equal(dit(racine, 'demande-phrase'), 'Toujours introuvable. Votre message attend.');
+  leBouton(racine, 'Répondre sans fichiers').click();
+  await attendre();
+  assert.deepEqual(envoyes.at(-1), ['t', 'd2', 'deny']);
 });
 
 test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une fois, et la demande s’en va avec son tour', async t => {

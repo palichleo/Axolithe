@@ -26,8 +26,11 @@ export function commandes(axolithe) {
     state.sousAgents?.suivre(state.conversationId);
     state.plan?.suivre();
     state.workspace?.peindre?.();
-    if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
-      state.agentReadFor = state.projectId || 'inbox';
+    // Son dossier se relit avec la conversation montrée, puis après chaque réponse : elle a pu en remplir un.
+    if (!leModeleRepond()) state.agentReadAt = state.messages?.length ?? 0;
+    const dossierDe = [state.projectId || 'inbox', state.conversationId, state.agentReadAt].join();
+    if (state.workspace && state.agentReadFor !== dossierDe) {
+      state.agentReadFor = dossierDe;
       void state.workspace.lire();
     }
     if (state.placeAsked) axolithe.goAsked();

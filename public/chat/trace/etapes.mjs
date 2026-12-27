@@ -72,7 +72,6 @@ export function etapeLue(etape) {
   const erreur = etape.web?.erreur ?? etape.recherche?.erreur;
   if (!lue.issue && typeof erreur === 'string' && erreur) lue.issue = /^the user did not allow/.test(erreur) ? 'refuse' : 'echec';
   if (nombre(etape.plus) !== null && nombre(etape.moins) !== null) Object.assign(lue, { plus: etape.plus, moins: etape.moins });
-  if (nombre(etape.place) !== null) lue.place = etape.place;
   if (Array.isArray(etape.appels)) lue.appels = etape.appels.filter(appel => typeof appel === 'string');
   return avecSaMemoire(lue, etape);
 }
@@ -134,8 +133,7 @@ export function regroupees(etapes) {
   for (const [rang, etape] of etapes.entries()) {
     if (pasFaite(etape) && etapes.slice(rang + 1).some(suivante => meme(etape, suivante))) continue;
     const avant = groupes.at(-1);
-    // (D'autres mots entre elles : chacune a sa place.)
-    if (etape.genre === 'genere' && avant?.genre === 'genere' && avant.resume === etape.resume && avant.place === etape.place && !avant.issue && !etape.issue)
+    if (etape.genre === 'genere' && avant?.genre === 'genere' && avant.resume === etape.resume && !avant.issue && !etape.issue)
       groupes[groupes.length - 1] = { ...avant, ms: avant.ms + etape.ms, nombre: avant.nombre + 1, ...(etape.vivante ? { vivante: true } : {}) };
     else groupes.push({ ...etape, nombre: 1 });
   }
@@ -183,6 +181,12 @@ export function avecSonChemin(etape, dossier) {
   }
   const vise = cheminDit(etape.resume, dossier);
   return vise === etape.resume ? etape : { ...etape, vise };
+}
+
+/** Le dossier `choisi` (`{name, path}`) quand il y écrit : son fichier se nomme depuis lui. Hors de lui, le chemin entier le dit. */
+export function ouIlEcrit(etape, choisi) {
+  if (!choisi || etape.genre !== 'ecrit' || rangementDe(etape)) return null;
+  return /^(?:[\\/]|[a-z]:)/i.test(etape.vise ?? etape.resume) ? null : { nom: choisi.name, chemin: choisi.path };
 }
 
 /** Une commande sur plusieurs lignes tient sur une : la première, suivie de « … ». */
@@ -302,8 +306,7 @@ export function messagesDuTour(messages, depuis) {
 }
 /**
  * Où en est un tour en cours dans la conversation relue : `debut` et `avant`, les étapes et le temps de ses blocs d'avant
- * (le bilan de chacun dit que la réponse continue, `suite`) ; `posees`, les étapes gardées en tout ; `places`, celles de son bloc
- * en cours ; `morceaux`, combien il en a déjà.
+ * (le bilan de chacun dit que la réponse continue, `suite`) ; `posees`, les étapes gardées en tout.
  */
 export function departDuBloc(messages) {
   const dernier = messages.findLastIndex(ouvreUnTour);
@@ -319,48 +322,26 @@ export function departDuBloc(messages) {
     debut += message.etapes?.length ?? 0;
     change = false;
   }
-  const siennes = etapesDuTour(messages, dernier + 1);
-  return { debut, avant, posees: debut + siennes.length, places: siennes.map(({ place }) => place), morceaux: messagesDuTour(messages, dernier + 1).length };
+  return { debut, avant, posees: debut + etapesDuTour(messages, dernier + 1).length };
 }
-/**
- * Ce qu'il fait parce que ses mots l'annoncent (il lit, il lance, il crée, il vous demande) ; le reste vient avant les mots qui
- * suivent : ce qu'il pense, se rappelle ou allège, son tour qu'il attend.
- */
+/** Ce qu'il fait lui-même (il lit, il lance, il crée, il vous demande), et pas ce qu'il pense, se rappelle ou allège, ni son tour qu'il attend. */
 export const estUnGeste = etape => !['pense', 'rappelle', 'allege'].includes(etape?.genre) && (etape?.genre !== 'attend' || Boolean(etape.appel) || !PAS_VOUS.includes(etape.resume));
-/**
- * La place d'une étape parmi les morceaux de sa réponse (un par message d'Axolithe, dans l'ordre) : 2 × `morceau`, au-dessus de
- * ses mots ; un de plus, juste dessous.
- */
-export const placeDe = (etape, morceau) => 2 * morceau + (estUnGeste(etape) ? 1 : 0);
-/**
- * Les étapes que le message `morceau` garde, chacune avec sa place. Le serveur les pose sur le dernier message écrit : ce qu'il
- * pense ou allège après ses gestes est déjà pour le morceau suivant.
- */
-function aLeurPlace(etapes, morceau) {
-  let apres = false;
-  return etapes.map(etape => {
-    const geste = estUnGeste(etape),
-      suivant = !geste && (apres || (etape?.genre === 'allege' && morceau > 0));
-    apres ||= geste;
-    return { ...etape, place: placeDe(etape, morceau) + (suivant ? 2 : 0) };
-  });
-}
-/** Les étapes gardées de ce tour, dans l'ordre, chacune à sa place. */
+/** Les étapes gardées de ce tour, dans l'ordre. */
 export const etapesDuTour = (messages, depuis) =>
-  messagesDuTour(messages, depuis).flatMap((message, morceau) => (Array.isArray(message.etapes) ? aLeurPlace(message.etapes, morceau) : []));
-/** Ses sous-agents, dans l'ordre : `{appel, apres, place}`, l'appel qui a lancé chacun, combien d'étapes étaient faites, et sa place. */
+  messagesDuTour(messages, depuis).flatMap(message => (Array.isArray(message.etapes) ? message.etapes : []));
+/** Ses sous-agents, dans l'ordre : `{appel, apres}`, l'appel qui a lancé chacun et combien d'étapes étaient faites. */
 export function delegationsDuTour(messages, depuis) {
   let apres = 0;
-  return messagesDuTour(messages, depuis).flatMap((message, morceau) => {
+  return messagesDuTour(messages, depuis).flatMap(message => {
     apres += Array.isArray(message.etapes) ? message.etapes.length : 0;
-    return (message.tool_calls ?? []).filter(appel => appel?.function?.name === 'task' && appel.id).map(appel => ({ appel: appel.id, apres, place: 2 * morceau + 1 }));
+    return (message.tool_calls ?? []).filter(appel => appel?.function?.name === 'task' && appel.id).map(appel => ({ appel: appel.id, apres }));
   });
 }
 /** Les étapes avec celle des sous-agents, là où ils ont été lancés, quand le serveur ne l'a pas dite. */
 export function avecDelegations(etapes, delegations) {
   if (!delegations.length || etapes.some(etape => etape?.genre === 'delegue')) return etapes;
   const suite = [...etapes];
-  for (const { appel, apres, place } of [...delegations].reverse()) suite.splice(apres, 0, { genre: 'delegue', ms: null, resume: '', appels: [appel], place });
+  for (const { appel, apres } of [...delegations].reverse()) suite.splice(apres, 0, { genre: 'delegue', ms: null, resume: '', appels: [appel] });
   return suite;
 }
 /** Ses réflexions gardées, dans l'ordre : le texte entier de ses pensées. */

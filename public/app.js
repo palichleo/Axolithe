@@ -1127,6 +1127,9 @@ state.demandes = demandesDuChat({
   saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
   choisirUnDossier: () => state.workspace.choisir(),
+  choisi: () => state.agent?.workspace?.name ?? '',
+  // La puce le barre, ou plus.
+  quandPerdu: () => void state.workspace.lire(),
   // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et le « Continuer ? » de la réponse, qui vaut
   // pour toute la famille. (La carte restée prise retient toutes les conversations.)
   montree: (talkId, demande) =>
@@ -1158,6 +1161,7 @@ state.remises = remisesDuChat({
   messages: () => state.messages,
   demandes: state.demandes,
   noter: ecriteAuServeur,
+  ouvrir: dossier => api('chemins/dossier', { chemin: dossier, ouvrir: true, conversation: state.conversationId ?? '' }),
   pret: historiqueEcrit,
   bulles: helpTips,
   annoncer: mots => ($('live-status').textContent = mots),
@@ -1279,6 +1283,7 @@ state.workspace = setupWorkspace({
   $,
   api,
   getProject: () => state.projectId || 'inbox',
+  getConversation: () => state.conversationId ?? '',
   getStatus: () => state.status,
   notice,
   onChange: vue => agentChanged(vue),
@@ -1335,8 +1340,7 @@ document.addEventListener('keydown', event => {
 });
 ecouterLesFichiers();
 $('chat-area').onscroll = () => {
-  const area = $('chat-area');
-  state.stickToBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 100;
+  state.stickToBottom = axolithe.presDeLaFin();
 };
 
 /**

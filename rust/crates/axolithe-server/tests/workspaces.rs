@@ -357,6 +357,94 @@ async fn le_dossier_d_un_projet_se_choisit_pendant_une_reponse() {
     banc.finir(&tour).await;
 }
 
+/// Un projet dont le dossier a disparu entre deux messages : le banc, son projet, le dossier (qui reste à remettre), et le tour qui attend.
+async fn sans_son_dossier(reponses: Vec<Ecrite>) -> (Banc, String, axolithe_essais::Dossier, String, Value) {
+    let banc = Banc::new(reponses).await;
+    let fait = banc.poster("/api/projects/save", json!({"name": "Recettes"})).await;
+    let projet = fait["project"]["id"].as_str().unwrap().to_string();
+    let ici = dossier();
+    let sien = ici.path().join("Recettes");
+    fs::create_dir(&sien).unwrap();
+    banc.choisir(&projet, Some(&sien)).await;
+    fs::rename(&sien, ici.path().join("Recettes 2026")).unwrap();
+    let tour = banc.envoyer(UNE, &projet, "Range mes recettes.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(
+        (&question["kind"], &question["nom"], &question["encore"]),
+        (&json!("dossier"), &json!("Recettes"), &json!(false)),
+        "{question}"
+    );
+    assert!(question["chemin"].as_str().unwrap().ends_with("Recettes"), "{question}");
+    // Rien n'est encore demandé au modèle.
+    assert!(banc.modele.recus.lock().unwrap().is_empty());
+    (banc, projet, ici, tour, question)
+}
+
+/// Renommé, supprimé, disque débranché : le message attend. Le dossier revenu, « Réessayer » le fait partir, tel quel.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_introuvable_fait_attendre_le_message_jusqu_a_ce_qu_il_revienne() {
+    let (banc, _, ici, tour, question) = sans_son_dossier(vec![ecrire("ete.md", "melon"), mots("Fait.")]).await;
+    banc.repondre(&tour, &question, "retry").await;
+    let encore = banc.question(&tour, Some(&question)).await;
+    assert_eq!((&encore["kind"], &encore["encore"]), (&json!("dossier"), &json!(true)));
+    fs::rename(ici.path().join("Recettes 2026"), ici.path().join("Recettes")).unwrap();
+    banc.repondre(&tour, &encore, "retry").await;
+    banc.finir(&tour).await;
+    assert_eq!(lu(&ici.path().join("Recettes"), "ete.md"), "melon");
+}
+
+/// … un autre dossier choisi, par la question ou par la puce, le fait partir aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_autre_dossier_choisi_repond_au_dossier_introuvable() {
+    let (banc, projet, ici, tour, _) = sans_son_dossier(vec![ecrire("ete.md", "melon"), mots("Fait.")]).await;
+    let neuf = ici.path().join("Recettes 2026");
+    banc.choisir(&projet, Some(&neuf)).await;
+    banc.finir(&tour).await;
+    assert_eq!(lu(&neuf, "ete.md"), "melon");
+    assert!(!ici.path().join("Recettes").exists());
+}
+
+/// … « Répondre sans fichiers » : il répond, sans ses outils ; le message suivant attend de nouveau.
+#[tokio::test(flavor = "multi_thread")]
+async fn repondre_sans_fichiers_ne_vaut_que_pour_ce_message() {
+    let (banc, projet, _ici, tour, question) = sans_son_dossier(Vec::new()).await;
+    banc.repondre(&tour, &question, "deny").await;
+    let fini = banc.finir(&tour).await;
+    assert_eq!(fini["texte"], "Voilà.");
+    let suivant = banc.envoyer(UNE, &projet, "Et l'hiver ?").await;
+    assert_eq!(banc.question(&suivant, None).await["kind"], "dossier");
+}
+
+/// Il disparaît pendant la réponse : le modèle lit l'erreur du système, rien n'est refait à sa place, et la question se pose avant sa
+/// réponse suivante.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_disparu_pendant_la_reponse_n_est_pas_refait() {
+    let banc = Banc::new(vec![
+        ecrire("ete.md", "melon"),
+        ecrire("hiver.md", "potiron").derriere("disparu"),
+        ecrire("hiver.md", "potiron"),
+        mots("Fait."),
+    ])
+    .await;
+    let ici = dossier();
+    let (sien, ailleurs) = (ici.path().join("Recettes"), ici.path().join("Ailleurs"));
+    fs::create_dir(&sien).unwrap();
+    banc.choisir("inbox", Some(&sien)).await;
+    let tour = banc.envoyer(UNE, "inbox", "Range.").await;
+    banc.attendre_le_modele(2).await;
+    fs::rename(&sien, &ailleurs).unwrap();
+    banc.modele.ouvrir("disparu");
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["kind"], "dossier");
+    assert!(!sien.exists());
+    fs::rename(&ailleurs, &sien).unwrap();
+    banc.repondre(&tour, &question, "retry").await;
+    banc.finir(&tour).await;
+    let dit = banc.dernier_resultat(2);
+    assert!(dit.contains("Unable to write hiver.md"), "{dit}");
+    assert_eq!(lu(&sien, "hiver.md"), "potiron");
+}
+
 /// Choisi pendant qu'une question est à l'écran, par la puce : la question s'en va, et ce qui l'attendait se fait dans ce dossier.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_dossier_choisi_pendant_une_question_la_regle() {
@@ -836,6 +924,39 @@ async fn en_faire_un_projet_emmene_les_conversations_qui_y_ont_travaille() {
     banc.modele.ouvrir("suite");
     banc.finir(&tour).await;
     assert_eq!(lu(&banc.donnees, "travaux/compteur/suite.py"), "print(2)");
+}
+
+/// Sans dossier choisi, la page dit celui que cette conversation remplit, le dernier d'abord, et pas celui d'une autre.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_page_dit_le_dossier_de_travail_de_chaque_conversation() {
+    let banc = Banc::new(vec![
+        ecrire("compteur/compter.py", "print(1)"),
+        ecrire("site/index.html", "<p>"),
+        mots("Fait."),
+        ecrire("recettes/ete.md", "melon"),
+        mots("Fait."),
+    ])
+    .await;
+    banc.regler("tout-autoriser").await;
+    let ou = async |conversation: &str| {
+        let vue = banc
+            .lire(&format!("/api/agent?project=inbox&conversation={conversation}"))
+            .await;
+        let chemin = vue["travail"].as_str().map(PathBuf::from);
+        chemin.map(|chemin| chemin.file_name().unwrap().to_string_lossy().into_owned())
+    };
+    assert_eq!(ou(UNE).await, None);
+    for (conversation, dit) in [(UNE, "Compte, puis un site."), (AUTRE, "Des recettes.")] {
+        let tour = banc.envoyer(conversation, "inbox", dit).await;
+        banc.finir(&tour).await;
+    }
+    assert_eq!(
+        [ou(UNE).await, ou(AUTRE).await],
+        [Some("site".into()), Some("recettes".into())]
+    );
+    // Il l'a perdu : celui d'avant, qui est toujours là.
+    fs::remove_dir_all(banc.donnees.join("travaux/site")).unwrap();
+    assert_eq!(ou(UNE).await, Some("compteur".into()));
 }
 
 /// Tant qu'une conversation qu'il emmènerait n'a pas fini, rien ne se fait : ni projet, ni déplacement.

@@ -152,9 +152,10 @@ pub(super) fn encore_permis(workspace: &Workspace, voulu: &Voulu, accordes: &[(P
     let mut endroits = Endroits::new(workspace);
     endroits.noter(&Couche::default(), voulu);
     endroits.notes.iter().all(|(ici, lieu)| {
-        accordes
-            .iter()
-            .any(|(accorde, le_sien)| lieu == le_sien && meme_endroit(ici, accorde))
+        workspace.la(ici).is_ok()
+            && accordes
+                .iter()
+                .any(|(accorde, le_sien)| lieu == le_sien && meme_endroit(ici, accorde))
     })
 }
 

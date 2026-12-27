@@ -38,7 +38,6 @@ export function filDuChat(axolithe) {
   function scrollToBottom() {
     if (!state.stickToBottom) return;
     direSiVide($('messages'));
-    descente.suivreLaFin();
     pinChat($('chat-area'));
   }
   /** `vivante` : le modèle écrit encore (une formule pas finie n'y montre pas son code). */
@@ -177,6 +176,7 @@ export function filDuChat(axolithe) {
   /** Ce que la trace d'une réponse de `conversation` demande à la page (chat/trace/trace.mjs). */
   const outilsDeTrace = conversation => ({
     dossier: dossierDuProjet,
+    choisi: () => state.agent?.workspace,
     // Le contenu exact d'une étape, au serveur tant que la réponse se fait.
     lire: async appel =>
       (await api(`history/${encodeURIComponent(conversation)}/appels/${encodeURIComponent(appel)}`)).json(),
@@ -189,8 +189,7 @@ export function filDuChat(axolithe) {
     projets: () => state.projects,
     memoire: axolithe.memoireUI?.gestes,
     ouvrirConversation: id => axolithe.memoireUI?.ouvrirConversation(id),
-    // La trace s'ouvre au-dessus de la ligne cliquée, qui reste sous le pointeur ; le fil ne retourne pas à sa fin.
-    surPlace: descente.surPlace,
+    basculee: descente.basculee,
     auTravail: descente.suivre,
     quandChange: () => {
       const area = $('chat-area');
@@ -232,7 +231,6 @@ export function filDuChat(axolithe) {
         fins.push(bloc);
       },
     };
-    trace.morceau(vue);
     return vue;
   }
   /**
@@ -269,6 +267,6 @@ export function filDuChat(axolithe) {
   }
   return {
     scrollToBottom, renderText, userMessage, turnActions, dossierDuProjet, assistantMessage, unsentNote, dropUnsentNote,
-    reponseDuSousAgent,
+    reponseDuSousAgent, presDeLaFin: descente.presDeLaFin,
   };
 }

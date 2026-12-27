@@ -721,11 +721,11 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   contrôle d'interface.
 - La réflexion d'Axolithe (maquette du 26/12, `public/chat/trace/`) : une seule ligne, toujours la dernière de sa réponse
   (`reflexion.mjs` : son logo vivant et ce qu'il fait ; finie, son temps et `frise.mjs` ; ses tokens par seconde, celle qui se
-  fait allumée). `trace.mjs` décide ce qu'elle dit, et pose ses étapes entre les morceaux quand on l'ouvre (`etapes.mjs` : ce que
-  chacune dit et sa place ; `ligne.mjs` : son dessin ; ce qu'elles ouvrent : `contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`).
-  La place d'une étape : 2k au-dessus du morceau k (ce qu'il pense), 2k + 1 sous lui (ce qu'il fait) ; en direct, `tours.mjs` compte
-  les morceaux (`suite`) ; relue, elle vient du message qui garde l'étape, ou de celui de son appel. Sans place : au-dessus de tout.
-  `chat/fil/descente.mjs` : un morceau arrive, elle glisse ; on l'ouvre, elle reste sous la souris. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
+  fait allumée). `trace.mjs` décide ce qu'elle dit, et pose ses étapes en un seul bloc sous elle quand on l'ouvre, dans l'ordre
+  où elles se sont passées : la réponse, au-dessus, ne bouge pas (27/12 ; `etapes.mjs` : ce que chacune dit ; `ligne.mjs` : son
+  dessin ; ce qu'elles ouvrent : `contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`).
+  `chat/fil/descente.mjs` : un morceau arrive, elle glisse ; ce qu'elle ouvre dépasse du fil, il défile juste de ce qu'il faut, sans
+  qu'elle sorte par le haut. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
   n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`,
   `tests/descente.mjs`.
 
@@ -790,7 +790,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais
   gardé, comme une prise lue.
 - La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
-  depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
+  depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence : le message attend (27/12,
+  `Conduite::attendre_le_dossier`, `Attente::Accord` de `kind` `dossier`), avant que le modèle ne se charge puis avant chacune de ses
+  réponses, jusqu'à un autre dossier, « Réessayer » ou « Répondre sans fichiers » (ce message seulement). Écrire dans un Workspace disparu rend
+  l'erreur du système (`Workspace::la`) : il ne se refait pas à côté de celui qu'on a renommé. Un sous-agent ne demande rien. Sous Linux et
+  Mac, un disque débranché laisse parfois son point de montage, vide : choisi lui-même, il passe pour un dossier vide, rien ne l'en
+  distingue sûrement ; un dossier de ce disque, lui, est introuvable.
 - Un fichier changé depuis que la conversation l'a lu ou écrit ne s'écrase pas (`axolithe_outils::empreintes`) : `write` et
   `edit` le refusent, le modèle relit puis refait. Le contenu est comparé, jamais la date, sans les fins de ligne ; chaque
   conversation et chaque sous-agent a ses lectures, en mémoire seulement : Axolithe relancé, rien n'est refusé.
@@ -1198,6 +1203,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `axolithe serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`AXOLITHE_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
+- Les icônes de la page (`<symbol>` d'index.html) : à 100 %, à la taille où chacune sert le plus, un trait droit tombe au milieu d'un
+  pixel (`tests/icones.mjs` la nomme sinon). À 125, 150 et 175 %, un seul dessin ne peut pas tomber juste partout.
+  Une icône demandée par un nom écrit doit y exister (même essai) : une nouvelle fonction qui en reçoit un s'ajoute à sa liste `APPELS`.
 
 ## 11. La création (étape 5, `axolithe-create`)
 

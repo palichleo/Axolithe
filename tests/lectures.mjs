@@ -251,7 +251,7 @@ test('la réponse à la fin d’une lecture est la sienne : ni son temps ni ses 
   assert.equal(ouvreUnTour(RAPPEL, 6, messages), true);
   assert.equal(bilanDuTour(messages, 5).ms, 4000);
   assert.equal(bilanDuTour(messages, 7).ms, 41_000);
-  assert.deepEqual(departDuBloc(messages.slice(0, 7)), { debut: 0, avant: 0, posees: 0, places: [], morceaux: 0 });
+  assert.deepEqual(departDuBloc(messages.slice(0, 7)), { debut: 0, avant: 0, posees: 0 });
   // Reprise en route : elle ne continue pas « Bonjour. ».
   assert.equal(vueDuTourEnCours(new Map([[3, 'je lis'], [5, 'bonjour']]), messages.slice(0, 7)), null);
 });

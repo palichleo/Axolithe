@@ -26,6 +26,7 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
       llmFacts: { m: faits },
     },
     demandes = [],
+    signaux = [],
     supprimes = [],
     avis = [];
   $('context-size').style.setProperty = () => {};
@@ -43,8 +44,9 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
         if (texte !== undefined) element.textContent = texte;
         return element;
       },
-      api: async route => {
+      api: async (route, _corps, options) => {
         demandes.push(route);
+        if (options?.signal) signaux.push(options.signal);
         const rendu = await serveur?.(route);
         return { json: async () => rendu ?? { facts: etat.llmFacts } };
       },
@@ -66,7 +68,7 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
     Object.entries(REPONSES).map(([cle, nom]) => [cle, setupSamplingControl($, 'llm-' + nom, nom, valeur => axolithe.reglerLeLLM({ [cle]: valeur }))]),
   );
   axolithe.paintLLMPage();
-  return { $, axolithe, etat, demandes, supprimes, avis };
+  return { $, axolithe, etat, demandes, signaux, supprimes, avis };
 }
 
 test('l’interrupteur est allumé quand « Toujours » est choisi, ou quand l’automatique s’en sert ; il envoie ce qu’il faut', t => {
@@ -174,6 +176,19 @@ test('« L’enlever de la liste » est coché d’abord : rien des fichiers n�
   await page.$('llm-supprimer-oui').onclick();
   assert.deepEqual(page.supprimes, [['m', undefined]]);
   assert.equal(page.$('llm-supprimer').montre, false);
+});
+
+test('enlevé avant que la liste de ses fichiers soit lue : elle n’est plus demandée, et rien ne se redessine d’elle', async t => {
+  let lue;
+  const page = poser(t, { serveur: route => (route.startsWith('models/files') ? new Promise(resolve => (lue = resolve)) : null) });
+  page.$('remove-llm').onclick();
+  await attendre();
+  await page.$('llm-supprimer-oui').onclick();
+  assert.deepEqual([page.signaux.length, page.signaux[0].aborted], [1, true]);
+  lue(LISTE);
+  await attendre();
+  assert.deepEqual(page.supprimes, [['m', undefined]]);
+  assert.equal(page.$('llm-effacer-dit').textContent, 'Lecture de ses fichiers…');
 });
 
 test('« Supprimer aussi ses fichiers » : la liste du serveur, ce qui reste et pourquoi, le bouton dit combien ; renvoyée telle quelle', async t => {

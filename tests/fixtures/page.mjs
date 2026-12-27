@@ -42,6 +42,10 @@ class Element {
     const freres = this.parentElement?.children ?? [];
     return freres.slice(0, freres.indexOf(this)).findLast(enfant => enfant instanceof Element) ?? null;
   }
+  get nextElementSibling() {
+    const freres = this.parentElement?.children ?? [];
+    return freres.slice(freres.indexOf(this) + 1).find(enfant => enfant instanceof Element) ?? null;
+  }
   get parentNode() { return this.parentElement; }
   get lastElementChild() { return this.children.findLast(enfant => enfant instanceof Element) ?? null; }
   get isConnected() { return this === document.body || Boolean(this.parentElement?.isConnected); }

@@ -114,6 +114,9 @@ struct Conduite {
     agent: Option<Arc<Boite>>,
     /// Le dossier du projet quand ils ont été lus.
     dossier: Option<String>,
+    /// Il n'était plus là, et ils n'ont pas pu l'être ; et l'utilisateur a répondu de s'en passer (`dossier`).
+    dossier_absent: bool,
+    sans_fichiers: bool,
     /// Ce que le tour sait des anciennes conversations, lu avec ses outils.
     memoire: crate::anciennes::Memoire,
     /// La réponse dont les appels se font, à garder avec l'accord que l'un d'eux attend.
@@ -190,6 +193,8 @@ impl Conduite {
             confiable: None,
             agent: None,
             dossier: None,
+            dossier_absent: false,
+            sans_fichiers: false,
             memoire: crate::anciennes::Memoire::default(),
             en_cours: None,
             deja: reprise::Deja::default(),

@@ -9,9 +9,10 @@ layer, and a whole step of LTX 2.5 in 1.25 s from the official INT8 file against
 « fp8 scaled » one (measured on 19 November 2026). The conversion itself costs
 nothing at each step: it is the product that differs.
 
-SOURCE is a safetensors file (8-bit floats, « fp8 scaled » or not) or a GGUF file (Q8_0, Q4_K...
-or plain floats: see runner.models.gguf). What is rewritten is what the source itself stores quantised: its
-matrices whose rows are a multiple of 256 wide. Each is turned back into plain weights, rotated
+SOURCE is a safetensors file (an original in 16 or 32-bit floats; 8-bit floats, « fp8 scaled » or not) or a
+GGUF file (Q8_0, Q4_K... or plain floats: see runner.models.gguf). What is rewritten is what the source itself
+stores quantised, its matrices whose rows are a multiple of 256 wide; of an original, those of its blocks (see
+`_original`: no name is listed). Each is turned back into plain weights, rotated
 (ConvRot: each group of 256 columns through a Hadamard rotation, which spreads the large weights
 of a row before they are rounded; the kernel rotates what the layer reads the same way), rounded
 to 8-bit integers with one scale a row, and written with the note the engine reads beside an
@@ -21,12 +22,18 @@ ComfyUI stores beside such a matrix for what it reads (`.scale_input`, when it i
 mark that says the file is one (`scaled_fp8`) are left out: the result is neither.
 
 The result has the layout of the INT8 files published for these models, and is read by the same
-code. It is not their equal in fidelity: it is rounded twice, once by its source and once here.
+code (ComfyUI's as well). From an original it is their equal: rounded once, with the same scales and the same
+rotation (eight published files were read on 27/12). From a quantised source it is rounded twice, once by its
+source and once here.
+
+One tensor is held at a time: a file of 40 GiB takes no more memory than its largest matrix. The target
+appears under its name once it is whole and on the disk; stopped before, it is a `.part`, begun again.
 """
 
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -49,6 +56,13 @@ MARK = 'scaled_fp8'
 # published since the summer of 2025 say of each of their layers.
 BESIDE_NOTE = '.comfy_quant'
 PLAIN = ('F32', 'F16', 'BF16')
+# Of an original, a matrix is rewritten when its like comes back in this many blocks at least, and when it is no
+# smaller than this either way. What is alone of its kind (what reads the picture, the text or the time, what
+# gives the answer) touches the whole model and weighs little: it stays in 16 bits. These two numbers give the
+# very layers left out of seven published INT8 files (Krea 2, LTX 2.5, Qwen-Image-Edit, MOSS Image, SeedVR2,
+# FLUX.3 Klein, SCAIL-2), read on 27/12.
+BLOCKS = 3
+SMALLEST = 256
 
 
 def hadamard(size, device=None):
@@ -85,6 +99,20 @@ def quantise(weight):
     return (weight / scale).round().clamp(-127, 127).to(torch.int8), scale.to(torch.float32)
 
 
+def _original(source):
+    """The matrices to rewrite of a file that stores nothing quantised, chosen by what they are, never by their
+    name. None when the file has a quantised tensor: its author chose what stays in 16 bits."""
+    if any(source.quantised(key) for key in source.tensors):
+        return set()
+    kinds = {}
+    for key, entry in source.tensors.items():
+        shape = entry['shape']
+        if key.endswith('.weight') and entry['dtype'] in PLAIN and len(shape) == 2:
+            if shape[1] % GROUP == 0 and min(shape) >= SMALLEST:
+                kinds.setdefault((re.sub(r'\d+', '#', key), tuple(shape)), []).append(key)
+    return {key for keys in kinds.values() if len(keys) >= BLOCKS for key in keys}
+
+
 def _safetensors_header(path):
     with open(path, 'rb') as handle:
         length = header_size(handle.read(8))
@@ -94,13 +122,16 @@ def _safetensors_header(path):
 
 
 class _Safetensors:
-    """A safetensors source: its 8-bit float matrices are what is quantised."""
+    """A safetensors source: its 8-bit float matrices are what is quantised.
+
+    Read a tensor at a time, not through `safe_open`: it maps the file for itself alone, and Windows then
+    sets aside as much memory as the file is long. The original of LTX 2.5 (39 GiB) could be opened once
+    on a computer of 32 GiB, not twice (27/12)."""
 
     def __init__(self, path):
-        from safetensors import safe_open
-
         self.tensors, self.metadata = _safetensors_header(path)
-        self.store = safe_open(path, framework='pt')
+        self.handle = open(path, 'rb')
+        self.start = 8 + header_size(self.handle.read(8))
         # Each scale stored beside a matrix, by the matrix: it is not written again as it is.
         self.scales = {}
         for key in self.tensors:
@@ -135,32 +166,44 @@ class _Safetensors:
     def quantised(self, key):
         return self.tensors[key]['dtype'] in FLOAT8
 
+    def raw(self, key):
+        begin, end = self.tensors[key]['data_offsets']
+        data = bytearray(end - begin)
+        self.handle.seek(self.start + begin)
+        if self.handle.readinto(data) != len(data):
+            raise ValueError('Ce fichier est incomplet : téléchargez-le à nouveau.')
+        return data
+
+    def tensor(self, key):
+        import torch
+
+        kinds = (torch.float32, torch.float16, torch.bfloat16, torch.float8_e4m3fn, torch.float8_e5m2)
+        entry = self.tensors[key]
+        kind = dict(zip(PLAIN + FLOAT8, kinds))[entry['dtype']]
+        return torch.frombuffer(self.raw(key), dtype=kind).reshape(entry['shape'])
+
     def number(self, key):
         """The one value of a tensor that holds one."""
-        return float(self.store.get_tensor(key).float().reshape(-1)[0])
+        return float(self.tensor(key).float().reshape(-1)[0])
 
     def plain(self, key, device):
         import torch
 
-        weight = self.store.get_tensor(key).to(device).to(torch.float32)
+        weight = self.tensor(key).to(device).to(torch.float32)
         scale = self.scales.get(key)
         if not scale:
             return weight
-        factor = self.store.get_tensor(scale).to(device, torch.float32)
+        factor = self.tensor(scale).to(device, torch.float32)
         if weight.ndim == 2 and factor.ndim == 1 and factor.numel() == weight.shape[0]:
             factor = factor[:, None]
         return weight * factor
 
     def copied(self, key):
         """A tensor that is not rewritten: its type, and its bytes as the file stores them."""
-        import torch
-
-        entry = self.tensors[key]
-        value = self.store.get_tensor(key).contiguous()
-        return entry['dtype'], value.reshape(-1).view(torch.uint8).numpy().tobytes()
+        return self.tensors[key]['dtype'], self.raw(key)
 
     def close(self):
-        self.store.__exit__(None, None, None)
+        self.handle.close()
 
 
 class _Gguf:
@@ -215,10 +258,12 @@ def convert(source_path, target_path, device=None, report=print):
         # What each tensor becomes: an INT8 ConvRot layer (three tensors), 16-bit floats (a
         # quantised tensor that is no such matrix), or itself.
         plan, offset, layers = [], 0, 0
+        original = _original(source)
 
         def matrix(key):
             shape = source.tensors[key]['shape']
-            return source.quantised(key) and key.endswith('.weight') and len(shape) == 2 and shape[1] % GROUP == 0
+            stored = source.quantised(key) and key.endswith('.weight') and len(shape) == 2 and shape[1] % GROUP == 0
+            return stored or key in original
 
         # The scale a source stores beside a matrix that is rewritten goes into the new integers:
         # it is not written again. Beside a matrix left as it is, it stays.
@@ -263,7 +308,7 @@ def convert(source_path, target_path, device=None, report=print):
                 offset += size
         # (A GGUF of plain floats has none either: written again as it is, the engine reads it.)
         if not layers and not isinstance(source, _Gguf):
-            raise ValueError('Ce fichier ne contient aucune couche quantifiée à convertir.')
+            raise ValueError('Ce fichier ne contient aucune couche à convertir.')
         metadata = dict(source.metadata, converted_from=os.path.basename(source_path), converted_to='int8 convrot 256')
         left = {stem: said for stem, said in source.declared.items() if not (
             stem + '.weight' in source.tensors and matrix(stem + '.weight')
@@ -278,7 +323,7 @@ def convert(source_path, target_path, device=None, report=print):
         encoded = json.dumps(header, separators=(',', ':')).encode('utf-8')
         encoded += b' ' * (-len(encoded) % 8)
         report(f'{layers} couches à convertir, {len(plan)} tenseurs, {offset / 1024**3:.2f} Gio à écrire')
-        began, done, worst = time.perf_counter(), 0, 0.0
+        began, done, costs = time.perf_counter(), 0, {}
         partial = target_path + '.part'
         try:
             with open(partial, 'wb', buffering=64 * 1024**2) as out:
@@ -292,7 +337,7 @@ def convert(source_path, target_path, device=None, report=print):
                         integers, scale = quantise(rotate(weight))
                         # What the rounding cost this layer, the rotation undone: said at the end.
                         back = rotate(integers.to(torch.float32) * scale)
-                        worst = max(worst, float((back - weight).norm() / weight.norm().clamp_min(1e-12)))
+                        costs[key] = float((back - weight).norm() / weight.norm().clamp_min(1e-12))
                         out.write(integers.cpu().numpy().tobytes())
                         out.write(scale.cpu().numpy().tobytes())
                         out.write(NOTE)
@@ -310,18 +355,26 @@ def convert(source_path, target_path, device=None, report=print):
                         raise ValueError('Unexpected size of ' + name)
                     out.write(data)
                     index += 1
+                # (On the disk before it takes its name: after a power cut, a name must not stand for half a file.)
+                out.flush()
+                os.fsync(out.fileno())
             os.replace(partial, target_path)
         finally:
             if os.path.exists(partial):
                 os.remove(partial)
     finally:
         source.close()
+    worst = max(costs.values(), default=0.0)
     result = dict(layers=layers, tensors=len(plan), gib=round(offset / 1024**3, 2), worst_error=round(worst, 4))
     result['seconds'] = round(time.perf_counter() - began, 1)
     report(
         f'{layers} couches converties en {result["seconds"]:.0f} s ; '
         f'écart le plus grand entre une couche et sa source : {worst * 100:.1f} %'
     )
+    if costs:
+        report(f'écart moyen : {sum(costs.values()) / len(costs) * 100:.2f} % ; les couches qui perdent le plus :')
+        for key in sorted(costs, key=costs.get, reverse=True)[:5]:
+            report(f'  {costs[key] * 100:.2f} %  {key.removesuffix(".weight")}')
     return result
 
 

@@ -1,7 +1,7 @@
 /**
  * La ligne d'Axolithe, sous sa réponse, ne saute pas. Un morceau arrive : elle descend de sa place d'avant à la nouvelle, d'un seul
- * mouvement, par une transformation (rien d'autre ne bouge pour elle). Ses étapes s'ouvrent ou se cachent au-dessus d'elle : elle
- * reste sous la souris, c'est le fil qui glisse.
+ * mouvement, par une transformation (rien d'autre ne bouge pour elle). Ses étapes s'ouvrent sous elle : elle ne bouge pas, sauf si
+ * elles dépassent du fil, qui glisse alors de ce qu'il faut.
  */
 const DUREE = 460,
   COURBE = 'cubic-bezier(.2, .9, .25, 1)',
@@ -9,53 +9,64 @@ const DUREE = 460,
   PEU = 3,
   LOIN = 700,
   /** Sa réponse finie, ses derniers mots se mettent encore en forme, en millisecondes. */
-  APRES = 1500;
+  APRES = 1500,
+  /** Au-dessus de la ligne et sous sa trace quand le fil glisse, en pixels : son bord fondu, la place des gestes (fil.css). */
+  DESSUS = 18,
+  DESSOUS = 50,
+  /** Le fil suit sa fin quand il en est à moins, en pixels. */
+  PRES = 100;
 
 /** `zone` : ce qui défile. */
 export function descenteDuFil({ zone, view = globalThis }) {
   const calme = () => Boolean(view.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
-    /** ligne → `{haut, reste, voir, article}` : sa place dans sa réponse, et ce que le fil avait encore à défiler. */
+    /** ligne → `{haut, reste, glisses, article}` : sa place dans sa réponse, et ce que le fil avait encore à défiler. */
     suivies = new Map(),
     reste = () => Math.max(0, zone.scrollHeight - zone.clientHeight);
-  // Ce qui a été ajouté sous la conversation pour qu'une ligne puisse rester où elle est : `{fil, haut, contenu, veille}`.
-  let reserve = null,
-    // La ligne qu'on vient d'ouvrir ou de refermer, et la hauteur où elle doit rester : le fil défile par pixels entiers, leurs
-    // restes s'ajouteraient d'un clic à l'autre.
-    tenue = null;
+  // La ligne qu'on vient d'ouvrir sur une trace plus haute que le fil, et où il s'est arrêté pour qu'elle se voie : `{ligne, la}`.
+  let tenue = null;
 
   function placer(ligne, suivie) {
     Object.assign(suivie, { haut: ligne.hidden || !ligne.offsetParent ? null : ligne.offsetTop, reste: reste() });
   }
+  /** Sous une trace plus haute que le fil, ses mots la poussent vers le bas : le fil les suit dès qu'elle en sortirait. En pixels. */
+  function pousser(ligne) {
+    // (Vous avez défilé depuis : rien ne vous ramène.)
+    if (tenue?.ligne !== ligne || Math.abs(zone.scrollTop - tenue.la) > 1) return 0;
+    const article = ligne.closest('.message').getBoundingClientRect(),
+      sort = article.top + ligne.offsetTop + ligne.offsetHeight + DESSOUS - zone.getBoundingClientRect().top - zone.clientHeight;
+    if (sort <= 0) return 0;
+    tenue.la = zone.scrollTop + sort;
+    zone.scrollTo({ top: tenue.la, behavior: 'instant' });
+    return sort;
+  }
   function descendre(ligne, suivie) {
     const { haut, reste: avant } = suivie;
     placer(ligne, suivie);
-    if (haut === null || suivie.haut === null || calme()) return;
+    if (haut === null || suivie.haut === null) return;
+    const pousse = pousser(ligne);
+    if (calme()) return;
     const bouge = suivie.haut - haut,
       sens = Math.sign(bouge),
       // Le fil suit sa fin : il a déjà défilé de ce qu'elle a bougé, ou de ce qu'il pouvait. Le reste se voit.
       suit = zone.scrollTop >= suivie.reste - 2,
       defile = suit ? sens * Math.min(Math.abs(bouge), Math.max(0, sens * (suivie.reste - avant))) : 0,
-      ecart = bouge - defile;
+      ecart = bouge - defile - pousse;
     if (Math.abs(ecart) <= PEU || Math.abs(ecart) >= LOIN) return;
     // (Elle descendait encore : elle repart d'où elle est.)
     const { transform } = view.getComputedStyle(ligne),
       deja = transform && transform !== 'none' ? new view.DOMMatrixReadOnly(transform).m42 : 0;
-    suivie.glisse?.cancel();
-    suivie.glisse = ligne.animate([{ transform: `translateY(${deja - ecart}px)` }, { transform: 'none' }], { duration: DUREE, easing: COURBE });
+    for (const glisse of suivie.glisses) glisse.cancel();
+    // (Ouverte, sa trace descend avec elle.)
+    const dessous = ligne.nextElementSibling;
+    suivie.glisses = [ligne, ...(dessous?.matches('.trace') ? [dessous] : [])].map(element =>
+      element.animate([{ transform: `translateY(${deja - ecart}px)` }, { transform: 'none' }], { duration: DUREE, easing: COURBE }),
+    );
   }
   const tailles =
     view.ResizeObserver &&
     new view.ResizeObserver(vues => {
       for (const { target } of vues) for (const [ligne, suivie] of suivies) if (suivie.article === target) descendre(ligne, suivie);
     });
-
-  /** `haut` pixels sous la conversation `fil`, haute de `contenu` sans eux ; 0 : plus rien. */
-  function reserver(fil, haut, contenu) {
-    if (reserve && reserve.fil !== fil) reserver(reserve.fil, 0);
-    reserve?.veille?.disconnect();
-    fil.style.paddingBottom = haut > 0 ? `${haut}px` : '';
-    reserve = haut > 0 ? { fil, haut, contenu } : null;
-  }
 
   return {
     /** Sa réponse se fait (`oui`), ou est finie : elle glisse tant qu'elle peut encore bouger. */
@@ -65,7 +76,7 @@ export function descenteDuFil({ zone, view = globalThis }) {
       const suivie = suivies.get(ligne);
       view.clearTimeout(suivie?.fin);
       if (oui && !suivie) {
-        const neuve = { article, glisse: null, fin: 0 };
+        const neuve = { article, glisses: [], fin: 0 };
         placer(ligne, neuve);
         suivies.set(ligne, neuve);
         tailles.observe(article);
@@ -75,37 +86,26 @@ export function descenteDuFil({ zone, view = globalThis }) {
           suivies.delete(ligne);
         }, APRES);
     },
-    /** `changer()` ouvre ou cache ce qui est au-dessus de `ligne` : elle reste où elle est à l'écran. */
-    surPlace(ligne, changer) {
-      const fil = ligne.closest?.('.message')?.parentElement;
-      if (!fil) return changer();
-      const vue = ligne.getBoundingClientRect().top,
-        haut = tenue?.ligne === ligne && Math.abs(tenue.haut - vue) < 1 ? tenue.haut : vue;
-      tenue = { ligne, haut };
-      changer();
-      const cible = Math.max(0, zone.scrollTop + ligne.getBoundingClientRect().top - haut);
-      // Une conversation courte n'a pas de quoi défiler : elle reçoit dessous ce qui lui manque, et pas plus. (Sa hauteur ne se lit
-      // que si elle dépasse la zone : on l'y aide le temps de la lire.)
-      fil.style.paddingBottom = `${zone.clientHeight}px`;
-      const contenu = zone.scrollHeight - zone.clientHeight;
-      reserver(fil, cible && Math.ceil(cible + zone.clientHeight - contenu), contenu);
-      if (reserve && view.MutationObserver) {
-        // La réponse s'en va (une autre conversation, relue) : ce qui était ajouté aussi.
-        reserve.veille = new view.MutationObserver(() => ligne.isConnected || reserver(fil, 0));
-        reserve.veille.observe(fil, { childList: true });
-      }
-      if (cible !== zone.scrollTop) zone.scrollTo({ top: cible, behavior: 'instant' });
-      const suivie = suivies.get(ligne);
-      if (suivie) placer(ligne, suivie);
+    /**
+     * La trace de `ligne` vient de s'ouvrir sous elle (`ouverte`), ou de se fermer. Elle dépasse du fil : il glisse de ce qu'il faut
+     * pour la montrer jusqu'au bout, sans que la ligne sorte par le haut.
+     */
+    basculee(ligne, ouverte) {
+      tenue = null;
+      // (Il glissait encore : il s'arrête où il est.)
+      if (!ouverte) return zone.scrollTo({ top: zone.scrollTop, behavior: 'instant' });
+      const article = ligne.closest?.('.message');
+      if (!article) return;
+      // (La place de la ligne sans la transformation qui la fait descendre.)
+      const vue = zone.getBoundingClientRect().top,
+        { top, bottom } = article.getBoundingClientRect(),
+        cache = bottom + DESSOUS - vue - zone.clientHeight,
+        marge = Math.max(0, top + ligne.offsetTop - vue - DESSUS),
+        bouge = Math.min(cache, marge);
+      if (cache > marge) tenue = { ligne, la: zone.scrollTop + marge };
+      if (bouge > 0) zone.scrollTo({ top: zone.scrollTop + bouge, behavior: calme() ? 'instant' : 'smooth' });
     },
-    /** Le fil va à sa fin : ce qui avait été ajouté dessous laisse la place à ce qui arrive. */
-    suivreLaFin() {
-      if (!reserve) return;
-      const { fil, haut, contenu, veille } = reserve,
-        venu = zone.scrollHeight - haut - contenu;
-      if (venu <= 0) return;
-      reserver(fil, haut - venu, contenu + venu);
-      if (reserve) Object.assign(reserve, { veille }).veille?.observe(fil, { childList: true });
-    },
+    /** Le fil suit sa fin : il y est, ou presque. Pas tant qu'il montre le début d'une trace plus haute que lui : elle en sortirait. */
+    presDeLaFin: () => reste() - zone.scrollTop < PRES && !(tenue?.ligne.offsetParent && zone.scrollTop <= tenue.la + 1),
   };
 }

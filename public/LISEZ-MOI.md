@@ -68,6 +68,10 @@ Une création qui se fait, partout la même : `avancee(cadre, { image, sorte, gr
 deviennent des fenêtres sur l'aperçu, et son pourcentage ; `dire`, `finir`, `arreter`. `graineDe` : le même nombre partout où la
 même création se montre. Son dessin est `vivant/attente.mjs`, ce qui l'anime `vivant/carres.mjs` (la forme `attente`, toile 2D, sans WebGL).
 
+Ce qui bouge sans fin suit le pas de la page, 30 créneaux par seconde (`vivant/cadence.mjs`). Dans une feuille de style :
+`steps()`, chaque pas sur un créneau (`tests/fondations.mjs` le tient) ; par un script : dormir jusqu'au créneau. Jamais un
+mouvement sans fin en continu : sur un écran rapide, il fait redessiner toute la fenêtre à chaque image, sur la carte des modèles.
+
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
 La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`axolithe-setup/interface/couronne.mjs`).

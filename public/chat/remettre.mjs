@@ -8,6 +8,7 @@ import { commencePar } from '../ancien-nom.mjs';
 import { boutonIcone } from '../composants/bouton.mjs';
 import { eteindre, icone, noeud } from '../composants/noeud.mjs';
 import { AGENT_TOOLS, estUnAvis } from '../transcript.mjs';
+import { blocDesFaits, faitsDe } from './faits.mjs';
 import { blocDeRemise, blocDuDepart, ecartDit, iconeDite, motsDe, remisDits, rienNeRevient } from './demandes/remise.mjs';
 
 /** Le temps où l'icône dit que c'est fait, comme « Copié ». */
@@ -32,15 +33,17 @@ const repereDe = messages => appelsDe(messages).findLast(appel => AGENT_TOOLS.in
 /**
  * `fil` : l'élément des messages ; `conversation()` et `messages()` : ceux à l'écran ; `demandes` : la file de ce qui vous attend
  * (demandes.mjs) ; `noter(talkId, {revision, ajoutes})` : la note du serveur, à garder avec les messages ; `pret()` : ce que la
- * page a encore à enregistrer d'abord ; `bulles` : la bulle d'aide ; `annoncer(mots)` : lu à voix haute.
+ * page a encore à enregistrer d'abord ; `ouvrir(dossier)` : dans l'explorateur ; `bulles` : la bulle d'aide ; `annoncer(mots)` : lu à voix haute.
  */
-export function remisesDuChat({ api, fil, conversation, messages, demandes, noter, pret = async () => {}, bulles = null, annoncer = () => {}, notice = () => {} }) {
+export function remisesDuChat({ api, fil, conversation, messages, demandes, noter, ouvrir = async () => {}, pret = async () => {}, bulles = null, annoncer = () => {}, notice = () => {} }) {
   /** Ce que le serveur dit de chaque conversation : ses réponses. */
   const lues = new Map(),
     /** Les réponses dont le disque dit que plus rien ne peut être remis, bien que tout ne l'ait pas été. */
     epuisees = new Set(),
     traces = new WeakMap(),
     boutons = new WeakMap(),
+    /** Les fichiers créés, sous chaque réponse : `{bloc, cle}`. */
+    faits = new WeakMap(),
     /** Les conversations dont une remise partie d'ici se fait, et la révision où la dernière a été notée. */
     enRoute = new Set(),
     notees = new Map();
@@ -102,8 +105,9 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     const reponses = libre ? reponsesIci() : new Map();
     if (question && ![...reponses.values()].some(({ id }) => id === question.reponse)) retirer();
     for (const article of fil.children) {
-      const reponse = reponses.get(article),
-        dite = reponse && iconeDite(reponse, epuisees.has(reponse.id));
+      const reponse = reponses.get(article);
+      direLesFaits(article, reponse);
+      const dite = reponse && iconeDite(reponse, epuisees.has(reponse.id));
       if (!dite) {
         const rangee = boutons.get(article)?.parentElement;
         boutons.get(article)?.remove();
@@ -119,6 +123,21 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     }
     allumer();
     direLesRemises();
+  }
+  /** Ce qu'elle a créé, et où : au-dessus de sa ligne de réflexion. */
+  function direLesFaits(article, reponse) {
+    const crees = reponse ? faitsDe(reponse) : null,
+      cle = crees && JSON.stringify(crees),
+      avant = faits.get(article);
+    if ((avant?.cle ?? null) === cle && (!avant || avant.bloc.parentElement === article)) return;
+    avant?.bloc.remove();
+    faits.delete(article);
+    if (!crees) return;
+    const bloc = blocDesFaits(crees, { ouvrir, notice }),
+      dessous = [...article.children].find(enfant => enfant.matches?.('.reflexion, .message-actions'));
+    if (dessous) dessous.before(bloc);
+    else article.append(bloc);
+    faits.set(article, { bloc, cle });
   }
   function habiller(bouton, dite, fait) {
     const cle = JSON.stringify([dite, fait]);

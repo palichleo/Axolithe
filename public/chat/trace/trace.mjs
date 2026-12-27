@@ -1,7 +1,7 @@
 /**
  * Ce qu'Axolithe fait pendant une réponse, et ce qu'il a fait : sa réflexion, une seule ligne sous ses mots (reflexion.mjs), et
- * la trace que cette ligne ouvre, une ligne par étape (ligne.mjs). Chaque étape y revient à sa place entre les morceaux de la
- * réponse, là où elle s'est passée (`place`, etapes.mjs) : la trace est faite de plusieurs blocs, un par endroit.
+ * la trace que cette ligne ouvre sous elle, en un seul bloc : une ligne par étape (ligne.mjs), dans l'ordre où elles se sont
+ * passées. La réponse, au-dessus, ne bouge pas.
  *
  * Les étapes viennent du serveur. Entre deux états du tour, la page ouvre elle-même une pensée quand la réflexion du
  * modèle commence, et la ferme quand ses mots commencent ; l'état suivant dit ce qu'il en est vraiment.
@@ -9,24 +9,20 @@
 import { noeud } from '../../composants/noeud.mjs';
 import { lieuDit, perdue } from '../../memoire/mots.mjs';
 import { avecLeursAppels } from './appels.mjs';
-import { aSaLigne, avecDelegations, avecLeursTextes, avecSonChemin, ditParSonCadre, estUnGeste, etapeLue, ligneDite, regroupees, vousAttend } from './etapes.mjs';
+import { aSaLigne, avecDelegations, avecLeursTextes, avecSonChemin, ditParSonCadre, estUnGeste, etapeLue, ligneDite, ouIlEcrit, regroupees, vousAttend } from './etapes.mjs';
 import { ligneDEtape, seLit, seMontre } from './ligne.mjs';
 import { ligneDeReflexion, vitessesLues } from './reflexion.mjs';
 
 /** Ce qu'une commande écrit est suivi par sa fin : au-delà, son début s'en va. */
 const SORTIE_MAX = 64_000;
-/** Rien ne s'y voit : deux étapes de part et d'autre se suivent. */
-const estVide = element => element.hidden || !element.childNodes.length;
-/** Où va une étape ; un souvenir retenu l'est une fois la réponse écrite. */
-const saPlace = etape => (etape.genre === 'retient' ? Infinity : (etape.place ?? 0));
 
 /**
  * `outils` : `dossier()` (celui où Axolithe travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
  * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
- * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs), `surPlace(ligne, changer)` (ce qui
- * s'ouvre au-dessus de la ligne ne la déplace pas à l'écran), `auTravail(ligne, oui)` et `quandChange()`. Pour la
- * mémoire : `ici()` (le projet de la conversation), `projets()`, `memoire` (les gestes d'un souvenir) et
- * `ouvrirConversation(id)`. `now` et `every` : l'horloge ; `anime` : ce qui fait vivre le logo (vivant/vif.mjs).
+ * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs), `basculee(ligne, ouverte)` (la
+ * trace vient de s'ouvrir sous la ligne, ou de se fermer), `auTravail(ligne, oui)` et `quandChange()`. Pour la mémoire :
+ * `ici()` (le projet de la conversation), `projets()`, `memoire` (les gestes d'un souvenir) et `ouvrirConversation(id)`.
+ * `now` et `every` : l'horloge ; `anime` : ce qui fait vivre le logo (vivant/vif.mjs).
  */
 export function traceDeReponse({
   outils,
@@ -41,8 +37,8 @@ export function traceDeReponse({
   // Un geste sur un souvenir : sa ligne le dit aussitôt.
   const desLignes = { ...outils, souvenirChange: souvenir => changer(souvenir) };
   const ligne = ligneDeReflexion({ ouvrir: () => basculer(), anime }),
-    // Les morceaux de la réponse, dans l'ordre : les vues de assistantMessage (`body`, `cited`).
-    morceaux = [];
+    // Ses étapes, sous sa ligne tant qu'elle est ouverte.
+    bloc = noeud('div', { classe: 'trace' });
 
   let finies = [], // ce que le serveur a dit fini
     locales = [], // les pensées que la page a fermées depuis
@@ -82,8 +78,6 @@ export function traceDeReponse({
     });
   // Les lignes de la trace, par genre et rang : une étape finie garde la ligne qu'elle avait en se faisant.
   const lignes = new Map();
-  // Les blocs de la trace ouverte, par la place de leur première étape.
-  let blocs = new Map();
 
   /** Il vous attend, ou le cadre d'une création dit déjà ce qu'elle attend : pas de ligne en plus. */
   const seTait = () => vivant && Boolean(enCours) && (vousAttend(enCours) || ditParSonCadre(enCours));
@@ -112,57 +106,31 @@ export function traceDeReponse({
     dessiner();
   }
 
-  /** Les étapes, chacune entre les morceaux où elle s'est passée ; ce que rien ne sépare à l'écran est dans le même bloc. */
+  /** Les étapes dans leur bloc, juste sous la ligne. */
   function dessinerLaTrace(etapes) {
-    const article = ligne.element.parentElement;
-    if (!article) return;
     const rangs = {},
       suite = [];
     for (const etape of etapes) {
-      const place = saPlace(etape);
       if (etape.genre === 'delegue') {
-        for (const appel of etape.appels ?? []) for (const element of outils.sousAgent?.(appel) ?? []) suite.push({ place, element });
+        for (const appel of etape.appels ?? []) for (const element of outils.sousAgent?.(appel) ?? []) suite.push({ element });
       } else if (aSaLigne(etape)) {
         // Un souvenir garde sa ligne, ouverte ou non, quand un autre part avant lui.
         const nom = etape.genre === 'retient' ? `retient ${etape.souvenir.id}` : etape.genre,
           cle = `${nom} ${(rangs[nom] = (rangs[nom] ?? 0) + 1)}`;
         if (!lignes.has(cle)) lignes.set(cle, ligneDEtape({ outils: desLignes }));
-        suite.push({ place, element: lignes.get(cle).element, ligne: lignes.get(cle), etape });
+        suite.push({ element: lignes.get(cle).element, ligne: lignes.get(cle), etape });
       }
     }
     // La dernière qui montre ce qu'elle fait reste ouverte jusqu'à ce que la suivante ait de quoi montrer, ou jusqu'à la fin.
     const montree = vivant ? suite.findLast(({ etape }) => etape && seMontre(etape) && seLit(etape)) : null;
-    const autour = [...article.children].filter(element => !element.classList.contains('trace')),
-      /** Devant quel élément va cette place. */
-      ou = place => {
-        const vue = morceaux[Math.floor(place / 2)];
-        if (!vue) return autour.indexOf(ligne.element);
-        return place % 2 ? autour.indexOf(vue.cited ?? vue.body) + 1 : autour.indexOf(vue.body);
-      },
-      groupes = [];
-    for (const part of suite.sort((une, autre) => une.place - autre.place || 0)) {
-      const rang = ou(part.place),
-        avant = groupes.at(-1);
-      if (avant && autour.slice(avant.rang, rang).every(estVide)) avant.parts.push(part);
-      else groupes.push({ rang, place: part.place, parts: [part] });
-    }
-    const gardes = new Map();
-    for (const { rang, place, parts } of groupes) {
-      const bloc = blocs.get(place) ?? noeud('div', { classe: 'trace' });
-      gardes.set(place, bloc);
-      parts.forEach((part, i) => {
-        if (bloc.children[i] !== part.element) bloc.insertBefore(part.element, bloc.children[i] ?? null);
-        part.ligne?.dire({ ...part.etape, montree: part === montree });
-      });
-      while (bloc.children.length > parts.length) bloc.lastElementChild.remove();
-      if (autour[rang].previousElementSibling !== bloc) autour[rang].before(bloc);
-    }
-    ranger(gardes);
-  }
-  /** Ne restent que les blocs `gardes`. */
-  function ranger(gardes = new Map()) {
-    for (const [place, bloc] of blocs) if (gardes.get(place) !== bloc) bloc.remove();
-    blocs = gardes;
+    suite.forEach((part, i) => {
+      if (bloc.children[i] !== part.element) bloc.insertBefore(part.element, bloc.children[i] ?? null);
+      part.ligne?.dire({ ...part.etape, montree: part === montree });
+    });
+    while (bloc.children.length > suite.length) bloc.lastElementChild.remove();
+    // (Une création lancée à la main n'a pas de ligne dans sa réponse.)
+    if (!suite.length || !ligne.element.parentElement) bloc.remove();
+    else if (ligne.element.nextElementSibling !== bloc) ligne.element.after(bloc);
   }
 
   /** Rien n'est venu de lui depuis son dernier geste : il lit. (Un modèle en ligne ne dit jamais où il en est.) */
@@ -173,7 +141,7 @@ export function traceDeReponse({
     if (fait?.genre === 'delegue') return { verbe: 'Suit', objet: 'ses sous-agents' };
     if (fait?.genre === 'genere' && creationSeCharge) return { verbe: 'Charge', objet: fait.resume };
     if (fait?.genre === 'genere' && enCours.quoi) return { verbe: 'Crée', objet: enCours.quoi };
-    if (fait && aSaLigne(fait)) return ligneDite(fait);
+    if (fait && aSaLigne(fait)) return { ...ligneDite(fait), ou: ouIlEcrit(fait, outils.choisi?.()) };
     if (occupation || !ilLit()) {
       const [verbe, objet] = occupation ?? ['Écrit', 'sa réponse'];
       return { verbe, objet };
@@ -207,19 +175,16 @@ export function traceDeReponse({
     // (Une conversation d'avant peut n'avoir rien gardé de cette réponse : rien à dire, rien à ouvrir.)
     ligne.element.hidden = seTait() || (!vivant && !ouvrable && base === null && !dites);
     if (ouverte && ouvrable) dessinerLaTrace(etapes);
-    else ranger();
+    else bloc.remove();
     outils.maquettes?.(toutes.filter(etape => etape.genre === 'montre'), vivant);
     if (vivant === Boolean(arreter)) return;
     outils.auTravail?.(ligne.element, vivant);
     arreter = vivant ? every(dessiner, 1000) : void arreter();
   }
   function basculer() {
-    const changer = () => {
-      ouverte = !ouverte;
-      dessiner();
-    };
-    if (outils.surPlace) outils.surPlace(ligne.element, changer);
-    else changer();
+    ouverte = !ouverte;
+    dessiner();
+    outils.basculee?.(ligne.element, ouverte);
     outils.quandChange?.();
   }
   /** Le bilan que le serveur fait d'un tour : son temps et ses vitesses moyennes, chacun quand il est connu. */
@@ -248,20 +213,13 @@ export function traceDeReponse({
   const ilEcrit = () => vivant && sens !== 'ecrit' && direLesVitesses('ecrit');
   /** La pensée que la page suit elle-même est finie. */
   const fermerLaPensee = () => {
-    locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '', texte: pensee, place: enCours.place });
+    locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '', texte: pensee });
     enCours = null;
   };
-  /** La place de ce qu'il fait dans le morceau en cours : au-dessus de ses mots (0), ou juste dessous (1). */
-  const ici = apres => 2 * Math.max(0, morceaux.length - 1) + apres;
 
   return {
-    /** Sa ligne : la page la pose, toujours la dernière de la réponse. */
+    /** Sa ligne : la page la pose, toujours la dernière de la réponse ; ouverte, ses étapes sont dessous. */
     ligne: ligne.element,
-    /** Un morceau de plus dans la réponse : sa vue (`body`, puis `cited` quand ses mots nomment des prises). */
-    morceau(vue) {
-      morceaux.push(vue);
-      if (ouverte) dessiner();
-    },
     /** La réponse commence ici, maintenant. */
     commencer() {
       vivant = true;
@@ -305,7 +263,7 @@ export function traceDeReponse({
     pense() {
       ilEcrit();
       if (!suivi || !vivant || enCours) return;
-      enCours = { genre: 'pense', resume: '', depuis: now(), place: ici(0) };
+      enCours = { genre: 'pense', resume: '', depuis: now() };
       dessiner();
     },
     /** Ses mots commencent : la pensée est finie. */
@@ -340,7 +298,7 @@ export function traceDeReponse({
     /** Un sous-agent part maintenant. */
     delegue(appel) {
       if (delegations.some(deja => deja.appel === appel)) return;
-      delegations = [...delegations, { appel, apres: finies.length, place: ici(1) }];
+      delegations = [...delegations, { appel, apres: finies.length }];
       dessiner();
     },
     /** Ce que dit un morceau du moteur : ses vitesses (`timings`), et où il en est de sa lecture (`prompt_progress`). */
@@ -429,7 +387,5 @@ export function traceDeReponse({
     },
     /** Les appels d'outil de cette réponse, ceux qui ont lancé un sous-agent compris. */
     appels: () => new Set([...finies.flatMap(etape => [etape?.appel, ...(etape?.appels ?? [])]), ...appels.map(({ id }) => id), ...delegations.map(({ appel }) => appel)].filter(Boolean)),
-    /** Les blocs de la trace ouverte, dans l'ordre où ils se lisent (les essais). */
-    blocs: () => [...blocs.values()],
   };
 }

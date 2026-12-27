@@ -37,6 +37,8 @@ impl Conduite {
     pub(super) async fn boucle(&mut self) -> Result<(), Arret> {
         let annulation = self.vivant.annulation.clone();
         self.ecrire(EtatTour::Contexte, None, false).await?;
+        // Demandé avant de faire venir le modèle : il ne se charge pas pour attendre.
+        self.attendre_le_dossier().await?;
         // Une création tient la carte du modèle : la réponse attend sa fin avant de le faire revenir.
         self.attendre_la_creation().await?;
         self.attendre_le_modele().await?;
@@ -52,6 +54,7 @@ impl Conduite {
             // Ce que l'utilisateur a écrit pendant la réponse part avant la prochaine réponse du modèle.
             self.livrer().await?;
             self.suivre_le_dossier().await;
+            self.attendre_le_dossier().await?;
             self.chercher_l_indice().await;
             if self.suite_a_taire() {
                 self.silencieux = true;

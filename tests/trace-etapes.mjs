@@ -256,16 +256,16 @@ test('un tour relu : ses étapes, ses pensées, son bilan et ses sous-agents, ju
   assert.deepEqual(Object.keys(tourGarde(CONVERSATION, 3)), ['etapes', 'pensees', 'appels', 'delegations', 'bilan']);
 });
 
-test('relue, chaque étape est sous les mots du message qui la garde ; ce qu’il pense et ce qu’il allège, au-dessus des suivants', () => {
+test('relues, les étapes se suivent dans l’ordre où elles se sont passées, d’un message à l’autre', () => {
   const messages = [
       { role: 'user', content: 'Range.' },
-      // (Un allègement s'écrit aussitôt : le message d'avant le garde, il s'est passé avant les mots qui suivent.)
+      // (Un allègement s'écrit aussitôt : le message d'avant le garde, il s'est passé avant ce qui suit.)
       { role: 'assistant', content: 'Je lis.', etapes: [{ genre: 'pense', ms: 1 }, { genre: 'lit', ms: 2, resume: 'a.rs' }, { genre: 'allege', ms: 3 }] },
       { role: 'assistant', content: '', etapes: [{ genre: 'pense', ms: 4 }, { genre: 'commande', ms: 5, resume: 'ls' }] },
       { role: 'assistant', content: 'Fini.', etapes: [{ genre: 'pense', ms: 6 }], bilan: { ms: 21 } },
     ],
-    places = etapesDuTour(messages, 1).map(({ genre, place }) => [genre, place]);
-  assert.deepEqual(places, [['pense', 0], ['lit', 1], ['allege', 2], ['pense', 2], ['commande', 3], ['pense', 4]]);
+    ordre = etapesDuTour(messages, 1).map(({ genre, ms }) => [genre, ms]);
+  assert.deepEqual(ordre, [['pense', 1], ['lit', 2], ['allege', 3], ['pense', 4], ['commande', 5], ['pense', 6]]);
 });
 
 test('(23/12) la suite d’une création, commencée par sa note, a ses étapes et ses appels à elle', () => {
@@ -281,7 +281,7 @@ test('(23/12) la suite d’une création, commencée par sa note, a ses étapes 
   assert.deepEqual(lu(messages({ suite: true }), 3), [['ls'], ['b']]);
   // Une autre note d'Axolithe ne coupe pas la réponse.
   assert.deepEqual(lu(messages({}), 1), [['meteo', 'ls'], ['a', 'b']]);
-  assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1, places: [1], morceaux: 1 });
+  assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1 });
 });
 
 test('les appels du tour, avec ce qu’ils ont rendu ; les arguments d’autres outils se lisent aussi', () => {
@@ -347,6 +347,21 @@ test('ce que le tour a laissé en route : la commande coupée est dite arrêtée
   );
   assert.deepEqual(ancienne.map(etape => [etape.genre, etape.resume, etape.issue ?? '']), [['commande', 'ls', ''], ['commande', 'rm a', 'refuse'], ['cherche', '*.rs', '']]);
   assert.ok(ancienne.every(etape => etape.ms === null), 'son temps n’est pas connu : rien n’est inventé');
+});
+
+test('une commande coupée par un arrêt d’Axolithe, puis la réponse reprise : elle est là où elle s’est faite, pas à la fin', () => {
+  const messages = [
+      { role: 'user', content: 'Range.' },
+      { role: 'assistant', content: 'Je lance.', tool_calls: [appel('a', 'shell', { command: 'npm start' }), appel('s', 'task', { description: 'Traductions' })], etapes: [{ genre: 'pense', ms: 1, resume: '' }] },
+      { role: 'tool', tool_call_id: 'a', content: '{"unanswered":true}' },
+      { role: 'assistant', content: 'Je relis.', tool_calls: [appel('b', 'read', { path: 'a.rs' })], etapes: [{ genre: 'pense', ms: 2, resume: '' }, { genre: 'lit', ms: 3, resume: 'a.rs', appel: 'b' }] },
+      { role: 'tool', tool_call_id: 'b', content: '1: fn' },
+    ],
+    { etapes, appels, delegations } = tourGarde(messages, 1);
+  assert.deepEqual(
+    avecLeursAppels(avecLeursTextes(avecDelegations(etapes, delegations)), appels).map(({ genre, ms, issue }) => [genre, ms, issue]),
+    [['pense', 1, undefined], ['delegue', null, undefined], ['commande', null, 'arrete'], ['pense', 2, undefined], ['lit', 3, undefined]],
+  );
 });
 
 test('une référence ou une prise regardée se dit « Regardé », un fichier « Lu »', () => {

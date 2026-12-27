@@ -1,4 +1,4 @@
-/** Ce qu'Axolithe fait pendant une réponse et ce qu'il a fait : sa ligne, son logo, la frise, ses étapes entre les morceaux (public/chat/trace/). */
+/** Ce qu'Axolithe fait pendant une réponse et ce qu'il a fait : sa ligne, son logo, la frise, ses étapes sous elle (public/chat/trace/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
@@ -47,7 +47,7 @@ function reponse(t, outils = {}) {
     frise: () => trace.ligne.querySelector('.frise').children.map(trait => [trait.dataset.trait, +trait.style.flexGrow]),
     friseVue: () => !trace.ligne.querySelector('.frise').hidden,
     /** Chaque ligne de la trace : son verbe, ce qu'elle vise, son bout, et si elle est ouverte. */
-    lignes: () => (trace.blocs().length ? lignesDe(trace).map(etapeDite) : null),
+    lignes: () => (lignesDe(trace).length ? lignesDe(trace).map(etapeDite) : null),
     /** Ce que dit la ligne d'Axolithe. */
     dit: () => dite(trace),
     puits: rang => lignesDe(trace)[rang].querySelector('.puits'),
@@ -81,6 +81,22 @@ test('pendant qu’il travaille : son logo, ce qu’il fait en ce moment, le tem
   assert.deepEqual(r.lignes(), [['Pensé', 'Un phare.', '4 s'], ['Lance', 'npm test', '3 s', true]]);
   r.clic();
   assert.deepEqual([r.lignes(), r.dit(), r.friseVue()], [null, ['Lance', 'npm test'], false]);
+});
+
+test('pendant qu’il écrit, sa ligne dit aussi dans quel dossier ; rien quand aucun n’est choisi, ni pour un fichier d’ailleurs', t => {
+  let choisi = { name: 'Recettes', path: 'F:\\Documents\\Recettes' };
+  const r = reponse(t, { dossier: () => choisi?.path ?? '', choisi: () => choisi }),
+    ou = resume => {
+      r.trace.montrer([], { genre: 'ecrit', ms: 0, resume }, 1000);
+      const dit = r.trace.ligne.querySelector('.reflexion-ou');
+      return dit.hidden ? '' : `${dit.textContent} ${dit.dataset.tip}`;
+    };
+  r.trace.commencer();
+  assert.equal(ou('automne.md'), 'dans «\u00a0Recettes\u00a0» F:\\Documents\\Recettes');
+  assert.equal(ou('F:\\Documents\\Recettes\\automne.md'), 'dans «\u00a0Recettes\u00a0» F:\\Documents\\Recettes');
+  assert.equal(ou('F:\\Ailleurs\\automne.md'), '');
+  choisi = null;
+  assert.equal(ou('recettes/automne.md'), '');
 });
 
 test('les fichiers du projet se nomment depuis son dossier, dans la trace, sur sa ligne et dans la frise ; la bulle dit le chemin entier', t => {
@@ -499,45 +515,64 @@ test('au clavier, le même bouton ouvre la trace, la referme, et garde la main j
   assert.equal(r.trace.ligne.getAttribute('aria-description'), 'Voir ou cacher ce qu’Axolithe a fait');
 });
 
-test('ouverte, chaque étape est entre les morceaux où elle s’est passée ; ce que rien ne sépare se suit dans le même bloc', t => {
-  const r = reponse(t),
+test('ouverte, ses étapes sont en un seul bloc sous sa ligne, dans l’ordre où elles se sont passées ; la réponse ne bouge pas', t => {
+  const bascules = [],
+    r = reponse(t, { basculee: (ligne, ouverte) => bascules.push([ligne === r.trace.ligne, ouverte]) }),
     [premier] = r.vues,
-    second = r.morceau();
+    second = r.morceau('Le titre est trop discret.');
   r.morceau('C’est fait.');
-  // Le premier passage n'a rien dit, le deuxième l'annonce, le dernier conclut.
-  second.body.textContent = 'Le titre est trop discret.';
-  r.trace.relire({
-    etapes: [{ ...pense, place: 0 }, { ...lit, place: 1 }, { genre: 'ecrit', ms: 200, resume: 'b.css', place: 3 }, { ...commande, place: 3 }, { ...pense, ms: 2000, place: 4 }, retenu],
-    bilan: { ms: 9000 },
-  });
-  r.clic();
-  const ordre = () => r.article.children.filter(un => un.childNodes.length).map(un => (un.classList.contains('trace') ? un.children.map(etapeDite).map(([verbe]) => verbe) : un === r.trace.ligne ? 'sa ligne' : un.textContent));
-  assert.deepEqual(ordre(), [['Pensé', 'Lu'], 'Le titre est trop discret.', ['Écrit', 'Lancé', 'Pensé'], 'C’est fait.', ['Retenu'], 'sa ligne']);
+  premier.body.textContent = 'Je regarde.';
   // Les prises que ses mots nomment restent contre eux.
   second.cited = document.createElement('div');
   second.cited.textContent = '#prise3';
   second.body.after(second.cited);
+  r.trace.relire({
+    etapes: [pense, lit, { genre: 'ecrit', ms: 200, resume: 'b.css' }, commande, { ...pense, ms: 2000 }, retenu],
+    bilan: { ms: 9000 },
+  });
+  const fermee = [...r.article.children],
+    memes = () => r.article.children.length >= fermee.length && fermee.every((element, i) => r.article.children[i] === element);
+  assert.equal(fermee.at(-1), r.trace.ligne);
   r.clic();
-  assert.deepEqual([r.trace.blocs(), ordre()], [[], ['Le titre est trop discret.', '#prise3', 'C’est fait.', 'sa ligne']]);
+  assert.deepEqual([memes(), r.article.children.length, r.article.children.at(-1).className], [true, fermee.length + 1, 'trace']);
+  assert.deepEqual(r.lignes().map(([verbe]) => verbe), ['Pensé', 'Lu', 'Écrit', 'Lancé', 'Pensé', 'Retenu']);
+  // Ce qu'on lit et ce qu'on atteint au clavier après la ligne : ses étapes.
+  assert.deepEqual([r.trace.ligne.getAttribute('aria-expanded'), r.trace.ligne.nextElementSibling], ['true', r.article.querySelector('.trace')]);
   r.clic();
-  assert.deepEqual(ordre().slice(0, 4), [['Pensé', 'Lu'], 'Le titre est trop discret.', '#prise3', ['Écrit', 'Lancé', 'Pensé']]);
-  // Le premier passage avait des mots, finalement : ses gestes sont dessous.
-  premier.body.textContent = 'Je regarde.';
-  r.clic();
-  r.clic();
-  assert.deepEqual(ordre().slice(0, 4), [['Pensé'], 'Je regarde.', ['Lu'], 'Le titre est trop discret.']);
-  assert.equal(r.article.children.at(-1), r.trace.ligne);
+  assert.deepEqual([memes(), r.article.children.length, r.lignes()], [true, fermee.length, null]);
+  assert.deepEqual(bascules, [[true, true], [true, false]], 'le fil sait qu’il peut avoir à défiler');
 });
 
-test('une vieille conversation qui ne dit pas où : toutes ses étapes au-dessus du premier morceau', t => {
+test('pendant qu’il travaille, ouverte : ses mots arrivent au-dessus de la ligne, ce qu’il fait s’écrit dessous', t => {
+  const r = reponse(t),
+    ordre = () => r.article.children.filter(un => un.childNodes.length).map(un => (un.classList.contains('trace') ? un.children.map(etapeDite).map(([verbe]) => verbe) : un === r.trace.ligne ? 'sa ligne' : un.textContent));
+  r.trace.commencer();
+  r.trace.montrer([pense], { ...lit, ms: 0 });
+  r.clic();
+  r.vues[0].body.textContent = 'Je regarde.';
+  assert.deepEqual(ordre(), ['Je regarde.', 'sa ligne', ['Pensé', 'Lit']]);
+  const bloc = r.article.querySelector('.trace'),
+    [premiere] = bloc.children;
+  r.morceau('Le titre est trop discret.');
+  r.trace.montrer([pense, lit], null);
+  r.trace.pense();
+  r.trace.pensee('Je l’agrandis.');
+  assert.deepEqual(ordre(), ['Je regarde.', 'Le titre est trop discret.', 'sa ligne', ['Pensé', 'Lu', 'Pense']]);
+  // Arrêtée ou ratée, elle garde tout, au même endroit, et ses lignes restent les mêmes.
+  r.trace.finir(null, { rate: true });
+  assert.deepEqual(ordre(), ['Je regarde.', 'Le titre est trop discret.', 'sa ligne', ['Pensé', 'Lu', 'Pensé']]);
+  assert.deepEqual([r.article.querySelector('.trace') === bloc, bloc.children[0] === premiere], [true, true]);
+});
+
+test('une vieille conversation, qui n’a que ses appels : toutes ses étapes dans le même bloc, sous sa ligne', t => {
   const r = reponse(t);
   r.vues[0].body.textContent = 'Un phare.';
   r.morceau('Et la nuit.');
-  r.trace.relire({ etapes: [pense, lit, commande] });
+  r.trace.relire({ appels: [appel('a', 'commande', { command: 'ls' }, 'a.png'), appel('b', 'lit', { path: 'a.rs' }, '1: fn'), appel('c', 'commande', { command: 'npm test' }, 'ok')] });
   r.clic();
-  assert.equal(r.trace.blocs().length, 1);
-  assert.equal(r.trace.blocs()[0], r.article.children[0]);
-  assert.equal(r.lignes().length, 3);
+  assert.equal(r.article.querySelectorAll('.trace').length, 1);
+  assert.equal(r.article.children.at(-1), r.trace.ligne.nextElementSibling);
+  assert.deepEqual(r.lignes().map(([, objet]) => objet), ['ls', 'a.rs', 'npm test']);
 });
 
 test('une réponse sans ligne (lancée à la main) ne montre pas d’étapes', t => {
@@ -545,11 +580,10 @@ test('une réponse sans ligne (lancée à la main) ne montre pas d’étapes', t
   r.trace.ligne.remove();
   r.trace.relire({ etapes: [lit], bilan: { ms: 900 } });
   r.clic();
-  assert.deepEqual([r.trace.blocs(), r.article.querySelectorAll('.trace').length], [[], 0]);
+  assert.deepEqual([r.lignes(), r.article.querySelectorAll('.trace').length], [null, 0]);
 });
 
 test('ses sous-agents ont leur place dans la trace, là où il les a lancés', t => {
-  const lu = { ...lit, place: 1 };
   poserPage(t);
   const lignes = new Map();
   const r = reponse(t, {
@@ -566,7 +600,7 @@ test('ses sous-agents ont leur place dans la trace, là où il les a lancés', t
   r.trace.montrer([pense], null);
   r.trace.delegue('s1');
   r.trace.delegue('s1');
-  r.trace.montrer([pense, lu], { ...commande, ms: 0, place: 1 });
+  r.trace.montrer([pense, lit], { ...commande, ms: 0 });
   assert.deepEqual(r.dit(), ['Lance', 'npm test']);
   r.clic();
   assert.deepEqual(r.lignes().map(ligne => ligne[0]), ['Pensé', 'S', 'Lu', 'Lance']);
@@ -574,10 +608,10 @@ test('ses sous-agents ont leur place dans la trace, là où il les a lancés', t
   // Dits aussi par l'étape qui se fait : une seule fois.
   r.trace.montrer([pense], { genre: 'delegue', ms: 0, resume: 'Tests', appels: ['s1'] });
   assert.deepEqual(r.lignes().map(ligne => ligne[0]), ['Pensé', 'S']);
-  r.trace.montrer([pense, lu], { ...commande, ms: 0, place: 1 });
+  r.trace.montrer([pense, lit], { ...commande, ms: 0 });
   // Sans temps connu, ils n'ont pas de trait ; dits par le serveur avec le leur, si.
   assert.deepEqual(r.frise().map(([sorte]) => sorte), ['pense', 'agit', 'vif', 'reste']);
-  r.trace.finir([pense, { genre: 'delegue', ms: 9000, resume: '', appels: ['s1'], place: 1 }, lu]);
+  r.trace.finir([pense, { genre: 'delegue', ms: 9000, resume: '', appels: ['s1'] }, lit]);
   assert.deepEqual([r.frise().length, r.lignes()[1]], [3, 'Sous-agent s1']);
 });
 

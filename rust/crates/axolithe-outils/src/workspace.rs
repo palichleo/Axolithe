@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
@@ -423,8 +424,21 @@ impl Workspace {
     pub(crate) fn detourne(&self, chemin: &Chemin) -> Result<Option<Chemin>, Echec> {
         self.refuser_un_secret(&chemin.absolu, &self.afficher(&chemin.absolu))?;
         let ici = self.situer(chemin.absolu.clone(), chemin.usage);
+        if chemin.usage == Usage::Ecrire {
+            self.la(&ici.reel)
+                .map_err(|erreur| Echec(format!("Unable to write {}: {erreur}", self.afficher(&chemin.absolu))))?;
+        }
         let pareil = ici.lieu == chemin.lieu && meme_endroit(&ici.reel, &chemin.reel);
         Ok((!pareil).then_some(ici))
+    }
+
+    /// Le dossier choisi, quand `reel` est dedans, est toujours là. Renommé, ou son disque débranché, y écrire en referait un autre à
+    /// sa place.
+    pub(crate) fn la(&self, reel: &Path) -> io::Result<()> {
+        match self.racine.as_deref().filter(|racine| reel.starts_with(racine)) {
+            Some(racine) => fs::metadata(racine).map(drop),
+            None => Ok(()),
+        }
     }
 
     fn refuser_un_secret(&self, absolu: &Path, saisi: &str) -> Result<(), Echec> {

@@ -54,6 +54,13 @@
   text-overflow: ellipsis;
   animation: reflexion-passe 2.6s steps(78) infinite;
 }
+.reflexion-ou {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--gris-1);
+  text-overflow: ellipsis;
+}
 @keyframes reflexion-passe {
   from {
     background-position: 100% 0;

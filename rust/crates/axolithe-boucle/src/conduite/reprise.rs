@@ -1,4 +1,4 @@
-//! Un accord, ou « Continuer ? », qui attendait quand Axolithe s'est arrêté : la même question se montre au lancement
+//! Un accord, « Continuer ? », ou un dossier introuvable, qui attendait quand Axolithe s'est arrêté : la même question se montre au lancement
 //! suivant, et rien d'autre ne se fait avant la réponse. L'appel n'avait rien commencé (un outil demande avant d'agir) : à
 //! la réponse, il se refait depuis le début, et sa demande est jugée de nouveau. L'accord ne vaut que si elle est
 //! exactement celle qui était montrée ; sinon, elle est reposée. Ce qui était parti avant l'arrêt (un sous-agent, une
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{Arret, Conduite};
+use super::{Arret, Conduite, dossier};
 use crate::accords::{Choix, Question};
 use crate::tour::{Attente, EnCours, EtatTour};
 use axolithe_core::Probleme;
@@ -83,8 +83,9 @@ pub(super) fn a_remontrer(attente: &Attente, messages: &[Value]) -> Option<(Valu
     };
     let continuer = demande["kind"] == "continuer";
     let Some(en_cours) = reprise.as_deref() else {
-        // « Continuer ? » entre deux réponses : aucun appel n'est en route.
-        return (continuer && appel.is_empty()).then(|| (demande.clone(), None));
+        // « Continuer ? » entre deux réponses, ou le dossier introuvable : aucun appel n'est en route.
+        let entre_deux = continuer || demande["kind"] == dossier::GENRE;
+        return (entre_deux && appel.is_empty()).then(|| (demande.clone(), None));
     };
     rang_de(en_cours, messages)?;
     let question = match demande.get("qui") {
@@ -154,7 +155,8 @@ impl Conduite {
         en_cours: Option<EnCours>,
     ) -> Result<(), Arret> {
         let continuer = question["kind"] == "continuer";
-        if continuer {
+        let du_dossier = question["kind"] == dossier::GENRE;
+        if continuer || du_dossier {
             self.vivant.etape_commence(Genre::Attend, "");
         } else {
             self.vivant
@@ -170,6 +172,9 @@ impl Conduite {
             return Err(Arret::Arrete);
         }
         self.prendre_le_projet().await?;
+        if du_dossier && choix == Choix::Refuser {
+            self.se_passer_de_fichiers().await;
+        }
         if let Some(en_cours) = en_cours {
             self.lire_l_agent().await;
             // La conversation a pu changer pendant l'attente : rien ne se refait dans le doute.

@@ -349,18 +349,34 @@
   transform-origin: 0 50%;
 }
 #settings[open] .is-choisie .autorisations-code i {
-  animation: autorisations-ligne 9s var(--arrive) infinite both;
+  animation: autorisations-ligne 9s steps(3) infinite both;
 }
 /* Une ligne s'écrit, reste, s'efface. */
 @keyframes autorisations-ligne {
   0% {
     transform: scaleX(0);
   }
-  6% {
+  1.1111% {
+    transform: scaleX(0.69);
+  }
+  2.2222% {
+    transform: scaleX(0.9);
+  }
+  3.3333% {
+    transform: scaleX(0.97);
+  }
+  6.6667%,
+  91.1111% {
     transform: scaleX(1);
   }
-  92% {
-    transform: scaleX(1);
+  92.2222% {
+    transform: scaleX(0.42);
+  }
+  93.3333% {
+    transform: scaleX(0.17);
+  }
+  95.5556% {
+    transform: scaleX(0.03);
   }
   100% {
     transform: scaleX(0);

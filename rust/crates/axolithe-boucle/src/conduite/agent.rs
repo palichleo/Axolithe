@@ -1164,12 +1164,14 @@ impl Conduite {
         }
         // Lu d'abord : changé juste après, il serait repris au geste suivant (`dossier`).
         self.dossier = self.dossier_choisi().await.unwrap_or_default();
-        match self
-            .services
-            .modeles
-            .agent(&self.projet, &self.vivant.conversation)
-            .await
-        {
+        let boite = if self.sans_fichiers {
+            Ok(None)
+        } else {
+            let modeles = &self.services.modeles;
+            modeles.agent(&self.projet, &self.vivant.conversation).await
+        };
+        self.dossier_absent = matches!(&boite, Err(probleme) if probleme.code == Code::DossierAbsent);
+        match boite {
             // La conversation principale lance des sous-agents ; un sous-agent n'a que les outils de son genre.
             Ok(boite) => {
                 let boite = boite.map(|boite| match &self.famille {

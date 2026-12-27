@@ -7,7 +7,7 @@
  * - Agent : « Vos LLM locaux », puis un fournisseur par compte connecté dans l'ordre de l'onglet Cloud (ChatGPT, Claude,
  *   OpenRouter, puis chaque service à son adresse), puis un serveur sur cet ordinateur. Trois niveaux ; le serveur
  *   garde ceux qui ont été réglés (`niveaux` de GET /api/agent), un fournisseur jamais réglé est à son défaut (« Dans le
- *   Workspace » s'il est sur cet ordinateur ou la maison, sinon « Toujours demander »). La clé d'un fournisseur vient
+ *   dossier » s'il est sur cet ordinateur ou la maison, sinon « Toujours demander »). La clé d'un fournisseur vient
  *   du serveur (`fournisseur` de chaque connexion), jamais recalculée ici.
  * - Création : « Vos modèles locaux » (deux niveaux, le réglage de la génération), puis chaque compte qui crée, sans
  *   menu : une création cloud demande toujours, avec son prix.
@@ -21,7 +21,7 @@ import { wholeWhenCut } from './help-tips.mjs';
 /** Les trois niveaux de l'agent, leur signe (composants/signe.css : vide, à moitié, plein) et leur ligne grise. */
 export const NIVEAUX_AGENT = Object.freeze([
   { id: 'toujours-demander', nom: 'Toujours demander', aide: 'Il demande, sauf pour lire le projet', signe: 'a-venir' },
-  { id: 'workspace', nom: 'Dans le Workspace', aide: 'Libre dans le projet, sauf les commandes', signe: 'arrete' },
+  { id: 'workspace', nom: 'Dans le dossier', aide: 'Libre dans le projet, sauf les commandes', signe: 'arrete' },
   { id: 'tout-autoriser', nom: 'Tout autoriser', aide: 'Il ne demande plus rien', signe: 'non-vu' },
 ]);
 /** Les deux niveaux de la Création locale. */

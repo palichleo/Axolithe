@@ -2,9 +2,9 @@
  * Les autorisations : Axolithe veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
  * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses : Autoriser, Refuser, ou
  * toujours, pour ce projet. « Continuer ? » suit le même chemin quand la réponse s'allonge, mais c'est une question : elle prend
- * la place de la saisie (question.mjs).
+ * la place de la saisie (question.mjs). Le dossier choisi introuvable aussi : le message attend, au bout du fil.
  *
- * La demande vient du serveur (`kind: 'accord'` ou `'continuer'` dans l'attente du tour), la réponse y repart
+ * La demande vient du serveur (`kind: 'accord'`, `'continuer'` ou `'dossier'` dans l'attente du tour), la réponse y repart
  * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
  */
 import { blocDeDemande } from './bloc.mjs';
@@ -22,6 +22,7 @@ export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande
 /** Toute la demande en une question, lue à voix haute. */
 export function titreDe(demande) {
   if (demande.kind === 'continuer') return 'Continuer ?';
+  if (demande.kind === 'dossier') return `Le dossier «\u00a0${visible(demande.nom)}\u00a0» est introuvable`;
   if (estUnRangement(demande)) return 'Autoriser ce rangement ?';
   switch (demande.genre) {
     case 'commande':
@@ -93,9 +94,9 @@ function raisonDite(demande) {
       // (Quand le serveur ne voit pas d'effacement, il peut y en avoir un : rien ne dit le contraire.)
       return `${objetDe(demande).lignes.length > 1 ? 'Peuvent' : 'Peut'} ${demande.supprime ? 'effacer' : 'modifier'} des fichiers.`;
     case 'dehors':
-      return 'Il est hors du Workspace.';
+      return demande.choisi ? `C’est hors du dossier «\u00a0${visible(demande.choisi)}\u00a0».` : 'C’est hors du dossier choisi.';
     case 'sans-workspace':
-      return 'Ce projet n’a pas de Workspace.' + (demande.unique ? ' L’accord vaut pour tout le projet.' : '');
+      return 'Aucun dossier choisi.' + (demande.unique ? ' L’accord vaut pour tout le projet.' : '');
     case 'adresse':
       return 'L’adresse a été écrite par le modèle.';
     case 'niveau':
@@ -137,14 +138,14 @@ export function toujoursDit(demande) {
     case 'recherche':
       return 'Toujours autoriser les recherches';
     case 'ecriture-dedans':
-      return 'Toujours autoriser dans le Workspace';
+      return 'Toujours autoriser dans le dossier';
     case 'ecriture-dossier':
     case 'lecture-dossier':
       if (surCeFichier(demande)) return 'Toujours autoriser ce fichier';
       // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
       return demande.dossier ? `Toujours autoriser dans « ${visible(demande.dossier.split(/[\\/]/).filter(Boolean).at(-1))} »` : '';
     default:
-      return demande.toujours ? 'Toujours autoriser hors du Workspace' : '';
+      return demande.toujours ? 'Toujours autoriser hors du dossier' : '';
   }
 }
 
@@ -179,13 +180,31 @@ const blocDeLaSuite = (demande, { choisir }) =>
     arret: false,
   });
 
+/** Le dossier choisi n'est plus là. Un autre, choisi ici ou par la puce, y répond : le serveur l'apprend tout seul. */
+const blocDuDossier = (demande, { choisir, choisirUnDossier }) =>
+  blocDeDemande({
+    nom: titreDe(demande),
+    titre: titreDe(demande),
+    phrase: `${demande.encore ? 'Toujours introuvable.' : 'Renommé, supprimé, ou disque débranché.'} Votre message attend.`,
+    seule: true,
+    boutons: [
+      choisirUnDossier && { mot: 'Choisir un dossier', sorte: 'oui', action: choisirUnDossier },
+      { mot: 'Réessayer', sorte: 'creux', action: choisir('retry') },
+      { mot: 'Répondre sans fichiers', sorte: 'doux', action: choisir('deny') },
+    ].filter(Boolean),
+  });
+
+/** Le bloc de chaque sorte de demande que le tour attend. */
+const BLOCS = { accord: blocDeLAccord, continuer: blocDeLaSuite, dossier: blocDuDossier };
+export const estUnAccord = demande => Object.hasOwn(BLOCS, demande?.kind ?? '');
+
 /**
  * `file` : ce qui vous attend (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
- * `deny`, `always`) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace, et le serveur juge la demande de nouveau ;
- * `notice` dit une erreur.
+ * `deny`, `always`, `retry`) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace, et le serveur juge la demande de nouveau ;
+ * `choisi()` : le nom du dossier choisi, ou '' ; `quandPerdu()` : le dossier du projet est introuvable, ou ne l’est plus ; `notice` dit une erreur.
  */
-export function demandesDAccord({ file, repondre, choisirUnDossier = null, notice = () => {} }) {
-  /** Chaque tour a au plus une demande : `tourId → l'identifiant de la sienne`. */
+export function demandesDAccord({ file, repondre, choisirUnDossier = null, choisi = () => '', quandPerdu = () => {}, notice = () => {} }) {
+  /** Chaque tour a au plus une demande : `tourId → la sienne`. */
   const posees = new Map();
 
   function blocDe(tourId, demande) {
@@ -204,22 +223,25 @@ export function demandesDAccord({ file, repondre, choisirUnDossier = null, notic
       bloc.occuper(false);
     };
     const choisir = choix => geste(() => repondre(tourId, demande.id, choix));
-    const bloc = (demande.kind === 'continuer' ? blocDeLaSuite : blocDeLAccord)(demande, { choisir, choisirUnDossier: choisirUnDossier && geste(choisirUnDossier) });
+    const bloc = BLOCS[demande.kind]({ ...demande, choisi: choisi() }, { choisir, choisirUnDossier: choisirUnDossier && geste(choisirUnDossier) });
     return bloc;
   }
 
   return {
     /** Le tour `tourId` attend l'accord `demande` ; redite, elle ne change rien. */
     montrer({ tourId, talkId, demande }) {
-      if (demande?.kind !== 'accord' && demande?.kind !== 'continuer') return;
-      if (posees.get(tourId) === demande.id && file.de(tourId)) return;
-      posees.set(tourId, demande.id);
+      if (!estUnAccord(demande)) return;
+      if (posees.get(tourId)?.id === demande.id && file.de(tourId)) return;
+      posees.set(tourId, demande);
       file.poser(tourId, { talkId, demande, bloc: blocDe(tourId, demande) });
+      if (demande.kind === 'dossier') quandPerdu();
     },
     /** Le tour n'attend plus d'accord : répondu ici ou ailleurs, arrêté, fini. */
     retirer(tourId) {
+      const posee = posees.get(tourId);
       if (!posees.delete(tourId)) return;
       file.retirer(tourId);
+      if (posee.kind === 'dossier') quandPerdu();
     },
   };
 }

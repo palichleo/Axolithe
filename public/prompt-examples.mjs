@@ -8,7 +8,11 @@
  * - At the first letter typed, or with words already in the box (a draft given back), the examples stop and go
  *   for this conversation; the icon folds up (chat/accueil.css) and comes back with a new conversation only.
  * - The system asks for less motion: the first example, whole, and its icon, still.
+ * - Its letters come at the slots of the page (vivant/cadence.mjs): each change has the whole window drawn again, and
+ *   what changes at the same slot is drawn once. Those due at the same slot (the erasing) come together.
  */
+import { PAS, attenteDe } from './vivant/cadence.mjs';
+
 export const EXAMPLES = Object.freeze([
   {
     kind: 'video',
@@ -108,6 +112,8 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
   const still = () => Boolean(view.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   let at = { index: 0, shown: 0, phase: 'type' },
     timer = 0,
+    // When the step to come is due, on the clock of the page.
+    due = 0,
     // Stopped for this conversation: a letter typed, or words found in the box.
     stopped = false,
     // The welcome as it was at the last look: back after a conversation, the examples begin again.
@@ -135,10 +141,27 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
   function step() {
     timer = 0;
     if (!sync()) return;
-    const next = nextStep(at);
-    at = next.at;
+    const now = view.performance?.now();
+    // (Late by more than a slot, the page asleep: from here, without running after the time lost.)
+    if (now !== undefined) due = Math.max(due, now - PAS);
+    let next;
+    do {
+      next = nextStep(at);
+      at = next.at;
+      due += next.wait;
+    } while (due <= now);
     draw();
-    timer = view.setTimeout(step, next.wait);
+    later(now === undefined ? next.wait : due - now);
+  }
+  /** The step to come, in `wait` ms: at the slot of the page that follows. */
+  function later(wait) {
+    const now = view.performance?.now();
+    if (now !== undefined) {
+      due = now + wait;
+      // (A hair after the slot: the frame of that slot is the one that shows the letter.)
+      wait = attenteDe(Math.ceil(due / PAS - 0.01), now, -0.5);
+    }
+    timer = view.setTimeout(step, wait);
   }
   /** Shown or not, as the page is now; the timer runs only while the examples are seen. True when it should run. */
   function sync() {
@@ -200,8 +223,7 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
     // (0.6.601) Let go by the scene of the start: its first letter at once (the time before it was the scene's).
     const released = holding;
     const run = sync();
-    if (run && !timer)
-      timer = view.setTimeout(step, released ? 0 : at.shown || at.phase !== 'type' ? PACE.letter : PACE.first);
+    if (run && !timer) later(released ? 0 : at.shown || at.phase !== 'type' ? PACE.letter : PACE.first);
   }
   prompt.addEventListener('input', refresh);
   // Its words given back by the dictation: the examples again, or the hint.

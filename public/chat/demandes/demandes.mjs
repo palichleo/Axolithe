@@ -32,7 +32,7 @@ function reponseLue(request, reponse) {
  * `racine` : au bout du fil ; `zone` : ce qui défile ; `ou` : où poser le rappel ; `saisie` : celle qui s'ouvre pour une
  * question, `{cadre, texte, chat, libre}` (saisie.mjs) ; `montree(talkId, demande)` : la conversation est à l'écran ;
  * `repondre(tourId, id, choix)` : la réponse à une autorisation ; `choisirUnDossier()` : pour ce projet, au lieu d'autoriser
- * (accords.mjs) ; `prisesDe(talkId)` : `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à
+ * (accords.mjs) ; `choisi()` : son nom, s'il en a un ; `quandPerdu()` : il est introuvable, ou ne l'est plus ; `prisesDe(talkId)` : `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à
  * l'écran a changé (`bloc` : ce qui s'y montre, ou null ; `tenait` : le clavier était dans celui d'avant) ; `quandBloque(talkId, oui)`.
  */
 export function demandesDuChat({
@@ -43,6 +43,8 @@ export function demandesDuChat({
   montree = () => true,
   repondre,
   choisirUnDossier = null,
+  choisi = () => '',
+  quandPerdu = () => {},
   prisesDe = async () => new Map(),
   notice = () => {},
   quandChange = () => {},
@@ -58,7 +60,7 @@ export function demandesDuChat({
         quandChange(premiere?.bloc ?? null, tenait);
       },
     }),
-    accords = demandesDAccord({ file, repondre, choisirUnDossier, notice }),
+    accords = demandesDAccord({ file, repondre, choisirUnDossier, choisi, quandPerdu, notice }),
     cleBloquee = talkId => `bloquee-${talkId}`;
 
   return {

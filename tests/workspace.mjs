@@ -1,7 +1,7 @@
 /** La puce Workspace de la saisie : le dossier, ce qui y est autorisé, ce qui part chez un modèle distant (public/workspace.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accordDit, annonceDistante, puceDite, setupWorkspace } from '../public/workspace.mjs';
+import { accordDit, annonceDistante, bulleDuDossier, ouIlTravaille, setupWorkspace } from '../public/workspace.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 /** La puce dans une page ; `repondre(route, corps)` : le serveur ; `montrer(projet)` : une autre conversation à l'écran. */
@@ -11,10 +11,12 @@ function monter(t, repondre) {
     demandes = [],
     dits = [];
   page.corps.append(...Object.values(pieces));
-  let projet = 'inbox';
+  let projet = 'inbox',
+    conversation = 'c1';
   const puce = setupWorkspace({
     $: id => pieces[id],
     getProject: () => projet,
+    getConversation: () => conversation,
     onChange: vue => dits.push(vue?.workspace?.name ?? ''),
     api: async (route, corps) => {
       demandes.push([route, corps]);
@@ -22,13 +24,21 @@ function monter(t, repondre) {
       return { json: async () => dit };
     },
   });
-  return { puce, demandes, dits, dit: () => pieces['workspace-choice-text'].textContent, montrer: autre => (projet = autre) };
+  return { puce, demandes, dits, dit: () => pieces['workspace-choice-text'].textContent, montrer: (autre, laquelle = 'c2') => ([projet, conversation] = [autre, laquelle]), bouton: pieces['workspace-choice'], menu: () => page.corps.querySelector('.menu-dossier') };
 }
-const vueDe = nom => ({ agent: true, workspace: nom ? { name: nom, path: 'F:\\' + nom, exists: true } : null, retenus: [], avertis: [] });
+const vueDe = nom => ({ agent: true, workspace: nom ? { name: nom, path: 'F:\\' + nom, exists: true } : null, travaux: 'F:\\Axolithe\\travaux', retenus: [], avertis: [] });
 
-test('la puce dit le dossier, et le menu chaque accord retenu', () => {
-  assert.equal(puceDite({ workspace: { name: 'phare', path: 'F:\\phare' } }), 'phare');
-  assert.equal(puceDite({ workspace: null }), 'Dossier');
+test('la puce dit toujours où il travaille : le dossier choisi, le sien, ou le dossier personnel', () => {
+  for (const [vue, nom, bulle] of [
+    [{ workspace: { name: 'phare', path: 'F:\\phare', exists: true } }, 'phare', 'Il travaille dans\nF:\\phare'],
+    [{ workspace: { name: 'phare', path: 'F:\\phare', exists: false } }, 'phare', 'Dossier introuvable : F:\\phare\nRenommé, supprimé, ou disque débranché.'],
+    [{ workspace: null, travaux: 'F:\\A\\travaux' }, 'Dossier d’Axolithe', 'Aucun dossier choisi. Il range ce travail dans\nF:\\A\\travaux'],
+    [{ workspace: null, travaux: 'F:\\A\\travaux', travail: 'F:\\A\\travaux\\recettes' }, 'Dossier d’Axolithe', 'Aucun dossier choisi. Il range ce travail dans\nF:\\A\\travaux\\recettes'],
+    [{ workspace: null, personnel: 'C:\\Users\\moi' }, 'Dossier personnel', 'Aucun dossier choisi. Il travaille dans\nC:\\Users\\moi'],
+  ]) assert.deepEqual([ouIlTravaille(vue).nom, bulleDuDossier(ouIlTravaille(vue))], [nom, bulle]);
+});
+
+test('le menu dit chaque accord retenu', () => {
   assert.equal(accordDit({ genre: 'commande', commande: 'npm test' }), 'npm test');
   assert.equal(accordDit({ genre: 'ecriture-dehors', commande: '' }), 'Écrire hors du dossier');
   assert.equal(accordDit({ genre: 'ecriture-partout', commande: '' }), 'Écrire sur tout l’ordinateur');
@@ -49,7 +59,7 @@ test('le dossier choisi va au projet d’où on l’a demandé, même si une aut
     return vueDe(route === 'agent/workspace' ? 'site' : (corps?.project ?? route).includes('p2') ? 'phare' : '');
   });
   await puce.lire();
-  assert.equal(dit(), 'Dossier');
+  assert.equal(dit(), 'Dossier d’Axolithe');
   const fait = puce.choisir();
   await attendre(0);
   montrer('p2');
@@ -57,11 +67,18 @@ test('le dossier choisi va au projet d’où on l’a demandé, même si une aut
   assert.equal(dit(), 'phare');
   choisi({ path: 'F:\\site' });
   assert.equal(await fait, true);
-  assert.deepEqual(demandes.filter(([route]) => route === 'agent/workspace'), [['agent/workspace', { project: 'inbox', path: 'F:\\site' }]]);
+  assert.deepEqual(demandes.filter(([route]) => route === 'agent/workspace'), [['agent/workspace', { project: 'inbox', conversation: 'c1', path: 'F:\\site' }]]);
   // La fenêtre est celle d'un projet : celle des modèles se refuse pendant une réponse, et s'ouvre chez eux.
   assert.deepEqual(demandes.find(([route]) => route === 'files/choose')[1], { kind: 'project', initialPath: '' });
   // La puce montre toujours le dossier du projet à l'écran.
   assert.deepEqual([dit(), dits.at(-1)], ['phare', 'phare']);
+});
+
+test('un dossier introuvable : la puce le barre, sa bulle dit pourquoi', async t => {
+  const { puce, bouton } = monter(t, () => ({ ...vueDe('site'), workspace: { name: 'site', path: 'F:\\site', exists: false } }));
+  await puce.lire();
+  assert.equal(bouton.classList.contains('is-missing'), true);
+  assert.equal(bouton.title, 'Dossier introuvable : F:\\site\nRenommé, supprimé, ou disque débranché.');
 });
 
 test('une lecture partie avant le choix d’un dossier, et arrivée après, ne le fait pas disparaître de la puce', async t => {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { EXAMPLES, HINT, PACE, nextStep, setupPromptExamples } from '../public/prompt-examples.mjs';
 
 /** A page as far as the examples use it, with a clock moved by hand. */
-function page({ still = false, value = '', held } = {}) {
+function page({ still = false, value = '', held, clock = false } = {}) {
   let now = 0,
     timers = [];
   const listeners = {};
@@ -51,6 +51,8 @@ function page({ still = false, value = '', held } = {}) {
     clearTimeout: id => (timers = timers.filter(timer => timer.id !== id)),
     matchMedia: () => ({ matches: still }),
     addEventListener() {},
+    // The clock of the page (performance.now), where the test asks for it.
+    ...(clock ? { performance: { now: () => now } } : {}),
   };
   const nodes = { prompt, layer: element(), words: element(), icon: element() };
   let welcome = true;
@@ -183,4 +185,23 @@ test('(0.6.601) held by the scene of the start: the box empty, no example nor ic
   typed.examples.refresh();
   typed.advance(1000);
   assert.deepEqual([typed.layer.hidden, typed.words.textContent], [true, '']);
+});
+
+test('in the page, each letter comes at a slot of the page, 30 a second at most; the pace stays the same', () => {
+  const ui = page({ clock: true }),
+    seen = [];
+  let words = '',
+    now = 0;
+  // Looked at every millisecond: when the words changed.
+  for (; now < 9000; now++) {
+    ui.advance(1);
+    if (ui.words.textContent !== words) seen.push(now + 1);
+    words = ui.words.textContent;
+  }
+  assert.ok(seen.every((at, i) => !i || at - seen[i - 1] >= 32), 'never two changes within a slot');
+  assert.ok(seen.every(at => at % (1000 / 30) < 2), 'each at its slot');
+  // The first example whole after 400 ms and its letters at 42 ms each, as without the slots (within one of them).
+  const whole = EXAMPLES[0].text.length,
+    written = seen[whole - 1];
+  assert.ok(Math.abs(written - (PACE.first + (whole - 1) * PACE.letter)) < 100, String(written));
 });

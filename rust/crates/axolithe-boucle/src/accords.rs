@@ -487,12 +487,13 @@ pub enum Choix {
 }
 
 impl Choix {
-    /// Tel que la page le dit : `allow`, `deny`, `always`.
+    /// Tel que la page le dit : `allow`, `deny`, `always` ; `retry`, un dossier introuvable qu'il faut regarder de nouveau.
     pub fn depuis(mot: &str) -> Option<Choix> {
         match mot {
             "allow" => Some(Choix::Autoriser),
             "deny" => Some(Choix::Refuser),
             "always" => Some(Choix::ToujoursAutoriser),
+            "retry" => Some(Choix::Revoir),
             _ => None,
         }
     }

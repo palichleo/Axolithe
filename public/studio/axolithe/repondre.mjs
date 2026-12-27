@@ -1,11 +1,12 @@
 /**
  * La réponse à une proposition : créée, refusée ; le personnage à vérifier ; une question posée.
  */
+import { icone } from '../../composants/noeud.mjs';
 import { BUSY_HERE } from '../mots.mjs';
 
 export function repondre(studio) {
   const {
-    etat, $, api, node, icon, blocked, elsewhere, reveal, answer, dictation, wait, whyNot, setMode, greyedWhy, edits,
+    etat, $, api, node, blocked, elsewhere, reveal, answer, dictation, wait, whyNot, setMode, greyedWhy, edits,
     current, request, drafts, roleOfSlot, releaseInputs, render, giveBackSeed, accept, letGo, holdAt, kept, rendreAvant,
     button,
   } = studio;
@@ -270,7 +271,7 @@ export function repondre(studio) {
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', 'Question d’Axolithe');
     mark.setAttribute('aria-hidden', 'true');
-    mark.append(icon('lit'));
+    mark.append(icone('lit'));
     words.id = 'studio-ask-words';
     words.type = 'text';
     words.autocomplete = 'off';

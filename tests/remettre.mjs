@@ -4,6 +4,7 @@ import test from 'node:test';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
 import { dossierDe, listeDesFichiers } from '../public/chat/demandes/fichiers.mjs';
 import { blocDeRemise, blocDuDepart, ecartDit, groupesDe, iconeDite, laissesDits, remisDits, suiteDite } from '../public/chat/demandes/remise.mjs';
+import { blocDesFaits, faitsDe } from '../public/chat/faits.mjs';
 import { estUneNote, remisesDuChat } from '../public/chat/remettre.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
@@ -677,4 +678,32 @@ test('la ligne reste où la réponse est partie ; « Remettre » n’en ajoute p
     await page.suivre();
     assert.equal(page.dit(), attendu);
   }
+});
+
+test('sous la réponse : combien de fichiers créés, dans quel dossier, et « Ouvrir le dossier »', async t => {
+  poserPage(t);
+  const cree = (chemin, plus = {}) => fichier({ quoi: 'cree', chemin, nom: chemin.split('\\').at(-1), appels: ['a'], ...plus }),
+    la = 'F:\\Documents\\Recettes\\';
+  assert.deepEqual(faitsDe({ fichiers: [cree(la + 'été.md'), cree(la + 'fêtes\\noël.md'), fichier(), cree(la + 'retiré.md', { etat: 'remis' }), cree(la + 'AGENTS.md', { appels: [] }), cree(la + 'fêtes', { dossier: true })] }), {
+    nombre: 2, dossier: 'F:\\Documents\\Recettes', nom: 'Recettes', noms: ['été.md', 'noël.md'],
+  });
+  assert.equal(faitsDe({ fichiers: [fichier()] }), null, 'rien de créé');
+  // Sur deux disques : le dossier du dernier, sans dire que les autres y sont.
+  const loin = faitsDe({ fichiers: [cree('C:\\a.txt'), cree('D:\\b.txt')] });
+  assert.deepEqual([loin.dossier, loin.nom], ['D:\\', '']);
+
+  const ouverts = [],
+    dits = [];
+  let refus = null;
+  const dessin = faits => blocDesFaits(faits, { ouvrir: async dossier => (ouverts.push(dossier), refus && Promise.reject(new Error(refus))), notice: mot => dits.push(mot) }),
+    bloc = dessin(faitsDe({ fichiers: [cree(la + 'été.md'), cree(la + 'hiver.md')] })),
+    [titre, chemin] = bloc.querySelectorAll('.coupe');
+  assert.deepEqual([titre.textContent, titre.dataset.tip, chemin.textContent], ['2 fichiers créés dans «\u00a0Recettes\u00a0»', 'été.md\nhiver.md', 'F:\\Documents\\Recettes']);
+  assert.equal(dessin(faitsDe({ fichiers: [cree(la + 'été.md')] })).querySelector('.coupe').textContent, '1 fichier créé dans «\u00a0Recettes\u00a0»');
+  assert.match(dessin(faitsDe({ fichiers: Array.from({ length: 20 }, (_, rang) => cree(`${la}${rang}.md`)) })).querySelector('.coupe').dataset.tip, /11\.md\net 8 autres$/);
+  bloc.querySelector('.bouton').click();
+  refus = 'Ce dossier n’existe plus.';
+  bloc.querySelector('.bouton').click();
+  await new Promise(suite => setTimeout(suite));
+  assert.deepEqual([ouverts, dits], [['F:\\Documents\\Recettes', 'F:\\Documents\\Recettes'], ['Ce dossier n’existe plus.']]);
 });

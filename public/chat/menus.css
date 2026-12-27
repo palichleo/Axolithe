@@ -13,28 +13,29 @@
   color: var(--gris-1);
   font-weight: 400;
 }
-.menu-dossier-choisir {
+/* Un geste par ligne. */
+.menu-dossier .rang {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  height: 52px;
-  padding: 0 16px;
-  border-radius: inherit;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-petit);
   color: #ddd8cf;
+  font-size: var(--t-bouton);
 }
-/* Des accords dessous : son survol s'arrête droit sur le filet. (Pas « :not(:last-child) » : la bulle d'aide, ajoutée
-   dans le panneau quand elle s'ouvre, ferait de lui un bouton suivi de quelque chose.) */
-.menu-dossier-choisir:has(+ .panneau-partie) {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+.menu-dossier .rang > .icone {
+  flex: none;
+  color: var(--gris-2);
 }
-.menu-dossier-choisir:hover:enabled {
+.menu-dossier .rang:hover:enabled {
   background: var(--survol);
   color: var(--ivoire);
 }
-.menu-dossier-choisir:focus-visible {
-  outline-offset: -2px;
+.menu-dossier .rang > .nom {
+  flex: 1;
+  min-width: 0;
 }
 /* Cinq accords à la vue, les autres en faisant défiler cette liste seule. */
 .menu-dossier-accords {
@@ -197,13 +198,40 @@
   inset: 0;
   width: 32%;
   background: linear-gradient(90deg, transparent, rgba(238, 232, 222, 0.7), transparent);
-  animation: menu-attente 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: menu-attente calc(4s / 3) steps(4) infinite;
 }
 @keyframes menu-attente {
-  from {
+  0% {
     transform: translateX(-100%);
   }
-  to {
+  10% {
+    transform: translateX(-89.3%);
+  }
+  20% {
+    transform: translateX(-44.8%);
+  }
+  30% {
+    transform: translateX(51.2%);
+  }
+  40% {
+    transform: translateX(153%);
+  }
+  50% {
+    transform: translateX(219.7%);
+  }
+  60% {
+    transform: translateX(260.9%);
+  }
+  70% {
+    transform: translateX(286.5%);
+  }
+  80% {
+    transform: translateX(301.7%);
+  }
+  90% {
+    transform: translateX(309.5%);
+  }
+  100% {
     transform: translateX(312%);
   }
 }

@@ -1,5 +1,6 @@
 /* L'accueil : la saisie en grand, l'icône de l'exemple sous elle, trois conversations récentes au pied. La saisie grandit
-   vers le haut : ce qu'il y a sous elle ne bouge pas. « data-fil-vide » : vide.mjs. */
+   vers le haut : ce qu'il y a sous elle ne bouge pas. « data-fil-vide » : vide.mjs. Une animation sans fin est en steps(), au
+   pas de la page (vivant/cadence.mjs) ; une courbe est suivie par des images-clés rapprochées. */
 /* Du fil, une seule chose y a sa place, juste au-dessus de la saisie : la carte graphique restée prise. */
 body[data-fil-vide] .workspace > #chat-panel > #chat-area {
   position: absolute;
@@ -116,7 +117,7 @@ body[data-chat='open'] .prompt-icon {
   height: 4px;
   background-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 9px);
   opacity: 0.8;
-  animation: pi-perfo 0.32s linear infinite;
+  animation: pi-perfo 0.3s steps(9) infinite;
 }
 .pi-perfo.is-top {
   top: 4px;
@@ -132,7 +133,7 @@ body[data-chat='open'] .prompt-icon {
   display: flex;
   gap: 4px;
   width: 124px;
-  animation: pi-roll 1.1s linear infinite;
+  animation: pi-roll 1.1s steps(33) infinite;
 }
 .pi-frames > span {
   flex: none;
@@ -147,7 +148,7 @@ body[data-chat='open'] .prompt-icon {
   height: 10px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  animation: pi-rise 5s ease-in-out infinite;
+  animation: pi-rise 5s steps(15) infinite;
 }
 .pi-hill {
   position: absolute;
@@ -170,26 +171,30 @@ body[data-chat='open'] .prompt-icon {
   width: 4px;
   height: 40px;
   background: currentColor;
-  animation: pi-bar 0.9s ease-in-out -0.2s infinite alternate;
+  animation: pi-bar 0.9s steps(9) -0.2s infinite alternate;
 }
 .pi-bars > span:nth-child(2) {
   animation-duration: 1.1s;
+  animation-timing-function: steps(11);
   animation-delay: -0.6s;
 }
 .pi-bars > span:nth-child(3) {
   animation-duration: 0.8s;
+  animation-timing-function: steps(8);
   animation-delay: -0.1s;
 }
 .pi-bars > span:nth-child(4) {
   animation-duration: 1.2s;
+  animation-timing-function: steps(12);
   animation-delay: -0.4s;
 }
 .pi-bars > span:nth-child(5) {
   animation-duration: 1s;
+  animation-timing-function: steps(10);
   animation-delay: -0.8s;
 }
 .pi-bars > span:nth-child(6) {
-  animation-duration: 0.95s;
+  animation-duration: 0.9s;
   animation-delay: -0.3s;
 }
 .pi-cube-stage {
@@ -209,7 +214,7 @@ body[data-chat='open'] .prompt-icon {
   height: 38px;
   transform: rotateX(-22deg);
   transform-style: preserve-3d;
-  animation: pi-turn 7s linear infinite;
+  animation: pi-turn 7s steps(210) infinite;
 }
 .pi-cube > span {
   position: absolute;
@@ -239,7 +244,7 @@ body[data-chat='open'] .prompt-icon {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.2;
-  animation: pi-spin 9s linear infinite;
+  animation: pi-spin 9s steps(270) infinite;
 }
 .prompt-icon > .pi-reel {
   margin-bottom: 22px;
@@ -267,6 +272,22 @@ body[data-chat='open'] .prompt-icon {
   100% {
     transform: translateY(14px);
   }
+  10%,
+  90% {
+    transform: translateY(12.85px);
+  }
+  20%,
+  80% {
+    transform: translateY(9.35px);
+  }
+  30%,
+  70% {
+    transform: translateY(4.65px);
+  }
+  40%,
+  60% {
+    transform: translateY(1.15px);
+  }
   50% {
     transform: translateY(0);
   }
@@ -274,6 +295,12 @@ body[data-chat='open'] .prompt-icon {
 @keyframes pi-bar {
   from {
     transform: scaleY(0.25);
+  }
+  33.333% {
+    transform: scaleY(0.39);
+  }
+  66.667% {
+    transform: scaleY(0.86);
   }
   to {
     transform: scaleY(1);

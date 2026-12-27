@@ -814,9 +814,30 @@
   height: 28%;
   background: linear-gradient(180deg, rgba(238, 232, 222, 0), rgba(238, 232, 222, 0.16) 55%, rgba(238, 232, 222, 0));
   transform: translateY(-100%);
-  animation: studio-finish 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: studio-finish 2.4s steps(9) infinite;
 }
 @keyframes studio-finish {
+  12.5% {
+    transform: translateY(-87.1%);
+  }
+  25% {
+    transform: translateY(-44.8%);
+  }
+  37.5% {
+    transform: translateY(30.2%);
+  }
+  50% {
+    transform: translateY(130%);
+  }
+  62.5% {
+    transform: translateY(229.8%);
+  }
+  75% {
+    transform: translateY(304.8%);
+  }
+  87.5% {
+    transform: translateY(347.1%);
+  }
   to {
     transform: translateY(360%);
   }

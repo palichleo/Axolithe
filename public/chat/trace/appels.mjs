@@ -39,19 +39,19 @@ export const texteDe = (lus, ...noms) => noms.map(nom => lus[nom]).find(valeur =
 
 /**
  * Les appels d'agent du tour dont `depuis` est le premier message d'Axolithe, dans l'ordre :
- * `{id, nom, genre, arguments, resultat, image, place}` ; `resultat` null : il n'a rien rendu ; `place` : sous les mots du
- * message qui le fait (etapes.mjs, `placeDe`).
+ * `{id, nom, genre, arguments, resultat, image, apres}` ; `resultat` null : il n'a rien rendu ; `apres` : combien d'étapes
+ * étaient faites avec le message qui le lance.
  */
 export function appelsDuTour(messages, depuis) {
   const appels = [];
-  let place = -1;
+  let apres = 0;
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
     if (rang > depuis && ouvreUnTour(message, rang, messages)) break;
-    if (message?.role === 'assistant') place += 2;
+    if (message?.role === 'assistant') apres += message.etapes?.length ?? 0;
     for (const appel of message?.role === 'assistant' ? (message.tool_calls ?? []) : []) {
       const nom = String(appel?.function?.name ?? '').toLowerCase();
-      if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null, place });
+      if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null, apres });
     }
     const sien = appels.find(appel => appel.id && appel.id === (message?.role === 'tool' ? message.tool_call_id : message?.imageLue));
     if (!sien) continue;
@@ -90,8 +90,8 @@ function vise(appel, etape) {
 
 /**
  * Chaque étape avec son appel (`contenu`). Une commande que le tour a laissée en route n'a pas d'étape : elle en reçoit
- * une, arrêtée ; pas celle qui attendait encore votre accord, qui n'est jamais partie. Une conversation d'avant les
- * étapes les tient toutes de ses appels.
+ * une, arrêtée, là où elle s'est faite ; pas celle qui attendait encore votre accord, qui n'est jamais partie. Une
+ * conversation d'avant les étapes les tient toutes de ses appels.
  */
 export function avecLeursAppels(etapes, appels) {
   const restants = [...appels],
@@ -101,9 +101,12 @@ export function avecLeursAppels(etapes, appels) {
     };
   const dites = etapes.map(etape => {
     const contenu = prendre(etape);
-    // (Son appel dit sous quels mots elle s'est passée, même quand un autre message la garde.)
-    return contenu ? { ...etape, contenu, place: contenu.place ?? etape.place } : etape;
+    return contenu ? { ...etape, contenu } : etape;
   });
+  // (Un sous-agent que le serveur n'a pas dit n'est pas compté dans `apres`.)
+  const comptees = dites.flatMap((etape, rang) => (etape.genre === 'delegue' && etape.ms === null ? [] : [rang])),
+    fin = dites.length;
+  let ajoutees = 0;
   for (const appel of restants) {
     const resultat = appel.resultat ?? '',
       // (Arrêté pendant une autre étape : elle n'a pas commencé.)
@@ -111,12 +114,11 @@ export function avecLeursAppels(etapes, appels) {
     // (Le même appel refait à l'identique : Axolithe ne l'a pas fait.)
     if (resultat.startsWith('Error: this exact ') || !(laissee || (!etapes.length && appel.resultat !== null))) continue;
     const lus = argumentsLus(appel);
-    dites.push({
+    dites.splice((comptees[appel.apres] ?? fin) + ajoutees++, 0, {
       genre: appel.genre,
       ms: null,
       resume: texteDe(lus, 'command', 'cmd', 'script', 'path', 'filepath', 'pattern', 'query', 'url'),
       contenu: appel,
-      place: appel.place,
       ...(laissee ? { issue: 'arrete' } : resultat.startsWith('Error: the user did not allow') ? { issue: 'refuse' } : {}),
     });
   }

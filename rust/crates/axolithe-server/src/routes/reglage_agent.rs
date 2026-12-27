@@ -1,5 +1,6 @@
-//! L'agent vu de la page, hors d'un tour : `GET /api/agent?project=…` (la capacité allumée ou non, le Workspace du
-//! projet ou, sans lui dans le projet par défaut, le dossier d'où l'agent part (`travaux`), les niveaux réglés de chaque
+//! L'agent vu de la page, hors d'un tour : `GET /api/agent?project=…&conversation=…` (la capacité allumée ou non, le Workspace
+//! du projet ou, sans lui, le dossier d'où l'agent part (dans le projet par défaut `travaux`, et `travail`, le dernier que cette
+//! conversation y a rempli ; ailleurs `personnel`), les niveaux réglés de chaque
 //! fournisseur et les accords retenus pour le projet), `POST /api/agent/workspace`
 //! (`{project, path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent,
 //! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
@@ -12,7 +13,7 @@
 //! accord : seule la réponse de l'utilisateur à une demande le fait (`tours/{id}/reponse`).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::Router;
 use axum::extract::{Query, Request, State};
@@ -21,16 +22,17 @@ use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
 use axolithe_boucle::accords::Niveau;
+use axolithe_boucle::changements::travaux::remplis;
 use axolithe_core::{Code, Probleme};
 use axolithe_outils::Workspace;
 use axolithe_store::accords::{self, Retenu};
-use axolithe_store::projets;
 use axolithe_store::reglages::{self, Cle};
+use axolithe_store::{conversations, projets};
 
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
-use crate::routes::tours::outils_d_agent::{allumee, creation_allumee, travaux};
+use crate::routes::tours::outils_d_agent::{allumee, creation_allumee, depart_de, travaux};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -54,8 +56,21 @@ fn projet_de(valeur: Option<&Value>) -> Result<String, Probleme> {
     }
 }
 
-/// Ce que la page montre de l'agent pour le projet `projet`.
-async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
+/// Le dernier dossier de travail que `conversation` a rempli, tel qu'il est sur le disque ; rien : aucun, ou il n'y est plus.
+async fn son_travail(etat: &Etat, conversation: String) -> Option<PathBuf> {
+    let (racine, historique) = (travaux(etat), etat.dossiers.historique.clone());
+    let lu = tokio::task::spawn_blocking(move || {
+        let racine = Workspace::dossier(&racine).ok()?.depart().to_path_buf();
+        let noms = remplis(&historique, &conversation, &racine).ok()?;
+        noms.into_iter()
+            .map(|nom| racine.join(nom))
+            .find(|dossier| dossier.is_dir())
+    });
+    lu.await.ok().flatten()
+}
+
+/// Ce que la page montre de l'agent pour le projet `projet`, dans `conversation` si elle est dite.
+async fn vue(etat: &Etat, projet: String, conversation: Option<String>) -> Result<Value, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     let par_defaut = projet == projets::INBOX;
     let (dossier, retenus) = etat
@@ -67,8 +82,15 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
             ))
         })
         .await?;
-    // Dans le projet par défaut sans Workspace, l'agent part du dossier de ses travaux.
-    let travaux = (par_defaut && dossier.is_none()).then(|| travaux(etat));
+    // Sans Workspace, d'où l'agent part : le dossier de ses travaux, et celui que cette conversation y a rempli ; dans un autre
+    // projet, le dossier personnel.
+    let sans = dossier.is_none();
+    let travaux = (par_defaut && sans).then(|| travaux(etat));
+    let personnel = (!par_defaut && sans).then(|| depart_de(etat, "", None));
+    let travail = match conversation {
+        Some(conversation) if travaux.is_some() => son_travail(etat, conversation).await,
+        Some(_) | None => None,
+    };
     let workspace = dossier.map(|dossier| {
         let chemin = Path::new(&dossier);
         let nom = chemin
@@ -96,20 +118,30 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
             .cloned()
             .unwrap_or_else(|| json!([])),
     });
-    if let (Some(travaux), Some(objet)) = (travaux, vue.as_object_mut()) {
-        objet.insert("travaux".into(), json!(travaux));
+    for (nom, chemin) in [("travaux", travaux), ("travail", travail), ("personnel", personnel)] {
+        if let (Some(chemin), Some(objet)) = (chemin, vue.as_object_mut()) {
+            objet.insert(nom.into(), json!(chemin));
+        }
     }
     Ok(vue)
 }
 
+/// La conversation nommée ; rien, ou pas une : la vue de son projet seul.
+fn conversation_de(valeur: Option<&Value>) -> Option<String> {
+    conversations::verifier_id(valeur).ok()
+}
+
 async fn lire(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
-    let projet = projet_de(question.get("project").map(|p| json!(p)).as_ref())?;
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    let dite = |nom: &str| question.get(nom).map(|dite| json!(dite));
+    let projet = projet_de(dite("project").as_ref())?;
+    let conversation = conversation_de(dite("conversation").as_ref());
+    Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
 
 async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
     let projet = projet_de(entree.get("project"))?;
+    let conversation = conversation_de(entree.get("conversation"));
     // Un dossier qui existe, gardé tel que le disque le nomme ; rien : tout l'ordinateur.
     let dossier = match entree.get("path") {
         None | Some(Value::Null) => None,
@@ -130,7 +162,7 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
     if change {
         etat.boucle().revoir(Some(&projet)).await;
     }
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
 
 /// Les capacités, ou le niveau d'un fournisseur, écrits avec le reste du réglage `agent` (ses autres clés gardées).
@@ -138,10 +170,11 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
 async fn regler(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
     let projet = projet_de(entree.get("project"))?;
+    let conversation = conversation_de(entree.get("conversation"));
     reglages::changer(&etat.base, Cle::Agent, move |avant| regle(avant, &entree)).await?;
     // Une question posée avant ne l'est peut-être plus.
     etat.boucle().revoir(None).await;
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
 
 /// Le réglage `agent`, tel qu'il est gardé.
@@ -198,6 +231,7 @@ fn regle(avant: Option<&Value>, entree: &Map<String, Value>) -> Result<Value, Pr
 async fn oublier(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
     let projet = projet_de(entree.get("project"))?;
+    let conversation = conversation_de(entree.get("conversation"));
     let retenu = Retenu::depuis(
         entree.get("genre").and_then(Value::as_str).unwrap_or_default(),
         entree.get("commande").and_then(Value::as_str).unwrap_or_default(),
@@ -209,7 +243,7 @@ async fn oublier(State(etat): State<Etat>, requete: Request) -> Resultat {
             .faire(move |connexion| accords::oublier(connexion, &projet, &retenu))
             .await?;
     }
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
 
 /// Les annonces retenues, au plus : les plus anciennes partent.
@@ -283,7 +317,8 @@ async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
     })
     .await?;
     let projet = projet_de(entree.get("project"))?;
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    let conversation = conversation_de(entree.get("conversation"));
+    Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
 
 #[cfg(test)]

@@ -201,6 +201,72 @@ class ConvertTests(unittest.TestCase):
         self.assertFalse((self.folder / 'c.safetensors').exists())
         self.assertFalse((self.folder / 'c.safetensors.part').exists())
 
+    def _original(self, kind=torch.bfloat16):
+        """An original as models are published: three blocks, and around them what is alone of its kind."""
+        tensors = {}
+        for block in range(3):
+            tensors[f'blocks.{block}.attn.qkv.weight'] = (torch.randn(384, 256) * 0.02).to(kind)
+            tensors[f'blocks.{block}.attn.qkv.bias'] = torch.randn(384).to(kind)
+            # Too small to gain anything, and rows the rotation does not divide: left as they are.
+            tensors[f'blocks.{block}.gate.weight'] = torch.randn(32, 256).to(kind)
+            tensors[f'blocks.{block}.narrow.weight'] = torch.randn(300, 320).to(kind)
+        tensors['time_embedding.0.weight'] = torch.randn(512, 256).to(kind)
+        tensors['time_embedding.2.weight'] = torch.randn(512, 512).to(kind)
+        tensors['proj_out.weight'] = torch.randn(256, 512).to(kind)
+        return tensors
+
+    def test_an_original_in_16_or_32_bits_is_rewritten_in_its_blocks_and_nowhere_else(self):
+        for kind, name in ((torch.bfloat16, 'BF16'), (torch.float16, 'F16'), (torch.float32, 'F32')):
+            with self.subTest(name), patch.dict(NAMES, {torch.float16: 'F16'}):
+                source, target = self.folder / f'model-{name}.safetensors', self.folder / f'{name}-int8.safetensors'
+                tensors, said = self._original(kind), []
+                _safetensors(source, tensors)
+                result = convert.convert(str(source), str(target), device='cpu', report=said.append)
+                self.assertEqual(result['layers'], 3)
+                header, data = _read(target)
+                integers = {key for key in header if key != '__metadata__' and header[key]['dtype'] == 'I8'}
+                self.assertEqual(integers, {f'blocks.{block}.attn.qkv.weight' for block in range(3)})
+                for key in set(tensors) - integers:
+                    self.assertEqual(data[key], tensors[key].reshape(-1).view(torch.uint8).numpy().tobytes(), key)
+                with safe_open(str(target), framework='pt') as store:
+                    for key in integers:
+                        back = convert.rotate(store.get_tensor(key).float() * store.get_tensor(key + '_scale'))
+                        plain = tensors[key].float()
+                        self.assertLess(float((back - plain).norm() / plain.norm()), 0.012)
+                # What each layer loses is said at the end, the worst first.
+                self.assertIn('écart moyen', said[-4])
+                self.assertEqual(len([line for line in said if line.startswith('  ')]), 3)
+
+    def test_a_file_already_quantised_keeps_the_16_bits_its_author_left(self):
+        source, target = self.folder / 'model-fp8.safetensors', self.folder / 'model-int8.safetensors'
+        tensors = self._original()
+        tensors['blocks.0.ffn.weight'] = torch.randn(256, 256).to(torch.float8_e4m3fn)
+        _safetensors(source, tensors)
+        convert.convert(str(source), str(target), device='cpu', report=lambda _: None)
+        header, _ = _read(target)
+        self.assertEqual(header['blocks.0.ffn.weight']['dtype'], 'I8')
+        self.assertEqual(header['blocks.0.attn.qkv.weight']['dtype'], 'BF16')
+
+    def test_a_conversion_stopped_on_the_way_leaves_no_file_under_the_name_asked(self):
+        source, target = self.folder / 'model-bf16.safetensors', self.folder / 'model-int8.safetensors'
+        _safetensors(source, self._original())
+        calls = []
+
+        def stopped(weight):
+            calls.append(1)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            return convert_quantise(weight)
+
+        convert_quantise = convert.quantise
+        with patch.object(convert, 'quantise', stopped), self.assertRaises(KeyboardInterrupt):
+            convert.convert(str(source), str(target), device='cpu', report=lambda _: None)
+        self.assertEqual([path.name for path in self.folder.iterdir()], ['model-bf16.safetensors'])
+        # What a power cut would have left does not stop the next conversion.
+        Path(str(target) + '.part').write_bytes(b'half')
+        self.assertEqual(convert.convert(str(source), str(target), device='cpu', report=lambda _: None)['layers'], 3)
+        self.assertFalse(Path(str(target) + '.part').exists())
+
     def test_an_fp8_file_that_notes_each_of_its_layers_is_converted(self):
         # What Comfy-Org publishes now: 8-bit floats with a note beside each matrix, and the same said
         # in the header. « Tensor written twice » before (20/12). A layer left as it is keeps both.
@@ -292,7 +358,7 @@ class ConvertTests(unittest.TestCase):
         source.write_bytes(gguf_file([('blocks.0.weight', (256, 1), 23, b'\0' * 136)]))
         with self.assertRaisesRegex(ValueError, 'IQ4_XS'):
             convert.convert(str(source), str(self.folder / 'a.safetensors'), device='cpu', report=lambda _: None)
-        # Nothing quantised in the file: there is nothing to gain.
+        # Neither a quantised layer nor blocks that come back: there is nothing to rewrite.
         plain = self.folder / 'model-bf16.safetensors'
         _safetensors(plain, {'transformer_blocks.0.attn1.to_q.weight': torch.randn(2, 256).to(torch.bfloat16)})
         with self.assertRaisesRegex(ValueError, 'aucune couche'):

@@ -237,6 +237,32 @@ dialog.agrandie > img {
 .note-du-fil {
   padding: 22px 0 6px var(--signes);
 }
+/* Les fichiers qu'elle a créés, et leur dossier. */
+.faits {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 8px var(--signes);
+  padding: 10px 10px 10px 14px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  box-shadow: inset 0 0 0 1px var(--fil);
+}
+.faits > .icone {
+  color: var(--gris-1);
+}
+.faits-dit {
+  display: grid;
+  min-width: 0;
+}
+.faits-dit > :first-child {
+  font-weight: 500;
+}
+.faits-dit > .mono {
+  color: var(--gris-1);
+  font-size: var(--t-mono);
+}
 /* Une réponse est partie, ses fichiers remis : son signe est dans la colonne des signes. */
 .note-du-fil.remis {
   display: grid;

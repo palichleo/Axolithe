@@ -272,8 +272,8 @@ test('(21/12) a conversation read back keeps in its trace each step its agent ra
   assert.equal(reply.querySelector('.reflexion-duree').textContent, '9 s');
   assert.deepEqual(lines(reply), ['Lancé · find . -name "*.png" · 3 s', 'Lancer · rm a.png · Refusé', 'Lancé · ls · < 1 s']);
   // Each opens on what it did; the one refused does not.
-  // Chacune sous les mots qui l'annoncent, même gardées toutes ensemble par le dernier message.
-  assert.deepEqual(shown(reply), ['Je cherche.', ['find . -name "*.png"'], 'Encore une.', ['rm a.png', 'ls'], 'Fini.']);
+  // Toutes ensemble sous ses mots, qui se suivent comme avant ; aucune entre eux.
+  assert.deepEqual(shown(reply), ['Je cherche.', 'Encore une.', 'Fini.', ['find . -name "*.png"', 'rm a.png', 'ls']]);
   const [found, refused, listed] = lignesDe(reply.trace);
   found.querySelector('button').click();
   listed.querySelector('button').click();
@@ -295,8 +295,8 @@ test('(21/12) read back while its turn goes on (the page reloaded), the turn goe
       { api: async route => ({ json: async () => ({ id: route.split('/').at(-1), genre: 'commande', nom: 'shell', arguments: JSON.stringify({ command: 'ls' }), resultat: 'a.png' }) }) },
     ),
     { trace } = [...views.values()].at(-1),
-    test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b', place: 1 },
-    list = { genre: 'commande', ms: 0, resume: 'ls', appel: 'c', place: 1 };
+    test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b' },
+    list = { genre: 'commande', ms: 0, resume: 'ls', appel: 'c' };
   trace.montrer([test], list, 900);
   assert.deepEqual([shown(replies[0]), dite(trace)], [['Encore.'], ['Lance', 'ls']], 'what it does now, on its line, once');
   // Its call has no result yet: it is under way, not stopped.

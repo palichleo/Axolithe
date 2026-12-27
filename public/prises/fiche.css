@@ -612,9 +612,21 @@ letter-spacing: -0.028em;
   font: 400 12px/1.4 var(--sans);
   color: var(--text-2);
   text-align: center;
-  animation: cast-making 1.6s ease-in-out infinite;
+  animation: cast-making 1.6s steps(6) infinite;
 }
 @keyframes cast-making {
+  12.5%,
+  87.5% {
+    opacity: 0.93;
+  }
+  25%,
+  75% {
+    opacity: 0.725;
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.52;
+  }
   50% {
     opacity: 0.45;
   }

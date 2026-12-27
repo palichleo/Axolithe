@@ -9,13 +9,12 @@ export function poserLaReponse(trace, mots = ['']) {
   function morceau(texte = '') {
     const vue = { article, trace, body: noeud('div', { classe: 'message-body', texte }), note: noeud('div', { classe: 'message-note' }), placer: bloc => trace.ligne.before(bloc) };
     trace.ligne.before(vue.body, vue.note);
-    trace.morceau(vue);
     return vue;
   }
   return { article, morceau, vues: mots.map(morceau) };
 }
-/** Chaque élément de la trace ouverte, dans l'ordre où il se lit ; vide : elle est fermée. */
-export const lignesDe = trace => trace.blocs().flatMap(bloc => bloc.children);
+/** Chaque élément de la trace ouverte, juste sous sa ligne, dans l'ordre où il se lit ; vide : elle est fermée. */
+export const lignesDe = ({ ligne: { nextElementSibling: bloc } }) => (bloc?.classList.contains('trace') ? [...bloc.children] : []);
 /** Ce que dit la ligne d'Axolithe : rien quand elle se tait ; ce qu'il fait, tant qu'il travaille ; sinon « fini ». */
 export function dite(trace) {
   const { ligne } = trace,

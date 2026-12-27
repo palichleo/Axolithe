@@ -2330,6 +2330,36 @@ async fn apres_une_relance_choisir_un_dossier_ou_tout_autoriser_regle_la_questio
     }
 }
 
+/// Le dossier introuvable, demandé avant l'arrêt, se redemande : le message n'est pas parti, et part après la réponse.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_le_dossier_introuvable_se_redemande() {
+    for revenu in [true, false] {
+        let mut monde = monde(vec![vec![texte("Voilà."), fin("stop")]]);
+        let ici = axolithe_essais::dossier().unwrap();
+        let sien = ici.path().join("Recettes");
+        std::fs::create_dir(&sien).unwrap();
+        choisir_en_route(&monde, &sien).await;
+        std::fs::remove_dir(&sien).unwrap();
+        let tour = commencer(&monde, "Range.").await;
+        let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+        assert_eq!(vue["attente"]["kind"], "dossier");
+        let id = vue["attente"]["id"].as_str().unwrap().to_string();
+        let _ancienne = relancer(&mut monde).await;
+        let redite = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+        assert_eq!(redite["attente"], vue["attente"]);
+        assert!(monde.modele.recus.lock().unwrap().is_empty());
+        if revenu {
+            std::fs::create_dir(&sien).unwrap();
+        }
+        let choix = if revenu { Choix::Revoir } else { Choix::Refuser };
+        repondre(&monde, &tour, &id, choix).await.unwrap();
+        let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        assert_eq!(fini["texte"], "Voilà.");
+        let recu = monde.modele.recus.lock().unwrap()[0].to_string();
+        assert_eq!(recu.contains("\"write\""), revenu);
+    }
+}
+
 /// « Tout autoriser » : rien ne se redemande, même quand ce qui se fait n'est plus exactement ce qui était montré.
 #[tokio::test(flavor = "multi_thread")]
 async fn apres_une_relance_tout_autoriser_ne_redemande_rien() {

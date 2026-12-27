@@ -2,6 +2,7 @@
  * Le fond suit la page : quelle lumière est choisie (room.mjs, `data-lighting`), où l'on est, ce qu'Axolithe fait. Il lit
  * ce que la page dit déjà d'elle-même (ses attributs) ; `dire` lui donne le reste.
  */
+import { calerLesAnimations } from './cadence.mjs';
 import { poserEssence } from './essence.mjs';
 import { preparerLeVif } from './vif.mjs';
 
@@ -31,6 +32,8 @@ export function setupFond({ page = document, vue = globalThis } = {}) {
   regard.observe(corps, { attributes: true, attributeFilter: ['data-view', 'data-take'] });
   if (reglages) regard.observe(reglages, { attributes: true, attributeFilter: ['open', 'data-tab'] });
   suivre();
+  // Les animations sans fin des feuilles de style, au pas de la page (cadence.mjs).
+  calerLesAnimations(page);
   // La matière des signes, une fois la page ouverte et au repos : le premier message n'attend rien.
   vue.setTimeout(() => (vue.requestIdleCallback ?? vue.setTimeout)(preparerLeVif), 1500);
   return {

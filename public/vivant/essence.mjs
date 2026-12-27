@@ -6,6 +6,7 @@
  * aucune quand elle est éteinte, la fenêtre cachée, pendant une création locale, ou avec « moins d'animations » (elle
  * garde alors sa dernière image). Sans WebGL : la même, peinte (`.room-essence-peinte`).
  */
+import { PAS, attenteDe, creneau, maintenant } from './cadence.mjs';
 import { BRUIT, preparer } from './gl.mjs';
 
 const DESSIN = `precision highp float;
@@ -62,6 +63,7 @@ export function poserEssence(toile, peinte, vue = globalThis) {
     but = allure({ vide: true }),
     demande = 0,
     dernier = 0,
+    prevue = 0, // l'heure voulue de la prochaine image : elle vient au créneau le plus proche (cadence.mjs)
     images = 0,
     temps = 40;
   const montre = { ...but, lumiere: 0 };
@@ -93,9 +95,13 @@ export function poserEssence(toile, peinte, vue = globalThis) {
       immobile = calme.matches || fige;
     // Un passage d'une lumière à l'autre se voit : il garde 24 images par seconde.
     const pas = 1000 / (passe ? 24 : cadence(montre.vitesse));
-    if (heure - dernier >= pas - 2) {
+    // (Le passage d'une lumière à l'autre, ou une allure plus vive, n'attendent pas l'image prévue à l'allure d'avant.)
+    prevue = Math.min(prevue, dernier + pas + PAS / 2);
+    if (creneau(heure) > creneau(dernier) && heure >= prevue - PAS / 2) {
       const dt = Math.min(0.15, (heure - dernier) / 1000);
       dernier = heure;
+      // En retard d'une image entière (au retour d'un arrêt) : elle repart d'ici.
+      prevue = (heure - prevue > pas ? heure : prevue) + pas;
       const k = calme.matches ? 1 : 1 - Math.exp(-dt * 1.6);
       for (const nom of ['vitesse', 'lumiere', 'creux']) montre[nom] = passe ? montre[nom] + (but[nom] - montre[nom]) * k : but[nom];
       if (!immobile) temps += dt * montre.vitesse;
@@ -105,7 +111,8 @@ export function poserEssence(toile, peinte, vue = globalThis) {
     // Éteinte, ou immobile à sa lumière : elle garde sa dernière image.
     if (!loin() && (immobile || toile.hidden)) return;
     // Entre deux images, elle dort : elle ne se réveille pas à chaque image de l'écran.
-    demande = vue.setTimeout(() => (demande = vue.requestAnimationFrame(tour)), Math.max(0, dernier + pas - heure - 18));
+    const suivant = Math.max(creneau(heure) + 1, Math.ceil((prevue - PAS / 2 - 0.1) / PAS));
+    demande = vue.setTimeout(() => (demande = vue.requestAnimationFrame(tour)), attenteDe(suivant, maintenant(vue, heure)));
   }
   function reveiller() {
     if (!demande && !cachee() && dessin) demande = vue.requestAnimationFrame(tour);

@@ -202,8 +202,9 @@ body:is([data-view='studio'], [data-take='open']) .room-iris {
   );
 }
 
-/* Le grain : 24 i/s, dix positions de la tuile en 0,4167 s ; figé si demandé, pendant une création, derrière une
-   fenêtre, quand la page est cachée, ou avec moins d'animations. Opacité = base × dose (room.mjs). */
+/* Le grain : dix positions de la tuile au pas de la page (30 i/s, vivant/cadence.mjs) ; figé si demandé, pendant une
+   création, derrière une fenêtre, quand la page est cachée, ou avec moins d'animations. Arrêté plutôt que mis en pause :
+   reparti, il est de nouveau calé. Opacité = base × dose (room.mjs). */
 .room-grain {
   position: absolute;
   inset: -256px;
@@ -211,7 +212,7 @@ body:is([data-view='studio'], [data-take='open']) .room-iris {
   background-size: 256px 256px;
   opacity: var(--grain-opacity, 0.2);
   mix-blend-mode: var(--grain-blend, overlay);
-  animation: room-grain 0.4167s steps(1, end) infinite;
+  animation: room-grain calc(1s / 3) steps(1, end) infinite;
 }
 @keyframes room-grain {
   0% {
@@ -250,7 +251,7 @@ body:is([data-view='studio'], [data-take='open']) .room-iris {
 :root[data-page-hidden='true'] .room-grain,
 :root[data-generating='true'] .room-grain,
 body :where(.room):has(~ dialog[open]) .room-grain {
-  animation-play-state: paused;
+  animation: none;
 }
 :root[data-grain='aucun'] .room-grain {
   display: none;

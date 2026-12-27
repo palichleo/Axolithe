@@ -8,12 +8,13 @@
  * (`ui`). Ce module n'existe que tant que l'ancien serveur Node vit à côté : il partira avec lui, sendMessage étant
  * alors ce chemin seul.
  */
+import { estUnAccord } from './chat/demandes/accords.mjs';
 import { CALL_WRITTEN, callAt, closedCalls, ouvreUnTour, spokenText } from './transcript.mjs';
 import { fillCopies } from './session-copies.mjs';
 import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
 import { ceQuiSeCree } from './chat/creations/demande.mjs';
-import { departDuBloc, placeDe } from './chat/trace/etapes.mjs';
+import { departDuBloc } from './chat/trace/etapes.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 /** Le modèle est chargé : il répond, ou le tour en est plus loin. */
@@ -29,12 +30,9 @@ const aRedessiner = dessinee => performance.now() - dessinee > (globalThis.docum
 /** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
 
-/** Un accord, ou « Continuer ? » quand le message a fait un bloc de réponses du modèle (chat/demandes/accords.mjs). */
-const ACCORDS = ['accord', 'continuer'];
-const attendVotreAccord = tour => tour?.etat === 'attente' && ACCORDS.includes(tour?.attente?.kind);
+/** Un accord, « Continuer ? » quand le message a fait un bloc de réponses du modèle, un dossier introuvable (chat/demandes/accords.mjs). */
+const attendVotreAccord = tour => tour?.etat === 'attente' && estUnAccord(tour?.attente);
 
-/** Le modèle va écrire dans son morceau : tout ce qui est déjà fait est au-dessus de ces mots-là. */
-const AVANT_SES_MOTS = ['recu', 'contexte', 'modele'];
 /** Ce que fait le modèle pendant qu'un film s'écrit : aucune étape ne le dit. */
 const PLANS_DU_FILM = ['Écrit', 'les plans du film'];
 
@@ -120,45 +118,29 @@ function laCreationDuTour() {
 
 /**
  * Les blocs d'un tour, coupés là où la conversation relue les coupe : un message livré pendant le travail ouvre un bloc
- * quand le serveur donne le `bilan` de celui d'avant. Un tour repris en route : `departDuBloc`. Chaque étape reçoit sa place entre
- * les morceaux de son bloc (chat/trace/etapes.mjs, `placeDe`), dès que le serveur la dit : c'est là que la trace la montre.
+ * quand le serveur donne le `bilan` de celui d'avant. Un tour repris en route : `departDuBloc`.
  */
-function blocsDuTour({ debut = 0, avant = 0, posees = 0, places: connues = [], morceaux = 0 } = {}) {
-  let dernier = null,
-    // Le morceau où en est le modèle : un message d'Axolithe, ses mots et ses gestes.
-    morceau = morceaux;
+function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
+  let dernier = null;
   const coupes = new Map(),
-    places = [...Array(debut).fill(0), ...connues],
     // (Pas su après un redémarrage du serveur : rien.)
     depuis = ms => (Number.isFinite(ms - avant) ? Math.max(0, ms - avant) : undefined),
-    placees = (etapes, de, a) => etapes?.slice(de, a).map((etape, rang) => ({ ...etape, place: places[de + rang] }));
-  function situer(etat, etapes = []) {
-    for (const etape of etapes.slice(places.length)) places.push(placeDe(etape, morceau));
-    if (AVANT_SES_MOTS.includes(etat)) for (let rang = debut; rang < places.length; rang++) places[rang] = Math.min(places[rang], 2 * morceau);
-  }
-  function dessiner(view, etat, tour) {
-    situer(etat, tour?.etapes);
-    dessinerLesEtapes(view, etat, {
-      ...tour,
-      etapes: placees(tour?.etapes, debut),
-      etape: tour?.etape && { ...tour.etape, place: placeDe(tour.etape, morceau) },
-      ms: depuis(tour?.ms),
-      bilan: tour?.bloc ?? tour?.bilan,
-    });
-  }
+    dessiner = (view, etat, tour) =>
+      dessinerLesEtapes(view, etat, {
+        ...tour,
+        etapes: tour?.etapes?.slice(debut),
+        ms: depuis(tour?.ms),
+        bilan: tour?.bloc ?? tour?.bilan,
+      });
   return {
     /** Chaque événement dès qu'il arrive, dans l'ordre. */
     entendre(evenement) {
       if (evenement.quoi === 'etat') dernier = evenement;
-      if (evenement.quoi === 'etat' || evenement.quoi === 'etape') situer(evenement.etat ?? evenement.tour?.etat, evenement.tour?.etapes);
       // Ses étapes viennent d'être posées sur un message d'Axolithe (axolithe-boucle, `Carnet::poser`).
       if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) posees = dernier?.tour?.etapes?.length ?? posees;
-      if (evenement.quoi === 'suite') morceau++;
       if (evenement.quoi !== 'livres' || !evenement.bilan) return;
-      coupes.set(evenement, placees(dernier?.tour?.etapes, debut, posees));
-      [debut, avant, morceau] = [posees, avant + (evenement.bilan.ms ?? NaN), 0];
-      places.length = Math.min(places.length, debut);
-      situer(dernier?.etat, dernier?.tour?.etapes);
+      coupes.set(evenement, dernier?.tour?.etapes?.slice(debut, posees));
+      [debut, avant] = [posees, avant + (evenement.bilan.ms ?? NaN)];
     },
     dessiner,
     /** Des messages livrés : ils rejoignent la conversation ; rend le bloc où va la suite. */
@@ -175,7 +157,7 @@ function blocsDuTour({ debut = 0, avant = 0, posees = 0, places: connues = [], m
   };
 }
 
-/** Les étapes du tour sur sa ligne et entre ses morceaux (chat/trace/trace.mjs), telles que cet état les dit. */
+/** Les étapes du tour sur sa ligne et dans sa trace (chat/trace/trace.mjs), telles que cet état les dit. */
 function dessinerLesEtapes(view, etat, tour) {
   if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms, tour?.vitesses);
   view.trace.finir(tour?.etapes, { rate: etat === 'echec' });
@@ -690,7 +672,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   const demander = async request => {
     demandee = quelle(request);
     // Un accord qui attend (la page rechargée, le serveur relancé).
-    if (ACCORDS.includes(request?.kind)) {
+    if (estUnAccord(request)) {
       ui.accord({ tourId: id, talkId: conversationId, demande: request });
       return;
     }

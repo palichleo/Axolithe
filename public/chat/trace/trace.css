@@ -1,4 +1,4 @@
-/* Ce qu'a fait Axolithe : la frise de sa ligne (reflexion.css), et ses étapes, entre les morceaux de sa réponse. */
+/* Ce qu'a fait Axolithe : la frise de sa ligne (reflexion.css), et ses étapes, sous elle. */
 
 /* La frise : un trait par étape. La souris les attrape sur toute la hauteur de la ligne. Nombreux, leur écart et leur
    largeur minimale se serrent (`--etapes`, les places voulues) ; au-delà d'un pixel chacun, les premiers sortent à gauche. */
@@ -48,7 +48,7 @@
   background-image: linear-gradient(90deg, rgba(238, 232, 222, 0.6) 0 calc(50% - min(2px, 20%)), transparent 0 calc(50% + min(2px, 20%)), rgba(238, 232, 222, 0.6) 0);
 }
 
-/* La trace : une ligne par étape, sur son bloc noir ; un bloc par endroit où il s'est passé quelque chose. */
+/* La trace : une ligne par étape, sur un seul bloc noir. */
 .trace {
   margin: 4px 0 12px var(--signes);
   padding: 8px 14px 8px 10px;

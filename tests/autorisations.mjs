@@ -135,7 +135,7 @@ test('un niveau jamais réglé est le défaut de la maquette ; réglé, il est g
     NIVEAUX_AGENT.map(n => [n.nom, n.aide]),
     [
       ['Toujours demander', 'Il demande, sauf pour lire le projet'],
-      ['Dans le Workspace', 'Libre dans le projet, sauf les commandes'],
+      ['Dans le dossier', 'Libre dans le projet, sauf les commandes'],
       ['Tout autoriser', 'Il ne demande plus rien'],
     ],
   );
@@ -231,8 +231,8 @@ test('deux cartes-onglets, l’Agent choisi d’abord ; une pastille par fournis
   assert.match(texte(claude), /^Claude Tout autoriser$/);
   assert.ok(tous(claude, 'signe')[0].classList.contains('non-vu'), 'Tout autoriser : le signe plein');
   assert.equal(tous(claude, 'signe')[0].getAttribute('aria-hidden'), 'true');
-  assert.match(texte(pastilles()[0]), /Vos LLM locaux Dans le Workspace/);
-  assert.match(texte(pastilles()[5]), /Serveur 192\.168\.1\.20 Dans le Workspace/);
+  assert.match(texte(pastilles()[0]), /Vos LLM locaux Dans le dossier/);
+  assert.match(texte(pastilles()[5]), /Serveur 192\.168\.1\.20 Dans le dossier/);
   // Aucun compte : une seule pastille.
   assert.equal(bloc({ remote: { connections: [] }, cloud: null }).pastilles().length, 1);
 });
@@ -251,7 +251,7 @@ test('le menu d’une pastille : trois choix avec leur ligne grise, le choisi ma
     options.map(o => [texte(o), o.getAttribute('aria-checked')]),
     [
       ['Toujours demander Il demande, sauf pour lire le projet', 'true'],
-      ['Dans le Workspace Libre dans le projet, sauf les commandes', 'false'],
+      ['Dans le dossier Libre dans le projet, sauf les commandes', 'false'],
       ['Tout autoriser Il ne demande plus rien', 'false'],
     ],
   );

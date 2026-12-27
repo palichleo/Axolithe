@@ -1,7 +1,7 @@
 /**
  * La réflexion d'Axolithe : une seule ligne, la dernière de sa réponse. Il travaille : son logo vivant (il lit, il écrit, son
  * modèle se charge), ce qu'il fait en ce moment, depuis quand, et ses tokens par seconde. Il a fini, ou ses étapes sont
- * montrées : son temps, le signet de ce qu'il a retenu, la frise, ses vitesses. Un clic montre ses étapes entre ses mots, un
+ * montrées : son temps, le signet de ce qu'il a retenu, la frise, ses vitesses. Un clic montre ses étapes sous elle, un
  * autre les cache. C'est le même bouton du début à la fin : le clavier ne le perd pas.
  */
 import { noeud, icone } from '../../composants/noeud.mjs';
@@ -28,7 +28,9 @@ export function ligneDeReflexion({ ouvrir, anime = animer }) {
   const signe = noeud('span', { classe: 'reflexion-signe' }),
     verbe = noeud('b'),
     objet = noeud('span', { classe: 'reflexion-objet' }),
-    phrase = noeud('span', { classe: 'reflexion-phrase' }, verbe, objet, chevron()),
+    // Le dossier où il écrit.
+    ou = noeud('span', { classe: 'reflexion-ou', hidden: true }),
+    phrase = noeud('span', { classe: 'reflexion-phrase' }, verbe, objet, ou, chevron()),
     temps = noeud('span'),
     // La réponse a retenu ou changé quelque chose ; sa bulle le dit.
     marque = noeud('span', { classe: 'reflexion-signet', role: 'img', hidden: true }, icone('signet', 'petite')),
@@ -77,7 +79,7 @@ export function ligneDeReflexion({ ouvrir, anime = animer }) {
     frise: traits,
     /**
      * `travaille` : il n'a pas fini ; `ouvrable`, `ouverte` : ses étapes ; `ms` : son temps, ou null ; `fait` : ce qu'il fait en ce
-     * moment (`{verbe, objet, entier, aide}`), montré tant qu'il travaille et que ses étapes sont cachées.
+     * moment (`{verbe, objet, entier, aide}` ; `ou` : `{nom, chemin}`, le dossier où il écrit), montré tant qu'il travaille et que ses étapes sont cachées.
      */
     dire({ travaille, ouvrable, ouverte, ms, fait }) {
       const enCours = travaille && !ouverte;
@@ -91,6 +93,11 @@ export function ligneDeReflexion({ ouvrir, anime = animer }) {
       ecrire(verbe, fait.verbe);
       ecrire(objet, fait.objet);
       entier = fait.entier ?? '';
+      ou.hidden = !fait.ou;
+      if (fait.ou) {
+        ecrire(ou, `dans «\u00a0${fait.ou.nom}\u00a0»`);
+        ou.dataset.tip = fait.ou.chemin;
+      }
       if (fait.aide) phrase.dataset.tip = fait.aide;
       else delete phrase.dataset.tip;
     },

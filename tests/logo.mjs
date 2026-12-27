@@ -61,14 +61,16 @@ function logoVu(options) {
 test('le logo : seul à l’écran, il ne prend rien à la carte graphique, et au repos plus aucune image n’est demandée', () => {
   const vue = fausseFenetre(), moteur = creerMoteur(vue), toile = moteur.vif('logo', { etat: 'travaille', uni: true });
   vue.voir(toile);
-  assert.ok(vue.passer(3) > 170, 'il travaille : l’écran suit');
+  // Trente images par seconde, et pas un réveil de plus (l'écran de l'essai en fait soixante).
+  const travaille = vue.passer(3);
+  assert.ok(travaille >= 88 && travaille <= 92, `il travaille : il suit, à 30 par seconde (${travaille})`);
   assert.equal(vue.contextes, 0);
   moteur.animer(toile, 'repos');
   vue.passer(4);
   assert.equal(vue.passer(20), 0);
   // Il repart au premier mot.
   moteur.animer(toile, 'lit', { vitesse: 900 });
-  assert.ok(vue.passer(1) > 50);
+  assert.ok(vue.passer(1) > 25);
 });
 
 test('le logo au repos, en grand : il ne redemande des images que pour son reflet', () => {
@@ -77,7 +79,7 @@ test('le logo au repos, en grand : il ne redemande des images que pour son refle
   vue.passer(7);
   const faites = vue.passer(65);
   // Dix reflets de deux secondes, sur soixante-cinq.
-  assert.ok(faites > 10 * 1.8 * 60 && faites < 10 * 2.3 * 60, String(faites));
+  assert.ok(faites > 10 * 1.8 * 30 && faites < 10 * 2.3 * 30, String(faites));
 });
 
 test('le logo : le travail fini, un coup de queue, il s’efface et tout s’arrête', () => {
@@ -160,17 +162,17 @@ test('le logo, avec « moins d’animations » : une seule image, refaite quand 
 test('le logo demande : sans réponse, il reste penché et ne coûte plus rien ; il reprend au survol, ou quand autre chose arrive', () => {
   const vue = fausseFenetre(), moteur = creerMoteur(vue), demande = vue.toile(), toile = moteur.vif('logo', { etat: 'demande', souris: demande });
   vue.voir(toile);
-  assert.ok(vue.passer(25) > 24 * 60, 'il penche la tête');
+  assert.ok(vue.passer(25) > 24 * 30, 'il penche la tête');
   vue.passer(10);
   assert.equal(vue.passer(60), 0);
   demande.gestes.pointermove({ clientX: 12, clientY: 6 });
-  assert.ok(vue.passer(1) > 50);
+  assert.ok(vue.passer(1) > 25);
   demande.gestes.pointerleave();
-  assert.ok(vue.passer(20) > 19 * 60);
+  assert.ok(vue.passer(20) > 19 * 30);
   vue.passer(15);
   assert.equal(vue.passer(60), 0);
   moteur.animer(toile, 'ecrit');
-  assert.ok(vue.passer(1) > 50);
+  assert.ok(vue.passer(1) > 25);
   // Arrêté, il est penché : c'est sa pose qui le dit.
   const { logo, vivre } = logoVu({ etat: 'demande' });
   vivre(40);
@@ -216,8 +218,8 @@ test('le logo : un reflet suit la souris sur ce qui le porte, puis le laisse tra
   vue.voir(toile);
   vue.passer(2);
   bouton.gestes.pointermove({ clientX: 12, clientY: 6 });
-  assert.ok(vue.passer(1) > 50);
+  assert.ok(vue.passer(1) > 25);
   bouton.gestes.pointerleave();
   vue.passer(2);
-  assert.ok(vue.passer(60) < 60 * 60 / 2, 'seuls ses reflets restent');
+  assert.ok(vue.passer(60) < 60 * 30 / 2, 'seuls ses reflets restent');
 });

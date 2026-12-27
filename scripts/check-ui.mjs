@@ -2840,7 +2840,7 @@ try {
           },
         ]);
     let vu = '';
-    // Chaque message ; d'Axolithe, ses mots et ses étapes entre eux, qu'on montre le temps de les lire, puis sa ligne, la dernière.
+    // Chaque message ; d'Axolithe, ses mots, puis sa ligne, la dernière, et ses étapes dessous, qu'on montre le temps de les lire.
     const suite = () =>
         js(`[...document.querySelectorAll('#messages > article.message')].map(article => {
           if (article.classList.contains('user')) return 'vous : ' + article.querySelector('.message-body').textContent.trim();
@@ -2848,7 +2848,7 @@ try {
           const sienne = [...article.children].findLast(un => !un.matches('.message-actions')), ouvrir = () => sienne.disabled || sienne.click();
           if (!sienne.matches('.reflexion')) return 'sa ligne n’est pas la dernière : ' + sienne.className;
           ouvrir();
-          const suite = [...article.querySelectorAll(':scope > :is(.message-body, .trace)')].map(un => un.matches('.trace') ? '[' + [...un.children].map(ligne => ligne.querySelector('.ligne-objet').textContent).join(', ') + ']' : un.textContent.trim());
+          const suite = [...article.querySelectorAll(':scope > :is(.message-body, .reflexion, .trace)')].map(un => un === sienne ? '|' : un.matches('.trace') ? '[' + [...un.children].map(ligne => ligne.querySelector('.ligne-objet').textContent).join(', ') + ']' : un.textContent.trim());
           ouvrir();
           return 'axolithe : ' + suite.filter(Boolean).join(' ') + (document.documentElement.dataset.generating === 'true' ? '' : ' ' + sienne.querySelector('.reflexion-duree').textContent);
         }).join('\\n')`),
@@ -2858,9 +2858,9 @@ try {
         await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       },
       detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
-    const AVANT = 'vous : Convertis les images.\naxolithe : [Je regarde a.rs.] Je lis le script. [a.rs]\nvous : Ajoute aussi l’AVIF.\naxolithe : [Je regarde b.rs.] Je regarde l’AVIF. [b.rs]',
+    const AVANT = 'vous : Convertis les images.\naxolithe : Je lis le script. | [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\naxolithe : Je regarde l’AVIF. | [Je regarde b.rs., b.rs]',
       // (Finie, chaque bloc dit son temps.)
-      APRES = AVANT.replace('[a.rs]', '[a.rs] 2 s') + ' C’est fait, avec l’AVIF. 2 s';
+      APRES = AVANT.replace(', a.rs]', ', a.rs] 2 s').replace('l’AVIF. |', 'l’AVIF. C’est fait, avec l’AVIF. |') + ' 2 s';
     await run(
       'message pendant le travail : entre ce qu’Axolithe avait montré et ce qu’il fait ensuite',
       async () => {
@@ -4287,7 +4287,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
    * (22/12) Ce qu'Axolithe fait pendant une réponse, à 1280 × 720 : une recherche sur le web, une page lue, des commandes.
    * Fermée, la trace ne montre que l'étape qui se fait, d'une ligne ; un clic sur la ligne d'Axolithe l'ouvre : les sites
    * trouvés, la page, la limite gratuite d'Exa, ce qui a raté, ce qui a été refusé ; finie, la réponse garde ses mots, un
-   * autre clic la referme. Rien ne fait défiler la page. Le tour est imité ; la page est la vraie.
+   * autre clic la referme. Rien ne fait défiler la page, et la ligne ne sort jamais du fil. Le tour est imité ; la page est la vraie.
    */
   async function traceDeLaReponse() {
     const disposee = laidOut;
@@ -4350,13 +4350,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     const detail = nom => {
       if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
     };
-    // La réponse : ses mots, ses étapes entre eux, puis sa ligne, la dernière ; `plus` : ce que cet état montre.
+    // La réponse : ses mots, puis sa ligne, et ses étapes en un seul bloc dessous ; `plus` : ce que cet état montre.
     const reponse = plus => `(() => {
       const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
       const article = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1), dedans = classe => article?.querySelector(':scope > ' + classe),
         sienne = dedans('.reflexion'), vu = element => Boolean(element?.checkVisibility()) && element.getBoundingClientRect().height > 0;
       if (!vu(sienne)) return ['pas de réponse'];
-      voir('sa ligne n’est pas la dernière', [...article.children].findLast(un => !un.matches('.message-actions')) === sienne);
+      const siens = [...article.children].filter(un => !un.matches('.message-actions')), traces = siens.filter(un => un.matches('.trace'));
+      voir('sa ligne n’est pas la dernière', siens.findLast(un => !un.matches('.trace')) === sienne);
+      voir('sa trace n’est pas juste sous elle', traces.length === (sienne.getAttribute('aria-expanded') === 'true' ? 1 : 0) && (!traces.length || siens.at(-1) === traces[0]));
       voir('sa hauteur ' + sienne.offsetHeight, sienne.offsetHeight === 34);
       // Une ligne : son verbe, ce qu'elle vise, son bout. Celles de la trace, quand elle est ouverte.
       const dite = ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent),
@@ -4525,30 +4527,64 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     const LIGNE = `document.querySelector('#messages .message.assistant > .reflexion')`,
       ouEst = () => js(`${LIGNE}.getBoundingClientRect().top`);
     let ou = [];
+    // Quatre gestes : à la souris, puis au clavier. (Le fil, quand il doit défiler, y met un instant.)
+    const allersRetours = async () => {
+      await wait(600);
+      ou = [await ouEst()];
+      for (const geste of [ouvrirLaTrace, ouvrirLaTrace, () => press('Enter', 'Enter', 13, '\r'), () => press('Enter', 'Enter', 13, '\r')]) {
+        await geste();
+        await wait(700);
+        ou.push(await ouEst(), await js(`document.querySelectorAll('#messages .trace > .etape').length`));
+      }
+      return true;
+    };
+    /** Où est la ligne : fermée, puis après chaque geste. Ses étapes, elles, viennent et s'en vont. */
+    const lesPlaces = async () => {
+      const [la, ...suite] = ou,
+        places = suite.filter((_, rang) => rang % 2 === 0);
+      faux = suite.filter((_, rang) => rang % 2).join() === '7,0,7,0' ? [] : [JSON.stringify(ou)];
+      if (!(await js(`document.activeElement === ${LIGNE}`))) faux.push('le clavier l’a quittée');
+      return [la, places];
+    };
     await run(
       'trace : ouverte puis refermée, au clavier aussi, la ligne reste sous la souris',
       async () => {
-        await wait(600);
-        ou = [await ouEst()];
-        for (const geste of [ouvrirLaTrace, ouvrirLaTrace, () => press('Enter', 'Enter', 13, '\r'), () => press('Enter', 'Enter', 13, '\r')]) {
-          await geste();
-          await wait(250);
-          ou.push(await ouEst(), await js(`document.querySelectorAll('#messages .trace > .etape').length`));
-        }
-        return true;
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+        return allersRetours();
       },
       async () => {
         // (Moins d'un pixel, et le même après deux allers-retours : rien ne s'ajoute d'un clic à l'autre.)
-        const [la, ...suite] = ou,
-          places = suite.filter((_, rang) => rang % 2 === 0),
-          etapes = suite.filter((_, rang) => rang % 2);
-        faux = places.every(place => Math.abs(place - la) < 1) && etapes.join() === '7,0,7,0' ? [] : [JSON.stringify(ou)];
-        if (!(await js(`document.activeElement === ${LIGNE}`))) faux.push('le clavier l’a quittée');
+        const [la, places] = await lesPlaces();
+        if (!places.every(place => Math.abs(place - la) < 1)) faux.push(JSON.stringify(ou));
         return faux.length === 0;
       },
       { within: 1000 },
     );
     detail('trace : sous la souris');
+    await run(
+      'trace : elle dépasse du fil ; il défile juste de ce qu’il faut pour la montrer, et revient une fois refermée',
+      async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
+        if (!(await allersRetours())) return false;
+        await ouvrirLaTrace();
+        return wait(700).then(() => true);
+      },
+      async () => {
+        const [la, [ouverte, refermee, encore, enfin]] = await lesPlaces();
+        if (!(ouverte < la - 1 && Math.abs(encore - ouverte) < 1 && [refermee, enfin].every(place => Math.abs(place - la) < 1))) faux.push(JSON.stringify(ou));
+        faux.push(
+          ...(await js(`(() => {
+            const zone = document.getElementById('chat-area').getBoundingClientRect(), ligne = ${LIGNE}.getBoundingClientRect(), trace = document.querySelector('#messages .trace').getBoundingClientRect();
+            // Son bout se voit ; ou bien la ligne est tout en haut, et le début de la trace dessous.
+            return [ligne.top >= zone.top && ligne.bottom <= trace.top || 'la ligne est sortie : ' + ligne.top, trace.bottom <= zone.bottom || ligne.top < zone.top + 20 || 'son bout est caché : ' + trace.bottom,
+              document.documentElement.scrollHeight <= innerHeight || 'la page défile'].filter(un => un !== true);
+          })()`)),
+        );
+        return faux.length === 0;
+      },
+      { within: 1000 },
+    );
+    detail('trace : dépasse du fil');
     simulated = null;
     await send('Fetch.disable');
     laidOut = disposee;
@@ -9222,6 +9258,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await wait(2000);
       await imiter();
       await click('#chat-open');
+      // (Un panneau ouvert pendant que la page change de vue se referme avec elle.)
+      await until(() => js(`document.body.dataset.view === 'chat' && !document.documentElement.dataset.viewMove`), 3000);
       await click('#thread-pill');
       const nom = `[...document.querySelectorAll('.projets-corps .coupe')].find(nom => nom.textContent === 'La mémoire')`;
       if (!(await until(() => js(`Boolean(${nom})`), 4000))) return false;
@@ -9275,6 +9313,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await wait(2000);
       await imiter();
       await click('#chat-open');
+      // (Un panneau ouvert pendant que la page change de vue se referme avec elle.)
+      await until(() => js(`document.body.dataset.view === 'chat' && !document.documentElement.dataset.viewMove`), 3000);
       await click('#thread-pill');
       const nom = `[...document.querySelectorAll('.projets-corps .coupe')].find(nom => nom.textContent === 'Le logo cité')`;
       if (!(await until(() => js(`Boolean(${nom})`), 4000))) return false;
@@ -10442,7 +10482,6 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               { genre: 'commande', ms: 120_000, resume: 'node scripts/faire-la-brume.mjs --entree phare.png --sortie phare-brume.png', issue: 'delai' },
               { genre: 'ecrit', ms: 0, resume: 'C:/Projets/Le phare/notes/reperes-de-lumiere.md', issue: 'refuse' }] });
             article.append(body, grid, trace.ligne);
-            trace.morceau({ body });
             messages.append(article);
             return { article, body, grid, trace };
           };
@@ -10516,7 +10555,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               'une commande à autoriser': () => { shown(); write(''); return approval({ genre: 'commande', raison: 'commande', detail: 'npm run build', toujours: 'commande' }); },
               'une longue commande d’un sous-agent': () => approval({ genre: 'commande', raison: 'commande', qui: 'Préparer la mise en ligne',
                 detail: ['npx sharp-cli -i "images/*.png" -o dist/images/en-pleine-taille -f avif --quality 62', 'npm ci', 'npm test', 'npm run build', 'npm run lint'].join('\\n') }),
-              'un fichier hors du Workspace': () => approval({ genre: 'ecriture', raison: 'dehors', toujours: 'ecriture-dossier',
+              'un fichier hors du dossier': () => approval({ genre: 'ecriture', raison: 'dehors', toujours: 'ecriture-dossier',
                 detail: 'F:\\\\Documents\\\\Un dossier au nom assez long\\\\reperes-de-lumiere-du-phare.md', dossier: 'F:\\\\Documents\\\\Un dossier au nom assez long' }),
               'un message resté sans réponse': () => ask(blocDuBlocage(blocageDit({ code: 'moteur', erreur: '', modele: 'Qwen3.5-9B' }),
                 { relancer: nothing, modele: nothing, journaux: nothing, retirer: nothing, nouvelle: nothing }), { answer: false }),
@@ -13600,47 +13639,28 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     if (wrong) problems.push([step, 'état', wrong]);
     return !wrong;
   });
-  // (23/12) Le survol de « Choisir un dossier » suit les coins du panneau, la bulle ouverte ou non (elle entre dans le
-  // panneau : le bouton n'en est alors plus le dernier enfant), et s'arrête droit sur les accords quand il y en a.
+  // (27/12) « Choisir un dossier » est une ligne du panneau, avec ou sans accords dessous : son survol n'en touche aucun bord.
   for (const combien of [0, 2]) {
-    await run(`Dossier : « Choisir un dossier » ne dépasse d’aucun coin, sa bulle ouverte (${combien} accords)`, async () => true, async () => {
-      const centre = await js(`(async () => {
+    await run(`Dossier : « Choisir un dossier » tient dans le panneau (${combien} accords)`, async () => true, async () => {
+      const wrong = await js(`(async () => {
         const { setupWorkspace } = await import('/workspace.mjs');
         const retenus = Array.from({ length: ${combien} }, (_, i) => ({ genre: 'commande', commande: 'essai ' + (i + 1) }));
         const parts = { 'workspace-choice': document.createElement('button'), 'workspace-choice-text': document.createElement('span') };
-        parts['workspace-choice'].id = 'essai-dossier';
         document.querySelector('.composer-options').append(parts['workspace-choice']);
         const workspace = setupWorkspace({ $: id => parts[id], getProject: () => 'essai',
-          api: async () => new Response(JSON.stringify({ agent: true, workspace: null, retenus, avertis: [] })) });
+          api: async () => new Response(JSON.stringify({ agent: true, workspace: null, travaux: 'C:/essai/travaux', retenus, avertis: [] })) });
         await workspace.lire();
         parts['workspace-choice'].onclick();
         await new Promise(suite => setTimeout(suite, 500));
-        const b = document.querySelector('.menu-dossier:popover-open .menu-dossier-choisir').getBoundingClientRect();
-        return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
-      })()`);
-      const coins = () => js(`(() => {
-        const panel = document.querySelector('.menu-dossier:popover-open'), button = panel.querySelector('.menu-dossier-choisir'),
-          p = panel.getBoundingClientRect(), b = button.getBoundingClientRect(), style = getComputedStyle(button),
-          rond = parseFloat(getComputedStyle(panel).borderTopLeftRadius), wrong = [];
-        if (!(rond > 2)) wrong.push('panneau carré');
-        for (const [v, h] of [['top', 'left'], ['top', 'right'], ['bottom', 'left'], ['bottom', 'right']]) {
-          const auCoin = Math.abs(p[v] - b[v]) < 2 && Math.abs(p[h] - b[h]) < 2,
-            rayon = parseFloat(style.getPropertyValue('border-' + v + '-' + h + '-radius'));
-          if (auCoin && rayon < rond) wrong.push('dépasse en ' + v + ' ' + h);
-          if (!auCoin && rayon !== 0) wrong.push('arrondi sur les accords en ' + v + ' ' + h);
-        }
+        const panel = document.querySelector('.menu-dossier:popover-open'), p = panel.getBoundingClientRect(),
+          b = panel.querySelector('.rang').getBoundingClientRect(), wrong = [];
+        for (const [nom, ecart] of [['gauche', b.left - p.left], ['droite', p.right - b.right], ['bas', p.bottom - b.bottom]]) if (ecart < 4) wrong.push('touche le bord : ' + nom);
+        if (!panel.textContent.includes('C:/essai/travaux')) wrong.push('ne dit pas où il range');
+        panel.hidePopover(); parts['workspace-choice'].remove(); panel.remove();
         return wrong.join(' ; ');
       })()`);
-      const wrong = [await coins()];
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 400 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...centre });
-      if (!(await until(() => js(`Boolean(document.querySelector('.menu-dossier:popover-open > .help-bubble:not([hidden])'))`), 2000))) wrong.push('pas de bulle');
-      wrong.push(await coins());
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 400 });
-      await js(`(() => { const panel = document.querySelector('.menu-dossier'); panel.hidePopover(); document.getElementById('essai-dossier').remove(); panel.remove(); return true; })()`);
-      const said = [...new Set(wrong.filter(Boolean))].join(' ; ');
-      if (said) problems.push([step, 'état', said]);
-      return !said;
+      if (wrong) problems.push([step, 'état', wrong]);
+      return !wrong;
     });
   }
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
@@ -14821,7 +14841,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         cartes.map(carte => carte.textContent).join('|') === 'Création|Agent' &&
         cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 174) &&
         cartes[1].getAttribute('aria-selected') === 'true' && cartes[0].getAttribute('aria-selected') === 'false' &&
-        liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le Workspace' &&
+        liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le dossier' &&
         Math.round(boite.height) === Math.round(14 + 173.75 + 12 + 42 + 14) &&
         getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'autorisations-ligne' &&
         // La nuit de la Création est dessinée : un carré de sa lune.
@@ -14833,7 +14853,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     const choix = await js(`[...${menuOuvert}.querySelectorAll('.autorisations-option')].map(o => o.textContent).join('|')`);
-    if (choix !== 'Toujours demanderIl demande, sauf pour lire le projet|Dans le WorkspaceLibre dans le projet, sauf les commandes|Tout autoriserIl ne demande plus rien') return false;
+    if (choix !== 'Toujours demanderIl demande, sauf pour lire le projet|Dans le dossierLibre dans le projet, sauf les commandes|Tout autoriserIl ne demande plus rien') return false;
     if (!(await js(dansLaFenetre(menuOuvert)))) return false;
     // Au clavier : le choix actuel a le focus, la flèche descend, Entrée choisit.
     await key('ArrowDown', 'ArrowDown', 40);
@@ -14847,7 +14867,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         getComputedStyle(bouton.querySelector('.signe')).backgroundColor === 'rgb(238, 232, 222)' &&
         ['rgb(194, 190, 182)', 'rgb(238, 232, 222)'].includes(getComputedStyle(bouton).color);
     })()`), { within: 3000 });
-  await run('Axolithe : le niveau remis « Dans le Workspace » ; Échap referme le menu sur son bouton', async () => {
+  await run('Axolithe : le niveau remis « Dans le dossier » ; Échap referme le menu sur son bouton', async () => {
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     await key('Escape', 'Escape', 27);
@@ -14855,7 +14875,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     return js(`(() => { [...${menuOuvert}.querySelectorAll('.autorisations-option')][1].click(); return true; })()`);
-  }, () => js(`document.querySelector('#autorisations .autorisations-choix').textContent === 'Dans le Workspace'`), { within: 3000 });
+  }, () => js(`document.querySelector('#autorisations .autorisations-choix').textContent === 'Dans le dossier'`), { within: 3000 });
   await run('Axolithe : le clic droit sur une carte, « Désactiver », Échap', async () => {
     await js(`${bloc}.querySelector('[role="tab"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
@@ -14883,7 +14903,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         zone.getBoundingClientRect().bottom <= boite.bottom && (zone.clientHeight + 8) % 50 === 0 &&
         liste[1].querySelector('.autorisations-adresse')?.textContent === '192.168.1.20' &&
         liste.map(p => p.querySelector('.autorisations-choix').textContent).join('|') ===
-          'Dans le Workspace|Dans le Workspace|Toujours demander|Toujours demander|Toujours demander|Toujours demander|Dans le Workspace';
+          'Dans le dossier|Dans le dossier|Toujours demander|Toujours demander|Toujours demander|Toujours demander|Dans le dossier';
     })()`);
     if (!tient) return false;
     // La dernière pastille de la première ligne, la plus à droite : son menu reste dans la fenêtre.
