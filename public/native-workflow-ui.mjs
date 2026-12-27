@@ -72,6 +72,7 @@ export function setupNativeWorkflows(options) {
       onGoAccounts = () => {},
       // (0.6.730) « Coller un jeton »: the page of Hugging Face in Paramètres › Cloud, the one field of the token.
       onGoToken = () => {},
+      onGoLab = () => {},
       // The download followed from here is over, the settings closed perhaps: the Studio has its model.
       onDownloaded = () => {},
     } = options,
@@ -614,6 +615,7 @@ export function setupNativeWorkflows(options) {
     show: page => onShowPage(page),
     goAccounts: why => onGoAccounts(why),
     goToken: why => onGoToken(why),
+    goLab: path => onGoLab(path),
     status: (message, failed) => importStatus(message, failed),
     setBusy: () => setBusy(busy),
     refresh: () => refresh({ settings: false }),

@@ -12,6 +12,7 @@ import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
+import { setupLab } from './parametres/lab.mjs';
 import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './parametres/interface.mjs';
 import { setupHelpTips, wholeWhenCut } from './help-tips.mjs';
@@ -266,6 +267,7 @@ const settingsTabs = (axolithe.settingsTabs = setupSettingsTabs({
     $('settings').dataset.tab = name;
     // (0.6.685) Cloud reads its accounts each time it shows; Axolithe takes its cards back (Cloud borrows them).
     if (name === 'cloud') void state.cloudUI?.load().catch(error => notice(error.message));
+    if (name === 'lab') void state.lab?.montrer();
     if (name === 'ai') renderLLMList();
     // Application : les versions et la carte de cet ordinateur, lues une fois par ouverture des Paramètres.
     if (name === 'application' && $('settings').open) {
@@ -720,6 +722,11 @@ const workflowsUI = (axolithe.workflowsUI = setupNativeWorkflows({
   // (0.6.784) « Télécharger » of a model behind a Hugging Face account, no token kept (and « Coller un jeton », its
   // step 1): the tab Cloud, its list, Hugging Face lit. Never a sub-page of Cloud one did not go through.
   onGoToken: why => openCloudLit('huggingface', why),
+  // Un fichier à convertir : le Lab, ce fichier déjà choisi.
+  onGoLab: fichier => {
+    settingsTabs.select('lab', { focus: true });
+    void state.lab.prendre(fichier);
+  },
   onHelpChange: target => helpTips.refresh(target),
   // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Modèles cloud ».
   // (0.6.802) Its pages lead their own way back (« ‹ Modèles », « ‹ Krea 2 »): no way kept for them by the frame.
@@ -881,6 +888,15 @@ state.cloudUI = setupCloudSettings({
   },
   onToken: hasToken => tokenSaved(hasToken),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
+});
+/** Paramètres › Lab : un modèle d'origine converti pour sa carte. */
+state.lab = setupLab({
+  page: $('lab-page'),
+  avance: $('settings-lab-amount'),
+  api,
+  choisir: async () => (await (await api('files/choose', { kind: 'original' })).json()).path || '',
+  // Un modèle a pris sa version convertie : la page « Création » le relit.
+  change: () => void workflowsUI.refresh({ settings: false }).catch(() => {}),
 });
 /** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
 state.llmAdd = setupLlmAdd({
@@ -1563,6 +1579,7 @@ try {
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);
+  state.fil.ecouter('conversion', etat => void state.lab.suivre(etat));
   state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
   state.fil.ecouter('trou', () => void state.studio?.bobine?.().relire?.());
   // (21/12) The tabs: what Axolithe does in each conversation, and its newest take (fenetre/barre.mjs).

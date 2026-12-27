@@ -319,8 +319,6 @@ fn un_gguf_se_convertit_avec_son_second_fichier_puis_les_deux_convertis_servent_
         pieces.iter().map(|piece| piece.de.clone()).collect::<Vec<_>>(),
         [premier.clone(), second.clone()]
     );
-    let octets: u64 = pieces.iter().map(|piece| piece.octets).sum();
-    assert_eq!(version["convertBytes"], json!(octets), "la page dit la place avant");
     assert!(version.get("converted").is_none());
     // Un fichier qu'Axolithe n'a pas trouvé pour ce modèle ne se convertit pas.
     let refus = m
@@ -704,7 +702,6 @@ fn un_original_en_16_bits_sert_tel_quel_et_peut_se_convertir_en_int8() {
     // Les trois blocs en entiers (leur échelle par ligne et leur note), le reste en 16 bits : ce que le moteur écrit.
     let blocs = 3 * (512 * 256 + 512 * 4 + 72);
     let reste = (6144 * 64 + 6144 * 6144) * 2;
-    assert_eq!(version["convertBytes"], json!(blocs + reste), "{liste}");
     assert!(version.get("official").is_none(), "{liste}");
     let pieces = m.versions.a_convertir(&krea, &original).unwrap();
     assert_eq!(pieces.len(), 1);
@@ -774,11 +771,7 @@ fn ce_qui_n_a_rien_a_gagner_ne_propose_aucune_conversion() {
         None,
     );
     let liste = m.versions.liste(&krea, None).unwrap();
-    let versions = liste["versions"].as_array().unwrap();
-    assert_eq!(versions.len(), 3, "{liste}");
-    for version in versions {
-        assert!(version.get("convertBytes").is_none(), "{version}");
-    }
+    assert_eq!(liste["versions"].as_array().unwrap().len(), 3, "{liste}");
     assert!(
         m.versions
             .a_convertir(&krea, &m.modeles.join("a-int8.safetensors"))

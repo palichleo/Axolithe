@@ -565,17 +565,19 @@ pub struct Converti {
 /// Ce que la conversion en INT8 (`runner/convert.py`) fait de chaque tenseur, compté dans l'en-tête comme elle le fait :
 /// les matrices réécrites en entiers de 8 bits, avec leur échelle et leur note, les autres tenseurs en blocs d'un GGUF en
 /// 16 bits, le reste tel quel. D'un GGUF, les matrices quantifiées ; d'un original en 16 ou 32 bits, celles de ses blocs
-/// (`matrices_des_blocs`). Rien pour un fichier illisible, ni pour un safetensors qui n'est pas un tel original.
+/// (`matrices_des_blocs`). Dans l'ordre où elle les écrit. Rien pour un fichier illisible, ni pour un safetensors qui n'est
+/// pas un tel original.
 pub fn convertis(chemin: &Path) -> Option<Vec<Converti>> {
     const NOTE: u64 = 72;
     let mut fichier = File::open(chemin).ok()?;
     let mut magie = [0u8; 4];
     let gguf_ = lire_tout(&mut fichier, &mut magie).ok()? == 4 && &magie == b"GGUF";
-    let tenseurs = tenseurs_vers_liste(if gguf_ {
+    let mut tenseurs = tenseurs_vers_liste(if gguf_ {
         gguf(&mut fichier).ok()?
     } else {
         safetensors(&mut fichier).ok()?.tenseurs
     });
+    tenseurs.sort_by_key(|(_, tenseur)| tenseur.debut);
     let blocs = if gguf_ {
         None
     } else {
@@ -752,17 +754,20 @@ pub fn prise(spec: &Value, decrit: &Value) -> Value {
     }
 }
 
-/// Un original en 16 ou 32 bits qu'une famille calcule aussi en INT8 : sa conversion est possible, sans être nécessaire.
-pub fn original_convertible(spec: &Value, decrit: &Value) -> bool {
+/// Un original en 16 ou 32 bits, d'après son fichier seul.
+pub fn original(decrit: &Value) -> bool {
     decrit.get("container").and_then(Value::as_str) == Some("safetensors")
         && matches!(
             decrit.get("format").and_then(Value::as_str),
             Some("BF16" | "FP16" | "FP32")
         )
-        && spec
-            .get("reads")
-            .and_then(Value::as_array)
-            .is_some_and(|formats| formats.iter().any(|lu| lu.as_str() == Some("INT8")))
+}
+
+/// La famille calcule-t-elle avec un fichier en INT8, celui qu'une conversion écrit ?
+pub fn lit_l_int8(spec: &Value) -> bool {
+    spec.get("reads")
+        .and_then(Value::as_array)
+        .is_some_and(|formats| formats.iter().any(|lu| lu.as_str() == Some("INT8")))
 }
 
 #[cfg(test)]

@@ -838,7 +838,12 @@ codes! {
     ConversionPasEncore => "conversion-pas-encore", 409;
     LabChat => "lab-chat", 409;
     LabDeja => "lab-deja", 409;
-    LabInconnu => "lab-inconnu", 409;
+    LabIllisible => "lab-illisible", 409;
+    LabRien => "lab-rien", 409;
+    LabChatSuite => "lab-chat-suite", 409;
+    LabDejaSuite => "lab-deja-suite", 409;
+    LabIllisibleSuite => "lab-illisible-suite", 409;
+    LabRienSuite => "lab-rien-suite", 409;
     VersionIllisible => "version-illisible", 400;
     VersionInvalide => "version-invalide", 400;
     ModeleNonFourni => "modele-non-fourni", 404;

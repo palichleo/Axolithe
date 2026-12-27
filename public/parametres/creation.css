@@ -1051,11 +1051,6 @@
 #settings .reg-creation.model-page .mx-group-title {
   margin-bottom: 10px;
 }
-/* La conversion d'un GGUF : la question tient sur la ligne de la version. */
-#settings .reg-creation .mx-convert-ask {
-  color: var(--gris-2);
-  font-size: var(--t-petit);
-}
 /* L'INT8 officiel proposé avant de convertir : sa raison, sous la ligne du GGUF. */
 #settings .model-page .mx-convert-why {
   padding: 0 18px 10px;

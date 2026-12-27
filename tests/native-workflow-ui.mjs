@@ -414,6 +414,7 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
   f.pages = [];
   f.accounts = 0;
   f.whys = [];
+  f.lab = [];
   f.tokens = [];
   const api = f.api;
   f.api = async (route, body) => {
@@ -468,6 +469,7 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
     },
     // (0.6.730) The token is pasted in Paramètres › Cloud › Hugging Face; here, saved there as the server would.
     onGoToken: why => f.tokens.push(why),
+    onGoLab: path => f.lab.push(path),
     // The Studio reads its models again.
     onDownloaded: () => (f.downloaded = (f.downloaded ?? 0) + 1),
   });
@@ -866,15 +868,8 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   });
   f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
   const answer = f.api;
-  let job = { state: 'idle' };
   f.api = async (route, body) => {
     if (route === 'generation/models/version') used = body.path.split('\\').at(-1);
-    if (route.startsWith('generation/conversion')) {
-      if (route.endsWith('/cancel')) job = { ...job, state: 'cancelled' };
-      else if (body) job = { state: 'running', workflowId: body.workflowId, path: body.path, written: 1, total: 4 };
-      f.calls.push({ route, body });
-      return new Response(JSON.stringify(job));
-    }
     if (route === 'generation' || route === 'generation/models/version')
       f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
     return answer(route, body);
@@ -907,22 +902,10 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
     ['true', 'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.'],
     ['true', 'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.'],
   ]);
-  // « Convertir » asks first (the room written, the original kept), then posts the file of this version.
-  const cine = () => rows()[2];
-  f.button(cine(), 'Convertir').onclick();
-  assert.match(words(cine()).join(' '), /à côté de l’original, qui reste/);
-  assert.deepEqual(f.calls.filter(call => call.route === 'generation/conversion' && call.body), [], 'nothing before the yes');
-  f.button(cine(), 'Annuler').onclick();
-  assert.deepEqual(words(cine()).filter(word => word === 'Annuler'), []);
-  f.button(cine(), 'Convertir').onclick();
-  await f.button(cine(), 'Convertir').onclick();
-  const sent = f.calls.filter(call => call.route === 'generation/conversion' && call.body);
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].body.path, /cinema-Q8_0\.gguf$/);
-  // Under way: how far it is, and « Arrêter », which stops it.
-  assert.deepEqual(words(cine()).slice(-2), ['Conversion · 25 %', 'Arrêter']);
-  await f.button(cine(), 'Arrêter').onclick();
-  assert.deepEqual(words(cine()).slice(-1), ['Convertir']);
+  // « Convertir » leads to the Lab, this file chosen: nothing is asked nor sent from here.
+  const before = f.calls.length;
+  f.button(rows()[2], 'Convertir').onclick();
+  assert.deepEqual([f.lab, f.calls.length], [['D:\\models\\cinema-Q8_0.gguf'], before]);
   // (0.6.782, retour du 05/12) A version it could make with has « Utiliser » alone: no switch « Proposé à Axolithe »
   // on its row (0.6.508), no checkbox at all in the list of the versions, and nothing sent for it.
   assert.deepEqual(find(rows()[1], 'history-toggle'), []);
@@ -2446,7 +2429,7 @@ test('un GGUF Q5 ou moins d’un modèle livré en INT8 : l’officiel proposé 
     });
     const answer = f.api;
     f.api = async (route, body) => {
-      if (route === 'downloads' || route === 'downloads/start' || route === 'generation/conversion') {
+      if (route === 'downloads' || route === 'downloads/start') {
         if (body) f.calls.push({ route, body });
         // (Parti puis arrêté : le suivi du téléchargement s’arrête avec l’essai.)
         if (route === 'downloads/start') return Response.json({ state: 'running', workflowId: body.id });
@@ -2459,7 +2442,7 @@ test('un GGUF Q5 ou moins d’un modèle livré en INT8 : l’officiel proposé 
     f.$('model-versions-open').onclick();
     const row = () => find(f.body(), 'mx-line').find(line => line.dataset.kind === 'convert');
     const why = () => find(f.body(), 'mx-convert-why').map(line => line.textContent);
-    const sent = () => f.calls.filter(call => ['downloads/start', 'generation/conversion'].includes(call.route) && call.body);
+    const sent = () => f.calls.filter(call => call.route === 'downloads/start' && call.body);
     return { f, row, why, sent, buttons: () => words(row()).join(' | ') };
   }
   const absent = [{ file: 'officiel.safetensors', name: 'Officiel', download: 'krea_v1' }];
@@ -2477,16 +2460,14 @@ test('un GGUF Q5 ou moins d’un modèle livré en INT8 : l’officiel proposé 
   const here = await page({ versions: [version('Officiel', 'officiel.safetensors'), gguf(official)] });
   assert.match(here.buttons(), /Utiliser l’INT8 officiel \| Convertir quand même/);
   assert.deepEqual(here.why(), ['Son INT8 officiel est déjà sur votre ordinateur : même taille, meilleure image.']);
-  // « Convertir quand même » demande comme avant.
+  // « Convertir quand même » mène au Lab, ce fichier déjà choisi.
   here.f.button(here.row(), 'Convertir quand même').onclick();
-  assert.match(here.buttons(), /à côté de l’original, qui reste\. \| Convertir \| Annuler/);
+  assert.deepEqual(here.f.lab, ['D:\\models\\krea2_turbo-Q4_K_M.gguf']);
   // Rien de dit par le serveur (Q6, autre modèle, doute), ou officiel qu’on ne sait pas avoir : comme avant.
   for (const before of [{ versions: [gguf()], absent }, { versions: [version('Essai', 'essai.safetensors'), gguf(official)] }]) {
     const same = await page(before);
     assert.match(same.buttons(), /GGUF Q4 \| Convertir$/);
     assert.deepEqual(same.why(), []);
-    // La page lit où en est la conversion : sa réponse arrive avant la fin de l’essai.
-    await new Promise(done => setTimeout(done, 30));
   }
 });
 

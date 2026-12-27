@@ -23,8 +23,9 @@ pub struct Travail {
 /// Ce que donne une taille.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Place {
-    /// Il tourne : en entier sur la carte, ou une part en mémoire vive.
-    pub fits: bool,
+    /// Il tourne : en entier sur la carte, ou une part en mémoire vive. Rien : Axolithe ne sait pas le faire
+    /// tourner, ou sa famille ne dit pas ce qu'elle fait d'un modèle qui n'y tient pas en entier.
+    pub fits: Option<bool>,
     /// Cette part, en octets : 0 quand il tient en entier.
     pub ram: u64,
     /// L'original y tient déjà en entier et sert tel quel.
@@ -78,23 +79,33 @@ pub struct Prevision {
 /// Ce que donne une carte dont `libre` octets sont pour lui : rien d'un fichier qui ne se convertit pas.
 fn placer(fiche: &Fiche, couches: Option<&Couches>, libre: u64) -> Option<Place> {
     let charge = fiche.loaded_bytes?;
+    if !fiche.runs {
+        return Some(Place {
+            quality: COMME_L_ORIGINAL,
+            made: fiche.converted.clone(),
+            ..Place::default()
+        });
+    }
     let travail = fiche.travail.map_or(0, |travail| travail.grand);
     let entier = charge.saturating_add(travail) <= libre;
     // Un modèle de création se fait aussi quand une part attend en mémoire vive (`runner/models/pool.py`).
-    let fits = entier || fiche.travail.is_some_and(|travail| travail.petit <= libre);
+    let fits = match fiche.travail {
+        _ if entier => Some(true),
+        travail => travail.map(|travail| travail.petit <= libre),
+    };
     let ram = match (fits, entier) {
-        (true, false) => charge.saturating_add(travail).saturating_sub(libre).min(charge),
+        (Some(true), false) => charge.saturating_add(travail).saturating_sub(libre).min(charge),
         _ => 0,
     };
     Some(Place {
         fits,
         ram,
         already: fiche.sert && fiche.original.saturating_add(travail) <= libre,
-        layers: couches.filter(|_| fits).map(|couches| match ram {
+        layers: couches.filter(|_| fits == Some(true)).map(|couches| match ram {
             0 => couches.count,
             _ => couches.sur_la_carte(libre.saturating_sub(travail)),
         }),
-        quality: if fits { COMME_L_ORIGINAL } else { 0 },
+        quality: if fits == Some(false) { 0 } else { COMME_L_ORIGINAL },
         made: fiche.converted.clone(),
     })
 }
@@ -116,10 +127,9 @@ pub fn prevoir(
     let place = carte.and_then(sur);
     // La plus petite carte, en Go entiers, où il tourne avec sa place gardée : jamais plus que le double de tout.
     let plafond = fiche.travail.map_or(0, |travail| travail.grand) + loaded + garde.unwrap_or_default();
-    let advised = place
-        .as_ref()
-        .filter(|place| !place.fits)
-        .and_then(|_| (1..=2 * plafond.div_ceil(GO) + 1).find(|go| sur(*go * GO).is_some_and(|place| place.fits)));
+    let advised = place.as_ref().filter(|place| place.fits == Some(false)).and_then(|_| {
+        (1..=2 * plafond.div_ceil(GO) + 1).find(|go| sur(*go * GO).is_some_and(|place| place.fits == Some(true)))
+    });
     let derniere = carte.map_or(0, |carte| carte.div_ceil(GO)).max(*TAILLES.end());
     Some(Prevision {
         method,

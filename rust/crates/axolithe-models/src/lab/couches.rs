@@ -29,12 +29,16 @@ pub struct Reste {
     pub converted: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Couches {
     pub count: usize,
     pub parts: Vec<Partie>,
     /// Les octets de chaque partie dans l'original, couche par couche (0 : cette couche ne l'a pas).
     pub cells: Vec<Vec<u64>>,
+    /// Les bits de chaque couche une fois convertie, en moyenne de ses parties.
+    pub bits: Vec<f64>,
+    /// Les octets que la conversion a écrits quand chaque couche l'est en entier.
+    pub written: Vec<u64>,
     pub rest: Reste,
     /// L'ordre où le moteur garde les couches sur la carte (`runner/models/pool.py`, `spread`) : réparties, le reste du
     /// modèle avant elles.
@@ -99,9 +103,11 @@ impl Couches {
             .collect();
         let noms: Vec<&str> = noms.into_iter().collect();
         let dedans = || {
-            tenseurs.iter().filter_map(|un| {
+            let mut ecrits = 0;
+            tenseurs.iter().filter_map(move |un| {
+                ecrits += un.apres;
                 let (siens, numero, partie) = numerotee(&un.nom)?;
-                (siens == blocs).then_some((numero, partie, un))
+                (siens == blocs).then_some((numero, partie, un, ecrits))
             })
         };
         let count = dedans().map(|(numero, ..)| numero + 1).max()?;
@@ -110,7 +116,7 @@ impl Couches {
             return None;
         }
         let mut cells = vec![vec![0; noms.len()]; count];
-        let mut converties = vec![0; count];
+        let (mut converties, mut written) = (vec![0; count], vec![0; count]);
         let mut parts: Vec<Partie> = noms
             .iter()
             .map(|nom| Partie {
@@ -119,10 +125,11 @@ impl Couches {
             })
             .collect();
         let (mut avant, mut apres) = (0, 0);
-        for (numero, partie, un) in dedans() {
+        for (numero, partie, un, ecrits) in dedans() {
             avant += un.avant;
             apres += un.apres;
             converties[numero] += un.apres;
+            written[numero] = ecrits;
             let rang = partie
                 .strip_suffix(".weight")
                 .and_then(|partie| noms.iter().position(|nom| *nom == partie));
@@ -131,11 +138,25 @@ impl Couches {
                 parts[rang].bits = bits_de(un);
             }
         }
+        let moyenne = |cases: &Vec<u64>| {
+            let pese: u64 = cases.iter().sum();
+            let bits = cases
+                .iter()
+                .zip(&parts)
+                .map(|(octets, partie)| *octets as f64 * f64::from(partie.bits));
+            match pese {
+                0 => 16.0,
+                _ => (10.0 * bits.sum::<f64>() / pese as f64).round() / 10.0,
+            }
+        };
+        let bits = cells.iter().map(moyenne).collect();
         let total = |octets: fn(&Converti) -> u64| tenseurs.iter().map(octets).sum::<u64>();
         Some(Couches {
             count,
             parts,
             cells,
+            bits,
+            written,
             rest: Reste {
                 bytes: total(|un| un.avant) - avant,
                 converted: total(|un| un.apres) - apres,
@@ -159,7 +180,7 @@ impl Couches {
 }
 
 /// Les bits d'un tenseur converti : 8 pour ceux que la conversion réécrit, 32 pour ce qui l'était déjà, 16 sinon.
-pub fn bits_de(un: &Converti) -> u32 {
+fn bits_de(un: &Converti) -> u32 {
     let valeurs = un
         .forme
         .iter()

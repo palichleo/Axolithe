@@ -293,12 +293,15 @@ Choisir un dossier dans l'une oublie les accords de « hors projet » donnés po
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
-Un original en 16 ou 32 bits d'une famille qui lit l'INT8 se convertit aussi. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) :
+Tout original en 16 ou 32 bits se convertit aussi, connu ou non (Léo, 27/12 : aucune règle par modèle ni par licence) : ses blocs se trouvent par leur forme
+et leur répétition. D'un modèle qu'Axolithe ne sait pas faire tourner, la page ne dit que le poids et les couches. Un refus vient toujours du fichier : illisible,
+déjà en 8 bits ou moins, sans bloc répété. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) :
 fichiers et pourquoi non, prévision (`axolithe_models::lab`, où s'ajoute une autre méthode sans changer les routes), conversion,
 « L'utiliser », dossier ouvert, original supprimé. La page ne compte rien : la prévision dit d'un coup toutes les tailles de la glissière
 (tient, part en mémoire vive, « il tient déjà », qualité de 0 à 3, version déjà faite) et les couches du fichier (`lab/couches.rs`, trouvées
 par leur forme). « Automatique » prend la première carte (port PCI). Ce qu'une création prend à côté de son modèle est dit par sa famille (`memory` :
-`works`, `least`), vérifié contre le compte du moteur (`runner/tests/test_family_memory.py`). Le temps annoncé vient de la dernière
+`works`, `least`), vérifié contre le compte du moteur (`runner/tests/test_family_memory.py`) ; une famille qui ne le dit pas se convertit aussi, et la page dit seulement
+le poids final et s'il tient en entier. Le temps annoncé vient de la dernière
 conversion réussie (`conversion-vitesse.json`).
 
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage

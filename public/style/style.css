@@ -58,6 +58,7 @@
 @import url('../parametres/localiser.css') layer(lieux);
 @import url('../parametres/interface.css') layer(lieux);
 @import url('../parametres/cloud.css') layer(lieux);
+@import url('../parametres/lab.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);
 @import url('../chat/blocs.css') layer(lieux);
 @import url('../chat/petit.css') layer(lieux);

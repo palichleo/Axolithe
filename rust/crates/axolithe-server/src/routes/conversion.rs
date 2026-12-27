@@ -1,29 +1,25 @@
-//! La conversion d'un GGUF en un fichier que le moteur lit (`axolithe_models::conversion`), demandée par l'utilisateur sur
-//! une version dite « à convertir » (`how: "convert"`). Le modèle choisi ne change pas : la version convertie se prend
-//! ensuite comme une autre (`POST /api/generation/models/version`).
+//! Où en est la conversion d'un modèle (`axolithe_models::conversion`), et son arrêt. Elle commence dans le Lab (`lab`). Le
+//! modèle choisi ne change pas : la version convertie se prend ensuite.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use axolithe_core::evenements::{Fil, Genre};
-use axolithe_core::{Code, Probleme};
 use axolithe_engines::python::MoteurPython;
 use axolithe_models::conversion::{Conversions, Etat as EtatConversion};
 use axolithe_models::telechargements::EtatTache;
 use axum::Router;
-use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::Value;
 
-use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/generation/conversion", route_get(lire).post(commencer))
+        .route("/api/generation/conversion", route_get(lire))
         .route("/api/generation/conversion/cancel", route_post(arreter))
 }
 
@@ -55,42 +51,6 @@ async fn lire(State(etat): State<Etat>) -> Resultat {
 async fn arreter(State(etat): State<Etat>) -> Resultat {
     etat.conversions.arreter();
     Ok(json(StatusCode::OK, &vue(&etat.conversions.etat())))
-}
-
-/// `POST /api/generation/conversion` `{workflowId, path}` : le fichier est l'une des versions qu'Axolithe a trouvées pour ce
-/// modèle, jamais un chemin quelconque.
-async fn commencer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    if etat.arret.est_annulee() {
-        return Err(Probleme::new(Code::ApplicationFermeture).into());
-    }
-    let texte = |cle: &str| {
-        demande
-            .get(cle)
-            .and_then(Value::as_str)
-            .filter(|texte| !texte.is_empty())
-            .map(str::to_string)
-    };
-    let (Some(id), Some(chemin)) = (texte("workflowId"), texte("path").map(PathBuf::from)) else {
-        return Err(Probleme::new(Code::VersionInvalide).into());
-    };
-    super::catalogue::rafraichir(&etat).await?;
-    let suivi = etat.clone();
-    let dit = id.clone();
-    let pieces = super::catalogue::hors_du_fil(move || {
-        let livre = suivi
-            .catalogue
-            .livre(&dit)
-            .ok_or_else(|| Probleme::new(Code::ModeleNonFourni))?;
-        suivi.catalogue.versions.a_convertir(&livre, &chemin)
-    })
-    .await?;
-    if !pieces.is_empty() && !etat.moteur_python.a_un_python() {
-        return Err(Probleme::new(Code::ConversionSansMoteur).into());
-    }
-    let reserve = pieces.first().map_or(0, |piece| a_telecharger(&etat, &piece.vers));
-    let commencee = etat.conversions.commencer(&id, pieces, reserve)?;
-    Ok(json(StatusCode::ACCEPTED, &vue(&commencee)))
 }
 
 /// Ce qu'un téléchargement en cours doit encore écrire sur le disque de `cible`.

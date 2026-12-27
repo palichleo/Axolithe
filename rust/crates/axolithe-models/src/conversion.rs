@@ -46,8 +46,6 @@ pub type Convertisseur = dyn Fn(PathBuf, PathBuf, Annulation) -> Futur<Result<()
 #[serde(rename_all = "camelCase")]
 pub struct Etat {
     pub state: EtatTache,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub workflow_id: Option<String>,
     /// Le fichier converti (son chemin), et celui qu'il donne.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -65,7 +63,6 @@ impl Etat {
     fn repos() -> Self {
         Etat {
             state: EtatTache::Idle,
-            workflow_id: None,
             path: None,
             target: None,
             written: 0,
@@ -179,7 +176,7 @@ impl Conversions {
     }
 
     /// Commence. `reserve` : ce qu'un téléchargement en cours a encore à écrire sur le même disque.
-    pub fn commencer(&self, workflow: &str, pieces: Vec<Piece>, reserve: u64) -> Result<Etat, Probleme> {
+    pub fn commencer(&self, pieces: Vec<Piece>, reserve: u64) -> Result<Etat, Probleme> {
         let mut tache = self.0.verrou();
         if tache.etat.state == EtatTache::Running {
             return Err(Probleme::new(Code::ConversionEnCours));
@@ -205,7 +202,6 @@ impl Conversions {
         axolithe_core::fichiers::ecrire_entier(&self.0.note, &note).map_err(Probleme::interne)?;
         tache.etat = Etat {
             state: EtatTache::Running,
-            workflow_id: Some(workflow.to_string()),
             path: Some(premiere.de.to_string_lossy().into_owned()),
             target: Some(premiere.vers.to_string_lossy().into_owned()),
             written: 0,

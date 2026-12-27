@@ -296,35 +296,53 @@ async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
 }
 
 #[tokio::test]
-async fn convertir_une_version_se_refuse_en_disant_pourquoi() {
+async fn convertir_un_fichier_se_refuse_en_disant_pourquoi() {
     let essai = Essai::nouveau().await;
     let lire = demander(&essai.lance, "GET /api/generation/conversion", b"").await;
     assert_eq!((lire.statut, &lire.corps["state"]), (200, &json!("idle")));
     // Rien à arrêter : l'arrêt le dit sans erreur.
     let arret = essai.post("/api/generation/conversion/cancel", json!({})).await;
     assert_eq!((arret.statut, &arret.corps["state"]), (200, &json!("idle")));
-    let sans_chemin = essai
-        .post("/api/generation/conversion", json!({ "workflowId": RESTAURATION }))
-        .await;
-    assert_eq!(sans_chemin.corps["code"], "version-invalide", "{}", sans_chemin.corps);
-    let inconnu = essai
-        .post(
-            "/api/generation/conversion",
-            json!({ "workflowId": "inconnu", "path": "C:\\modele.gguf" }),
-        )
-        .await;
-    assert_eq!(inconnu.corps["code"], "modele-non-fourni", "{}", inconnu.corps);
-    // Un chemin qu'Axolithe n'a pas trouvé pour ce modèle : jamais lu, jamais écrit à côté.
-    let ailleurs = essai.racine.path().join("ailleurs.gguf");
-    fs::write(&ailleurs, b"GGUF").unwrap();
-    let ailleurs = essai
-        .post(
-            "/api/generation/conversion",
-            json!({ "workflowId": RESTAURATION, "path": ailleurs }),
-        )
-        .await;
-    assert!((400..500).contains(&ailleurs.statut), "{}", ailleurs.corps);
-    assert_eq!(fs::read_dir(essai.racine.path()).unwrap().count(), 4, "rien d'écrit");
+    let ici = essai.racine.path().join("ailleurs");
+    let deja = ici.join("krea2_int8.safetensors");
+    krea(&deja, "I8");
+    fs::write(ici.join("inconnu.gguf"), b"GGUF").unwrap();
+    let neuf = ici.join("jamais_vu.safetensors");
+    poids(
+        &neuf,
+        "BF16",
+        &[
+            ("couche.0.up.weight", vec![512, 256]),
+            ("couche.1.up.weight", vec![512, 256]),
+            ("couche.2.up.weight", vec![512, 256]),
+        ],
+    );
+    for (demande, code) in [
+        (json!({}), "version-invalide"),
+        (json!({ "path": ici.join("absent.gguf") }), "version-absente"),
+        (json!({ "path": ici.join("inconnu.gguf") }), "lab-illisible"),
+        (json!({ "path": deja }), "lab-deja"),
+        // Un modèle qu'Axolithe ne connaît pas se convertit comme un autre : seul le moteur manque ici.
+        (json!({ "path": neuf }), "conversion-sans-moteur"),
+    ] {
+        let refus = essai.post("/api/lab/convert", demande.clone()).await;
+        assert_eq!(refus.corps["code"], code, "{demande} : {}", refus.corps);
+    }
+    // Un modèle déjà en 8 bits n'a rien à prévoir : la page en montre le titre et la suite.
+    let prevu = essai.post("/api/lab/preview", json!({ "path": deja })).await;
+    assert_eq!(prevu.corps["forecast"], Value::Null, "{}", prevu.corps);
+    assert_eq!(prevu.corps["file"]["why"]["title"], "Krea 2 est déjà en 8\u{a0}bits");
+    let prevu = essai.post("/api/lab/preview", json!({ "path": neuf })).await.corps;
+    assert_eq!(
+        (
+            &prevu["file"]["runs"],
+            &prevu["forecast"]["fits"],
+            &prevu["layers"]["count"]
+        ),
+        (&json!(false), &Value::Null, &json!(3)),
+        "{prevu}"
+    );
+    assert_eq!(fs::read_dir(&ici).unwrap().count(), 3, "rien d'écrit");
 }
 
 /// Ce que `/api/status` dit du dossier des modèles, attendu jusqu'à `voulu` (la page demande : il est revu).
@@ -370,7 +388,7 @@ async fn l_etat_dit_le_dossier_des_modeles_qui_manque_puis_plus_rien_a_son_retou
     dossier_dit(&essai, "").await;
 }
 
-/// Un safetensors en-tête seul (le corps creux) : un original de Krea 2 en BF16, ou sa version en INT8.
+/// Un original de Krea 2 en BF16, ou sa version en INT8.
 fn krea(chemin: &Path, genre: &str) {
     let tenseurs = [
         ("first.weight", vec![6144u64, 64]),
@@ -379,13 +397,18 @@ fn krea(chemin: &Path, genre: &str) {
         ("blocks.1.mlp.up.weight", vec![512, 256]),
         ("blocks.2.mlp.up.weight", vec![512, 256]),
     ];
+    poids(chemin, genre, &tenseurs);
+}
+
+/// Un safetensors en-tête seul (le corps creux), de ces tenseurs.
+fn poids(chemin: &Path, genre: &str, tenseurs: &[(&str, Vec<u64>)]) {
     let largeur = if genre == "I8" { 1 } else { 2 };
     let mut place = 0;
     let mut entete = serde_json::Map::new();
     for (cle, forme) in tenseurs {
         let taille = forme.iter().product::<u64>() * largeur;
         entete.insert(
-            cle.into(),
+            (*cle).into(),
             json!({ "dtype": genre, "shape": forme, "data_offsets": [place, place + taille] }),
         );
         place += taille;
@@ -479,7 +502,7 @@ async fn le_lab_dit_les_fichiers_et_ce_que_donnerait_leur_conversion() {
     assert_eq!(prevue["disk"]["enough"], json!(true), "{prevue}");
     assert!(prevue["bytes"].as_u64().unwrap() < octets && prevue["seconds"].is_null());
     assert_eq!(carte.corps["layers"]["count"], json!(3), "{}", carte.corps);
-    assert_eq!(carte.corps["precisions"][1]["bits"], json!(8), "{}", carte.corps);
+    assert_eq!(carte.corps["layers"]["bits"], json!([8.0, 8.0, 8.0]), "{}", carte.corps);
     // La glissière est dite d'un coup.
     let tailles = prevue["sizes"].as_array().unwrap();
     assert_eq!((&tailles[0]["go"], tailles.len()), (&json!(6), 43), "{prevue}");
@@ -563,5 +586,8 @@ async fn le_lab_fait_prendre_la_version_convertie_puis_supprime_l_original() {
             efface.corps
         );
         assert!(!original.exists() && convertie.exists());
+        // L'original parti, la version convertie se prend encore par elle-même.
+        let encore = essai.post("/api/lab/use", json!({ "path": convertie })).await;
+        assert_eq!(encore.statut, 200, "{}", encore.corps);
     }
 }

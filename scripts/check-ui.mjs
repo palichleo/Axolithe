@@ -12273,7 +12273,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     ['application', 'journaux'],
   ];
   async function settingsFrame() {
-    await run('Paramètres : cinq pages, « Cloud · 0,00 $ », la mise à jour d’Axolithe seule en bas à gauche', async () => true, () =>
+    await run('Paramètres : six pages, « Cloud · 0,00 $ », la mise à jour d’Axolithe seule en bas à gauche', async () => true, () =>
       js(`(() => {
         const tabs = [...document.querySelectorAll('#settings-tabs [role="tab"]')],
           names = tabs.map(tab => tab.querySelector('.settings-tab-label').textContent),
@@ -12282,7 +12282,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           frame = document.getElementById('settings').getBoundingClientRect(),
           at = box.getBoundingClientRect(),
           check = box.querySelector('button');
-        return names.join('|') === 'Axolithe|Création|Cloud|Interface|Application' &&
+        return names.join('|') === 'Axolithe|Création|Lab|Cloud|Interface|Application' &&
           document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
           document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
           !document.querySelector('[data-settings-tab="update"]') && at.left >= side.left && at.right <= side.right &&
@@ -12590,6 +12590,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await reopen();
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   }
+  /** (27/12) Le Lab : sans modèle, une zone de dépôt qui tient dans la fenêtre ; rien n'y défile. */
+  async function labPage() {
+    await run('Lab : la zone de dépôt tient dans la fenêtre', () => click('#settings-tab-lab'), () =>
+      js(`(() => {
+        const depot = document.querySelector('.lab-depot'), corps = document.getElementById('settings-body'), place = depot?.getBoundingClientRect();
+        return place?.width === 860 && place.bottom <= innerHeight && corps.scrollHeight <= corps.clientHeight &&
+          depot.innerText.includes('Déposez un modèle') && !document.querySelector('.lab-modele').getClientRects().length;
+      })()`), { within: 2500 });
+  }
   async function cloudAccounts() {
     const visibleText =
       `[...document.querySelectorAll('[data-settings-panel]')].filter(panel => panel.getClientRects().length)` +
@@ -12613,7 +12622,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       js(`(() => { [...document.querySelectorAll('#cloud-home .provider-key button')].find(button => button.textContent === 'Annuler').click(); return true; })()`),
       () => js(`!document.querySelector('#cloud-home .provider-key')`), { within: 1500 });
     await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
-      for (const tab of ['ai', 'workflows', 'interface', 'application']) {
+      for (const tab of ['ai', 'workflows', 'lab', 'interface', 'application']) {
         await js(`document.getElementById('settings-tab-${tab}').click()`);
         await wait(150);
         // (0.6.784, retour du 05/12 : « sans compte, un état visible et grisé avec sa raison ») « Modèles cloud », the
@@ -15200,6 +15209,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   // modèles, with the folder of the models above them.
   await settingsFrame();
   await graphicsCards();
+  await labPage();
   await cloudAccounts();
   const localiser = `document.querySelector('#settings-panel-workflows [data-settings-page="localiser"]')`;
   await run('Modèles › Localiser mes modèles : un dossier par ligne', async () => {

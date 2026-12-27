@@ -102,7 +102,7 @@ async fn un_modele_en_deux_fichiers_est_ecrit_a_cote_ses_originaux_intacts() {
     let m = Monde::new();
     let conversions = m.conversions(GRAND, ecrit(100));
     let pieces = vec![m.piece("haut-Q4_K.gguf", 100), m.piece("bas-Q4_K.gguf", 100)];
-    let commencee = conversions.commencer("w", pieces, 0).unwrap();
+    let commencee = conversions.commencer(pieces, 0).unwrap();
     assert_eq!((commencee.state, commencee.total), (EtatTache::Running, 200));
     conversions.attendre().await;
     let finie = conversions.etat();
@@ -130,7 +130,7 @@ async fn un_modele_en_deux_fichiers_est_ecrit_a_cote_ses_originaux_intacts() {
 async fn la_place_un_fichier_deja_la_et_une_seconde_conversion_se_disent_avant_d_ecrire() {
     let m = Monde::new();
     let piece = m.piece("a.gguf", 1000);
-    let code = |c: &Conversions, reserve| c.commencer("w", vec![piece.clone()], reserve).unwrap_err().code;
+    let code = |c: &Conversions, reserve| c.commencer(vec![piece.clone()], reserve).unwrap_err().code;
     assert_eq!(code(&m.conversions(MARGE + 999, ecrit(1000)), 0), Code::ConversionPlace);
     // Un téléchargement en cours a encore à écrire sur ce disque.
     assert_eq!(
@@ -141,10 +141,10 @@ async fn la_place_un_fichier_deja_la_et_une_seconde_conversion_se_disent_avant_d
 
     let conversions = m.conversions(MARGE + 1000, sans_fin());
     assert_eq!(
-        conversions.commencer("w", Vec::new(), 0).unwrap_err().code,
+        conversions.commencer(Vec::new(), 0).unwrap_err().code,
         Code::ConversionInutile
     );
-    conversions.commencer("w", vec![piece.clone()], 0).unwrap();
+    conversions.commencer(vec![piece.clone()], 0).unwrap();
     assert_eq!(code(&conversions, 0), Code::ConversionEnCours);
     conversions.arreter();
     conversions.attendre().await;
@@ -158,7 +158,7 @@ async fn la_place_un_fichier_deja_la_et_une_seconde_conversion_se_disent_avant_d
 async fn arretee_elle_dit_ou_elle_en_etait_et_ne_laisse_rien() {
     let m = Monde::new();
     let conversions = m.conversions(GRAND, sans_fin());
-    conversions.commencer("w", vec![m.piece("a.gguf", 100)], 0).unwrap();
+    conversions.commencer(vec![m.piece("a.gguf", 100)], 0).unwrap();
     attendre_que("l'avancement, ce qui est écrit", async || {
         let ecrit = conversions.etat().written;
         if ecrit == 40 { Ok(()) } else { Err(ecrit) }
@@ -192,7 +192,7 @@ async fn ratee_au_second_fichier_le_premier_n_est_pas_pose_et_la_raison_est_dite
             }),
         );
         let pieces = vec![m.piece("a.gguf", 100), m.piece("b.gguf", 100)];
-        conversions.commencer("w", pieces, 0).unwrap();
+        conversions.commencer(pieces, 0).unwrap();
         conversions.attendre().await;
         let etat = conversions.etat();
         assert_eq!((etat.state, etat.error.as_str()), (EtatTache::Error, attendu));
@@ -204,7 +204,7 @@ async fn ratee_au_second_fichier_le_premier_n_est_pas_pose_et_la_raison_est_dite
 async fn un_fichier_trop_court_n_est_jamais_pose() {
     let m = Monde::new();
     let conversions = m.conversions(GRAND, ecrit(10));
-    conversions.commencer("w", vec![m.piece("a.gguf", 5000)], 0).unwrap();
+    conversions.commencer(vec![m.piece("a.gguf", 5000)], 0).unwrap();
     conversions.attendre().await;
     assert_eq!(conversions.etat().state, EtatTache::Error);
     assert_eq!(m.fichiers(), ["a.gguf"]);
@@ -233,7 +233,7 @@ async fn la_vitesse_de_la_derniere_conversion_reussie_est_gardee_pour_la_suivant
     let fichier = m.chemin("vitesse.json");
     let conversions = m.conversions(GRAND, ecrit(100)).avec_vitesse(fichier.clone());
     assert_eq!(conversions.vitesse(), None);
-    conversions.commencer("w", vec![m.piece("a.gguf", 100)], 0).unwrap();
+    conversions.commencer(vec![m.piece("a.gguf", 100)], 0).unwrap();
     conversions.attendre().await;
     assert!(conversions.vitesse().unwrap() > 0.0);
     // Relue au lancement suivant.

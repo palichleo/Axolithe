@@ -295,7 +295,7 @@ pub fn verifier_choix(genre: Genre, choisi: &str, plateforme: &str) -> Result<Op
         Genre::Generation if !finit(".safetensors") => Err(Probleme::new(Code::SelectionnezSafetensors)),
         Genre::Original if !finit(".safetensors") && !finit(".gguf") => {
             let nom = choisi.rsplit(['/', '\\']).next().unwrap_or(choisi);
-            Err(Probleme::new(Code::LabInconnu).avec("fichier", nom))
+            Err(Probleme::new(Code::LabIllisible).avec("fichier", nom))
         }
         Genre::Tokenizer if !finit(".json") => Err(Probleme::new(Code::SelectionnezJson)),
         Genre::Moteur if plateforme == "win32" && !finit(".exe") => Err(Probleme::new(Code::SelectionnezExe)),

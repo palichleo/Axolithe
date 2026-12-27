@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use crate::conversion::{Piece, cible};
 use crate::familles::Familles;
 use crate::fichiers::{
-    composant_des_versions, correspond, decrire, familles_de, octets_convertis, original_convertible, prise,
+    composant_des_versions, correspond, decrire, familles_de, lit_l_int8, octets_convertis, original, prise,
 };
 use crate::registre::{AEnregistrer, Registre};
 use crate::workflows::catalogue::Versions as VersionsDuCatalogue;
@@ -524,9 +524,10 @@ impl VersionsDesModeles {
                     .map(str::to_string),
                 parametres,
                 second: est_second(recette, &decrit, chemin),
-                convertis: (comment == "convert" || comment == "direct" && original_convertible(modele.spec, &decrit))
-                    .then(|| octets_convertis(chemin))
-                    .flatten(),
+                convertis: (comment == "convert"
+                    || comment == "direct" && original(&decrit) && lit_l_int8(modele.spec))
+                .then(|| octets_convertis(chemin))
+                .flatten(),
                 comment,
                 dit,
             })
@@ -641,12 +642,9 @@ impl VersionsDesModeles {
                 json!(nom_de_version(&chemin.to_string_lossy(), Some(modele.manifeste))),
             );
             version.extend(fait.dit.clone());
-            if let Some(octets) = fait.convertis {
-                version.insert("convertBytes".into(), json!(octets));
-                let faite = cible(&chemin);
-                if faite.exists() {
-                    version.insert("converted".into(), json!(faite.to_string_lossy()));
-                }
+            let faite = cible(&chemin);
+            if fait.convertis.is_some() && faite.exists() {
+                version.insert("converted".into(), json!(faite.to_string_lossy()));
             }
             let source = if nom_de(&chemin).to_lowercase() == fourni.to_lowercase() {
                 "provided"
@@ -674,13 +672,7 @@ impl VersionsDesModeles {
             let trouve = recette
                 .and_then(|r| seconds.get(&r))
                 .and_then(|siens| siens.iter().max_by_key(|(_, fait)| proche(fait)));
-            if let (Some(second), Some((chemin, fait))) = (second, trouve) {
-                let a_convertir = version.get("convertBytes").and_then(Value::as_u64);
-                if let (Some(premier), Some(octets)) = (a_convertir, fait.convertis)
-                    && !cible(chemin).exists()
-                {
-                    version.insert("convertBytes".into(), json!(premier.saturating_add(octets)));
-                }
+            if let (Some(second), Some((chemin, _))) = (second, trouve) {
                 version.insert(
                     "companion".into(),
                     json!({ "role": second.get("role"), "path": chemin.to_string_lossy(), "file": nom_de(chemin) }),

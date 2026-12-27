@@ -1095,53 +1095,17 @@ export function setupModelsUI(kit) {
   }
 
   // ------------------------------------------------------------------------------------- un GGUF à convertir
-  // Un GGUF ne sert pas tel quel : « Convertir », puis une confirmation qui dit la place écrite et que l'original
-  // reste, l'avancée avec « Arrêter », et la version convertie prend sa place dans la liste (« Utiliser »).
-  let conversion = null,
-    asking = '',
-    convertFollowed = false;
-  const sameFile = (job, part) => job?.workflowId === part.entry.id && job?.path === part.version.path;
+  // Un GGUF ne sert pas tel quel : « Convertir » mène au Lab, ce fichier déjà choisi (parametres/lab.mjs). Sa version
+  // convertie prend ensuite sa place dans la liste (« Utiliser »).
   function convertControls(part, parts) {
-    const { version } = part,
-      job = sameFile(conversion, part) ? conversion : null;
-    if (!conversion) followConversion();
-    if (job?.state === 'running') {
-      const done = job.total ? Math.min(100, Math.floor((job.written / job.total) * 100)) : 0;
-      return [
-        node('span', 'mx-badge mx-converting', `Conversion · ${done} %`),
-        button('Arrêter', () => convertSend('generation/conversion/cancel', {}), 'mx-btn bouton doux'),
-      ];
-    }
+    const { version } = part;
     if (version.converted) {
       const done = node('span', 'mx-badge', 'Déjà convertie');
       done.title = 'Sa version convertie est dans la liste : choisissez-la avec « Utiliser ».';
       return [done];
     }
-    if (asking === version.path) {
-      const size = version.convertBytes > 0 ? sizeText(version.convertBytes) : 'un nouveau fichier';
-      return [
-        node('span', 'mx-convert-ask', `Écrit ${size} à côté de l’original, qui reste.`),
-        button('Convertir', () => {
-          asking = '';
-          return convertSend('generation/conversion', { workflowId: part.entry.id, path: version.path });
-        }, 'mx-btn bouton creux model-convert-go'),
-        button('Annuler', () => {
-          asking = '';
-          renderModel();
-        }, 'mx-btn bouton doux'),
-      ];
-    }
-    const other = conversion?.state === 'running',
-      better = officialOf(part, parts),
-      start = button(better ? 'Convertir quand même' : 'Convertir', () => {
-        if (other) return void kit.status('Une conversion est déjà en cours.', true);
-        asking = version.path;
-        renderModel();
-      }, better ? 'mx-btn bouton doux model-convert' : 'mx-btn bouton creux model-convert');
-    if (other) {
-      start.setAttribute('aria-disabled', 'true');
-      start.title = 'Une conversion est déjà en cours.';
-    }
+    const better = officialOf(part, parts),
+      start = button(better ? 'Convertir quand même' : 'Convertir', () => kit.goLab(version.path), `mx-btn bouton ${better ? 'doux' : 'creux'} model-convert`);
     return better ? [...officialControls(better), start] : [start];
   }
   // Un GGUF de Q5 ou moins d'un modèle qu'Axolithe livre en INT8 (`version.official`, dit par le serveur) : l'officiel
@@ -1180,44 +1144,6 @@ export function setupModelsUI(kit) {
     if (official.kind === 'used') return 'Vous utilisez déjà son INT8 officiel : même taille, meilleure image.';
     if (official.version) return 'Son INT8 officiel est déjà sur votre ordinateur : même taille, meilleure image.';
     return 'L’INT8 officiel donne la même taille à l’arrivée et une meilleure image.';
-  }
-  async function convertSend(route, body) {
-    kit.status('');
-    try {
-      const answer = await (await kit.api(route, body)).json();
-      if (answer?.state) conversion = answer;
-      renderModel();
-      followConversion();
-    } catch (failure) {
-      kit.status(failure.message, true);
-      renderModel();
-    }
-  }
-  /** Suit la conversion en cours, chaque seconde ; à sa fin, la liste des versions se relit. */
-  function followConversion() {
-    if (convertFollowed) return;
-    convertFollowed = true;
-    const step = async () => {
-      let next = null;
-      try {
-        next = await (await kit.api('generation/conversion')).json();
-      } catch {
-        // Le pas suivant réessaie.
-      }
-      if (next?.state) {
-        const ended = conversion?.state === 'running' && next.state !== 'running';
-        const changed = JSON.stringify(next) !== JSON.stringify(conversion);
-        conversion = next;
-        if (ended) {
-          if (next.state === 'error') kit.status(next.error, true);
-          if (next.state === 'done') await kit.refresh?.();
-        }
-        if (changed && opened) renderModel();
-      }
-      if (conversion?.state === 'running') globalThis.setTimeout(step, 1000);
-      else convertFollowed = false;
-    };
-    void step();
   }
 
   // ---------------------------------------------------------------------------------- the voice of a character

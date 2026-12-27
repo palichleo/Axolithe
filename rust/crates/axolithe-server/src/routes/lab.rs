@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use axolithe_core::{Code, Probleme};
 use axolithe_models::conversion::{Piece, cible, effacer_originaux};
-use axolithe_models::lab::{Fiche, detail, fiche, prevoir};
+use axolithe_models::lab::{Fiche, couches, fiche, prevoir};
 use axolithe_models::telechargements::EtatTache;
 use axolithe_models::versions::{meme, originaux};
 use axolithe_models::workflows::Workflow;
@@ -103,8 +103,6 @@ fn fiche_de(etat: &Etat, modele: &Modele, version: &Value) -> Result<Fiche, Prob
 /// Un fichier nommé par la page : la version d'un modèle, ou un fichier choisi ailleurs.
 struct Nomme<'a> {
     fiche: Fiche,
-    /// Le second fichier de sa recette, converti avec lui.
-    second: Option<PathBuf>,
     /// Le modèle dont il est une version, ou dont la famille le lit.
     modele: Option<&'a Modele>,
     version: bool,
@@ -126,10 +124,9 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
         .and_then(|v| v.get("companion"))
         .and_then(|c| texte(c, "path"))
         .map(PathBuf::from);
-    let sien = second.clone();
     let dite = hors_du_fil(move || {
         let mut dite = fiche(&chemin, &suivi.catalogue.familles.manifestes, famille.as_deref())?;
-        if let Some(second) = sien {
+        if let Some(second) = second {
             dite.avec_second(&second);
         }
         Ok(dite)
@@ -138,7 +135,6 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
     let modele = modele.or_else(|| modeles.iter().find(|m| Some(&m.famille) == dite.family.as_ref()));
     Ok(Nomme {
         fiche: dite,
-        second,
         modele,
         version: !seule,
     })
@@ -217,7 +213,7 @@ fn octets_de(demande: &Map<String, Value>, cle: &str) -> Option<u64> {
     (go > 0.0 && go < 100_000.0).then_some((go * GO) as u64)
 }
 
-/// `POST /api/lab/preview` `{path, go?, libre?}` (en Go) : `{ file, forecast, layers, precisions }`. `go` : une taille
+/// `POST /api/lab/preview` `{path, go?, libre?}` (en Go) : `{ file, forecast, layers }`. `go` : une taille
 /// choisie ; sinon sa première carte. `forecast.sizes` dit chaque taille d'un coup : la glissière ne redemande rien.
 async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let (chemin, demande) = demande(&entetes, corps).await?;
@@ -235,39 +231,21 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         .and_then(|modele| version_de(modele, &chemin))
         .is_some_and(|version| version.get("used") == Some(&Value::Bool(true)));
     let file = dite(&nomme.fiche, nomme.modele, utilisee)?;
-    let (fiche, second) = (nomme.fiche, nomme.second);
-    let (forecast, detail) = hors_du_fil(move || {
+    let fiche = nomme.fiche;
+    let (forecast, layers) = hors_du_fil(move || {
         let dossier = chemin.parent().unwrap_or(&chemin);
-        let libre = axolithe_core::disque::place(dossier).ok().map(|place| place.libre);
-        let fichiers: Vec<&Path> = [Some(chemin.as_path()), second.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect();
-        let detail = fiche.method.map(|_| detail(&fichiers)).unwrap_or_default();
-        let disque = libre.map(|libre| (libre, reserve));
-        let prevue = prevoir(&fiche, detail.layers.as_ref(), visee, garde, vitesse, disque);
-        Ok((prevue, detail))
+        let disque = axolithe_core::disque::place(dossier)
+            .ok()
+            .map(|place| (place.libre, reserve));
+        let layers = fiche.method.and_then(|_| couches(&chemin));
+        let prevue = prevoir(&fiche, layers.as_ref(), visee, garde, vitesse, disque);
+        Ok((prevue, layers))
     })
     .await?;
-    let mut dite = serde_json::to_value(detail).map_err(Probleme::interne)?;
-    dite["file"] = file;
-    dite["forecast"] = serde_json::to_value(forecast).map_err(Probleme::interne)?;
-    Ok(json(StatusCode::OK, &dite))
-}
-
-/// Pourquoi ce fichier ne se convertit pas.
-fn refus(fiche: &Fiche) -> Probleme {
-    if let Some(deja) = fiche.deja() {
-        return deja;
-    }
-    let code = if fiche.kind.as_deref() == Some("llm") {
-        Code::LabChat
-    } else if fiche.family.is_none() {
-        Code::LabInconnu
-    } else {
-        Code::ConversionPasEncore
-    };
-    Probleme::new(code).avec("fichier", &fiche.file)
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "file": file, "forecast": forecast, "layers": layers }),
+    ))
 }
 
 /// `POST /api/lab/convert` `{path}` (la cible de la prévision en plus, pour les méthodes qui la liront) : commence, à côté de
@@ -279,21 +257,19 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     }
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
-    let Some(modele) = nomme.modele else {
-        return Err(refus(&nomme.fiche).into());
+    let Some(octets) = nomme.fiche.converted_bytes else {
+        return Err(nomme.fiche.refus().into());
     };
-    let pieces = if nomme.version {
-        let (suivi, livre, fichier) = (etat.clone(), modele.livre.clone(), chemin.clone());
-        hors_du_fil(move || suivi.catalogue.versions.a_convertir(&livre, &fichier)).await?
-    } else {
-        match nomme.fiche.converted_bytes {
-            Some(octets) => vec![Piece {
-                vers: cible(&chemin),
-                de: chemin.clone(),
-                octets,
-            }],
-            None => return Err(refus(&nomme.fiche).into()),
+    let pieces = match nomme.modele.filter(|_| nomme.version) {
+        Some(modele) => {
+            let (suivi, livre, fichier) = (etat.clone(), modele.livre.clone(), chemin.clone());
+            hors_du_fil(move || suivi.catalogue.versions.a_convertir(&livre, &fichier)).await?
         }
+        None => vec![Piece {
+            vers: cible(&chemin),
+            de: chemin.clone(),
+            octets,
+        }],
     };
     if !pieces.is_empty() && !etat.moteur_python.a_un_python() {
         return Err(Probleme::new(Code::ConversionSansMoteur).into());
@@ -301,23 +277,25 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     let reserve = pieces
         .first()
         .map_or(0, |piece| super::conversion::a_telecharger(&etat, &piece.vers));
-    let commencee = etat.conversions.commencer(&modele.id, pieces, reserve)?;
+    let commencee = etat.conversions.commencer(pieces, reserve)?;
     Ok(json(StatusCode::ACCEPTED, &commencee))
 }
 
-/// `POST /api/lab/use` `{path}` (l'original) : son modèle prend la version convertie, l'original gardé à côté. Un fichier
-/// choisi hors des dossiers devient d'abord l'un des siens.
+/// `POST /api/lab/use` `{path}` (la version convertie, ou son original) : son modèle la prend, l'original gardé à côté. Un
+/// fichier choisi hors des dossiers devient d'abord l'un des siens.
 async fn utiliser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     super::catalogue::libre(&etat)?;
     let (chemin, _) = demande(&entetes, corps).await?;
-    let convertie = cible(&chemin);
-    if !convertie.is_file() {
-        return Err(Probleme::new(Code::VersionAbsente).into());
-    }
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
+    let convertie = match cible(&chemin) {
+        convertie if convertie.is_file() => convertie,
+        // Lui-même, quand il n'a plus rien à convertir et que son modèle le lit.
+        _ if nomme.fiche.method.is_none() && nomme.fiche.runs => chemin.clone(),
+        _ => return Err(Probleme::new(Code::VersionAbsente).into()),
+    };
     let Some(modele) = nomme.modele else {
-        return Err(refus(&nomme.fiche).into());
+        return Err(nomme.fiche.refus().into());
     };
     if !nomme.version {
         let (suivi, famille, fichier) = (etat.clone(), modele.famille.clone(), chemin.clone());
@@ -379,7 +357,7 @@ async fn supprimer_original(State(etat): State<Etat>, entetes: HeaderMap, corps:
     let nomme = nommer(&etat, &modeles, &chemin).await?;
     // Seul un original de modèle qui se convertit s'efface ici.
     if nomme.fiche.method.is_none() {
-        return Err(refus(&nomme.fiche).into());
+        return Err(nomme.fiche.refus().into());
     }
     let chemins = match nomme.modele.filter(|_| nomme.version) {
         Some(modele) => originaux(modele.liste.iter().filter_map(Value::as_object), &chemin),
