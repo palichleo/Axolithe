@@ -91,6 +91,8 @@ pub struct Interieur {
     pub dessins: crate::routes::apercus::dessins::Dessins,
     /// Les programmes que l'agent laisse tourner (axolithe-outils).
     pub programmes: axolithe_outils::programmes::Programmes,
+    /// Les extensions ouvertes (axolithe-extensions).
+    pub extensions: axolithe_extensions::Extensions,
     /// Les lectures qui avancent : la même question posée à chaque fichier.
     pub lectures_en_fond: crate::routes::lectures::Suivies,
     /// Un message de plus à lire pour la mémoire, ou un modèle qui peut le lire.

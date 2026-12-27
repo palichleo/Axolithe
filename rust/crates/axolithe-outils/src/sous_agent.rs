@@ -96,6 +96,7 @@ impl Genre {
                 "todowrite",
                 crate::skills::NOM,
                 questions::NOM,
+                crate::extensions::NOM,
                 MESSAGE,
             ],
         }

@@ -48,6 +48,8 @@ pub enum NomDeCle {
     Connexion(Uuid),
     /// La clé d'Exa, facultative : la recherche sur le web de l'agent sans la limite gratuite partagée.
     Exa,
+    /// Ce qui est secret dans la configuration d'une extension (`axolithe_extensions::Secrets`), en un JSON.
+    Extension(Uuid),
 }
 
 impl NomDeCle {
@@ -61,6 +63,7 @@ impl NomDeCle {
             NomDeCle::ChatGpt => "chatgpt".into(),
             NomDeCle::Connexion(id) => format!("connexion-{id}"),
             NomDeCle::Exa => "exa".into(),
+            NomDeCle::Extension(id) => format!("extension-{id}"),
         }
     }
 
@@ -613,6 +616,7 @@ mod essais {
             NomDeCle::Connexion(Uuid::nil()),
             NomDeCle::Connexion(Uuid::from_u128(1)),
             NomDeCle::Exa,
+            NomDeCle::Extension(Uuid::nil()),
         ]
         .map(NomDeCle::nom);
         let mut uniques = noms.to_vec();

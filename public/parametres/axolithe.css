@@ -260,6 +260,20 @@
   box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
 }
 
+/* les extensions : ce que chacune lance, en entier */
+#extensions-liste {
+  display: grid;
+  gap: 12px;
+}
+#settings .extension-lance,
+#settings .extension-cles {
+  display: block;
+  margin: 0;
+  padding: 0 18px 14px;
+  color: var(--gris-1);
+  overflow-wrap: anywhere;
+}
+
 /* les Autorisations et la ligne de la dictée */
 /* The strip of the listening: in the place of the choices of the bar of the chat (joindre, modèle, réflexion) while
    it listens; in the corner of the prompt of the Studio, at the left of its buttons, over the fade of the last lines

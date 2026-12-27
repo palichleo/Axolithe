@@ -35,6 +35,11 @@
 //! Suivre un skill (`skill`) : aux deux premiers niveaux, la question montre son texte entier. Ce que l'utilisateur accepte est ce
 //! contenu, où qu'il soit rangé (`axolithe_store::skills`) : il ne se redemande que s'il change.
 //!
+//! Se servir d'une extension (`use_extension`) : aux deux premiers niveaux, chaque appel se demande ; elle agit au-dehors, et rien
+//! n'en est retenu. Ceux d'une même réponse qui se suivent font une seule question, qui les montre tous. Au deuxième niveau, une
+//! lecture acceptée continue jusqu'à la fin de la réponse, tant qu'elle ne dit rien de neuf à l'extension (`vues::extension`). À
+//! « Tout autoriser », rien ne se demande, l'envoi et la suppression compris (Léo, 27/12).
+//!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. Une question a trois réponses (Léo, 27/12) : Autoriser, Refuser, et « Ne plus rien
 //! demander », qui met ce fournisseur à « Tout autoriser » (`routes::reglage_agent`). « Toujours autoriser » ne se propose plus ; ce
@@ -145,6 +150,10 @@ pub enum Raison {
     Conversations,
     /// Un skill que l'utilisateur n'a pas encore lu, ou qui a changé.
     Skill,
+    /// Une extension agit hors d'Axolithe.
+    Extension,
+    /// Elle dit ne faire que lire : acceptée, elle continuera.
+    LectureDExtension,
 }
 
 impl Raison {
@@ -160,6 +169,7 @@ impl Raison {
             Raison::Envoi => "envoi",
             Raison::Conversations => "conversations",
             Raison::Skill => "skill",
+            Raison::Extension | Raison::LectureDExtension => "extension",
         }
     }
 }
@@ -204,6 +214,7 @@ impl Question {
                 Genre::Envoi { .. } => "envoi",
                 Genre::Conversations { .. } => "conversations",
                 Genre::Skill { .. } => "skill",
+                Genre::Extension { .. } => "extension",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -228,6 +239,22 @@ impl Question {
         if let Genre::Skill { .. } = self.genre {
             json["titre"] = json!(texte(Code::AccordSkillTitre, &[]));
             json["pourquoi"] = json!(texte(Code::AccordSkillPourquoi, &[]));
+        }
+        if let Genre::Extension { appels, se_dit_lecture } = self.genre {
+            json["titre"] = json!(match appels {
+                1 => texte(Code::AccordExtensionTitre, &[]),
+                _ => texte(Code::AccordExtensionPlusieurs, &[("nombre", appels.to_string())]),
+            });
+            let pourquoi = if se_dit_lecture {
+                Code::AccordExtensionLecture
+            } else {
+                Code::AccordExtensionPourquoi
+            };
+            let mut pourquoi = texte(pourquoi, &[]);
+            if self.raison == Raison::LectureDExtension {
+                pourquoi = format!("{pourquoi} {}", texte(Code::AccordExtensionSuite, &[]));
+            }
+            json["pourquoi"] = json!(pourquoi);
         }
         if self.supprime {
             json["supprime"] = json!(true);
@@ -417,6 +444,19 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
         (Genre::Skill { .. }, _) if vue => Decision::Accorde,
         // Son accord ne vaut pas pour un projet : il est gardé avec son contenu.
         (Genre::Skill { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Skill)),
+        // Ce qu'elle fait se passe ailleurs, et ce qu'elle en dit ne se vérifie pas.
+        (Genre::Extension { .. }, _) if toujours_demander => {
+            Decision::Demander(sans_retenir(demande, Raison::Extension))
+        }
+        (Genre::Extension { .. }, _) if vue => Decision::Accorde,
+        (Genre::Extension { se_dit_lecture, .. }, _) => Decision::Demander(sans_retenir(
+            demande,
+            if se_dit_lecture {
+                Raison::LectureDExtension
+            } else {
+                Raison::Extension
+            },
+        )),
         // Des centaines de fichiers d'un coup : demandé chaque fois, même dans le Workspace, et jamais retenu.
         (Genre::Envoi { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Envoi)),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.

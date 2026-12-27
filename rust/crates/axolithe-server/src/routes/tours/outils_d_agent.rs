@@ -63,7 +63,7 @@ pub(crate) fn travaux(etat: &Etat) -> PathBuf {
 ///
 /// Dans le projet par défaut sans Workspace, l'agent part du dossier des travaux et range chacun dans le sien
 /// (`axolithe_outils::dossiers`). Partout ailleurs, rien n'en est dit au modèle.
-pub(super) async fn boite(
+pub(crate) async fn boite(
     etat: &Etat,
     projet: &str,
     conversation: &str,
@@ -168,13 +168,16 @@ async fn boite_avec(
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,
     };
-    let place = place_des_skills(vue.fenetre);
+    let place = place_d_une_liste(vue.fenetre);
     // Illisibles, le tour se fait sans eux.
     let trouves = les_skills(etat, racine_du_projet).await.unwrap_or_else(|probleme| {
         tracing::warn!("Skills non donnés : {probleme}");
         skills::Trouves::default()
     });
-    let boite = boite.avec_les_skills(trouves.skills, place, limites);
+    let boite = boite.avec_les_skills(trouves.skills, place, limites.clone());
+    let extensions = crate::routes::extensions::installees(etat).await?;
+    let pont = Arc::new(crate::routes::extensions::PontDuServeur { etat: etat.faible() });
+    let boite = boite.avec_les_extensions(extensions, pont, place, limites);
     Ok(Some(match du_projet {
         Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
         None => boite,
@@ -197,8 +200,8 @@ pub(crate) async fn les_skills(etat: &Etat, racine: Option<PathBuf>) -> Result<s
         .map_err(Probleme::interne)
 }
 
-/// Ce que la liste des skills peut prendre, en octets : 2 % de la fenêtre du modèle, comme les souvenirs.
-fn place_des_skills(fenetre: Option<u64>) -> usize {
+/// Ce que la liste des skills peut prendre, et celle des extensions, en octets : 2 % de la fenêtre du modèle, comme les souvenirs.
+fn place_d_une_liste(fenetre: Option<u64>) -> usize {
     let jetons = fenetre.unwrap_or(u64::from(axolithe_models::contexte::MIN)) / 50;
     let octets = jetons.saturating_mul(axolithe_agent::compaction::estimation::OCTETS_PAR_JETON);
     usize::try_from(octets).unwrap_or(usize::MAX)

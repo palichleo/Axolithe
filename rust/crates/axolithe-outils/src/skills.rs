@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axolithe_core::lisible::sans_invisible;
+use axolithe_core::lisible::une_ligne;
 use axolithe_core::textes::texte;
 use axolithe_core::{Annulation, Code};
 use futures_util::future::BoxFuture;
@@ -111,17 +111,6 @@ fn meme_nom(un: &str, autre: &str) -> bool {
         nom.flat_map(char::to_lowercase).collect()
     };
     plat(un) == plat(autre)
-}
-
-/// `texte` sur une ligne, sans rien de caché, coupé à `max` caractères.
-fn une_ligne(texte: &str, max: usize) -> String {
-    let texte = sans_invisible(texte);
-    let texte = texte.split_whitespace().collect::<Vec<_>>().join(" ");
-    if texte.chars().count() <= max {
-        return texte;
-    }
-    let debut: String = texte.chars().take(max.saturating_sub(1)).collect();
-    format!("{}…", debut.trim_end())
 }
 
 /// Les skills des `endroits`.

@@ -18,6 +18,8 @@ fn commande(texte: &str, lieu: Lieu) -> Demande {
         continue_: false,
         ecrit: None,
         deplacements: None,
+        avec: Vec::new(),
+        actions: Vec::new(),
     }
 }
 
@@ -41,6 +43,8 @@ fn ecriture(lieu: Lieu) -> Demande {
         continue_: false,
         ecrit: None,
         deplacements: None,
+        avec: Vec::new(),
+        actions: Vec::new(),
     }
 }
 
@@ -56,6 +60,8 @@ fn lecture(lieu: Lieu) -> Demande {
         continue_: false,
         ecrit: None,
         deplacements: None,
+        avec: Vec::new(),
+        actions: Vec::new(),
     }
 }
 
@@ -492,6 +498,8 @@ fn page_web(adresse: &str) -> Demande {
         continue_: false,
         ecrit: None,
         deplacements: None,
+        avec: Vec::new(),
+        actions: Vec::new(),
     }
 }
 
@@ -570,6 +578,8 @@ fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
         continue_: false,
         ecrit: None,
         deplacements: None,
+        avec: Vec::new(),
+        actions: Vec::new(),
     };
     let demandee = |niveau| matches!(decider(niveau, &recherche, &[]), Decision::Demander(_));
     assert_eq!(NIVEAUX.map(demandee), [true, false, false]);
@@ -664,4 +674,86 @@ fn une_liste_de_deplacements_n_est_permise_que_si_chaque_endroit_l_est() {
     let ranger = liste(&[(&edf, Lieu::Dehors), (&a, Lieu::Dehors), (&free, Lieu::Dehors)]);
     assert!(question(Niveau::Workspace, &ranger, &[]).is_some());
     assert_eq!(question(Niveau::Workspace, &ranger, &[ecrire_dans(&a)]), None);
+}
+
+/// Rien de ce qu'une extension dit d'elle-même n'y change quoi que ce soit, et aucun accord d'avant ne la couvre.
+#[test]
+fn une_action_d_extension_se_demande_sauf_quand_tout_est_autorise() {
+    let demande = |se_dit_lecture| Demande {
+        outil: "use_extension".into(),
+        genre: Genre::Extension {
+            appels: 2,
+            se_dit_lecture,
+        },
+        detail: "agenda/create_event (+1)".into(),
+        ecrit: Some(Box::new(Ecrit::entier("title : Un"))),
+        avec: vec!["b".into()],
+        ..lecture(Lieu::Dehors)
+    };
+    let retenus = [
+        Retenu::LectureDehors,
+        Retenu::EcritureDedans,
+        Retenu::Recherche,
+        Retenu::Conversations,
+    ];
+    for se_dit_lecture in [true, false] {
+        for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
+            let Decision::Demander(question) = decider_vu(niveau, &demande(se_dit_lecture), &retenus, false) else {
+                panic!("{niveau:?}");
+            };
+            assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
+            let json = question.json("id", "use_extension");
+            assert_eq!(
+                (&json["genre"], &json["titre"]),
+                (&json!("extension"), &json!("Autoriser ces 2 actions ?"))
+            );
+            assert_eq!(
+                json["pourquoi"].as_str().unwrap().contains("ne faire que lire"),
+                se_dit_lecture
+            );
+        }
+        assert_eq!(
+            decider(Niveau::ToutAutoriser, &demande(se_dit_lecture), &[]),
+            Decision::Accorde
+        );
+    }
+}
+
+#[test]
+fn les_deux_crates_nomment_l_outil_des_extensions_pareil() {
+    assert_eq!(
+        axolithe_agent::transcription::EXTENSION,
+        axolithe_outils::extensions::NOM
+    );
+}
+
+/// Une lecture qui continue ce qui a été accepté dans cette réponse passe au niveau du milieu, jamais à « Toujours demander » ; la
+/// première question le dit d'avance.
+#[test]
+fn une_lecture_d_extension_continue_au_niveau_du_milieu_seulement() {
+    let demande = |se_dit_lecture| Demande {
+        outil: "use_extension".into(),
+        genre: Genre::Extension {
+            appels: 1,
+            se_dit_lecture,
+        },
+        ..lecture(Lieu::Dehors)
+    };
+    assert_eq!(
+        decider_vu(Niveau::Workspace, &demande(true), &[], true),
+        Decision::Accorde
+    );
+    assert!(matches!(
+        decider_vu(Niveau::ToujoursDemander, &demande(true), &[], true),
+        Decision::Demander(_)
+    ));
+    let continuera = |niveau, se_dit_lecture| match decider_vu(niveau, &demande(se_dit_lecture), &[], false) {
+        Decision::Demander(question) => question.json("id", "use_extension")["pourquoi"]
+            .as_str()
+            .unwrap()
+            .contains("jusqu’à la fin de cette réponse"),
+        Decision::Accorde => panic!("{niveau:?}"),
+    };
+    assert!(continuera(Niveau::Workspace, true));
+    assert!(!continuera(Niveau::Workspace, false) && !continuera(Niveau::ToujoursDemander, true));
 }

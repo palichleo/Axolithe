@@ -18,8 +18,8 @@
 //! modèle demande à l'utilisateur (`ask_user`) suit le même chemin (`questions`).
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ use axolithe_core::{Code, Probleme};
 use axolithe_outils::changements::Temoin;
 use axolithe_outils::questions::Questions;
 use axolithe_outils::sous_agent::Fin;
-use axolithe_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, plan};
+use axolithe_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, Suivant, plan};
 use axolithe_store::etapes::{Genre, Issue};
 use axolithe_store::recherche::vues::Anciennes;
 use axolithe_store::reglages::{self, Cle};
@@ -108,6 +108,8 @@ impl Pose {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Jugee {
     Accordee,
+    /// Accordée par la règle : l'utilisateur n'a rien vu, et n'a rien dit de la suite.
+    Permise,
     Refusee,
     /// L'utilisateur a choisi un autre dossier avant d'y répondre : l'appel s'y refait depuis le début (`dossier`).
     ARefaire,
@@ -220,9 +222,17 @@ pub(super) enum DemandeALaConduite {
     Questions(Interrogation),
 }
 
+/// Les appels d'une réponse montrés avec un autre avant leur tour (`Demande::avec`), ce que l'utilisateur en a répondu, et l'empreinte
+/// de ce qu'il a vu : un oui ne vaut que pour cela. L'outil a pu changer depuis (le premier appel ouvre l'extension).
+type Repondus = Arc<Mutex<HashMap<String, (bool, String)>>>;
+
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
 struct ParLaConduite {
     envoi: mpsc::UnboundedSender<DemandeALaConduite>,
+    /// L'appel qui demande.
+    appel: String,
+    suivants: Vec<Suivant>,
+    repondus: Repondus,
     /// `DemandeDAccord::lecture`.
     lecture: Option<String>,
     /// Un accord a été refusé à cet appel : son étape le dit.
@@ -232,6 +242,15 @@ struct ParLaConduite {
 impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            let repondus = || self.repondus.lock().unwrap_or_else(PoisonError::into_inner);
+            let deja = repondus().remove(&self.appel);
+            let le_meme = |vu: &str| demande.actions.first().is_some_and(|action| action.empreinte == vu);
+            if let Some((accorde, vu)) = deja
+                && (!accorde || le_meme(&vu))
+            {
+                self.refuse.fetch_or(!accorde, Ordering::Relaxed);
+                return accorde;
+            }
             let (retour, recu) = Retour::neuf(None);
             let envoyee = self.envoi.send(DemandeALaConduite::Accord(DemandeDAccord {
                 demande: Box::new(demande.clone()),
@@ -240,9 +259,15 @@ impl Accord for ParLaConduite {
                 lecture: self.lecture.clone(),
                 retour,
             }));
-            let accorde = envoyee.is_ok() && recu.await == Ok(Jugee::Accordee);
+            let jugee = if envoyee.is_ok() { recu.await.ok() } else { None };
+            let accorde = matches!(jugee, Some(Jugee::Accordee | Jugee::Permise));
             if !accorde {
                 self.refuse.store(true, Ordering::Relaxed);
+            }
+            // Rien n'a été montré : chacun sera jugé à son tour, le niveau a pu changer d'ici là.
+            if jugee != Some(Jugee::Permise) {
+                let montres = demande.avec.iter().zip(demande.actions.iter().skip(1));
+                repondus().extend(montres.map(|(avec, action)| (avec.clone(), (accorde, action.empreinte.clone()))));
             }
             accorde
         })
@@ -254,6 +279,10 @@ impl Accord for ParLaConduite {
             self.envoi.send(DemandeALaConduite::Questions(demande)).ok()?;
             recu.await.ok().flatten()
         })
+    }
+
+    fn suivants(&self) -> &[Suivant] {
+        &self.suivants
     }
 }
 
@@ -280,7 +309,8 @@ pub(super) fn adresse_dite(messages: &[Value], demande: &Demande) -> bool {
         | Demandee::Recherche
         | Demandee::Envoi { .. }
         | Demandee::Conversations { .. }
-        | Demandee::Skill { .. } => false,
+        | Demandee::Skill { .. }
+        | Demandee::Extension { .. } => false,
     }
 }
 
@@ -296,7 +326,7 @@ fn empreinte_du_skill(demande: &Demande) -> Option<String> {
 fn a_un_lieu(demande: &Demande) -> bool {
     !matches!(
         demande.genre,
-        Demandee::Web | Demandee::Recherche | Demandee::Conversations { .. }
+        Demandee::Web | Demandee::Recherche | Demandee::Conversations { .. } | Demandee::Extension { .. }
     )
 }
 
@@ -306,6 +336,22 @@ fn nom_de_l_appel(appel: &Value) -> &str {
         .pointer("/function/name")
         .and_then(Value::as_str)
         .unwrap_or_default()
+}
+
+/// Les appels qui viennent après celui qui se fait et qui se feront : ni répétés, ni déjà rendus (`refaits`).
+fn suivants(appels: &[Value], ecrits: &[String], refaits: &[Option<String>]) -> Vec<Suivant> {
+    let restent = appels
+        .iter()
+        .zip(ecrits)
+        .zip(refaits)
+        .filter(|(_, refait)| refait.is_none());
+    restent
+        .map(|((appel, ecrit), _)| Suivant {
+            id: appel["id"].as_str().unwrap_or_default().to_owned(),
+            outil: nom_de_l_appel(appel).to_owned(),
+            ecrit: ecrit.clone(),
+        })
+        .collect()
 }
 
 /// `appel` lit un fichier ou un dossier de l'ordinateur.
@@ -348,6 +394,9 @@ fn lire_ensemble(
             let id = appel["id"].as_str().unwrap_or_default().to_string();
             let accord = ParLaConduite {
                 envoi: envoi.clone(),
+                appel: id.clone(),
+                suivants: Vec::new(),
+                repondus: Repondus::default(),
                 lecture: Some(id.clone()),
                 refuse: AtomicBool::new(false),
             };
@@ -487,6 +536,7 @@ impl Conduite {
         partis.delegue = etape_des_sous_agents(&delegues);
         // Les demandes d'accord des lectures parties d'avance, jusqu'au tour de leur appel.
         let mut reportees: HashMap<String, DemandeDAccord> = HashMap::new();
+        let repondus = Repondus::default();
         for (rang, (appel, ecrit)) in appels.iter().zip(ecrits).enumerate() {
             self.suivre_le_dossier().await;
             self.reprendre_la_boite(&mut boite, &appels[rang..], partis, &mut reportees)?;
@@ -520,7 +570,12 @@ impl Conduite {
                 .deja
                 .reponse
                 .take_if(|donnee| donnee.appel == id && donnee.choix == Choix::Refuser)
-                .map(|donnee| boite.refusee(outil, ecrit, &donnee.refus));
+                .map(|donnee| {
+                    // Ceux qu'elle montrait avec lui le sont aussi.
+                    let avec = donnee.avec().into_iter().map(|avec| (avec, (false, String::new())));
+                    repondus.lock().unwrap_or_else(PoisonError::into_inner).extend(avec);
+                    boite.refusee(outil, ecrit, &donnee.refus)
+                });
             if refusee.is_none() && !partis.lectures.contains_key(&id) {
                 let ensemble = lire_ensemble(
                     &boite,
@@ -535,6 +590,9 @@ impl Conduite {
             let mut lecture = partis.lectures.remove(&id);
             let accord = ParLaConduite {
                 envoi: envoi.clone(),
+                appel: id.clone(),
+                suivants: suivants(&appels[rang + 1..], &ecrits[rang + 1..], &refaits[rang + 1..]),
+                repondus: repondus.clone(),
                 lecture: None,
                 refuse: AtomicBool::new(false),
             };
@@ -936,7 +994,7 @@ impl Conduite {
         let jugee = self.vivant.question_decidee(recu, || Jugee::Refusee).await;
         if attend {
             self.vivant.etape_finie(None);
-            if matches!(jugee, Some(Jugee::Accordee | Jugee::ARefaire)) {
+            if matches!(jugee, Some(Jugee::Accordee | Jugee::Permise | Jugee::ARefaire)) {
                 self.etape_de_l_outil(demande, effet.appel());
             }
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
@@ -1005,14 +1063,14 @@ impl Conduite {
             Some(Decision::Accorde) => {
                 self.ne_plus_attendre(effet, |tour| tour.etape_de_l_outil(demande, effet.appel()))
                     .await?;
-                return Ok(Some(Jugee::Accordee));
+                return Ok(Some(Jugee::Permise));
             }
             Some(Decision::Demander(question)) => question,
         };
         if let Some(donnee) = la_meme.filter(|donnee| donnee.repond_a(&question, &demande.outil)) {
             let (accorde, retenu) = accords::repondre(&question, donnee.choix);
             if accorde {
-                self.noter_lu(demande).await;
+                self.noter_l_accord(demande).await;
             }
             if let Some(retenu) = retenu {
                 self.retenir(retenu).await;
@@ -1070,13 +1128,15 @@ impl Conduite {
                 return None;
             }
         };
-        let vue = vue || lu || self.adresse_vue(demande);
+        let vue = vue || lu || self.adresse_vue(demande) || self.acceptees.couvrent(&demande.actions, &self.messages);
         let niveau = Niveau::lu(reglage.as_ref(), &fournisseur);
         Some(accords::decider_vu(niveau, demande, &retenus, vue))
     }
 
-    /// L'utilisateur vient d'accepter `demande` : le skill qu'elle montrait ne lui sera plus montré tant qu'il ne change pas.
-    async fn noter_lu(&self, demande: &Demande) {
+    /// L'utilisateur vient d'accepter `demande` : le skill qu'elle montrait ne lui sera plus montré tant qu'il ne change pas ; une
+    /// lecture d'extension pourra continuer.
+    async fn noter_l_accord(&mut self, demande: &Demande) {
+        self.acceptees.noter(&demande.actions);
         let Some(empreinte) = empreinte_du_skill(demande) else {
             return;
         };
@@ -1163,7 +1223,7 @@ impl Conduite {
                     Some(choix) => {
                         let (accorde, retenu) = accords::repondre(&question, choix);
                         if accorde {
-                            self.noter_lu(demande).await;
+                            self.noter_l_accord(demande).await;
                         }
                         break 'posee Some((accorde.into(), retenu));
                     }

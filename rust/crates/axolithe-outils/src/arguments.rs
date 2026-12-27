@@ -79,6 +79,17 @@ fn reparee(valeur: &Value, voulu: &str, exige: bool) -> Option<Value> {
             Some(Value::Bool(texte == "true"))
         }
         Value::Number(_) | Value::Bool(_) if voulu == "string" => Some(Value::String(valeur.to_string())),
+        // Un objet ou une liste écrits dans un texte.
+        Value::String(texte) if voulu == "object" || voulu == "array" => {
+            let lu = serde_json::from_str(texte).ok().filter(|lu: &Value| {
+                if voulu == "object" {
+                    lu.is_object()
+                } else {
+                    lu.is_array()
+                }
+            });
+            Some(lu.unwrap_or_else(|| valeur.clone()))
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) | Value::Object(_) => {
             Some(valeur.clone())
         }

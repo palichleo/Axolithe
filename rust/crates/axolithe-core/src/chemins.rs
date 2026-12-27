@@ -315,6 +315,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "conversion.json",
     "conversation-gardee",
     "skills",
+    "extensions",
 ];
 
 #[cfg(test)]

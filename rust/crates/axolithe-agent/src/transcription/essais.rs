@@ -20,6 +20,14 @@ fn un_resultat_reste_sans_reponse_se_reconnait_a_son_texte() {
     }
 }
 
+/// Coupé avant sa réponse, un appel d'extension a pu agir : le modèle regarde avant de le refaire.
+#[test]
+fn un_appel_d_extension_coupe_est_d_un_resultat_inconnu() {
+    let dit = sans_suite(EXTENSION);
+    assert_eq!(dit["status"], "unknown");
+    assert!(dit["message"].as_str().unwrap().contains("Do not repeat it blindly"));
+}
+
 /// Une création ratée, puis un nouveau message de l'utilisateur : ce que le modèle relit du résultat.
 fn relu(agent: bool) -> String {
     let messages = vec![

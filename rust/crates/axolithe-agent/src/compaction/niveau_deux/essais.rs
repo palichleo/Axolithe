@@ -69,6 +69,27 @@ fn le_plan_une_creation_et_un_petit_resultat_restent() {
     assert!(fait.marques.is_empty(), "{fait:?}");
 }
 
+/// « Rappelle l'outil » ferait partir un mail deux fois.
+#[test]
+fn un_resultat_d_extension_ne_part_que_s_il_se_relit_ailleurs() {
+    let gros = "x".repeat(4_000);
+    let messages = vec![
+        appelle("a", "use_extension"),
+        rend("a", &gros),
+        appelle("b", "use_extension"),
+        rend("b", &format!("[full output saved to C:\\d\\tool_1a.txt]\n\n{gros}")),
+        appelle("c", "read"),
+        rend("c", &gros),
+    ];
+    let mut effacables = effacables();
+    effacables.push("use_extension".into());
+    let fait = niveau_deux(&messages, 6, &effacables, u64::MAX, &tel_quel, &[]);
+    let partis: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
+    assert_eq!(partis, [3, 5]);
+    let relire = fait.marques[0].1.texte.as_deref().unwrap();
+    assert!(relire.contains("tool_1a.txt; read it if you still need it"), "{relire}");
+}
+
 #[test]
 fn un_resultat_garde_entier_ailleurs_dit_ou_le_relire() {
     let coupe = "début\n\n[lines 1001-4000 of 5000 cut (90 KB); full output saved to C:\\d\\tool_1a.txt]\n\nfin";

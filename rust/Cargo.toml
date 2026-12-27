@@ -17,6 +17,7 @@ axolithe-models = { path = "crates/axolithe-models" }
 axolithe-engines = { path = "crates/axolithe-engines" }
 axolithe-create = { path = "crates/axolithe-create" }
 axolithe-server = { path = "crates/axolithe-server" }
+axolithe-extensions = { path = "crates/axolithe-extensions" }
 axolithe-net = { path = "crates/axolithe-net" }
 axolithe-agent = { path = "crates/axolithe-agent" }
 axolithe-distants = { path = "crates/axolithe-distants" }

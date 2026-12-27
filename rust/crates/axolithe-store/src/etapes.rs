@@ -44,10 +44,12 @@ pub enum Genre {
     Calcule,
     /// L'agent arrête un programme laissé en marche (`stop_program`) : son résumé est la commande de ce programme.
     Arrete,
+    /// L'agent se sert d'une extension (`use_extension`) : son résumé est « extension/outil ».
+    Utilise,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 12] = [
+    pub const TOUS: [Genre; 13] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -60,6 +62,7 @@ impl Genre {
         Genre::Montre,
         Genre::Calcule,
         Genre::Arrete,
+        Genre::Utilise,
     ];
 
     pub fn nom(self) -> &'static str {
@@ -76,6 +79,7 @@ impl Genre {
             Genre::Montre => "montre",
             Genre::Calcule => "calcule",
             Genre::Arrete => "arrete",
+            Genre::Utilise => "utilise",
         }
     }
 
@@ -219,6 +223,7 @@ impl Etape {
                     | Genre::Montre
                     | Genre::Calcule
                     | Genre::Arrete
+                    | Genre::Utilise
             )
         });
         self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));

@@ -44,6 +44,7 @@ pub mod dossiers;
 pub mod effacement;
 pub mod en_cours;
 pub mod etapes;
+pub mod extensions;
 pub mod feuilles;
 pub mod file_creations;
 pub mod journal;

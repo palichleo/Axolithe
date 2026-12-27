@@ -22,6 +22,7 @@ pub mod feuilles;
 #[cfg(debug_assertions)]
 mod essai;
 pub mod exports;
+pub(crate) mod extensions;
 pub mod file;
 mod film;
 pub mod installation;
@@ -38,6 +39,7 @@ pub mod programmes;
 pub mod recherche;
 mod references;
 mod reglage_agent;
+pub(crate) mod skills;
 pub mod systeme;
 pub mod tours;
 pub(crate) mod traces;
@@ -87,7 +89,9 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(programmes::routes())
         .merge(lectures::routes())
         .merge(memoire::routes())
-        .merge(web::routes());
+        .merge(web::routes())
+        .merge(extensions::routes())
+        .merge(skills::routes());
     #[cfg(debug_assertions)]
     let routes = routes.merge(essai::routes());
     routes

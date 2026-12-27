@@ -95,6 +95,8 @@ impl Ecrire {
             continue_: false,
             ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
             deplacements: None,
+            avec: Vec::new(),
+            actions: Vec::new(),
         };
         let _seul = contexte.obtenir_a(&self.workspace, &chemin, demande).await?;
         // Le temps de l'accord, le fichier a pu changer.

@@ -479,6 +479,8 @@ impl Deplacer {
             supprime: false,
             ecrit: Some(Box::new(Ecrit::entier(&lignes))),
             deplacements: Some(Box::new(demande)),
+            avec: Vec::new(),
+            actions: Vec::new(),
             continue_: false,
         };
         let refus = demande.refus().0;

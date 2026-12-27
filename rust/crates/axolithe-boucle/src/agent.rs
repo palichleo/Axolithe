@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use axolithe_core::Code;
 use axolithe_outils::anciennes;
 use axolithe_outils::apercu::Aveugle;
-use axolithe_outils::skills;
 use axolithe_outils::{Boite, FinDeCommande, Rendu};
+use axolithe_outils::{extensions, skills};
 use axolithe_store::apercus::vue::{Etat, Gardee, Vue};
 use axolithe_store::etapes::{Genre, Issue};
 use axolithe_store::web::{PageLue, Recherche, Trouve};
@@ -120,15 +120,21 @@ pub fn genre(outil: &str) -> Option<Genre> {
         "preview" => Some(Genre::Montre),
         "worksheet" => Some(Genre::Calcule),
         "stop_program" => Some(Genre::Arrete),
+        extensions::NOM => Some(Genre::Utilise),
         _ => None,
     }
 }
 
-/// L'étape de l'appel `outil(ecrit)` : `recall` cherche, ou lit la conversation qu'il ouvre.
+/// L'étape de l'appel `outil(ecrit)` : `recall` cherche, ou lit la conversation qu'il ouvre ; `use_extension` sans arguments ne fait
+/// que lire comment s'en servir.
 pub fn genre_de_l_appel(outil: &str, ecrit: &str) -> Option<Genre> {
     let ouvre =
         || axolithe_outils::arguments::lire(ecrit).is_ok_and(|saisis| saisis.get("open").is_some_and(|n| !n.is_null()));
     if outil == anciennes::NOM && ouvre() {
+        return Some(Genre::Lit);
+    }
+    let nomme = || axolithe_outils::arguments::lire(ecrit).is_ok_and(|saisis| extensions::ne_fait_que_nommer(&saisis));
+    if outil == extensions::NOM && nomme() {
         return Some(Genre::Lit);
     }
     genre(outil)

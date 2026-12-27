@@ -16,6 +16,7 @@
 //! - `ecran` : ce qu'une fenêtre montre vraiment (Windows).
 //! - `eveil` : l'ordinateur retenu éveillé pendant une création.
 //! - `icones` : la barre des tâches claire ou sombre, et les icônes que Windows doit relire.
+//! - `programme` : où est un programme nommé comme dans un terminal (`npx`, `uvx`).
 //! - `renommer` : donner un autre nom ou une autre place sans jamais écraser ce qui s'y trouve.
 //! - `systeme` : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau (lib/file-picker.mjs,
 //!   lib/open-folder.mjs, lib/desktop-shortcut.mjs).
@@ -46,6 +47,7 @@ pub mod icones;
     reason = "appels du système (Job Object, prctl, kill, kqueue), chacun commenté"
 )]
 pub mod processus;
+pub mod programme;
 #[allow(unsafe_code, reason = "renommer sans écraser est un appel du système")]
 pub mod renommer;
 pub mod systeme;

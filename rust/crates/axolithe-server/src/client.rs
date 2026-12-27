@@ -60,12 +60,19 @@ impl Client {
     }
 }
 
-/// Ce qui se lit et ne se donne qu'à un programme connu : la clé de la page, les services et leurs comptes.
-const LECTURES: [&str; 4] = ["/api/bootstrap", "/api/remote", "/api/cloud", "/api/web/exa"];
+/// Ce qui se lit et ne se donne qu'à un programme connu : la clé de la page, les services et leurs comptes, ce que lancent les
+/// extensions.
+const LECTURES: [&str; 5] = [
+    "/api/bootstrap",
+    "/api/remote",
+    "/api/cloud",
+    "/api/web/exa",
+    "/api/extensions",
+];
 
-/// Ce qui ne se change que par un programme connu : les autorisations, les services et leurs clés, les créations, les fichiers
-/// d'un modèle, qui partent pour de bon.
-const CHANGEMENTS: [&str; 12] = [
+/// Ce qui ne se change que par un programme connu : les autorisations, les services et leurs clés, les extensions et les skills,
+/// les créations, les fichiers d'un modèle, qui partent pour de bon.
+const CHANGEMENTS: [&str; 14] = [
     "/api/agent",
     "/api/auto-launch",
     "/api/remote",
@@ -78,6 +85,8 @@ const CHANGEMENTS: [&str; 12] = [
     "/api/generation/test",
     "/api/models/remove",
     "/api/voice/speak",
+    "/api/extensions",
+    "/api/skills",
 ];
 
 fn sensible(methode: &Method, chemin: &str) -> bool {
@@ -135,6 +144,7 @@ mod essais {
             "/api/remote",
             "/api/remote/options",
             "/api/cloud/spending",
+            "/api/extensions",
         ] {
             assert!(sensible(&lire, chemin), "{chemin}");
         }
@@ -151,6 +161,9 @@ mod essais {
             "/api/file",
             "/api/file/film",
             "/api/models/remove",
+            "/api/extensions/ajouter",
+            "/api/extensions/une/autoriser",
+            "/api/skills/allumer",
         ] {
             assert!(sensible(&changer, chemin), "{chemin}");
         }

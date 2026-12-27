@@ -32,8 +32,9 @@ pub const LIMITE_FICHIER: u64 = 512 * 1024 * 1024;
 /// Les redirections suivies au plus.
 const SAUTS: u8 = 3;
 
-/// Le client sans redirection : chacune est vérifiée ici avant d'être suivie.
-fn client() -> Result<reqwest::Client, Probleme> {
+/// Le client sans redirection : chacune est vérifiée ici avant d'être suivie. Une extension en ligne s'en sert aussi, et n'en suit
+/// aucune.
+pub fn client() -> Result<reqwest::Client, Probleme> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {

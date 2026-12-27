@@ -48,6 +48,37 @@ pub use force::arreter_de_force;
 pub use lignes::{LIGNE_MAX, Lignes};
 pub use relais::relayer;
 
+/// Ce qu'un programme lancé avec `environnement_reduit` reçoit : où sont ses dossiers, les programmes et le système.
+const HERITEES: &[&str] = if cfg!(windows) {
+    &[
+        "ALLUSERSPROFILE",
+        "APPDATA",
+        "COMSPEC",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOCALAPPDATA",
+        "NUMBER_OF_PROCESSORS",
+        "OS",
+        "PATH",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    ]
+} else {
+    &[
+        "HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "USER",
+    ]
+};
+
 /// Ce qu'il faut pour lancer un programme.
 #[derive(Debug, Clone)]
 pub struct Commande {
@@ -55,6 +86,8 @@ pub struct Commande {
     arguments: Vec<OsString>,
     dossier: Option<PathBuf>,
     variables: Vec<(OsString, Option<OsString>)>,
+    /// Rien : l'environnement du serveur entier.
+    heritees: Option<&'static [&'static str]>,
     entree: bool,
     sorties: bool,
     priorite_basse: bool,
@@ -69,6 +102,7 @@ impl Commande {
             arguments: Vec::new(),
             dossier: None,
             variables: Vec::new(),
+            heritees: None,
             entree: false,
             sorties: true,
             priorite_basse: false,
@@ -111,6 +145,13 @@ impl Commande {
         self
     }
 
+    /// Un programme venu d'ailleurs : du serveur, il ne reçoit que ce qu'il faut à un programme pour tourner (`HERITEES`), et ce que
+    /// `variable` lui donne. Une clé posée dans l'environnement de l'utilisateur ne part pas chez lui.
+    pub fn environnement_reduit(mut self) -> Self {
+        self.heritees = Some(HERITEES);
+        self
+    }
+
     /// Son entrée est un tuyau qu'Axolithe écrit (le protocole du moteur Python).
     pub fn avec_entree(mut self) -> Self {
         self.entree = true;
@@ -138,6 +179,10 @@ impl Commande {
         commande.args(avant).args(&self.arguments);
         if let Some(dossier) = &self.dossier {
             commande.current_dir(dossier);
+        }
+        if let Some(heritees) = self.heritees {
+            commande.env_clear();
+            commande.envs(heritees.iter().filter_map(|nom| Some((*nom, std::env::var_os(nom)?))));
         }
         for (nom, valeur) in &self.variables {
             match valeur {

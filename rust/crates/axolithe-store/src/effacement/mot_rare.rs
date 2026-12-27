@@ -87,6 +87,8 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "montages",
     "reel-exports.json",
     "skills",
+    // Ce qu'une extension garde de ce qui lui a été envoyé est à elle, comme chez un service en ligne ; la retirer l'emporte.
+    "extensions",
     // Fait par la fenêtre, le moteur et la mise à jour, hors de cette crate : là où ils s'écrivent.
     "fenetre",
     "conversation-gardee",

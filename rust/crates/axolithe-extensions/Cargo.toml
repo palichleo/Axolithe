@@ -1,0 +1,32 @@
+[package]
+name = "axolithe-extensions"
+description = "Axolithe, les extensions : un client MCP, pour les programmes de cet ordinateur et les services du réseau."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axolithe-core.workspace = true
+axolithe-machine.workspace = true
+axolithe-net.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axolithe-essais.workspace = true
+
+# Le faux serveur MCP est ce programme d'essais relancé : il a son propre `main`.
+[[test]]
+name = "client"
+harness = false
+
+[lints]
+workspace = true

@@ -20,6 +20,8 @@ const GENRES = {
   commande: ['lance', 'Lance', 'Lancé', 'Lancer'],
   // Un programme laissé en marche, arrêté par le modèle : son résumé est la commande.
   arrete: ['carre', 'Arrête', 'Arrêté', 'Arrêter'],
+  // Un outil d'une extension.
+  utilise: ['lance', 'Utilise', 'Utilisé', 'Utiliser'],
   allege: ['allege', 'Allège', 'Allégé', 'Alléger'],
   genere: ['cree', 'Crée', 'Créé', 'Créer'],
   attend: ['', 'Attend', 'Attendu', 'Attendre'],

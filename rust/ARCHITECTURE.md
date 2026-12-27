@@ -20,7 +20,8 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `axolithe-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `axolithe-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `axolithe-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
-| `axolithe-outils` | les outils d'agent, repris d'Agentix, donnés au chat quand la capacité Agent est allumée (allumée par défaut depuis le 21/12, réglage `agent`) : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, calcul, machine, net | agent |
+| `axolithe-outils` | les outils d'agent, repris d'Agentix, donnés au chat quand la capacité Agent est allumée (allumée par défaut depuis le 21/12, réglage `agent`) : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, calcul, machine, net, extensions | agent |
+| `axolithe-extensions` | le client MCP : une extension lancée sur cet ordinateur ou jointe par le réseau, ses outils lus et appelés, son arbre arrêté (§ 10) | core, machine, net | agent |
 | `axolithe-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `axolithe-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `axolithe-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), outils d'agent compris | core, store, engines, net, agent, create, outils | 6 |
@@ -817,6 +818,25 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
     projet : un fichier changé se redemande, même pendant la question. À « Tout autoriser », rien ne se demande, et rien n'est retenu.
   - Écrire dans `<données>/skills` se demande comme pour ce qu'Axolithe garde. L'en-tête est lu sans bibliothèque YAML
     (`skills/entete.rs`) : seules `name`, `description` et `disable-model-invocation` servent.
+- Les extensions (27/12, `axolithe_outils::extensions`, le client au § 10) : un seul outil, `use_extension`, pour tous les leurs, et la
+  liste de leurs noms, dite et tenue comme celle des skills. Donner les vrais outils ferait tout relire à chaque changement.
+  - Lire ce que fait une extension se répond d'ici, sans la lancer ni rien demander. Un appel est vérifié d'après le vrai schéma, puis
+    demandé aux deux premiers niveaux, avec tous ses arguments, jamais coupés ni repliés à l'écran ; rien n'en est retenu. Ceux d'une même
+    réponse qui se suivent font une seule question (`Demande::avec`), et un oui vaut pour ceux-là (`Repondus`), tels qu'ils étaient : le
+    premier appel ouvre l'extension, et un outil qu'il trouve changé se remontre. Permis par le niveau, chacun est jugé à son tour.
+    « Tout autoriser » ne demande rien, l'envoi et la suppression compris (Léo, 27/12) ; revenu à un autre niveau, ce qui reste se demande.
+  - Au deuxième niveau, une lecture acceptée continue jusqu'à la fin de la réponse (Léo, 27/12), tant qu'elle n'apprend rien de neuf à
+    l'extension (`vues::extension`). Elle écrit son schéma : une liste, un nombre de plus de trois chiffres, un choix parmi plus de
+    cinquante sont du texte. Reste, si elle ment sur « lecture seule » : le choix d'un de ses propres textes, un appel à la fois.
+  - Deux extensions n'ont pas un nom qui se confond (`plat`) : ce que l'une rend passerait pour rendu par l'autre.
+  - Un résultat de plus de 2 Kio est rangé dans `resultats/` et le dit en tête. Plus court, l'allègement ne l'efface pas : « rappelle
+    l'outil » ferait partir un mail deux fois. Coupé en route, son résultat est dit inconnu (`sans_suite`).
+  - Le réglage `extensions` (`axolithe_store::extensions`) garde ce qui se lance, ce que l'utilisateur en a accepté (son empreinte) et
+    les derniers outils connus : rien ne démarre pour écrire une demande. Ses clés sont au coffre. Elle ne sert qu'allumée et telle
+    qu'acceptée, regardé deux fois : en la donnant au modèle, et en l'appelant (`routes::extensions`).
+  - À l'écran (`/api/extensions`, `/api/skills`, Paramètres › Axolithe, `public/extensions/`) : l'utilisateur colle le JSON de
+    l'extension, lit ce qu'elle lance, l'autorise. « Autoriser » envoie l'empreinte de ce qui est montré : changée ailleurs entre-temps,
+    elle reste à relire. Aucune clé ne ressort. Ces routes sont refusées à une commande de l'agent, et dans le doute (`client.rs`).
 - Les consignes d'un projet (`axolithe_outils::projet`, 23/12) : l'`AGENTS.md` à la racine de son Workspace (`CLAUDE.md` sans lui,
   32 Kio au plus) suit celles de l'agent, sous-agents compris ; ceux des sous-dossiers sont nommés. Relu à chaque message, en
   consignes système : inchangé, le modèle ne relit rien. Jamais dans le projet par défaut ; aucun accord n'en dépend.
@@ -1199,6 +1219,23 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   (`CONNEXION_GARDEE`) : des serveurs ferment la leur à cinq secondes (Node, par défaut), et une demande partie au même
   instant se perd sans pouvoir être renvoyée d'elle-même (elle a pu être faite). La suite d'une création s'y perdait, sans
   rien dire.
+- **Les extensions** (27/12, `axolithe-extensions`, un client MCP) : les outils seulement. Il parle les deux époques du protocole, sans
+  poignée de main (2026-07-28) et avec (2025-11-25 et avant), reconnues comme la spécification le dit ; le transport de 2024
+  (HTTP+SSE) et la reprise d'un flux coupé sont laissés de côté.
+  - Un programme est lancé comme une commande de l'agent (`de_l_agent`) : le serveur ne lui répond pas (§ 3). De l'environnement, il ne
+    reçoit que ce qu'il faut pour tourner (`Commande::environnement_reduit`), jamais une clé d'un autre service. `npx` se cherche dans
+    le `PATH` puis aux endroits d'habitude (`axolithe_machine::programme`), sous Windows, Linux et Mac. Sur Mac, rien ne reconnaît
+    ses demandes au serveur : l'utilisateur l'a installée, elle est offerte quand même.
+  - Elle s'ouvre au premier appel, sert à toutes les conversations, se referme après quinze minutes sans appel ou avec Axolithe : son
+    entrée fermée, deux secondes, puis tout son arbre. Tombée, l'appel suivant la rouvre ; ratée, on ne réessaie pas avant une minute.
+  - Un appel qui a pu agir (coupé, trop long, trop gros, HTTP 500 et plus, une erreur à elle) n'est jamais refait :
+    `Erreur::a_pu_agir`, et le modèle le lit. Un outil qui n'est plus celui qui a été montré n'est pas appelé.
+  - Ce qui peut être secret (les valeurs de `env` et de `headers`, ce qui suit le `?` d'une adresse) est séparé dès la lecture
+    (`Secrets`), et masqué dans toute erreur, l'échec que dit un outil compris ; pas dans un résultat, où un dossier donné en variable a
+    sa place. Une clé écrite dans la commande ou l'adresse n'est pas reconnue : la page le dit.
+  - Ce qu'elle met dans une erreur est coupé à mille caractères, et rien d'invisible n'arrive au modèle, d'un résultat non plus.
+  - Le faux serveur des essais (`axolithe_essais::faux_mcp`) est écrit d'après la spécification, pas d'après le client : il refuse
+    et nomme ce qu'elle interdit.
 - **Le faux fournisseur** : `AXOLITHE_FOURNISSEURS=http://127.0.0.1:<port>`, lu seulement par une compilation de mise
   au point (`axolithe_net::service::faux_fournisseur`, qu'`axolithe_distants::adresses` lit aussi),
   rien d'autre que cette forme. Chaque service sous son chemin : `/anthropic`, `/chatgpt`, `/openrouter` (le site, et

@@ -52,6 +52,8 @@ pub enum Cle {
     Agent,
     /// Les skills : ceux que l'utilisateur a lus et acceptés, ceux qu'il a éteints (`skills`).
     Skills,
+    /// Les extensions installées, sans leurs clés (`extensions`).
+    Extensions,
 }
 
 impl Cle {
@@ -76,6 +78,7 @@ impl Cle {
             Cle::Distants => "remote-llms",
             Cle::Agent => "agent",
             Cle::Skills => "skills",
+            Cle::Extensions => "extensions",
         }
     }
 }

@@ -99,6 +99,9 @@ impl Conduite {
         if let Some(boite) = self.agent.as_ref().filter(|boite| !boite.skills().is_empty()) {
             demande.insert(axolithe_agent::corps::SKILLS.into(), json!(boite.skills()));
         }
+        if let Some(boite) = self.agent.as_ref().filter(|boite| !boite.extensions().is_empty()) {
+            demande.insert(axolithe_agent::corps::EXTENSIONS.into(), json!(boite.extensions()));
+        }
         demande.insert("conversationId".into(), json!(self.vivant.conversation));
         demande.insert("turnId".into(), json!(self.vivant.id));
         let mut demande = Value::Object(demande);

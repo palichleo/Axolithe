@@ -81,6 +81,8 @@ impl Modifier {
                 continue_: false,
                 ecrit: Some(Box::new(ecrit.clone())),
                 deplacements: None,
+                avec: Vec::new(),
+                actions: Vec::new(),
             };
             contexte.obtenir_a(&self.workspace, &a_ecrire, demande).await
         };

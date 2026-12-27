@@ -10,6 +10,7 @@
 //! - `consignes` : ce que le modèle apprend de l'agent dans ses consignes (le dossier, le système, le shell).
 //! - `dossiers` : où l'agent range ce qu'il fabrique dans le projet par défaut, un dossier par travail.
 //! - `projet` : les consignes qu'un projet donne lui-même (`AGENTS.md`, `CLAUDE.md` à la racine de son Workspace).
+//! - `extensions` (`use_extension`) : les outils des extensions que l'utilisateur a installées, derrière un seul.
 //! - `skills` (`skill`) : les consignes que l'utilisateur garde pour un genre de travail, lues quand il en faut une.
 //! - `changements` : ce qu'un appel change sur le disque, gardé avant de le faire ; `remettre` le défait, ou prévoit
 //!   ce que ce serait, sur un disque imaginé (`couche`).
@@ -38,7 +39,8 @@
 //! - `web` : le web pour l'agent : lire une page (`webfetch`, `web::lire`), une page devenue texte (`web::page`),
 //!   chercher (`websearch`, `web::chercher`).
 //!
-//! Dépend d'`axolithe-core`, d'`axolithe-calcul`, d'`axolithe-machine` (les processus liés à Axolithe) et d'`axolithe-net` (le web).
+//! Dépend d'`axolithe-core`, d'`axolithe-calcul`, d'`axolithe-machine` (les processus liés à Axolithe), d'`axolithe-net` (le web) et
+//! d'`axolithe-extensions` (ce qu'une extension dit et rend).
 
 pub mod accord;
 pub mod anciennes;
@@ -57,6 +59,7 @@ pub mod dossiers;
 pub mod ecrire;
 pub mod ecrit;
 pub mod empreintes;
+pub mod extensions;
 pub mod feuille;
 pub mod image;
 mod lances;
@@ -78,7 +81,7 @@ pub mod workspace;
 
 use std::sync::Arc;
 
-pub use accord::{Accord, Contexte, Demande, Ecoute, Genre, Refus};
+pub use accord::{Accord, Contexte, Demande, Ecoute, Genre, Refus, Suivant};
 pub use appel::{Boite, Sortie};
 pub use document::pdf;
 pub use lignes::Lignes;

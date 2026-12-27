@@ -14,6 +14,17 @@ pub fn sans_invisible(texte: &str) -> String {
     texte.chars().filter(|&c| !invisible(c)).collect()
 }
 
+/// `texte` sur une ligne, sans rien de caché, coupé à `max` caractères.
+pub fn une_ligne(texte: &str, max: usize) -> String {
+    let texte = sans_invisible(texte);
+    let texte = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    if texte.chars().count() <= max {
+        return texte;
+    }
+    let debut: String = texte.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", debut.trim_end())
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -28,5 +39,7 @@ mod essais {
         for ordinaire in ["l'été\r\n\tà 20 °C", "👩‍👧", "می‌خواهم", "e\u{301}", "« oui »"] {
             assert_eq!(sans_invisible(ordinaire), ordinaire);
         }
+        assert_eq!(une_ligne(" un\n\u{200b} deux ", 9), "un deux");
+        assert_eq!(une_ligne("un deux trois", 8), "un deux…");
     }
 }

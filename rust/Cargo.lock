@@ -365,6 +365,7 @@ dependencies = [
  "axolithe-distants",
  "axolithe-engines",
  "axolithe-essais",
+ "axolithe-extensions",
  "axolithe-models",
  "axolithe-outils",
  "axolithe-store",
@@ -491,8 +492,29 @@ dependencies = [
 name = "axolithe-essais"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
+ "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "axolithe-extensions"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-net",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -596,6 +618,7 @@ dependencies = [
  "axolithe-calcul",
  "axolithe-core",
  "axolithe-essais",
+ "axolithe-extensions",
  "axolithe-machine",
  "axolithe-net",
  "base64 0.22.1",
@@ -629,6 +652,7 @@ dependencies = [
  "axolithe-distants",
  "axolithe-engines",
  "axolithe-essais",
+ "axolithe-extensions",
  "axolithe-machine",
  "axolithe-media",
  "axolithe-models",

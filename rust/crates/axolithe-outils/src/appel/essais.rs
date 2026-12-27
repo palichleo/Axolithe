@@ -39,6 +39,8 @@ impl Outil for Ecrit {
                     continue_: false,
                     ecrit: None,
                     deplacements: None,
+                    avec: Vec::new(),
+                    actions: Vec::new(),
                 })
                 .await?;
             self.rend.clone().map(Rendu::Texte).map_err(Echec)

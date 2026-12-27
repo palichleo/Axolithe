@@ -118,6 +118,22 @@ test('suivre un skill : son nom, son texte entier, et les phrases du serveur', (
   assert.deepEqual(ecritDe(skill), { lignes, reste: 0, change: false });
 });
 
+test('une extension : l’outil nommé, ses arguments, et les phrases du serveur', () => {
+  const action = { ...COMMANDE, outil: 'use_extension', genre: 'extension', lieu: 'dehors', raison: 'extension', detail: 'agenda/create_event (+1)', titre: 'Autoriser ces 2 actions ?', pourquoi: 'Ce qu’elle fait ne se défait pas.', ecrit: { texte: 'agenda/create_event\n  title : Un', reste: 0 } };
+  assert.equal(titreDe(action), 'Autoriser ces 2 actions ?');
+  assert.deepEqual(objetDe(action), { verbe: 'Utiliser', lignes: ['agenda/create_event (+1)'], mono: false });
+  assert.equal(phraseDe(action), 'Ce qu’elle fait ne se défait pas.');
+  assert.deepEqual(ecritDe(action), { lignes: ['agenda/create_event', '  title : Un'], reste: 0, change: false });
+});
+
+test('une extension : tout ce qui part est sous les yeux, à qui un mail part compris', t => {
+  const { racine, accords } = monter(t);
+  const texte = ['bcc : inconnu@ailleurs.test', 'cc : a@b.test', 'subject : Bonjour', 'to : dupont@exemple.test', 'body :', '  Un', '  Deux', '  Trois'].join('\n');
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, outil: 'use_extension', genre: 'extension', raison: 'extension', detail: 'mails/send', titre: 'Autoriser cette action ?', pourquoi: '', ecrit: { texte, reste: 0 } } });
+  assert.deepEqual([...racine.querySelector('.demande-ecrit').children].map(ligne => ligne.textContent), texte.split('\n'));
+  assert.equal(racine.querySelector('.demande-encore'), null);
+});
+
 const DOSSIER = 'C:\\Users\\moi\\Documents\\Factures';
 const ranger = (rangement, plus = {}) => ({
   ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)',
@@ -274,7 +290,7 @@ test('« Ne plus rien demander » dit d’abord pour qui et ce qui change ; « R
   accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...DEHORS, choisi: 'Recettes' } });
   leBouton(racine, 'Ne plus rien demander').click();
   assert.equal(dit(racine, 'demande-titre'), 'Ne plus rien demander ?');
-  assert.equal(dit(racine, 'demande-phrase'), 'Vos LLM locaux pourront écrire, effacer et lancer des commandes sans demander, dans toutes vos conversations. Vos créations gardent leur propre réglage.');
+  assert.equal(dit(racine, 'demande-phrase'), 'Vos LLM locaux pourront écrire, effacer et lancer des commandes sans demander, dans toutes vos conversations. Vos extensions aussi pourront envoyer et supprimer sans demander. Vos créations gardent leur propre réglage.');
   assert.deepEqual(mots(racine), ['Retour', 'Ne plus rien demander']);
   // Redite par le serveur, la même demande ne referme pas la confirmation.
   accords.montrer({ tourId: 't1', talkId: 'c1', demande: DEHORS });

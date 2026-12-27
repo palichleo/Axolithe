@@ -12,12 +12,12 @@ const LIGNES = 3;
 /**
  * Des lignes telles quelles, repliées au-delà de `LIGNES` : `{objet, suite}`, la zone et son « Encore N lignes » (faux :
  * rien à déplier). `reste` : les lignes que le serveur n'a pas envoyées, dites après les autres. `bulle` : ce que les
- * lignes abrègent. `change` : les lignes d'une modification, « + » en vert et « - » en rouge.
+ * lignes abrègent. `change` : les lignes d'une modification, « + » en vert et « - » en rouge. `entier` : rien n'est replié, la zone défile.
  */
-function repliable(classe, lignes, { reste = 0, bulle = '', change = false } = {}) {
+function repliable(classe, lignes, { reste = 0, bulle = '', change = false, entier = false } = {}) {
   const objet = noeud('div', { classe, tabindex: '-1' }),
     // Une seule ligne cachée prendrait la place de la dire.
-    coupee = lignes.length > LIGNES + 1,
+    coupee = !entier && lignes.length > LIGNES + 1,
     enPlus = reste ? [`(${reste} ligne${reste > 1 ? 's' : ''} de plus, non montrée${reste > 1 ? 's' : ''} ici)`] : [];
   const couleur = texte => (change && { '+ ': 'compte-ajoute', '- ': 'compte-retire' }[texte.slice(0, 2)]) || '';
   const montrer = dites => objet.replaceChildren(...dites.map(texte => (bulle ? noeud('div', {}, noeud('span', { texte, data: { tip: bulle } })) : noeud('div', { classe: couleur(texte), texte }))));
@@ -42,12 +42,12 @@ function repliable(classe, lignes, { reste = 0, bulle = '', change = false } = {
  * tel quel, en police fixe ; `bulle` : ce qu'elles abrègent) ; ou `titre`, une phrase seule. `ecrit` : `{lignes, reste, change}`, ce qui sera écrit, sous le
  * chemin. `phrase` : en gris, dessous. `corps` : ce qu'elle montre
  * encore. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
- * `seule` : rien d'Axolithe au-dessus d'elle.
+ * `seule` : rien d'Axolithe au-dessus d'elle. `entier` : `ecrit` se voit sans rien déplier.
  */
-export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bulle = '', titre = '', ecrit = null, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
+export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bulle = '', titre = '', ecrit = null, entier = false, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
   const compte = noeud('span', { classe: 'demande-compte', hidden: true }),
     { objet, suite } = repliable(mono ? 'demande-objet mono' : 'demande-objet', lignes, { bulle }),
-    contenu = ecrit && repliable('demande-objet mono demande-ecrit', ecrit.lignes, ecrit),
+    contenu = ecrit && repliable('demande-objet mono demande-ecrit', ecrit.lignes, { ...ecrit, entier }),
     gestes = boutons.map(un => bouton(un)),
     place = noeud('span', { classe: 'demande-signe' });
   const element = noeud(

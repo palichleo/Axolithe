@@ -128,6 +128,8 @@ struct Conduite {
     en_cours: Option<crate::tour::EnCours>,
     /// Ce qu'une réponse reprise après un arrêt sait déjà.
     deja: reprise::Deja,
+    /// Les actions d'extension que l'utilisateur a acceptées dans cette réponse.
+    acceptees: crate::vues::extension::Acceptees,
     /// Les réponses demandées au modèle pour ce message, comptées pour toute la famille du tour (`PASSAGES_MAX`).
     reponses_du_tour: Arc<reponses::Reponses>,
     /// Ce que les comptes du modèle apprennent de cette conversation, pour alléger son contexte au bon moment.
@@ -204,6 +206,7 @@ impl Conduite {
             memoire: crate::anciennes::Memoire::default(),
             en_cours: None,
             deja: reprise::Deja::default(),
+            acceptees: Default::default(),
             // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
             reponses_du_tour: famille
                 .as_ref()

@@ -1,6 +1,7 @@
 //! Le niveau 2 de l'allègement : les vieux résultats d'outils, du plus ancien au plus récent, jusqu'à la cible. Le
 //! modèle garde l'appel (ce qu'il a demandé) et lit à la place où retrouver le résultat : le fichier où il a été
-//! gardé entier quand il y en a un, sinon l'appel à refaire.
+//! gardé entier quand il y en a un, sinon l'appel à refaire. Un appel d'extension ne se refait pas (un mail partirait deux fois) :
+//! ce qui n'en est pas gardé ailleurs reste.
 //!
 //! Seuls les outils de l'agent sont concernés, sauf le plan : un résultat de création porte des numéros de prise ou
 //! de référence que le modèle doit garder. Un résultat n'est retiré que s'il pèse au moins le double de sa ligne.
@@ -11,6 +12,7 @@ use axolithe_store::allege::Allege;
 
 use super::estimation;
 use super::groupes::appels;
+use crate::transcription::EXTENSION;
 
 /// Le texte d'Agentix, quand le résultat n'a pas été gardé ailleurs.
 pub const EFFACE: &str = "[Old tool output cleared to save context. Call the tool again if you still need it.]";
@@ -65,6 +67,9 @@ pub fn niveau_deux(
         }
         let contenu = message.get("content").and_then(Value::as_str).unwrap_or_default();
         let texte = efface(contenu);
+        if appel.nom == EXTENSION && texte == EFFACE {
+            continue;
+        }
         let mut remplace = message.clone();
         remplace["content"] = Value::String(texte.clone());
         let (avant, apres) = (

@@ -17,6 +17,7 @@ use crate::changements::Temoin;
 use crate::deplacer::Deplacements;
 use crate::ecrit::Ecrit;
 use crate::empreintes::seul_a_ecrire;
+use crate::extensions::Action;
 use crate::outil::Echec;
 use crate::questions::Questions;
 use crate::workspace::{Chemin, Lieu, Workspace};
@@ -43,6 +44,10 @@ pub enum Genre {
     /// Suivre un skill (`skill`) : `detail` est son nom, `chemin` son dossier, `ecrit` son texte entier. `empreinte` : celle de tout le
     /// dossier, que l'utilisateur accepte une fois.
     Skill { empreinte: [u8; 32] },
+    /// Se servir d'une extension (`use_extension`) : `detail` nomme l'outil, `ecrit` montre ses arguments, jamais coupés. `appels` :
+    /// combien d'appels d'une même réponse la demande montre. `se_dit_lecture` : l'extension dit de tous qu'ils ne font que lire ;
+    /// c'est sa parole.
+    Extension { appels: usize, se_dit_lecture: bool },
 }
 
 impl Genre {
@@ -56,6 +61,7 @@ impl Genre {
             Genre::Recherche => "search",
             Genre::Envoi { .. } | Genre::Conversations { ouvre: true } | Genre::Skill { .. } => "read",
             Genre::Conversations { ouvre: false } => "search",
+            Genre::Extension { .. } => "use",
         }
     }
 }
@@ -85,6 +91,11 @@ pub struct Demande {
     /// Une liste de déplacements : les endroits qu'elle touche, `chemin` et `lieu` étant le plus exigeant (l'accord doit valoir
     /// pour chacun), et ce qui n'y bougera pas. Rien pour tout autre outil.
     pub deplacements: Option<Box<Deplacements>>,
+    /// Les autres appels de la même réponse que la demande montre aussi (leurs identifiants, `Suivant`) : la réponse vaut pour eux.
+    pub avec: Vec<String>,
+    /// D'appels d'extension, ce qui en part (`extensions::Action`) : le premier, puis ceux d'`avec`, dans son ordre. De quoi laisser une
+    /// lecture continuer, et reconnaître ce qui a été montré. Vide pour tout autre outil.
+    pub actions: Vec<Action>,
 }
 
 impl Demande {
@@ -101,6 +112,8 @@ impl Demande {
             continue_: false,
             ecrit: None,
             deplacements: None,
+            avec: Vec::new(),
+            actions: Vec::new(),
         }
     }
 
@@ -114,12 +127,25 @@ impl Demande {
     }
 }
 
+/// Un appel que le modèle a écrit après celui qui se fait, dans la même réponse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suivant {
+    pub id: String,
+    pub outil: String,
+    /// Ses arguments, tels qu'il les a écrits.
+    pub ecrit: String,
+}
+
 /// À qui un outil demande son accord. Vrai : accordé.
 pub trait Accord: Send + Sync {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool>;
     /// Pose les questions du modèle et attend ce que l'utilisateur répond (`questions::reponses`) ; rien : personne ne le peut ici.
     fn interroger<'a>(&'a self, _: &'a Questions) -> BoxFuture<'a, Option<serde_json::Value>> {
         Box::pin(async { None })
+    }
+    /// Ceux qui suivent, dans l'ordre : ce qu'une demande peut montrer aussi (`Demande::avec`).
+    fn suivants(&self) -> &[Suivant] {
+        &[]
     }
 }
 

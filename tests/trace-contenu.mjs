@@ -278,3 +278,13 @@ test('les sites trouvés : un clic montre le sien ; son icône vient d’Axolith
   dedans.element.querySelector('button').click();
   assert.equal(ouvert, 1);
 });
+
+test('une extension : ce qui lui est parti, puis ce qu’elle a rendu ; ratée, son erreur', () => {
+  const appel = { tool: 'agenda/create_event', arguments: { title: 'Dîner', guests: ['a@b.c'], notes: 'un\ndeux' } },
+    parti = [['fort', 'title : Dîner'], ['fort', 'guests : ["a@b.c"]'], ['fort', 'notes : un'], ['fort', 'deux']];
+  assert.deepEqual(lue({ genre: 'utilise' }, appel, '[full output saved to C:\\r\\tool_1.txt]\n\nCréé.'), [
+    { sorte: 'journal', lignes: [...parti, ['discret', 'Rangé en entier : C:\\r\\tool_1.txt'], ['', ''], ['', 'Créé.']] },
+  ]);
+  assert.deepEqual(lue({ genre: 'utilise', issue: 'echec' }, { tool: 'agenda/sync' }, 'Error: agenda/sync failed: non')[0].lignes, [['fort', 'agenda/sync failed: non']]);
+  assert.deepEqual(lue({ genre: 'utilise', issue: 'refuse' }, appel, 'Error: the user did not allow this use_extension call'), []);
+});

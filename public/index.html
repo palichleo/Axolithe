@@ -189,6 +189,12 @@
  <div class="settings-row"><span class="settings-row-name">Souvenirs<small id="memoire-compte"></small></span><button type="button" id="memoire-ouvrir" class="bouton creux" data-settings-open="memoire">Ouvrir</button></div>
 </div></div>
 </section>
+<section class="settings-block" data-settings-section="Extensions"><h3>Extensions</h3><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Une extension ajoute à Axolithe des outils d’ailleurs : un agenda, des mails, un autre logiciel (serveurs MCP). Ce qu’elle fait vous est demandé, sauf si vous avez choisi « Tout autoriser ». Un skill est une méthode que votre modèle suit pour un genre de travail : un dossier avec un SKILL.md." data-help="Une extension ajoute à Axolithe des outils d’ailleurs : un agenda, des mails, un autre logiciel (serveurs MCP). Ce qu’elle fait vous est demandé, sauf si vous avez choisi « Tout autoriser ». Un skill est une méthode que votre modèle suit pour un genre de travail : un dossier avec un SKILL.md.">?</span>
+<div class="settings-card"><div data-settings-item data-settings-name="Extensions" data-settings-sub="Des outils et des méthodes en plus" data-settings-keywords="extensions extension mcp serveur outils agenda mails notion skills skill méthode">
+ <div class="settings-row"><span class="settings-row-name">Extensions<small id="extensions-compte"></small></span><button type="button" id="extensions-ouvrir" class="bouton creux" data-settings-open="extensions">Ouvrir</button></div>
+ <div class="settings-row"><span class="settings-row-name">Skills<small id="skills-compte"></small></span><button type="button" id="skills-ouvrir" class="bouton creux">Ouvrir le dossier</button></div>
+</div></div>
+</section>
 <section class="settings-block" data-settings-section="Consignes globales"><h3>Consignes globales</h3><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Le contexte et les préférences donnés au modèle au début de chaque nouveau chat." data-help="Le contexte et les préférences donnés au modèle au début de chaque nouveau chat.">?</span>
 <div class="settings-card instructions-card"><div data-settings-item data-settings-name="Consignes globales" data-settings-keywords="consignes globales contexte instructions comportement nouvelles conversations préférences">
  <label class="sr-only" for="global-instructions">Consignes globales</label><textarea id="global-instructions" maxlength="16000" rows="3" placeholder="Contexte et préférences pour le modèle…"></textarea>
@@ -198,6 +204,14 @@
 <div class="settings-page reg-ai neuf souvenirs" data-settings-page="memoire" hidden>
 <header class="settings-page-head neuf"><button type="button" class="settings-back" data-settings-back aria-label="Revenir à Axolithe" title="Revenir à Axolithe"><svg aria-hidden="true"><use href="#i-chevron"/></svg>Axolithe</button><h2 id="memoire-titre" class="settings-panel-title">Mémoire</h2></header>
 <div id="memoire-liste" class="souvenirs-liste"></div>
+</div>
+<div class="settings-page reg-ai neuf" data-settings-page="extensions" hidden>
+<header class="settings-page-head neuf"><button type="button" class="settings-back" data-settings-back aria-label="Revenir à Axolithe" title="Revenir à Axolithe"><svg aria-hidden="true"><use href="#i-chevron"/></svg>Axolithe</button><h2 class="settings-panel-title">Extensions</h2></header>
+<div class="settings-card instructions-card">
+ <label class="sr-only" for="extensions-texte">Le texte de l’extension</label><textarea id="extensions-texte" class="mono" rows="4" spellcheck="false" autocomplete="off" placeholder="Collez ici son texte : { &quot;mcpServers&quot;: { … } }"></textarea>
+ <div class="settings-row"><span class="settings-row-name"><small id="extensions-dit" role="status"></small></span><button type="button" id="extensions-ajouter" class="bouton creux">Ajouter</button></div>
+</div>
+<div id="extensions-liste"></div>
 </div>
 <div id="model-paths" class="settings-page reg-ai neuf llm-page" data-settings-page="llm" hidden>
 <header class="settings-page-head neuf"><button type="button" class="settings-back" data-settings-back aria-label="Revenir à Axolithe" title="Revenir à Axolithe"><svg aria-hidden="true"><use href="#i-chevron"/></svg>Axolithe</button><h2 id="llm-page-title" class="settings-panel-title llm-page-title"></h2><div class="settings-head-actions"><button type="button" id="llm-stop" class="bouton creux settings-head-button" hidden title="Arrêter ce modèle et rendre la mémoire qu’il tient">Arrêter</button><button type="button" id="remove-llm" class="bouton creux settings-head-button" aria-haspopup="dialog" aria-expanded="false"><svg class="icone" aria-hidden="true"><use href="#k-corb"/></svg>Supprimer</button></div></header>

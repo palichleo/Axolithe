@@ -175,6 +175,8 @@ impl Lancer {
                 continue_: pour_durer.is_some(),
                 ecrit: None,
                 deplacements: None,
+                avec: Vec::new(),
+                actions: Vec::new(),
             }
         };
         drop(contexte.obtenir_a(&self.workspace, &chemin, demande).await?);

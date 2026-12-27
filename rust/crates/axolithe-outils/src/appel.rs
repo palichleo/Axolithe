@@ -15,6 +15,7 @@ use crate::arguments;
 use crate::changements::Temoin;
 use crate::commande;
 use crate::dossiers::DuTour;
+use crate::extensions::{self, Installee, Pont, Utiliser};
 use crate::outil::{Outil, Rendu};
 use crate::programmes::Acces;
 use crate::programmes::arreter::{self, Arreter};
@@ -63,6 +64,8 @@ pub struct Boite {
     dossiers: Option<DuTour>,
     /// Les skills, tels que le modèle en lit la liste ; vide sans skill.
     skills: String,
+    /// Les extensions, de même.
+    extensions: String,
     /// Les outils que `avec_programmes` a remplacés, tels qu'un sous-agent les reçoit.
     sans_programmes: Vec<Box<dyn Outil>>,
 }
@@ -76,6 +79,7 @@ impl Boite {
             consignes_d_un_sous_agent: String::new(),
             dossiers: None,
             skills: String::new(),
+            extensions: String::new(),
             sans_programmes: Vec::new(),
         }
     }
@@ -127,6 +131,34 @@ impl Boite {
     /// La liste des skills que le modèle lit ; vide sans skill.
     pub fn skills(&self) -> &str {
         &self.skills
+    }
+
+    /// La même boîte avec ces extensions, que `pont` appelle : leur outil, et leur liste, tenue dans `place` octets. Sans extension,
+    /// rien ne change.
+    pub fn avec_les_extensions(
+        mut self,
+        extensions: Vec<Installee>,
+        pont: Arc<dyn Pont>,
+        place: usize,
+        limites: Limites,
+    ) -> Self {
+        self.extensions = extensions::liste(&extensions, place);
+        if self.extensions.is_empty() {
+            return self;
+        }
+        self.avec(Box::new(Utiliser::new(extensions, pont, limites)))
+    }
+
+    /// La liste des extensions que le modèle lit ; vide sans extension.
+    pub fn extensions(&self) -> &str {
+        &self.extensions
+    }
+
+    /// Les deux listes à la suite, pour qui n'a pas de message où elles se diraient à part.
+    pub fn listes(&self) -> String {
+        let dites = [self.skills(), self.extensions()];
+        let dites = dites.into_iter().filter(|dite| !dite.is_empty());
+        dites.collect::<Vec<_>>().join("\n\n")
     }
 
     /// La même boîte réduite aux outils `noms` (ceux d'un genre de sous-agent).

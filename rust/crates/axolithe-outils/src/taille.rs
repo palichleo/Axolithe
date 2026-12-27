@@ -59,12 +59,18 @@ impl Limites {
     }
 }
 
-fn garder(texte: &str, dossier: Option<&Path>) -> String {
+/// De quoi nommer un fichier rangé, différent chaque fois.
+pub(crate) fn marque() -> String {
+    let depuis = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("{depuis:x}")
+}
+
+/// Range `texte` en entier dans `dossier`, et dit où, ou pourquoi il ne l'est pas.
+pub(crate) fn garder(texte: &str, dossier: Option<&Path>) -> String {
     let Some(dossier) = dossier else {
         return "full output not saved".into();
     };
-    let marque = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let fichier = dossier.join(format!("tool_{marque:x}.txt"));
+    let fichier = dossier.join(format!("tool_{}.txt", marque()));
     match fs::create_dir_all(dossier).and_then(|()| fs::write(&fichier, texte)) {
         Ok(()) => format!("full output saved to {}", fichier.display()),
         Err(erreur) => format!("full output could not be saved: {erreur}"),

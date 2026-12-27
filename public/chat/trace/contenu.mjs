@@ -37,6 +37,7 @@ const PHRASES = [
   [/^\[Pattern is not a valid regular expression; searched as literal text\.\]$/, () => 'Cherché tel quel.'],
   [/^\[Not searched, larger than ([^:]+): (.*)\. Read them in sections with offset and limit\.\]$/, (taille, noms) => `Pas cherché, trop gros : ${noms}.`],
   [/^\[(?:lines? )?([\d-]+) of (\d+) cut \(.*\]$/, (lesquelles, total) => `Lignes ${lesquelles} sur ${total} : pas montrées.`],
+  [/^\[full output saved to (.+)\]$/, chemin => `Rangé en entier : ${chemin}`],
   [/^\[(.+) cut; .*\]$/, combien => `${combien.replace('KB', 'Ko').replace('MB', 'Mo')} pas montrés.`],
   [/^\(no output, exit code 0, .*\)$/, () => 'Rien d’écrit.'],
   [/^\[exit code (-?\d+), .*\]$/, code => `code de sortie ${code}`],
@@ -159,6 +160,16 @@ const DEDANS = {
       erreur = erreurDe(resultat);
     if (erreur !== null) return [enErreur(erreur)];
     return resultat ? [journal(resultat, { sorte: ligne => (/^\S.*:$/.test(ligne) ? 'fort' : '') })] : [];
+  },
+  // Ce qui est parti chez l'extension, puis ce qu'elle a rendu.
+  utilise({ contenu }) {
+    const envoye = argumentsLus(contenu).arguments,
+      dit = valeur => (typeof valeur === 'string' ? valeur : JSON.stringify(valeur)),
+      tete = envoye && typeof envoye === 'object' ? Object.entries(envoye).flatMap(([nom, valeur]) => `${nom} : ${dit(valeur)}`.split('\n')) : [],
+      erreur = erreurDe(contenu?.resultat),
+      suite = erreur === null ? journal(contenu?.resultat) : enErreur(erreur);
+    const lignes = [...tete.map(ligne => ['fort', ligne]), ...(contenu?.resultat ? suite.lignes : [])];
+    return lignes.length ? [{ sorte: 'journal', lignes: coupees(lignes) }] : [];
   },
   montre({ contenu }) {
     const erreur = erreurDe(contenu?.resultat);

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 axolithe-calcul.workspace = true
 axolithe-core.workspace = true
+axolithe-extensions.workspace = true
 axolithe-machine.workspace = true
 axolithe-net.workspace = true
 base64.workspace = true

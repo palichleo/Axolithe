@@ -48,6 +48,13 @@ impl Donnee {
         exacte == Some(self.montree.as_str())
     }
 
+    /// Les autres appels que la question montrait (`Demande::avec`).
+    pub fn avec(&self) -> Vec<String> {
+        let montree: Value = serde_json::from_str(&self.montree).unwrap_or_default();
+        let avec = montree["avec"].as_array().into_iter().flatten();
+        avec.filter_map(|id| Some(id.as_str()?.to_string())).collect()
+    }
+
     /// … et la question d'aujourd'hui est la même, mot pour mot.
     pub fn repond_a(&self, question: &Question, outil: &str) -> bool {
         question.json(self.question["id"].as_str().unwrap_or_default(), outil) == self.question
@@ -121,6 +128,13 @@ impl Conduite {
         }
         if let axolithe_outils::Genre::Skill { empreinte } = demande.genre {
             exacte["empreinte"] = json!(empreinte);
+        }
+        if !demande.avec.is_empty() {
+            exacte["avec"] = json!(demande.avec);
+        }
+        if !demande.actions.is_empty() {
+            let empreintes: Vec<&str> = demande.actions.iter().map(|action| action.empreinte.as_str()).collect();
+            exacte["actions"] = json!(empreintes);
         }
         if let Some(liste) = &demande.deplacements {
             let mut endroits = Vec::new();

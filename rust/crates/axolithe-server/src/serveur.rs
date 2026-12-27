@@ -305,6 +305,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         empreintes: axolithe_outils::empreintes::Registre::default(),
         dessins: routes::apercus::dessins::Dessins::default(),
         programmes,
+        extensions: axolithe_extensions::Extensions::new(dossiers.donnees.join("extensions")),
         lectures_en_fond: routes::lectures::Suivies::default(),
         a_retenir: routes::memoire::Reveil::default(),
         arrives: std::sync::Arc::default(),
@@ -484,11 +485,12 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour. Et les
-    // programmes de l'agent : aucun ne tourne encore quand un autre serveur, qui ne le reconnaîtrait pas, prend la place.
+    // programmes de l'agent, ses extensions comprises : aucun ne tourne encore quand un autre serveur, qui ne le reconnaîtrait pas,
+    // prend la place.
     let boucle = etat.boucle();
     // Une lecture s'arrête où elle en est : ses réponses sont gardées, et un clic la reprendra.
     etat.lectures_en_fond.arreter(|_| true);
-    tokio::join!(boucle.fermer(), etat.programmes.fermer());
+    tokio::join!(boucle.fermer(), etat.programmes.fermer(), etat.extensions.fermer());
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();

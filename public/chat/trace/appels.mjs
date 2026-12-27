@@ -19,6 +19,7 @@ const GENRES = {
   preview: 'montre',
   worksheet: 'calcule',
   skill: 'lit',
+  use_extension: 'utilise',
   // Les noms que des modèles gardent d'autres outils.
   bash: 'commande',
   run: 'commande',

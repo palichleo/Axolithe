@@ -46,6 +46,8 @@ mod anciennes;
 mod changements;
 #[path = "agent/dites.rs"]
 mod dites;
+#[path = "agent/extensions.rs"]
+mod extensions;
 #[path = "agent/fond.rs"]
 mod fond;
 #[path = "agent/longue.rs"]
@@ -115,6 +117,8 @@ struct FauxModele {
     skills: Mutex<Option<std::path::PathBuf>>,
     /// Il peut poser des questions à l'utilisateur (`axolithe_outils::questions`).
     demande: std::sync::atomic::AtomicBool,
+    /// Les extensions installées.
+    extensions: Arc<extensions::Fausses>,
 }
 
 impl FauxModele {
@@ -432,12 +436,15 @@ impl Modeles for ModelesAgent {
                 octets: 8 * 1024,
                 dossier: None,
             };
-            let boite = boite.avec_les_skills(trouves.skills, 2_000, limites);
+            let boite = boite.avec_les_skills(trouves.skills, 2_000, limites.clone());
             let boite = if self.modele.demande.load(std::sync::atomic::Ordering::SeqCst) {
                 boite.avec(Box::new(axolithe_outils::questions::Demander::new()))
             } else {
                 boite
             };
+            let siennes = self.modele.extensions.clone();
+            let installees = siennes.installees.lock().unwrap().clone();
+            let boite = boite.avec_les_extensions(installees, siennes, 2_000, limites);
             Ok(Some(match du_projet {
                 Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
                 None => boite,

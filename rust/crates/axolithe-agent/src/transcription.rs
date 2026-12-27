@@ -79,11 +79,14 @@ pub fn notes_passees(messages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// L'outil des extensions (`axolithe_outils::extensions`) : ce qu'il a fait est fait ailleurs.
+pub const EXTENSION: &str = "use_extension";
+
 /// Ce que lit le modèle d'un appel `nom` resté sans suite. Une commande ou une écriture coupée a pu agir : son résultat
 /// est inconnu, et le modèle regarde avant de la refaire. Le reste n'a rien produit.
 fn sans_suite(nom: &str) -> Value {
     // Les noms d'autres outils qu'`axolithe-outils` accepte pour une commande en font partie.
-    let agit = ["shell", "bash", "run", "exec", "write", "edit", "move"];
+    let agit = ["shell", "bash", "run", "exec", "write", "edit", "move", EXTENSION];
     if !agit.iter().any(|outil| nom.eq_ignore_ascii_case(outil)) {
         return json!({"status": "cancelled", "unanswered": true, "message": consignes().sans_reponse});
     }

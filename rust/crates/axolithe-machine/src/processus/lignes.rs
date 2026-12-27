@@ -1,5 +1,5 @@
 //! Lire la sortie d'un programme ligne par ligne, sans faire confiance à ce qu'il écrit : une ligne sans fin est
-//! coupée (le reste jusqu'au saut de ligne est perdu), un texte qui n'est pas de l'UTF-8 est lu au mieux.
+//! coupée (le reste jusqu'au saut de ligne est perdu, `coupee` le dit), un texte qui n'est pas de l'UTF-8 est lu au mieux.
 
 use std::io;
 
@@ -11,19 +11,34 @@ pub const LIGNE_MAX: usize = 64 * 1024;
 pub struct Lignes<R> {
     lecteur: BufReader<R>,
     ligne: Vec<u8>,
+    max: usize,
+    coupee: bool,
 }
 
 impl<R: AsyncRead + Unpin> Lignes<R> {
     pub fn new(lecteur: R) -> Self {
+        Self::avec_limite(lecteur, LIGNE_MAX)
+    }
+
+    /// Des lignes gardées jusqu'à `max` octets chacune.
+    pub fn avec_limite(lecteur: R, max: usize) -> Self {
         Lignes {
             lecteur: BufReader::new(lecteur),
             ligne: Vec::new(),
+            max,
+            coupee: false,
         }
+    }
+
+    /// La dernière ligne rendue était trop longue : il en manque la fin.
+    pub fn coupee(&self) -> bool {
+        self.coupee
     }
 
     /// La ligne suivante, sans son saut de ligne (`\n` ou `\r\n`) ; `None` à la fin.
     pub async fn suivante(&mut self) -> io::Result<Option<String>> {
         self.ligne.clear();
+        self.coupee = false;
         let mut lu_quelque_chose = false;
         loop {
             let tampon = self.lecteur.fill_buf().await?;
@@ -38,7 +53,8 @@ impl<R: AsyncRead + Unpin> Lignes<R> {
                 Some(position) => (&tampon[..position], Some(position + 1)),
                 None => (tampon, None),
             };
-            let place = LIGNE_MAX.saturating_sub(self.ligne.len());
+            let place = self.max.saturating_sub(self.ligne.len());
+            self.coupee |= morceau.len() > place;
             self.ligne.extend_from_slice(&morceau[..morceau.len().min(place)]);
             let consomme = fin.unwrap_or(tampon.len());
             self.lecteur.consume(consomme);
@@ -80,6 +96,12 @@ mod essais {
         assert_eq!(lignes.len(), 2);
         assert_eq!(lignes[0].len(), LIGNE_MAX);
         assert_eq!(lignes[1], "suite");
+        // Une autre limite, et ce qui la dépasse se dit ; la ligne d'après est entière.
+        let mut lignes = Lignes::avec_limite(&b"12345\n1234\n"[..], 4);
+        assert_eq!(lignes.suivante().await.unwrap().as_deref(), Some("1234"));
+        assert!(lignes.coupee());
+        assert_eq!(lignes.suivante().await.unwrap().as_deref(), Some("1234"));
+        assert!(!lignes.coupee());
     }
 
     #[tokio::test]

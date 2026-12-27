@@ -12,6 +12,8 @@
 //! Deux adresses sont les mêmes à leur protocole, leur `www.`, leur fragment (`#…`) et leur `/` final près ; un
 //! paramètre (`?…`) en plus suffit à en faire une autre.
 
+pub mod extension;
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;

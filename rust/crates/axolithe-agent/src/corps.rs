@@ -43,6 +43,8 @@ pub const DOSSIERS: &str = "folders";
 pub const FEUILLES: &str = "worksheets";
 /// La liste des skills que l'agent peut lire (`axolithe_outils::skills::liste`), dite une fois, puis seulement si elle change.
 pub const SKILLS: &str = "skills";
+/// Celle des extensions (`axolithe_outils::extensions::liste`), de même.
+pub const EXTENSIONS: &str = "extensions";
 
 /// La clé de la demande qui porte la conversation entière, quand `messages` n'en a plus que le résumé et la suite.
 pub const ENTIERE: &str = "entiere";
@@ -488,6 +490,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     // (Dites comme leur outil les dit, en anglais pour les deux.)
     let feuilles = texte(Some(demande), FEUILLES).unwrap_or_default().to_owned();
     let skills = texte(Some(demande), SKILLS).unwrap_or_default().to_owned();
+    let extensions = texte(Some(demande), EXTENSIONS).unwrap_or_default().to_owned();
     let lignes = if capable {
         let ajoute = |dit: String| match dit.as_str() {
             "" => dit,
@@ -510,6 +513,12 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
                 ajoute(skills),
                 "\n\n[Added by Axolithe. No skill any more.]",
                 "\n[This list of skills replaces the earlier one.]",
+                false,
+            ),
+            Ligne::liste(
+                ajoute(extensions),
+                "\n\n[Added by Axolithe. No extension any more.]",
+                "\n[This list of extensions replaces the earlier one.]",
                 false,
             ),
             Ligne::de_ce_message(avis),
@@ -535,6 +544,12 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             skills,
             "No skill any more.",
             "\nThis list of skills replaces the earlier one.",
+            false,
+        ));
+        lignes.push(Ligne::liste(
+            extensions,
+            "No extension any more.",
+            "\nThis list of extensions replaces the earlier one.",
             false,
         ));
         let mut du_message: Vec<String> = images_demandees_dites(messages_page).into_iter().collect();

@@ -28,6 +28,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 axolithe-essais.workspace = true
+axolithe-extensions.workspace = true
 tempfile.workspace = true
 
 [lints]
