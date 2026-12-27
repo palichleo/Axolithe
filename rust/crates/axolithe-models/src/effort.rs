@@ -85,6 +85,17 @@ impl Effort {
     }
 }
 
+/// Un modèle qu'aucun moteur n'a encore ouvert prendra-t-il le tirage de ses auteurs, d'après son `gabarit` ? Rien quand
+/// seul le moteur le dira : il y nomme `reasoning_effort` et `enable_thinking`.
+pub fn d_apres_le_gabarit(gabarit: Option<&str>) -> Option<bool> {
+    let nomme = |mot: &str| gabarit.is_some_and(|gabarit| gabarit.contains(mot));
+    match (nomme("reasoning_effort"), nomme("enable_thinking")) {
+        (false, _) => Some(false),
+        (true, false) => Some(true),
+        (true, true) => None,
+    }
+}
+
 /// Le tirage que ses auteurs ont écrit dans un modèle (`general.sampling.*`), sous les noms de la requête.
 pub fn tirage_du_fichier(metadonnees: &Map<String, Value>) -> Map<String, Value> {
     [

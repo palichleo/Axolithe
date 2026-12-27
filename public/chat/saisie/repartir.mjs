@@ -127,7 +127,7 @@ export function repartir(axolithe) {
     try {
       // (Ses réglages ne changent pas pendant qu'il tourne ; le message le relance.)
       if (['loading', 'ready'].includes(state.status?.state)) await api('stop', {});
-      await keepSettings({ llms: { [id]: valeurs } });
+      await keepSettings({ llms: { [id]: { contextSize: contexte } } });
       state.llmValues = { ...(state.llmValues || {}), [id]: valeurs };
       await refreshStatus();
     } catch (error) {

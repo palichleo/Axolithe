@@ -595,14 +595,14 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     Outils { definitions }
 }
 
-/// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs), à la
-/// température que l'utilisateur lui a choisie.
+/// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs), avec le
+/// tirage que l'utilisateur lui a `choisi`.
 pub fn corps_local(
     architecture: Option<axolithe_models::profils::Architecture>,
-    temperature: axolithe_models::reglages::Temperature,
+    choisi: axolithe_models::reglages::Tirage,
     charge: &Value,
 ) -> Value {
-    axolithe_models::profils::requete_locale(architecture, temperature, charge)
+    axolithe_models::profils::requete_locale(architecture, choisi, charge)
 }
 
 /// Le même, pour le modèle ouvert : `effort`, ce que son gabarit écoute de la réflexion quand ce n'est pas
@@ -610,12 +610,12 @@ pub fn corps_local(
 pub fn corps_a_l_effort(
     architecture: Option<axolithe_models::profils::Architecture>,
     effort: Option<&axolithe_models::effort::Effort>,
-    temperature: axolithe_models::reglages::Temperature,
+    choisi: axolithe_models::reglages::Tirage,
     charge: &Value,
 ) -> Value {
     let mut corps = match effort {
-        Some(effort) => axolithe_models::profils::requete_au_tirage(architecture, &effort.tirage, temperature, charge),
-        None => corps_local(architecture, temperature, charge),
+        Some(effort) => axolithe_models::profils::requete_au_tirage(architecture, &effort.tirage, choisi, charge),
+        None => corps_local(architecture, choisi, charge),
     };
     let niveau = corps.as_object_mut().and_then(|objet| objet.shift_remove(NIVEAU));
     if let Some(effort) = effort {

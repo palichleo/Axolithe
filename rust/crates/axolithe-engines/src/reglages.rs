@@ -17,7 +17,7 @@ pub struct ConfigLlm {
     pub context_size: u32,
     pub max_output_tokens: Sortie,
     pub gpu_layers: u32,
-    /// Les mots devinés et la température de ce modèle.
+    /// Les mots devinés et le tirage de ce modèle.
     #[serde(flatten)]
     pub options: Options,
 }
@@ -105,7 +105,7 @@ pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm,
         .filter(|couches| (0..=999).contains(couches))
         .ok_or_else(|| Probleme::new(Code::MoteurCouchesInvalides))?;
     let siennes = if model_path == avant.model_path {
-        avant.options
+        avant.options.clone()
     } else {
         Options::default()
     };
@@ -151,7 +151,7 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
 }
 
 impl ConfigLlm {
-    /// Ce qu'un modèle ouvert ne peut pas changer en route : tout, sauf sa température.
+    /// Ce qu'un modèle ouvert ne peut pas changer en route : tout, sauf son tirage.
     pub fn a_l_arret(&self) -> ConfigLlm {
         ConfigLlm {
             options: self.options.du_lancement(),

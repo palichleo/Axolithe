@@ -216,6 +216,257 @@ async fn les_mots_devines_et_la_temperature_se_reglent_par_modele() {
     arreter(lance).await;
 }
 
+/// Un LLM de sa liste, avec sa vision ou non.
+async fn ajouter(lance: &Lance, nom: &str, modele: &Path, vision: Option<&Path>) -> String {
+    let vision = vision
+        .map(|vision| vision.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let corps = json!({ "name": nom, "modelPath": modele.to_string_lossy(), "projectorPath": vision });
+    let (statut, ajoute) = demander(lance, "POST /api/models/add", Some(corps)).await;
+    assert_eq!(statut, 200, "{ajoute}");
+    ajoute["profile"]["id"].as_str().unwrap().to_string()
+}
+
+/// Ce que la page n'envoie pas reste : une « Sortie maximale », des couches ou « Toujours » choisis avant se voient encore, et
+/// chacun se rend à l'automatique sans toucher aux autres.
+#[tokio::test]
+async fn un_choix_que_la_page_n_envoie_pas_reste_et_se_retablit_un_par_un() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
+    for (nom, en_usage) in [("un", true), ("deux", false)] {
+        let chemin = PathBuf::from(gguf(&dossier.path().join("ici").join(nom), "main.gguf"));
+        let id = ajouter(&lance, nom, &chemin, None).await;
+        if en_usage {
+            demander(&lance, "POST /api/models/select", Some(json!({ "id": id }))).await;
+        }
+        let regler = async |valeurs: Value| {
+            let corps = json!({ "llms": { id.clone(): valeurs } });
+            let (statut, reponse) = demander(&lance, "POST /api/settings", Some(corps)).await;
+            assert_eq!(statut, 200, "{reponse}");
+            let (_, vue) = demander(&lance, "GET /api/models", None).await;
+            vue["settings"][&id].clone()
+        };
+        let choisis = json!({ "contextSize": 65536, "maxOutputTokens": 2048, "gpuLayers": 20, "mtp": "always" });
+        assert_eq!(regler(choisis.clone()).await, choisis);
+        let mut attendu = choisis;
+        for (cle, envoye, garde) in [
+            ("topP", json!(0.9), Some(json!(0.9))),
+            ("maxOutputTokens", Value::Null, Some(Value::Null)),
+            ("mtp", json!("auto"), None),
+            ("gpuLayers", json!(999), Some(json!(999))),
+            ("topP", json!("auto"), None),
+        ] {
+            match garde {
+                Some(garde) => attendu[cle] = garde,
+                None => {
+                    attendu.as_object_mut().unwrap().shift_remove(cle);
+                }
+            }
+            assert_eq!(regler(json!({ cle: envoye })).await, attendu, "{nom} {cle}");
+        }
+    }
+    arreter(lance).await;
+}
+
+/// Une paire de texte, puis de nombre, d'un en-tête GGUF.
+fn texte(cle: &str, valeur: &str) -> Vec<u8> {
+    let mots = |mots: &str| [&(mots.len() as u64).to_le_bytes()[..], mots.as_bytes()].concat();
+    [mots(cle), 8u32.to_le_bytes().to_vec(), mots(valeur)].concat()
+}
+
+fn nombre(cle: &str, valeur: u32) -> Vec<u8> {
+    let cle = [&(cle.len() as u64).to_le_bytes()[..], cle.as_bytes()].concat();
+    [&cle[..], &4u32.to_le_bytes(), &valeur.to_le_bytes()].concat()
+}
+
+/// Un modèle de quatre couches et de cette largeur, ou un fichier DFLASH qui en lit la deuxième.
+fn piece(chemin: &Path, architecture: &str, largeur: u32) -> String {
+    let mut paires = vec![
+        texte("general.architecture", architecture),
+        texte("tokenizer.ggml.model", "gpt2"),
+        nombre(&format!("{architecture}.block_count"), 4),
+        nombre(&format!("{architecture}.embedding_length"), largeur),
+    ];
+    if architecture == "dflash" {
+        let cle = "dflash.target_layers";
+        let liste = [9u32, 4].map(u32::to_le_bytes).concat();
+        let couches = [&1u64.to_le_bytes()[..], &1u32.to_le_bytes()].concat();
+        paires.push([&(cle.len() as u64).to_le_bytes()[..], cle.as_bytes(), &liste, &couches].concat());
+    }
+    let octets = [
+        &b"GGUF\x03\0\0\0"[..],
+        &0u64.to_le_bytes(),
+        &(paires.len() as u64).to_le_bytes(),
+        &paires.concat(),
+    ];
+    std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    std::fs::write(chemin, octets.concat()).unwrap();
+    chemin.to_string_lossy().into_owned()
+}
+
+/// Le fichier DFLASH d'un LLM : celui d'à côté, un autre vérifié, ou refusé avec sa raison ; disparu depuis, il est dit, et le
+/// reste se règle encore.
+#[tokio::test]
+async fn un_fichier_dflash_se_choisit_verifie_et_se_rend() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let ici = dossier.path().join("ici");
+    let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
+    let modele = ici.join("m.gguf");
+    piece(&modele, "muse", 2048);
+    let a_cote = piece(&ici.join("dflash-m.gguf"), "dflash", 2048);
+    let id = ajouter(&lance, "m", &modele, None).await;
+    let regler = async |valeurs: Value| {
+        let corps = json!({ "llms": { id.clone(): valeurs } });
+        let (statut, reponse) = demander(&lance, "POST /api/settings", Some(corps)).await;
+        (statut, reponse["code"].clone())
+    };
+    let vu = async || {
+        let (_, vue) = demander(&lance, "GET /api/models", None).await;
+        (
+            vue["settings"][&id]["dflash"].clone(),
+            vue["facts"][&id]["draft"].clone(),
+        )
+    };
+    let draft = |chemin: &str, etat: &str| json!({ "kind": "dflash", "path": chemin, "found": a_cote, "state": etat, "auto": true, "with": null, "without": null });
+    assert_eq!(vu().await, (Value::Null, draft(&a_cote, "untried")));
+    let ailleurs = dossier.path().join("ailleurs");
+    let bon = piece(&ailleurs.join("bon.gguf"), "dflash", 2048);
+    for (chemin, code) in [
+        (
+            piece(&ailleurs.join("large.gguf"), "dflash", 4096),
+            "dflash-autre-modele",
+        ),
+        (piece(&ailleurs.join("modele.gguf"), "muse", 2048), "dflash-attendu"),
+        (
+            ailleurs.join("absent.gguf").to_string_lossy().into_owned(),
+            "gguf-invalide",
+        ),
+        ("dflash-m.gguf".to_string(), "llm-reglage-inconnu"),
+    ] {
+        assert_eq!(regler(json!({ "dflash": chemin })).await, (400, json!(code)));
+    }
+    assert_eq!(vu().await, (Value::Null, draft(&a_cote, "untried")));
+    assert_eq!(regler(json!({ "dflash": bon })).await.0, 200);
+    assert_eq!(vu().await, (json!(bon), draft(&bon, "untried")));
+    assert_eq!(regler(json!({ "mtp": "never" })).await.0, 200);
+    assert_eq!(vu().await, (json!(bon), draft(&bon, "off")));
+    std::fs::remove_file(&bon).unwrap();
+    assert_eq!(regler(json!({ "mtp": "auto", "topK": 40, "dflash": bon })).await.0, 200);
+    assert_eq!(vu().await, (json!(bon), draft(&bon, "missing")));
+    // Un autre LLM, jamais réglé, n'en hérite pas.
+    let autre = ici.join("seul").join("autre.gguf");
+    piece(&autre, "muse", 2048);
+    let autre = ajouter(&lance, "autre", &autre, None).await;
+    let (_, vue) = demander(&lance, "GET /api/models", None).await;
+    assert_eq!(vue["settings"][&autre].get("dflash"), None);
+    assert_eq!(vue["facts"][&autre]["draft"], Value::Null);
+    assert_eq!(regler(json!({ "dflash": "auto" })).await.0, 200);
+    assert_eq!(vu().await, (Value::Null, draft(&a_cote, "untried")));
+    arreter(lance).await;
+}
+
+/// « Supprimer aussi ses fichiers » : la page montre la liste, le serveur n'efface qu'elle. Le fichier d'un autre LLM reste, un
+/// chemin de plus ou un fichier changé depuis est refusé, et le LLM ne revient pas par la recherche.
+#[tokio::test]
+async fn supprimer_un_llm_avec_ses_fichiers_n_efface_que_ce_qui_a_ete_montre() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
+    let lance = lancer_sur(&donnees, &modeles).await;
+    let ici = modeles.join("LLMs").join("Muse");
+    let (q4, q8, vision) = (
+        ici.join("Muse-Q4.gguf"),
+        ici.join("Muse-Q8.gguf"),
+        ici.join("mmproj-Muse.gguf"),
+    );
+    piece(&q4, "muse", 2048);
+    // (D'une autre largeur : le DFLASH n'est qu'au premier.)
+    piece(&q8, "muse", 4096);
+    std::fs::write(&vision, b"GGUF\x03\0\0\0").unwrap();
+    let devine = PathBuf::from(piece(&ici.join("dflash-Muse-Q4.gguf"), "dflash", 2048));
+    let voisin = PathBuf::from(gguf(&modeles.join("Voisin"), "main.gguf"));
+    let un = ajouter(&lance, "Q4", &q4, Some(&vision)).await;
+    ajouter(&lance, "Q8", &q8, Some(&vision)).await;
+    demander(&lance, "POST /api/models/select", Some(json!({ "id": un }))).await;
+    let lister = async || {
+        demander(&lance, &format!("GET /api/models/files?id={un}"), None)
+            .await
+            .1
+    };
+    let supprimer = async |fichiers: Value| {
+        let corps = json!({ "id": un, "files": fichiers });
+        demander(&lance, "POST /api/models/remove", Some(corps)).await
+    };
+    let montres = lister().await;
+    let octets = |chemin: &Path| std::fs::metadata(chemin).unwrap().len();
+    assert_eq!(montres["bytes"], octets(&q4) + octets(&devine));
+    let dits: Vec<Value> = montres["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|fichier| json!([fichier["name"], fichier["role"], fichier["keep"], fichier["usedBy"]]))
+        .collect();
+    assert_eq!(
+        json!(dits),
+        json!([
+            ["Muse-Q4.gguf", "model", "", []],
+            ["mmproj-Muse.gguf", "vision", "shared", ["Q8"]],
+            ["dflash-Muse-Q4.gguf", "dflash", "", []],
+        ])
+    );
+    // Un chemin de plus, la vision dite libre, une liste incomplète, rien : refusés, tout est encore là.
+    let mut de_plus = montres["files"].clone();
+    let mut faux = de_plus[0].clone();
+    faux["path"] = json!(voisin.to_string_lossy());
+    de_plus.as_array_mut().unwrap().push(faux);
+    let mut libre = montres["files"].clone();
+    libre[1]["keep"] = json!("");
+    for refusee in [de_plus, libre, json!([montres["files"][0]]), json!([]), Value::Null] {
+        let (statut, refus) = supprimer(refusee).await;
+        assert_eq!((statut, &refus["code"]), (409, &json!("modele-fichiers-changes")));
+    }
+    // Changé depuis.
+    std::fs::write(&devine, [std::fs::read(&devine).unwrap(), vec![0; 4]].concat()).unwrap();
+    assert_eq!(supprimer(montres["files"].clone()).await.0, 409);
+    assert!(
+        [&q4, &q8, &vision, &devine, &voisin]
+            .iter()
+            .all(|chemin| chemin.exists())
+    );
+    let (_, avant) = demander(&lance, "GET /api/models", None).await;
+    assert_eq!(avant["models"].as_array().unwrap().len(), 2);
+    let montres = lister().await;
+    let (statut, fait) = supprimer(montres["files"].clone()).await;
+    assert_eq!(statut, 200, "{fait}");
+    assert_eq!((&fait["freed"], &fait["left"]), (&montres["bytes"], &json!([])));
+    assert_eq!(fait["removed"][1]["name"], "dflash-Muse-Q4.gguf");
+    assert_eq!(fait["config"]["modelPath"], "");
+    assert!(!q4.exists() && !devine.exists());
+    assert!(q8.exists() && vision.exists() && voisin.exists() && ici.is_dir());
+    assert_eq!(fait["models"].as_array().unwrap().len(), 1);
+    // Téléchargé de nouveau au même endroit, il se retrouve : il n'est pas de ceux qui ont été enlevés de la liste.
+    piece(&q4, "muse", 2048);
+    let (_, vue) = demander(&lance, "GET /api/models", None).await;
+    let noms = |liste: &Value| -> Vec<String> {
+        let nom = |llm: &Value| llm["name"].as_str().unwrap().to_string();
+        liste.as_array().unwrap().iter().map(nom).collect()
+    };
+    assert!(noms(&vue["detected"]).contains(&"Muse-Q4".to_string()), "{vue}");
+    // Trouvé, jamais enregistré : il se supprime aussi. Introuvable : dit.
+    let trouve = vue["detected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|llm| llm["name"] == "main" || llm["name"] == "Voisin");
+    let trouve = trouve.unwrap()["id"].as_str().unwrap();
+    let (_, siens) = demander(&lance, &format!("GET /api/models/files?id={trouve}"), None).await;
+    let corps = json!({ "id": trouve, "files": siens["files"] });
+    let (statut, fait) = demander(&lance, "POST /api/models/remove", Some(corps.clone())).await;
+    assert_eq!((statut, voisin.exists()), (200, false), "{fait}");
+    assert_eq!(demander(&lance, "POST /api/models/remove", Some(corps)).await.0, 404);
+    assert_eq!(demander(&lance, "GET /api/models/files?id=rien", None).await.0, 404);
+    arreter(lance).await;
+}
+
 /// Les copies de modèles des versions d'avant : dites, et effacées seulement quand la page les nomme.
 #[tokio::test]
 async fn les_anciennes_copies_ne_partent_que_demandees() {

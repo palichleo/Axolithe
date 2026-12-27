@@ -545,6 +545,8 @@ test('download failure keeps configuration, file selection and composer controls
     assetsUI: { setBusy() {} },
     // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
     engineControls() {},
+    // Ce que la page d'un LLM grise pendant qu'il tourne (tests/llm-page.mjs).
+    verrouillerLaPage() {},
     // No answer goes on: a message written now does not wait for it.
     peutAttendre: () => false,
     reponseQuiPrend: () => false,

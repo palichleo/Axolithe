@@ -47,6 +47,12 @@ fn main() -> ExitCode {
         ("la_temperature_choisie_arrive_au_moteur", || {
             la_temperature_choisie_arrive_au_moteur().boxed_local()
         }),
+        ("top_p_et_top_k_choisis_arrivent_au_moteur", || {
+            top_p_et_top_k_choisis_arrivent_au_moteur().boxed_local()
+        }),
+        ("supprimer_les_fichiers_d_un_modele_ouvert_est_refuse", || {
+            supprimer_les_fichiers_d_un_modele_ouvert_est_refuse().boxed_local()
+        }),
         ("le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force", || {
             le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force().boxed_local()
         }),
@@ -734,6 +740,102 @@ async fn la_temperature_choisie_arrive_au_moteur() {
     arreter(lance).await;
 }
 
+/// Top P et top K, choisis un par un modèle ouvert : la réponse suivante les prend, les autres restent à Axolithe, et le
+/// modèle n'est pas rouvert.
+async fn top_p_et_top_k_choisis_arrivent_au_moteur() {
+    let lieu = Lieu::new("tirage");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({ "gabarit": { "pense": true } })).await;
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let garde = axolithe_server_config(&lance).await;
+    let id = axolithe_models::bibliotheque::identifiant(&garde.model_path, &garde.projector_path);
+    let recus = || -> Vec<Value> {
+        std::fs::read_to_string(dossier.join("demandes.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|ligne| serde_json::from_str::<Value>(ligne).unwrap())
+            .filter(|demande| demande["temperature"] != 0.2)
+            .map(|demande| json!([demande["temperature"], demande["top_p"], demande["top_k"]]))
+            .collect()
+    };
+    let choix = [
+        (json!({ "topK": 40 }), json!([0.7, 0.95, 40])),
+        (json!({ "topP": 0.8, "topK": "auto" }), json!([0.7, 0.8, 20])),
+        (
+            json!({ "topP": "auto", "temperature": 0.6, "topK": 0 }),
+            json!([0.6, 0.95, 0]),
+        ),
+        (json!({ "temperature": "auto", "topK": "auto" }), json!([0.7, 0.95, 20])),
+    ];
+    for (rang, (valeurs, attendu)) in choix.into_iter().enumerate() {
+        let corps = json!({ "llms": { id.clone(): valeurs } }).to_string();
+        // (Pas sous une réponse : le titre de la conversation d'avant peut s'écrire encore.)
+        attendre_que("le tirage gardé", async || {
+            let reponse = demander(&lance, "POST", "/api/settings", &corps).await;
+            if reponse.statut == 200 {
+                Ok(())
+            } else {
+                Err(reponse.texte())
+            }
+        })
+        .await;
+        let conversation = format!("aaaaaaaa-0000-4000-8000-0000000000{}", 80 + rang);
+        let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        let recus = attendre_que("la demande au moteur", async || {
+            let recus = recus();
+            if recus.len() == rang + 1 {
+                Ok(recus)
+            } else {
+                Err(json!(recus))
+            }
+        })
+        .await;
+        assert_eq!(recus[rang], attendu);
+    }
+    assert_eq!(Lieu::lancements(&dossier).len(), 1);
+    arreter(lance).await;
+}
+
+/// « Supprimer aussi ses fichiers » : ni un modèle ouvert ou qui s'ouvre, ni pendant une réponse ou une création. Arrêté, il part.
+async fn supprimer_les_fichiers_d_un_modele_ouvert_est_refuse() {
+    let lieu = Lieu::new("supprimer");
+    let lance = lieu.lancer().await;
+    lieu.chat(&lance, json!({ "chargement": 1500 })).await;
+    let modele = lieu.modeles.join("modele.gguf");
+    let garde = axolithe_server_config(&lance).await;
+    let id = axolithe_models::bibliotheque::identifiant(&garde.model_path, &garde.projector_path);
+    let montres = demander(&lance, "GET", &format!("/api/models/files?id={id}"), "")
+        .await
+        .json();
+    assert_eq!(montres["bytes"], 8, "{montres}");
+    let corps = json!({ "id": id, "files": montres["files"] }).to_string();
+    let supprimer = async || {
+        let reponse = demander(&lance, "POST", "/api/models/remove", &corps).await;
+        (reponse.statut, reponse.json()["code"].clone())
+    };
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "loading").await;
+    assert_eq!(supprimer().await, (409, json!("modele-a-arreter")));
+    attendre(&lance, "ready").await;
+    assert_eq!(supprimer().await, (409, json!("modele-a-arreter")));
+    lance.etat.moteurs.chat.arreter().await;
+    let reponse = une_reponse(&lance).await;
+    assert_eq!(supprimer().await, (409, json!("operation-en-cours")));
+    drop(reponse);
+    let creation = Demande::new(Genre::Creation, &[(Place::Carte(1), Acces::Seul)], true);
+    let creation = lance.etat.file.prendre(creation, Politique::SiLibre).await.unwrap();
+    assert_eq!(supprimer().await, (409, json!("operation-en-cours")));
+    drop(creation);
+    assert!(modele.exists());
+    assert_eq!(supprimer().await.0, 200);
+    assert!(!modele.exists());
+    assert_eq!(axolithe_server_config(&lance).await.model_path, "");
+    arreter(lance).await;
+}
+
 /// Un GGUF qui dit le tirage de ses auteurs, celui de Muse Glimmer 1.5.
 fn modele_et_son_tirage() -> Vec<u8> {
     let mut octets = b"GGUF\x03\0\0\0".to_vec();
@@ -816,9 +918,22 @@ async fn le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force() {
         ])
     );
     assert!(recues.iter().all(|recue| recue.get("thinking").is_none()));
-    let vue = demander(&lance, "GET", "/api/models", "").await.json();
-    let actif = vue["active"].as_str().unwrap();
-    assert_eq!(vue["facts"][actif]["temperature"], 1.0, "{vue}");
+    // La page dit ce qui part, ouvert, puis fermé, l'application rouverte.
+    let dite = async |lance: &Lance| {
+        let vue = demander(lance, "GET", "/api/models", "").await.json();
+        let siens = &vue["facts"][vue["active"].as_str().unwrap()];
+        json!([siens["temperature"], siens["topP"], siens["topK"]])
+    };
+    assert_eq!(dite(&lance).await, json!([1.0, 0.95, 64]));
+    lance.etat.moteurs.chat.arreter().await;
+    assert_eq!(dite(&lance).await, json!([1.0, 0.95, 64]));
+    arreter(lance).await;
+    let lance = lieu.lancer().await;
+    assert_eq!(dite(&lance).await, json!([1.0, 0.95, 64]));
+    // Un autre fichier à sa place : ce qui était su du premier ne vaut plus.
+    let autre = [modele_et_son_tirage(), vec![0; 3]].concat();
+    std::fs::write(lieu.modeles.join("modele.gguf"), autre).unwrap();
+    assert_eq!(dite(&lance).await, json!([0.7, 0.95, 20]));
     arreter(lance).await;
 }
 
@@ -834,10 +949,13 @@ async fn nano_recoit_le_tirage_de_sa_fiche() {
         &b"GGUF"[..],
         &3u32.to_le_bytes(),
         &0u64.to_le_bytes(),
-        &1u64.to_le_bytes(),
+        &2u64.to_le_bytes(),
         &mots("general.architecture"),
         &8u32.to_le_bytes(),
         &mots("nemochonk"),
+        &mots("tokenizer.chat_template"),
+        &8u32.to_le_bytes(),
+        &mots("{{ reasoning_effort }}"),
     ]
     .concat();
     std::fs::write(lieu.modeles.join("modele.gguf"), fichier).unwrap();
@@ -880,6 +998,12 @@ async fn un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete() {
         assert!(recue.get("thinking").is_none());
     }
     assert!(recues[0].get("reasoning_budget_tokens").is_none());
+    let vue = demander(&lance, "GET", "/api/models", "").await.json();
+    let siens = &vue["facts"][vue["active"].as_str().unwrap()];
+    assert_eq!(
+        json!([siens["temperature"], siens["topP"], siens["topK"]]),
+        json!([0.7, 0.95, 20])
+    );
     arreter(lance).await;
 }
 

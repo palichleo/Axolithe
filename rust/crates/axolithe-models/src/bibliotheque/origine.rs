@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Donnees, Memoire, identifiant};
+use super::{Donnees, identifiant};
 use crate::contexte;
 use crate::sortie::Sortie;
 
@@ -34,20 +34,18 @@ pub fn sortie_automatique(donnees: &mut Donnees, config: &mut Value) -> (bool, b
     if sienne {
         config["maxOutputTokens"] = Value::Null;
     }
-    let initiale = donnees.initial.filter(|initial: &Memoire| d_origine(&json!(initial)));
+    let initiale = donnees.initial.as_mut().filter(|initial| d_origine(&json!(initial)));
+    let change = initiale.is_some();
     if let Some(initial) = initiale {
-        donnees.initial = Some(Memoire {
-            max_output_tokens: Sortie::Automatique,
-            ..initial
-        });
+        initial.max_output_tokens = Sortie::Automatique;
     }
-    (initiale.is_some(), sienne)
+    (change, sienne)
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
-    use crate::bibliotheque::Bibliotheque;
+    use crate::bibliotheque::{Bibliotheque, Memoire};
 
     fn config(contexte: u64, sortie: u64, couches: u64) -> Value {
         json!({ "modelPath": "C:/a.gguf", "projectorPath": "", "contextSize": contexte, "maxOutputTokens": sortie, "gpuLayers": couches })
@@ -102,11 +100,11 @@ mod essais {
         let mut donnees = Donnees {
             initial: Some(Memoire {
                 context_size: 32_768,
-                ..regle
+                ..regle.clone()
             }),
             ..Default::default()
         };
-        donnees.settings.insert(id.clone(), regle);
+        donnees.settings.insert(id.clone(), regle.clone());
         let mut gardee = config(65_536, 4096, 999);
         assert_eq!(sortie_automatique(&mut donnees, &mut gardee), (true, false));
         assert_eq!(donnees.initial.unwrap().max_output_tokens, Sortie::Automatique);

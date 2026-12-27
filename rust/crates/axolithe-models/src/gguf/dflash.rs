@@ -5,11 +5,13 @@
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
+use axolithe_core::{Code, Probleme};
 use serde_json::Value;
 
 use super::mtp::{nombre, par_jeton};
-use super::nature::fiche;
+use super::nature::{Fiche, Nature, fiche};
 use super::{LIMITE_ENTETE, defaut, entete};
+use crate::reglages::Dflash;
 
 /// L'architecture qu'il dit.
 pub const ARCHITECTURE: &str = "dflash";
@@ -19,21 +21,58 @@ pub const ARCHITECTURE: &str = "dflash";
 const LOT: f64 = 2048.0;
 const CALCUL: f64 = 512.0;
 
+/// Ce fichier est-il un DFLASH fait pour `lui` ?
+fn va_a(lui: &Fiche, fichier: &Fiche) -> bool {
+    lui.largeur.is_some()
+        && fichier.largeur == lui.largeur
+        && !fichier.visees.is_empty()
+        && fichier
+            .visees
+            .iter()
+            .all(|visee| lui.couches.is_some_and(|couches| *visee < couches))
+}
+
+/// Le fichier DFLASH de `modele` : celui que l'utilisateur a choisi s'il peut servir, sinon rien ; sans choix, celui qui est
+/// posé à côté de lui.
+pub fn sien(modele: &Path, choisi: &Dflash) -> Option<PathBuf> {
+    match choisi {
+        Dflash::Auto => trouver(modele),
+        Dflash::Choisi(chemin) => {
+            let chemin = PathBuf::from(chemin);
+            convient(modele, &chemin).is_ok().then_some(chemin)
+        }
+    }
+}
+
+/// `fichier` peut-il deviner les mots de `modele` ? Sinon, pourquoi.
+pub fn convient(modele: &Path, fichier: &Path) -> Result<(), Probleme> {
+    let sienne = fiche(fichier);
+    if sienne.nature == Nature::Inconnue {
+        return Err(Probleme::new(Code::GgufInvalide).avec("chemin", fichier.to_string_lossy()));
+    }
+    let code = if sienne.visees.is_empty() {
+        Code::DflashAttendu
+    } else if !va_a(&fiche(modele), &sienne) {
+        Code::DflashAutreModele
+    } else if defaut(fichier).is_some() {
+        Code::DflashAbime
+    } else {
+        return Ok(());
+    };
+    let nom = fichier.file_name().unwrap_or_default().to_string_lossy();
+    Err(Probleme::new(code).avec("nom", nom))
+}
+
 /// Le fichier DFLASH posé à côté de `modele`, fait pour lui ; de plusieurs, celui de son nom, puis le plus léger.
 pub fn trouver(modele: &Path) -> Option<PathBuf> {
     let lui = fiche(modele);
-    let (largeur, couches) = (lui.largeur?, lui.couches?);
+    lui.largeur?;
     let siens = std::fs::read_dir(modele.parent()?)
         .ok()?
         .filter_map(Result::ok)
         .map(|entree| entree.path())
         .filter(|chemin| chemin.extension().is_some_and(|fin| fin.eq_ignore_ascii_case("gguf")))
-        .filter(|chemin| {
-            let fiche = fiche(chemin);
-            fiche.largeur == Some(largeur)
-                && !fiche.visees.is_empty()
-                && fiche.visees.iter().all(|visee| *visee < couches)
-        });
+        .filter(|chemin| va_a(&lui, &fiche(chemin)));
     let nom = nom_en_bas(modele);
     siens.max_by_key(|chemin| {
         let octets = std::fs::metadata(chemin).map_or(u64::MAX, |infos| infos.len());
@@ -124,6 +163,37 @@ mod essais {
         let du_q4 = poser("dflash-Muse-9B-INT4-Q8.gguf", &lourd(dflash(4096, &[2, 31]), 512));
         assert_eq!((trouver(&q4), trouver(&q8)), (Some(du_q4), Some(sien)));
         assert_eq!(trouver(&dossier.path().join("absent.gguf")), None);
+    }
+
+    #[test]
+    fn celui_que_l_utilisateur_choisit_est_verifie_et_seul_pris() {
+        let dossier = tempfile::tempdir().unwrap();
+        let ailleurs = dossier.path().join("ailleurs");
+        std::fs::create_dir(&ailleurs).unwrap();
+        let poser = |chemin: PathBuf, octets: &[u8]| {
+            std::fs::write(&chemin, octets).unwrap();
+            chemin
+        };
+        let lui = poser(dossier.path().join("m.gguf"), &modele("muse", 4096));
+        let a_cote = poser(dossier.path().join("dflash-m.gguf"), &dflash(4096, &[2, 14]));
+        let choisi = poser(ailleurs.join("autre.gguf"), &dflash(4096, &[2, 31]));
+        let choix = |chemin: &Path| Dflash::Choisi(chemin.to_string_lossy().into_owned());
+        assert_eq!(sien(&lui, &Dflash::Auto), Some(a_cote));
+        assert_eq!(sien(&lui, &choix(&choisi)), Some(choisi.clone()));
+        let coupe = dflash(4096, &[2, 31]);
+        for (nom, octets, code) in [
+            ("vision.gguf", projecteur(4096, 27), Code::DflashAttendu),
+            ("large.gguf", dflash(2048, &[2, 14]), Code::DflashAutreModele),
+            ("profond.gguf", dflash(4096, &[2, 32]), Code::DflashAutreModele),
+            ("coupe.gguf", coupe[..coupe.len() - 64].to_vec(), Code::DflashAbime),
+            ("rien.gguf", b"rien".to_vec(), Code::GgufInvalide),
+        ] {
+            let refuse = poser(ailleurs.join(nom), &octets);
+            assert_eq!(convient(&lui, &refuse).unwrap_err().code, code, "{nom}");
+            // Jamais remplacé en silence par celui d'à côté.
+            assert_eq!(sien(&lui, &choix(&refuse)), None, "{nom}");
+        }
+        assert_eq!(sien(&lui, &choix(&ailleurs.join("absent.gguf"))), None);
     }
 
     /// Les nombres de celui de Muse Glimmer 1.5 (30B), sans ses 1,75 Gio de poids : 312 Mio de plus.

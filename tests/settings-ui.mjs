@@ -115,10 +115,11 @@ async function settingsUI({
     refreshes = [],
     // The sub-page each tab of the settings shows (settings-pages.mjs).
     subPages = {},
-    // La température que montre la page d'un LLM.
-    temperature = { choisie: 'auto', setValues({ temperature }) { this.choisie = temperature ?? 'auto'; }, values() { return { temperature: this.choisie }; }, retablir() { this.choisie = 'auto'; } },
+    // Ce que la page d'un LLM règle de ses réponses.
+    reponses = {},
     windowListeners = {};
   let workflowOptions,
+    contexte,
     meterOptions,
     // (La carte restée prise, telle que la page l'a dite la dernière fois au fil.)
     carte = [false],
@@ -280,14 +281,24 @@ async function settingsUI({
     },
     setupModelCopies: () => ({ load: async () => {} }),
     setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
-    setupTokenControls: () => ({ setValues() {}, values: () => ({ contextSize: 4096, maxOutputTokens: 2048 }) }),
-    setupComputeControls: () => ({
-      setValues(config) {
-        $('compute-mode').value = String(config.gpuLayers);
-      },
-      values: () => ({ gpuLayers: 999 }),
-    }),
-    setupTemperatureControl: () => temperature,
+    // Les commandes de la page d'un LLM (tests/settings-controls.mjs, tests/llm-page.mjs) : ici, ce qu'on leur donne.
+    setupContextControl: (_, regle) =>
+      (contexte = {
+        montre: {},
+        setValues(valeurs) {
+          this.montre = valeurs;
+        },
+        choisir: regle,
+      }),
+    setupSamplingControl: (_, id, nom, regle) =>
+      (reponses[nom] = {
+        choisi: undefined,
+        setValues({ chosen }) {
+          this.choisi = chosen;
+        },
+        saisir() {},
+        choisir: regle,
+      }),
     setupNativeWorkflows: options => {
       workflowOptions = options;
       return workflowsUI;
@@ -396,7 +407,8 @@ async function settingsUI({
     },
     /** What was sent to POST /api/settings, in order. */
     kept: () => calls.filter(call => call.route === 'settings').map(call => call.body),
-    temperature,
+    reponses,
+    contexte: () => contexte,
   };
 }
 
@@ -1555,7 +1567,7 @@ test('removing an active LLM refreshes selectors without losing conversations or
   await ui.open();
   ui.state.messages = [{ role: 'user', content: 'Keep this' }];
   ui.$('global-instructions').value = 'Keep this draft';
-  await ui.removeLLM();
+  await ui.removeLLM('active');
   assert.equal(ui.state.config.modelPath, '');
   assert.equal(ui.state.models.length, 0);
   assert.equal(ui.$('detected-model').value, '');
@@ -1571,27 +1583,26 @@ test('removing an active LLM refreshes selectors without losing conversations or
   assert.deepEqual(ui.kept(), [{ instructions: 'Keep this draft' }]);
 });
 
-test('removal is blocked while working and confirmation cancellation preserves the model', async () => {
+test('« Supprimer » est grisé pendant un travail, et avec sa raison tant que le modèle de la page est en marche', async () => {
   const profile = { id: 'active', name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
   const ui = await settingsUI({
-    demander: async () => false,
     request: call =>
       call.route === 'models' ? Response.json({ models: [profile], detected: [], errors: [] }) : undefined,
   });
   await ui.open();
+  const bouton = () => [ui.$('remove-llm').disabled, ui.$('remove-llm').getAttribute('aria-disabled'), ui.$('remove-llm').dataset.tip ?? ''];
   ui.state.generating = true;
   ui.updateControls();
   assert.equal(ui.$('remove-llm').disabled, true);
-  await ui.removeLLM();
   ui.state.generating = false;
+  for (const state of ['loading', 'ready', 'stopping']) {
+    ui.state.status = { state, logs: [] };
+    ui.updateControls();
+    assert.deepEqual(bouton(), [false, 'true', 'Arrêtez-le d’abord.'], state);
+  }
+  ui.state.status = { state: 'stopped', logs: [] };
   ui.updateControls();
-  assert.equal(ui.$('remove-llm').disabled, false);
-  await ui.removeLLM();
-  assert.equal(
-    ui.calls.some(call => call.route === 'models/remove'),
-    false,
-  );
-  assert.equal(ui.state.models.length, 1);
+  assert.deepEqual(bouton(), [false, 'false', '']);
 });
 
 test('a rejected removal preserves the selected profile and its edited paths', async () => {
@@ -1606,11 +1617,11 @@ test('a rejected removal preserves the selected profile and its edited paths', a
   });
   await ui.open();
   ui.$('llm-name').value = 'Unsaved name';
-  await ui.removeLLM();
+  await assert.rejects(ui.removeLLM('active'), /Busy/);
   assert.equal(ui.state.models.length, 1);
   assert.equal(ui.state.config.modelPath, 'saved.gguf');
   assert.equal(ui.$('llm-name').value, 'Unsaved name');
-  assert.equal(ui.$('remove-llm').disabled, false);
+  assert.equal(ui.state.operation, false);
 });
 
 test('un LLM dont le fichier a disparu le dit sur sa ligne, avec son chemin', async () => {
@@ -1631,7 +1642,7 @@ test('un LLM dont le fichier a disparu le dit sur sa ligne, avec son chemin', as
   assert.deepEqual([dit('la'), dit('parti')], [['Q4_K_M · 2 Go', ''], ['Fichier introuvable', 'E:/LLM/parti.gguf']]);
 });
 
-test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the one in use to its engine', async () => {
+test('la page d’un LLM n’envoie que ce qui change, pour lui seul ; « Rétablir » rend ce qui n’est plus proposé', async () => {
   const active = { id: 'a'.repeat(64), name: 'Active', modelPath: 'saved.gguf', projectorPath: '' },
     other = { id: 'b'.repeat(64), name: 'Other', modelPath: 'other.gguf', projectorPath: '' };
   const ui = await settingsUI({
@@ -1643,84 +1654,78 @@ test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the o
             errors: [],
             active: active.id,
             settings: {
-              [active.id]: { contextSize: 16384, maxOutputTokens: 8192, gpuLayers: 0 },
-              [other.id]: { contextSize: 8192, maxOutputTokens: 4096, gpuLayers: 999 },
+              [active.id]: { contextSize: 65536, maxOutputTokens: 8192, gpuLayers: 0, mtp: 'always' },
+              [other.id]: { contextSize: 32768, maxOutputTokens: null, gpuLayers: 999 },
             },
             facts: {},
           })
         : undefined,
   });
   await ui.open();
-  // The page of the other one opened: the LLM of the chat stays.
+  const garde = async () => {
+    await tick();
+    await ui.settingsAutosave.flush();
+    return ui.kept().at(-1);
+  };
+  const lignes = () => ['llm-sortie', 'llm-couches', 'llm-toujours'].map(id => (ui.$(id + '-row').hidden ? null : ui.$(id).textContent.replace(/\s/g, ' ')));
+  // La page de l'autre : le LLM du chat reste, et rien de ce qui n'est plus proposé n'est montré.
   assert.equal(ui.openLLMPage(other.id), true);
   assert.equal(ui.$('detected-model').value, active.id);
-  // Its memory changed in its page (the controls of this test say 4 K and 2 K). While its slider moves: nothing.
-  ui.$('context-size').listeners.input[0]();
-  await tick();
-  assert.deepEqual(ui.kept(), []);
-  // (0.6.800) Let go: kept for that LLM alone, that part alone (the configuration of the one in use is not sent).
-  for (const listener of ui.$('context-size').listeners.change) listener();
-  await ui.settingsAutosave.flush();
-  const mine = { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature: 'auto' };
-  assert.deepEqual(ui.kept(), [{ llms: { [other.id]: mine } }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.state.llmValues[other.id])), mine);
+  assert.deepEqual(lignes(), [null, null, null]);
+  ui.contexte().choisir(65536);
+  assert.deepEqual(await garde(), { llms: { [other.id]: { contextSize: 65536 } } });
+  assert.equal(ui.state.llmValues[other.id].contextSize, 65536);
   assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
-  // Unchanged, let go again: nothing more.
-  for (const listener of ui.$('context-size').listeners.change) listener();
+  // Le même choisi de nouveau : rien de plus.
+  ui.contexte().choisir(65536);
   await ui.settingsAutosave.flush();
   assert.equal(ui.kept().length, 1);
-  // The one in use: its own, which the server sends to its engine (it puts them in config.json itself).
+  // Celui qui a des choix d'avant les voit, et les rend un à un.
   assert.equal(ui.openLLMPage(active.id), true);
-  ui.$('output-tokens').listeners.input[0]();
-  for (const listener of ui.$('output-tokens').listeners.change) listener();
-  await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept()[1], { llms: { [active.id]: mine } });
+  assert.deepEqual(lignes(), ['8 192 tokens', 'Processeur', 'Toujours']);
+  for (const [id, envoye] of [
+    ['llm-sortie', { maxOutputTokens: null }],
+    ['llm-couches', { gpuLayers: 999 }],
+    ['llm-toujours', { mtp: 'auto' }],
+  ]) {
+    ui.$(id + '-reset').onclick();
+    assert.equal(ui.$(id + '-row').hidden, true, id);
+    assert.deepEqual(await garde(), { llms: { [active.id]: envoye } });
+  }
+  assert.deepEqual(lignes(), [null, null, null]);
   assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
-  // Changed, then put back before the first change was answered: what it is put back to is sent too.
-  assert.equal(ui.openLLMPage(other.id), true);
-  ui.state.llmDrafts[other.id] = { contextSize: 32768, maxOutputTokens: 2048, gpuLayers: 999 };
-  for (const listener of ui.$('context-size').listeners.change) listener();
-  await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept()[2], { llms: { [other.id]: mine } });
-  assert.equal(ui.openLLMPage(active.id), true);
-  // Refused (a creation began meanwhile): said, and its page shows what it keeps.
+  // Refusé (une création a commencé entre-temps) : dit, et la page montre ce qui est gardé.
   ui.context.fetch = async () => Response.json({ error: 'Attendez la fin de l’opération en cours.' }, { status: 409 });
-  ui.state.llmValues[active.id] = { contextSize: 16384, maxOutputTokens: 8192, gpuLayers: 0 };
-  ui.$('context-size').listeners.input[0]();
-  for (const listener of ui.$('context-size').listeners.change) listener();
+  ui.contexte().choisir(131072);
   await ui.settingsAutosave.flush();
   assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
   assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
+  assert.equal(ui.contexte().montre.contextSize, 65536);
 });
 
-test('la température d’un LLM se garde pour lui seul, aussi pendant qu’il tourne ; « Rétablir » la rend', async () => {
+test('les réponses d’un LLM se règlent aussi pendant qu’il tourne, ses fichiers et son contexte non', async () => {
   const active = { id: 'a'.repeat(64), name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
   const ui = await settingsUI({
     request: call =>
       call.route === 'models'
-        ? Response.json({ models: [active], detected: [], errors: [], active: active.id, settings: { [active.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature: 0 } }, facts: {} })
+        ? Response.json({ models: [active], detected: [], errors: [], active: active.id, settings: { [active.id]: { contextSize: 32768, maxOutputTokens: null, gpuLayers: 999, temperature: 0 } }, facts: {} })
         : undefined,
   });
   await ui.open();
   assert.equal(ui.openLLMPage(active.id), true);
-  // Celle qui est gardée (zéro en est une) est montrée ; rien n'est changé tant qu'on n'y touche pas.
-  assert.equal(ui.temperature.choisie, 0);
-  for (const listener of ui.$('llm-temperature').listeners.change) listener();
-  await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept(), []);
-  // Le modèle tourne : sa mémoire est verrouillée, sa température non.
+  // Celle qui est gardée (zéro en est une) est montrée.
+  assert.equal(ui.reponses.temperature.choisi, 0);
   ui.state.status = { ...ui.state.status, state: 'ready' };
   ui.updateControls();
-  assert.deepEqual([ui.$('config-fields').disabled, ui.$('llm-answer-fields').disabled], [true, false]);
-  const envoyee = temperature => ({ llms: { [active.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature } } });
-  ui.temperature.choisie = 1.2;
-  ui.$('llm-temperature').listeners.input[0]();
-  for (const listener of ui.$('llm-temperature').listeners.change) listener();
-  await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept(), [envoyee(1.2)]);
-  for (const listener of ui.$('temperature-auto').listeners.click) listener();
-  await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept()[1], envoyee('auto'));
+  assert.deepEqual(['llm-files', 'config-fields', 'llm-answer-fields'].map(id => ui.$(id).disabled), [true, true, false]);
+  assert.equal(ui.$('llm-context-row').dataset.tip, 'Il est en marche : arrêtez-le pour changer ceci.');
+  for (const [nom, cle, valeur] of [['temperature', 'temperature', 1.2], ['temperature', 'temperature', 'auto'], ['top-p', 'topP', 0.5], ['top-k', 'topK', 0]]) {
+    ui.reponses[nom].choisir(valeur);
+    await tick();
+    await ui.settingsAutosave.flush();
+    assert.deepEqual(ui.kept().at(-1), { llms: { [active.id]: { [cle]: valeur } } });
+  }
+  assert.equal(ui.reponses.temperature.choisi, undefined);
 });
 
 test('saving an older conversation never moves it ahead of a newer creation', async () => {
@@ -1923,35 +1928,55 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
   assert.ok(!ui.calls.slice(before).some(call => call.route === 'start'));
 });
 
-test('« Arrêter » is on the line of the local LLM chosen only, at the left of its settings; greyed once it is stopped', async () => {
+test('la ligne du LLM choisi, dans « Vos LLM » : « Lancer » arrêté, « Arrêter » en marche, et où en est son chargement', async () => {
   const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
     two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
-  const ui = await settingsUI();
+  let status = { state: 'stopped', logs: [] };
+  const ui = await settingsUI({
+    request: call => (call.route === 'status' || call.route === 'start' || call.route === 'stop' ? Response.json(status) : undefined),
+  });
   await ui.open();
   ui.state.config = { ...ui.state.config, modelPath: one.modelPath, projectorPath: '' };
-  const draw = status => {
-    ui.state.status = { logs: [], ...status };
+  const draw = etat => {
+    ui.state.status = { logs: [], ...etat };
     ui.applyModelLibrary({ models: [one, two], detected: [], errors: [] });
     ui.updateControls();
     // La recherche est entre la ligne en tête et les autres : seules les lignes de modèles comptent ici.
     return ui.$('llm-list').children.filter(row => /\bllm-row\b/.test(row.className)).map(row => row.children.map(part => part.className));
   };
-  const stop = () => ui.$('llm-list').children[0].children[1];
+  const bouton = () => ui.$('llm-list').children[0].children[1],
+    dit = () => ui.$('llm-list').children[0].children[0].children.find(part => part.className === 'llm-path').textContent;
   assert.deepEqual(draw({ state: 'ready' }), [
     ['llm-pick', 'bouton creux settings-head-button llm-line-stop', 'llm-edit llm-settings'],
     ['llm-pick', 'llm-edit llm-settings'],
   ]);
-  assert.equal(stop().getAttribute('aria-disabled'), 'false');
-  const before = ui.calls.length;
-  await stop().onclick();
-  assert.equal(ui.calls.slice(before)[0]?.route, 'stop');
-  // Stopped: the button stays with its line, greyed with its reason, and asks nothing.
-  draw({ state: 'stopped' });
-  assert.equal(stop().getAttribute('aria-disabled'), 'true');
-  assert.equal(stop().dataset.tip, 'Déjà arrêté : votre prochain message le relance.');
-  const after = ui.calls.length;
-  await stop().onclick();
-  assert.deepEqual(ui.calls.slice(after), []);
+  assert.deepEqual([bouton().textContent, bouton().getAttribute('aria-label'), bouton().getAttribute('aria-disabled')], ['Arrêter', 'Arrêter Un', 'false']);
+  const asked = async () => {
+    const before = ui.calls.length;
+    await bouton().onclick();
+    await tick();
+    return ui.calls.slice(before).map(call => call.route);
+  };
+  status = { state: 'ready', logs: [] };
+  assert.equal((await asked())[0], 'stop');
+  // Arrêté : « Lancer », à portée.
+  const repos = (draw({ state: 'stopped' }), dit());
+  assert.deepEqual([bouton().textContent, bouton().getAttribute('aria-label'), bouton().getAttribute('aria-disabled')], ['Lancer', 'Lancer Un', 'false']);
+  status = { state: 'stopped', logs: [] };
+  assert.equal((await asked())[0], 'start');
+  // Il se charge : le pourcentage quand il est su, sans lui sinon.
+  draw({ state: 'loading', progress: 43 });
+  assert.deepEqual([bouton().textContent, dit()], ['Arrêter', 'Se charge · 43 %']);
+  draw({ state: 'loading' });
+  assert.equal(dit(), 'Se charge');
+  draw({ state: 'error', error: 'Mémoire insuffisante.' });
+  assert.deepEqual([bouton().textContent, dit()], ['Lancer', 'Mémoire insuffisante.']);
+  draw({ state: 'ready' });
+  assert.equal(dit(), repos);
+  // Pendant une création : grisé avec sa raison, il ne demande rien.
+  draw({ state: 'stopped', toolJob: { id: 'creation' } });
+  assert.deepEqual([bouton().getAttribute('aria-disabled'), bouton().dataset.tip], ['true', 'Attendez la fin de la création en cours.']);
+  assert.deepEqual(await asked(), []);
   // A remote model answers: no local LLM is chosen, no button.
   assert.deepEqual(draw({ state: 'stopped', remote: true })[0], ['llm-pick', 'llm-edit llm-settings']);
 });

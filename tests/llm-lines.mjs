@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeNames, gigabytes, linesThatHold, listPage, localLine } from '../public/llm-lines.mjs';
+import { gigabytes, linesThatHold, listPage, localLine } from '../public/llm-lines.mjs';
 
 /** (0.6.656) What the lines of « Vos LLM » say, and the pages of a list longer than its room. */
 
@@ -11,12 +11,6 @@ test('beside a local LLM: its quantification and its bytes, its file when its he
   );
   assert.equal(localLine({ modelPath: 'D:\\LLM\\q6k\\model.gguf' }, null), 'model.gguf');
   assert.equal(gigabytes(500 * 1024 ** 2), '500 Mo');
-});
-
-test('the computing of a LLM Axolithe places itself is « Carte graphique (automatique) », never « tout »', () => {
-  assert.equal(computeNames(true)[999], 'Carte graphique (automatique)');
-  assert.equal(computeNames(false)[999], 'Carte graphique · tout');
-  assert.equal(computeNames(false)[0], 'Processeur');
 });
 
 test('a list longer than its room goes by pages, the last one shorter', () => {

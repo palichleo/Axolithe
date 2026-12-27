@@ -3,7 +3,7 @@
  */
 export function llmGardes(axolithe) {
   const {
-    $, state, api, notice, demander, updateControls, applyModelLibrary, showLLMLine, keepSetting, refreshStatus, modelDraft,
+    $, state, api, updateControls, applyModelLibrary, showLLMLine, keepSetting, refreshStatus, modelDraft,
     modelEditorDirty, llmServerId, loadModelDraft, renderLLMList, paintLLMPage, estCeluiDuChat, offrirLesLLM,
     prendreLeLLM,
   } = axolithe;
@@ -71,23 +71,18 @@ export function llmGardes(axolithe) {
       else if (here() && axolithe.settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
     }
   }
-  /** Takes a LLM off the list (`id`: the LLM of the page open, else that line); its files stay. */
-  async function removeLLM(id = state.llmPageId) {
-    if (typeof id !== 'string') id = state.llmPageId;
-    if ($('remove-llm').disabled || state.operation || !id || id === 'current') return;
-    const item = state.detectedModels.find(item => item.id === id);
-    if (!item) return;
-    const actif = item.modelPath === state.config.modelPath ? ' Le modèle actif sera arrêté.' : '';
-    if (!(await demander(`Retirer « ${item.name} » de la liste ?`, { mots: 'Les fichiers sont conservés.' + actif, oui: 'Retirer' }))) return;
-    // (La page a continué sous la question.)
-    if (state.operation || !state.detectedModels.some(one => one.id === id)) return;
+  /**
+   * Enlève un LLM de la liste ; avec `files` (la liste que le serveur a montrée, telle quelle), ses fichiers partent
+   * aussi. Rend ce que le serveur répond (`left` : ce qui a résisté) ; lève ce qu'il refuse, rien n'ayant changé.
+   */
+  async function removeLLM(id, files) {
     // What was being kept first: the server takes one change at a time.
     await axolithe.settingsAutosave.flush();
     const session = state.settingsSession;
     state.operation = true;
     updateControls();
     try {
-      const result = await (await api('models/remove', { id: item.id })).json();
+      const result = await (await api('models/remove', files ? { id, files } : { id })).json();
       state.config = result.config;
       state.modelName = result.modelName;
       state.status = result.status;
@@ -105,8 +100,7 @@ export function llmGardes(axolithe) {
         axolithe.settingsPages?.open?.('ai', '', { focus: true });
       }
       axolithe.contextMeter.schedule();
-    } catch (error) {
-      notice(error.message);
+      return result;
     } finally {
       state.operation = false;
       await refreshStatus();

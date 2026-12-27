@@ -1,6 +1,7 @@
 //! Ce qu'on demande au moteur sans rien changer : son état, son journal, où lui parler, ce que son lancement a mis
 //! sur les cartes.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use axolithe_core::Probleme;
@@ -130,11 +131,17 @@ impl Moteur {
         })
     }
 
-    /// La température que ses auteurs donnent au modèle `chemin`, quand il est ouvert et que ses réponses la prennent.
-    pub fn temperature_du_fichier(&self, chemin: &str) -> Option<f64> {
-        let interieur = self.verrou();
-        interieur.du_chat.as_ref().filter(|(ouvert, _)| ouvert == chemin)?;
-        interieur.effort.as_ref()?.tirage.get("temperature")?.as_f64()
+    /// Le modèle `chemin` prend-il le tirage de ses auteurs ? Ouvert, ce que ses réponses font ; fermé, ce qu'elles faisaient
+    /// la dernière fois. Rien : jamais ouvert depuis qu'il est ainsi.
+    pub fn suit_ses_auteurs(&self, chemin: &str) -> Option<bool> {
+        {
+            let interieur = self.verrou();
+            let ouvert = interieur.du_chat.as_ref().is_some_and(|(ouvert, _)| ouvert == chemin);
+            if ouvert && interieur.etat == EtatModele::Ready {
+                return Some(interieur.effort.is_some());
+            }
+        }
+        self.options.sondes.ecoute_connue(Path::new(chemin))
     }
 
     pub fn client(&self) -> Result<&reqwest::Client, Probleme> {

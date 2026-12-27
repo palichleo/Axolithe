@@ -449,10 +449,13 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles qu'Axolithe compte.
-- **La température d'un modèle local** (`axolithe-models/src/reglages.rs`, 24/12) : « Automatique », celle que ses auteurs conseillent
-  (`profils::temperature_automatique`), sinon 0,7 ; ou celle de l'utilisateur, de 0 à 2. Elle vaut pour ce qu'il écrit dans une
-  conversation (réponses, sous-agents, résumé) ; un titre, un prompt du Studio gardent la leur. Elle part avec chaque demande : la
-  changer ne rouvre pas le modèle, et se fait pendant qu'il tourne.
+- **La température, le top P et le top K d'un modèle local** (`Tirage`, `axolithe-models/src/reglages.rs`, 24 et 26/12) : « Automatique »,
+  ceux que ses auteurs conseillent, sinon 0,7 / 0,95 / 20 ; ou ceux de l'utilisateur, chacun à part. Ils valent pour ce qu'il écrit dans
+  une conversation (réponses, sous-agents, résumé) ; un titre, un prompt du Studio gardent le leur. Ils partent avec chaque demande :
+  les changer ne rouvre pas le modèle, et se fait pendant qu'il tourne.
+- **Ce qu'« Automatique » vaut** (`profils::automatique`, 26/12) se lit dans la requête même qui partirait. Le tirage des auteurs n'est
+  suivi que par un modèle qui écoute sa force de réflexion : son moteur le dit à l'ouverture, et c'est retenu (`moteur-reponses.json`)
+  pour le dire fermé ; avant, son gabarit le laisse deviner, sinon rien n'est dit (`null`).
 - **Deviner les mots suivants (MTP), en Automatique** (`llama/devine.rs`) : essayé un lancement sur deux, sans lancement
   en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
   (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise ; dès huit réponses quand il en fait gagner
@@ -463,6 +466,15 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   modèle a), son nom départage. Sa place compte dans le placement ; le modèle n'y perd jamais d'être entier sur la carte. Il
   fait tomber le moteur : ce llama.cpp ne l'essaie plus, à aucun réglage, même sur « Toujours » (c'est alors dit) ; en pleine
   réponse, le modèle se rouvre sans lui et la même réponse se refait (`Modeles::tombe_en_devinant`).
+  L'utilisateur peut en choisir un autre, vérifié (`dflash::convient`) ; perdu, celui d'à côté ne le remplace pas en silence. La page
+  dit où il en est et ses vitesses avec et sans (`llama/vitesses.rs`) : le réglage du moment, sinon le plus récent, à partir de huit réponses.
+  Son interrupteur est allumé sur « Toujours », ou quand « Automatique » s'en sert (`draft.auto`) ; l'éteindre écrit « Jamais »,
+  l'allumer « Automatique » s'il s'en sert, « Toujours » sinon. La sortie maximale, les couches et « Toujours » ne s'y règlent plus :
+  choisis avant, ils s'y voient et se rendent par « Rétablir ».
+- **Supprimer un LLM avec ses fichiers** (`bibliotheque/fichiers.rs`, 26/12) : la page renvoie la liste qu'elle a montrée, et rien
+  n'est effacé si elle a changé. Pour de bon, sans corbeille. Restent un fichier qui sert à un autre LLM, un lien et ce qu'il
+  désigne (cache de Hugging Face), et tout dossier. Refusé modèle ouvert, sous une réponse ou une création.
+- **Un réglage d'un LLM que la page n'envoie pas** garde sa valeur (`/api/settings`), sortie maximale et couches comprises.
 - **Automatique suit les choix faits à la main** (`axolithe_machine::cartes::placement` et son jumeau
   `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
 - Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.

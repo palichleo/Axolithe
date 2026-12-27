@@ -175,6 +175,7 @@
 #settings .reg-ai .is-head .llm-line-stop {
   order: 2;
   flex: none;
+  min-width: 86px;
   height: 34px;
   padding: 0 14px;
 }
@@ -466,126 +467,219 @@
   min-height: 58px;
 }
 
-/* la page d’un LLM : les crans de la mémoire et le calcul */
-#custom-layers-field {
-  margin-top: 7px;
-}
-.token-title output {
-  font-size: 18px;
-  letter-spacing: -0.3px;
-  font-variant-numeric: tabular-nums;
-}
-.field-group .token-range {
-  appearance: none;
-  -webkit-appearance: none;
+/* ------------------------------------------------------------------------------------------- la page d'un LLM */
+/* Une ligne par réglage : le nom sur sa colonne, ce qui se règle à sa suite. */
+#settings .reg-ai .settings-fieldset,
+#settings .reg-ai .llm-fields {
+  min-width: 0;
+  margin: 0;
   padding: 0;
   border: 0;
-  height: 5px;
-  min-height: 5px;
-  width: 100%;
-  margin: 0;
-  cursor: pointer;
-  accent-color: var(--accent);
 }
-.token-range::-webkit-slider-thumb {
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border: 3px solid var(--room-menu);
-  background: var(--accent);
-  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.16);
-}
-.token-range::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border: 3px solid var(--room-menu);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.16);
-}
-.token-range:disabled {
-  cursor: not-allowed;
-}
-.compute-field {
-  margin-top: 0;
-}
-.token-range::-webkit-slider-runnable-track {
-  height: 5px;
-  border-radius: 99px;
-  background: transparent;
-}
-.token-range::-webkit-slider-thumb {
-  margin-top: -5.5px;
-}
-.token-range::-moz-range-track {
-  height: 5px;
-  background: transparent;
-}
-.token-range::-moz-range-progress {
-  background: transparent;
-}
-.field-group .token-range {
-  box-shadow: none;
-  background: linear-gradient(to right, var(--accent) var(--range-progress, 0%), rgba(238, 232, 222, 0.08) var(--range-progress, 0%));
-}
-.token-range:focus-visible {
-  outline-offset: 7px;
-}
-/* Engine: the two token sliders side by side, their value on the label's line. */
-#settings .token-title {
-  justify-content: space-between;
-}
-/* Moteur et calcul in lines (capture 41): the name at the left, its setting at the right. */
-#settings :is(.token-field, .compute-field) {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  min-height: 52px;
-  margin: 0;
-}
-#settings :is(.token-field, .compute-field) > label,
-#settings .token-title label {
-  margin: 0;
-  color: var(--ivoire);
-  font: 400 15px/1.3 var(--sans);
-}
-#settings .token-settings {
-  display: grid;
-  gap: 0;
-  margin: 0;
-}
-#settings .token-title {
+#settings .reg-ai .settings-fieldset {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+}
+#settings .settings-page.neuf.llm-page .settings-row {
+  gap: 16px;
+  min-height: 62px;
+}
+#settings .llm-page #llm-files > .settings-row:first-child {
+  border-top: 1px solid var(--fil);
+}
+#settings .settings-page.neuf.llm-page .settings-row-name {
+  flex: none;
+  width: 196px;
+}
+#settings .settings-page.neuf.llm-page .settings-row-name small {
+  font-size: 13px;
+  white-space: nowrap;
+}
+/* (Les champs de cette page sont ceux de composants/champ.css : ni le bord ni la largeur des autres champs de l'onglet.) */
+#settings .settings-page.neuf.llm-page .llm-champ {
+  flex: 1;
+}
+#settings .settings-page.neuf.llm-page .llm-champ input {
+  height: 40px;
+  padding: 0 15px;
+  border: 0;
+  background: none;
+  font-size: var(--t-base);
+}
+#settings .settings-page.neuf.llm-page .llm-champ.donnee input {
+  font: 400 12.5px / 1.6 var(--mono);
+}
+#settings .llm-page #draft-path::placeholder {
+  color: var(--gris-2);
+}
+#settings .llm-page #draft-path.coupe2,
+#settings .llm-page #draft-path.coupe2::placeholder {
+  color: var(--gris-2);
+  opacity: 0.7;
+}
+#settings .llm-page #llm-error {
   margin: 0;
+  padding: 0 18px 14px;
 }
-#settings .token-title output {
-  color: var(--text-3);
-  font: 400 12px/1 var(--mono);
+#settings .llm-page .settings-row > .glissiere {
+  flex: 1;
 }
-/* La température choisie, et de quoi reprendre l'automatique, sur la même ligne. */
-#settings .token-dit {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
+#settings .settings-page.neuf.llm-page .settings-row > .llm-nombre {
+  flex: none;
+  width: 66px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  text-align: center;
 }
-#settings .token-dit > button {
-  color: var(--gris-1);
-  font: 400 var(--t-petit) / 1 var(--sans);
-  transition: color var(--d-couleur);
+#settings .settings-page.neuf.llm-page .settings-row > .llm-nombre:focus {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
 }
-#settings .token-dit > button:hover {
+#settings .llm-page .glissiere > input.au-repos::-webkit-slider-thumb {
+  opacity: 0.35;
+}
+/* « Automatique » quand rien n'est choisi, « Rétablir » sinon : la même place. */
+#settings .llm-page .llm-auto {
+  flex: none;
+  width: 92px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  text-align: right;
+}
+#settings .llm-page .llm-auto.on {
   color: var(--ivoire);
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 232, 222, 0.35);
+  text-underline-offset: 4px;
+  cursor: pointer;
 }
-#settings .token-dit > button[hidden] {
-  display: none;
+#settings .llm-page #llm-context-row .notch-scale {
+  margin-left: auto;
 }
-/* Les crans : la même largeur pour les curseurs, un rail de 2 px, des crans de 6 px allumés jusqu'à la valeur, une
-   poignée de 14 px, les nombres dessous. */
+#settings .llm-page :is(.notch, .notch-label).trop {
+  opacity: 0.35;
+}
+#settings .llm-page .llm-choisi {
+  flex: 1;
+  color: var(--gris-1);
+  font: 400 var(--t-mono) / 1.4 var(--mono);
+}
+/* Le modèle en marche : ce qu'il retient est grisé ; la raison se lit sur la ligne. */
+#settings .llm-page #llm-files:disabled :is(.champ, .interrupteur) {
+  pointer-events: none;
+}
+#settings .llm-page #llm-files:disabled .interrupteur,
+#settings .llm-page #config-fields:disabled :is(.notch-scale, .llm-choisi, .llm-auto),
+#settings .llm-page #llm-answer-fields:disabled :is(.llm-nombre, .llm-auto) {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* « Supprimer » : enlever de la liste, ou aussi les fichiers, montrés un à un. */
+#settings .panneau.llm-supprimer {
+  width: 430px;
+  padding: 16px;
+}
+#settings .llm-supprimer-titre {
+  margin: 0 0 10px;
+  font-weight: 500;
+}
+#settings .llm-option {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  column-gap: 14px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-bouton);
+  text-align: left;
+}
+#settings .llm-option::before {
+  content: '';
+  grid-row: 1;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--gris-2);
+}
+#settings .llm-option[aria-checked='true'] {
+  background: var(--choisi);
+}
+#settings .llm-option[aria-checked='true']::before {
+  box-shadow: inset 0 0 0 4px var(--ivoire);
+}
+#settings .llm-option > span {
+  font-weight: 500;
+}
+#settings .llm-option > small {
+  grid-column: 2;
+  color: var(--gris-1);
+  font-size: 13.5px;
+}
+#settings .llm-option[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .llm-supprimer-fichiers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  margin: 0;
+  padding: 8px 12px 4px 40px;
+  overflow: auto;
+  color: var(--gris-1);
+  font: 400 12px / 1.4 var(--mono);
+  list-style: none;
+}
+#settings .llm-supprimer-fichiers > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+}
+#settings .llm-supprimer-fichiers > li.reste {
+  color: var(--gris-2);
+}
+#settings .llm-supprimer-fichiers :is(.llm-fichier-nom, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-supprimer-fichiers small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+#settings .llm-supprimer-refus {
+  margin: 8px 12px 0;
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+}
+#settings .llm-supprimer-gestes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+#settings .llm-supprimer-gestes .bouton {
+  height: 34px;
+}
+
+/* Une fenêtre basse : la page se resserre pour tenir entière. */
+@media (max-height: 760px) {
+  #settings #settings-form .settings-page.neuf.llm-page {
+    gap: 20px;
+    padding-block: 28px 20px;
+  }
+  #settings .settings-page.neuf.llm-page .settings-row {
+    min-height: 54px;
+    padding-block: 5px;
+  }
+}
+
+/* Les crans du contexte : un rail de 1 px, des crans de 7 px allumés jusqu'à la valeur, une poignée de 14 px, les
+   nombres dessous. */
 .notch-scale {
   position: relative;
   flex: none;
@@ -678,103 +772,6 @@
 #settings .notch-scale .token-range:focus-visible::-webkit-slider-thumb {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-/* Calcul: the small group of choices at the right, the number of layers before it when chosen. */
-#settings .compute-name {
-  color: var(--ivoire);
-  font: 400 15px/1.3 var(--sans);
-}
-#settings .compute-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#settings #custom-layers-field input {
-  width: 84px;
-  font-family: var(--mono);
-  text-align: right;
-}
-#settings .llm-compute .compute-field {
-  margin: 0;
-}
-
-/* ------------------------------------------------------------------------------------------- la page d'un LLM */
-#settings .reg-ai .settings-page-head .llm-badge {
-  display: none;
-}
-#settings .reg-ai .settings-page-head .llm-badge.is-cloud {
-  display: inline;
-}
-#settings .reg-ai .settings-fieldset,
-#settings .reg-ai .llm-fields {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-#settings .reg-ai .settings-fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 30px;
-}
-#settings .reg-ai .llm-fields > [data-settings-item] {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px;
-}
-#settings .reg-ai .llm-fields .config-error {
-  margin: 0;
-}
-#settings .reg-ai :is(.llm-memory, .llm-answers) .token-settings {
-  display: block;
-  margin: 0;
-  padding: 0;
-}
-#settings .reg-ai :is(.llm-memory, .llm-answers) .token-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 348px;
-  align-items: center;
-  gap: 14px;
-  min-height: 60px;
-  margin: 0;
-  padding: 9px 18px;
-}
-#settings .reg-ai .llm-memory .token-field + .token-field {
-  border-top: 1px solid var(--fil);
-}
-#settings .reg-ai .llm-memory .token-title {
-  display: block;
-  margin: 0;
-  color: var(--ivoire);
-  font-weight: 500;
-}
-/* (Celle-ci va aussi entre deux crans : son nombre se lit.) */
-#settings .reg-ai .llm-answers .token-title {
-  gap: 5px;
-}
-/* (Le cran choisi dit déjà le nombre ; il reste pour qui n'y voit pas.) */
-#settings .reg-ai .llm-memory .token-title output {
-  position: absolute;
-  overflow: hidden;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-}
-#settings .reg-ai .llm-compute .compute-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#settings .reg-ai .llm-compute #gpu-layers {
-  width: 72px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--fil);
-  border-radius: var(--r-bouton);
-  background: none;
-  color: var(--ivoire);
-  font: 400 var(--t-mono) var(--mono);
 }
 
 /* Ajouter un LLM, le serveur et la dictée */
@@ -1084,35 +1081,6 @@
   padding: 10px 12px;
   resize: none;
 }
-#settings .reg-ai .llm-advanced > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 18px;
-  border-top: 1px solid var(--fil);
-  color: var(--gris-1);
-  font-size: var(--t-bouton);
-  list-style: none;
-  cursor: pointer;
-}
-#settings .reg-ai .llm-advanced > summary::-webkit-details-marker {
-  display: none;
-}
-#settings .reg-ai .llm-advanced > summary:hover {
-  color: var(--ivoire);
-}
-#settings .reg-ai .llm-advanced > summary > .icone {
-  transition: transform var(--d-petit) var(--arrive);
-}
-#settings .reg-ai .llm-advanced[open] > summary > .icone {
-  transform: rotate(180deg);
-}
-#settings .reg-ai .llm-advanced-choice > button[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
-}
-
 /* ------------------------------------------------------------------------------- « Un compte » : ses cartes */
 #settings .llm-fiche {
   display: flex;

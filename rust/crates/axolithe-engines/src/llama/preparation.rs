@@ -8,12 +8,11 @@ use std::time::Instant;
 
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_machine::affectation::{Peripheriques, build_cuda};
-use axolithe_models::effort;
 use axolithe_models::gguf::Disposition;
 use axolithe_models::leger;
 use axolithe_models::placement::Savoir;
 use axolithe_models::profils::{self, Dense};
-use axolithe_models::reglages::Mtp;
+use axolithe_models::reglages::{Dflash, Mtp};
 use axolithe_models::visual_cpp::Pas;
 use tokio::sync::watch;
 
@@ -228,21 +227,13 @@ impl Moteur {
         // Des couches choisies à la main ne laissent pas sa place à un essai.
         let devinable = lancement.chat
             && (choix == Mtp::Always || (choix == Mtp::Auto && lancement.couches_gpu == TOUTES_LES_COUCHES));
-        let moteur = lancement.moteur.clone();
+        let (moteur, choisi) = (lancement.moteur.clone(), lancement.options.dflash.clone());
         let (profil, compte, blocs, tirage, dflash) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(axolithe_models::contexte::du_modele);
             axolithe_models::contexte::verifier(demande, accepte)?;
-            // Ce que son fichier ne dit pas de son tirage, ses auteurs le disent ailleurs.
-            let tirage = entete
-                .as_ref()
-                .map(|entete| {
-                    let mut tirage = profils::tirage_conseille(&entete.architecture);
-                    tirage.extend(effort::tirage_du_fichier(&entete.metadonnees));
-                    tirage
-                })
-                .unwrap_or_default();
+            let tirage = entete.as_ref().map(profils::tirage_des_auteurs).unwrap_or_default();
             let blocs = entete.and_then(|entete| {
                 let cle = format!("{}.block_count", entete.architecture);
                 entete
@@ -253,7 +244,9 @@ impl Moteur {
             });
             let profil = profils::profil(&premier);
             let compte = profils::disposition_comptee(&premier);
-            let dflash = devinable.then(|| avec_dflash(&premier, &moteur, demande)).flatten();
+            let dflash = devinable
+                .then(|| avec_dflash(&premier, &choisi, &moteur, demande))
+                .flatten();
             Ok::<_, Probleme>((profil, compte, blocs, tirage, dflash))
         })
         .await
@@ -334,7 +327,13 @@ impl Moteur {
         });
         // Le fichier DFLASH d'abord : il ne sert qu'à cela, et ne se mesure que sur une carte.
         let a_un_dflash = dflash.is_some();
-        let dflash = dflash.filter(|_| sur_carte && aide.as_deref().is_some_and(sait_dflash));
+        // Celui que l'utilisateur a choisi n'est jamais laissé de côté sans le dire.
+        let perdu = devinable && !a_un_dflash && lancement.options.dflash != Dflash::Auto;
+        let sait = aide.as_deref().map(sait_dflash);
+        if let (Some(sait), Some(cle)) = (sait, dflash.as_ref().and_then(|dflash| dflash.dflash.as_deref())) {
+            self.options.constats.changer(cle, |constat| constat.inconnu = !sait);
+        }
+        let dflash = dflash.filter(|_| sur_carte && sait == Some(true));
         let (devineur, sans) = match dflash {
             Some(dflash) => (Some(dflash), None),
             None if mtp_voulu => tete_mtp(disposition.as_ref(), aide.as_deref(), lancement.contexte),
@@ -350,7 +349,12 @@ impl Moteur {
                 Code::MoteurMtpSansPlace
             }
         });
-        let avis_moteur = joindre([avis_moteur, sans.map(|code| Probleme::new(code).texte())]);
+        let perdu = perdu.then_some(Code::MoteurDflashPerdu);
+        let avis_moteur = joindre([
+            avis_moteur,
+            perdu.map(|code| Probleme::new(code).texte()),
+            sans.map(|code| Probleme::new(code).texte()),
+        ]);
         let garde = lancement.chat && aide.as_ref().is_some_and(|aide| aide.connait("--slot-save-path"));
         let plusieurs_places = lancement.chat && aide.as_deref().is_some_and(places::sait);
         let directe = lancement.chat

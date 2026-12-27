@@ -95,8 +95,6 @@ export function ouvertureDesParametres(axolithe) {
           axolithe.graphicsUI.load(initial.preferences.gpus);
         }
         $('engine-path').value = state.config.enginePath || '';
-        axolithe.tokenControls.setValues(state.config);
-        axolithe.computeControls.setValues(state.config);
         // What the fields of the generation hold now is what is kept (the part « generation » compares to it).
         state.generationKept = JSON.stringify(axolithe.workflowsUI.values());
         state.settingsReady = true;
@@ -203,7 +201,8 @@ export function ouvertureDesParametres(axolithe) {
       button.onclick = async () => {
         if (state.operation || button.disabled || isGreyed(button) || !$('settings').open) return;
         const kind = button.dataset.fileKind,
-          id = kind === 'engine' ? 'engine-path' : kind === 'model' ? 'model-path' : 'projector-path';
+          // (Un fichier DFLASH se cherche à côté du modèle, comme un modèle.)
+          id = { engine: 'engine-path', projector: 'projector-path' }[kind] ?? 'model-path';
         const controller = new AbortController();
         state.filePicker = controller;
         state.operation = true;
@@ -211,9 +210,14 @@ export function ouvertureDesParametres(axolithe) {
         updateControls();
         try {
           const result = await (
-            await api('files/choose', { kind, initialPath: $(id).value }, { signal: controller.signal })
+            await api('files/choose', { kind: kind === 'dflash' ? 'model' : kind, initialPath: $(id).value }, { signal: controller.signal })
           ).json();
           if (!controller.signal.aborted && $('settings').open && result.path) {
+            if (kind === 'dflash') {
+              axolithe.reglerLeLLM({ dflash: result.path });
+              showPathEnds();
+              return;
+            }
             $(id).value = result.path;
             showPathEnds();
             // (0.6.800) A file chosen is kept at once (once this choice is over, further down).

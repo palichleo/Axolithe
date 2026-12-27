@@ -47,6 +47,7 @@ mod suffisance;
 mod suivi;
 mod veille;
 pub mod verifier;
+mod vitesses;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::AtomicU64;
@@ -69,6 +70,7 @@ pub use consultation::{Adresse, Pose};
 pub use debut::Pour;
 pub use options::{Cartes, Completer, Lancement, LireDisque, Options};
 pub use reserve::Depart;
+pub use vitesses::Moment;
 
 use carnet::Carnet;
 use comptes::Comptes;

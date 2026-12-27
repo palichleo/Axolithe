@@ -34,7 +34,7 @@ pub struct Lancement {
     pub chat: bool,
     /// Son contexte en 16 bits : ce qu'il donne en 8 n'a pas été mesuré (la voix).
     pub seize: bool,
-    /// Ce que l'utilisateur a réglé pour ce modèle : les mots devinés.
+    /// Ce que l'utilisateur a réglé pour ce modèle : les mots devinés, et avec quel fichier.
     pub options: reglages_llm::Options,
 }
 

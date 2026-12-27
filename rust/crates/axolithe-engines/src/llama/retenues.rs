@@ -27,6 +27,9 @@ struct Reponse {
     /// Il refuse ce modèle avec un contexte en 8 bits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     seize: bool,
+    /// Ce modèle écoute sa force de réflexion, avec le dernier moteur qui l'a ouvert.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ecoute: Option<bool>,
 }
 
 /// Des sondes qui se souviennent.
@@ -44,6 +47,10 @@ fn fichier(chemin: &Path) -> Option<Value> {
 
 fn cle_ouvert(moteur: &Path, modele: &Path) -> Option<String> {
     Some(json!([fichier(moteur)?, fichier(modele)?]).to_string())
+}
+
+fn cle_ecoute(modele: &Path) -> Option<String> {
+    Some(json!(["ecoute", fichier(modele)?]).to_string())
 }
 
 fn cle_mesure(demande: &AMesurer<'_>) -> Option<String> {
@@ -133,6 +140,16 @@ impl Sondes for Retenues {
         if let Some(cle) = cle_ouvert(moteur, modele) {
             self.dites.changer(&cle, |reponse| reponse.seize = true);
         }
+    }
+
+    fn retenir_l_ecoute(&self, modele: &Path, ecoute: bool) {
+        if let Some(cle) = cle_ecoute(modele) {
+            self.dites.changer(&cle, |reponse| reponse.ecoute = Some(ecoute));
+        }
+    }
+
+    fn ecoute_connue(&self, modele: &Path) -> Option<bool> {
+        cle_ecoute(modele).and_then(|cle| self.dites.lire(&cle).ecoute)
     }
 
     fn oublier(&self, moteur: &Path, modele: &Path) {

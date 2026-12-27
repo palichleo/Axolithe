@@ -25,11 +25,12 @@ use crate::gguf::nature::{Nature, fiche};
 use crate::reglages;
 use crate::sortie::Sortie;
 
+pub mod fichiers;
 pub mod origine;
 mod projecteurs;
 
 /// Les trois réglages de mémoire et de calcul d'un LLM (ceux de config.json que le moteur lit).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Memoire {
     pub context_size: u64,
@@ -206,7 +207,7 @@ pub fn memoire_de(config: &Value) -> Value {
 }
 
 /// Un chemin écrit avec des guillemets autour (copié depuis l'Explorateur) : sans eux.
-fn nettoye(chemin: &str) -> String {
+pub(crate) fn nettoye(chemin: &str) -> String {
     let chemin = chemin.trim();
     match chemin.strip_prefix('"').and_then(|reste| reste.strip_suffix('"')) {
         Some(dedans) => dedans.to_string(),
@@ -215,7 +216,7 @@ fn nettoye(chemin: &str) -> String {
 }
 
 /// Un chemin absolu sous Linux ou Mac, ou sous Windows (`posix.isAbsolute || win32.isAbsolute`).
-fn absolu_partout(chemin: &str) -> bool {
+pub(crate) fn absolu_partout(chemin: &str) -> bool {
     let octets = chemin.as_bytes();
     chemin.starts_with('/')
         || chemin.starts_with('\\')
@@ -489,7 +490,7 @@ impl Bibliotheque {
         if !donnees.settings.is_empty() {
             valeur.insert("settings".into(), json!(donnees.settings));
         }
-        if let Some(initial) = donnees.initial {
+        if let Some(initial) = &donnees.initial {
             valeur.insert("initial".into(), json!(initial));
         }
         Value::Object(valeur)
@@ -497,10 +498,31 @@ impl Bibliotheque {
 
     /// Les valeurs du LLM `id`, `config` étant config.json tel qu'il est.
     pub fn memoire(donnees: &Donnees, id: &str, config: &Value) -> Value {
-        match donnees.settings.get(id).or(donnees.initial.as_ref()) {
-            Some(memoire) => json!(memoire),
-            None => memoire_de(config),
+        if let Some(memoire) = donnees.settings.get(id) {
+            return json!(memoire);
         }
+        let mut valeurs = donnees
+            .initial
+            .as_ref()
+            .map_or_else(|| memoire_de(config), |initial| json!(initial));
+        // Un fichier fait pour le LLM en usage ne va à aucun autre.
+        let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default();
+        if identifiant(lu("modelPath"), lu("projectorPath")) != id
+            && let Value::Object(valeurs) = &mut valeurs
+        {
+            valeurs.shift_remove(reglages::DFLASH);
+        }
+        valeurs
+    }
+
+    /// Le fichier DFLASH que l'utilisateur a choisi pour le LLM `id`.
+    pub fn dflash(donnees: &Donnees, id: &str, config: &Value) -> reglages::Dflash {
+        let valeurs = Self::memoire(donnees, id, config);
+        valeurs
+            .as_object()
+            .map(reglages::Options::relire)
+            .unwrap_or_default()
+            .dflash
     }
 
     /// config.json une fois le LLM `choisi` pris pour le chat : ses chemins et sa mémoire (celle d'avant pour un
@@ -545,7 +567,7 @@ impl Bibliotheque {
             let avant = donnees
                 .settings
                 .get(id)
-                .map(|memoire| memoire.options)
+                .map(|memoire| memoire.options.clone())
                 .unwrap_or_default();
             verifiees.push((id.clone(), valeurs_memoire(valeurs, avant)?));
         }
@@ -555,9 +577,11 @@ impl Bibliotheque {
                 continue;
             }
             if donnees.initial.is_none() {
-                donnees.initial = Some(valeurs_memoire(&memoire_de(config), reglages::Options::default())?);
+                let mut initial = valeurs_memoire(&memoire_de(config), reglages::Options::default())?;
+                initial.options.dflash = reglages::Dflash::Auto;
+                donnees.initial = Some(initial);
             }
-            donnees.settings.insert(id.clone(), *valeurs);
+            donnees.settings.insert(id.clone(), valeurs.clone());
             change = true;
         }
         let rendues = verifiees
@@ -602,7 +626,7 @@ impl Bibliotheque {
                         .map(|llm| &llm.id),
                 )
                 .find_map(|id| donnees.settings.get(id))
-                .copied();
+                .cloned();
             if let Some(memoire) = sien {
                 donnees.settings.insert(item.id.clone(), memoire);
             }
@@ -702,6 +726,12 @@ impl Bibliotheque {
         }
         donnees.models.retain(|llm| llm.id != id);
         Ok(item)
+    }
+
+    /// Les fichiers d'un LLM retiré viennent d'être effacés : rien n'en reste ici. Téléchargé de nouveau, il se retrouve.
+    pub fn oublier(donnees: &mut Donnees, id: &str) {
+        donnees.excluded.retain(|retire| retire != id);
+        donnees.settings.shift_remove(id);
     }
 
     /// Le LLM `id` de la liste, ses fichiers vérifiés.

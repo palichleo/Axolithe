@@ -4,22 +4,28 @@
 //! Ce que ces routes ne font pas encore : relancer le modèle de chat après un choix ou un retrait (les moteurs,
 //! étape 4 : aucun ne tourne encore).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use axolithe_core::coffre::Coffre;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use axolithe_core::{Code, Probleme};
-use axolithe_engines::llama::Raison;
+use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::{Moment, Raison};
+use axolithe_engines::reglages::ConfigLlm;
+use axolithe_models::bibliotheque::fichiers::{self, Bilan, Fichier};
 use axolithe_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use axolithe_models::dossiers::{DossiersModeles, Racines};
 use axolithe_models::familles::Familles;
+use axolithe_models::gguf::dflash;
+use axolithe_models::reglages::{self as reglages_du_llm, Dflash};
 use axolithe_models::sources::{self, licences_par_workflow};
 use axolithe_models::telechargements::{AbsentPour, DossierDe, Telechargements};
 use axolithe_models::workflows::{self, Origine, Workflow};
 use axolithe_store::reglages::{self, Cle};
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
@@ -35,6 +41,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/models/add", route_post(ajouter))
         .route("/api/models/locate", route_post(localiser))
         .route("/api/models/select", route_post(choisir))
+        .route("/api/models/files", route_get(fichiers_du_llm))
         .route("/api/models/remove", route_post(retirer))
         .route("/api/downloads", route_get(telechargement))
         .route("/api/downloads/start", route_post(commencer))
@@ -139,6 +146,58 @@ pub(crate) async fn sortie_d_origine(etat: &Etat) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Ce que la bibliothèque sait de chaque LLM ; rien quand elle ne se lit pas.
+pub(crate) async fn llm_connus(etat: &Etat) -> Donnees {
+    let lues = async { lire_donnees(etat, &la_bibliotheque(etat).await?).await };
+    lues.await.unwrap_or_default()
+}
+
+/// Un fichier DFLASH qui vient d'être choisi dans `llms` (id → valeurs) est fait pour son LLM, ou refusé avec sa raison. Celui
+/// qui l'était déjà n'est pas revu : disparu, il n'empêche pas de régler le reste. `usage` : le LLM en usage, et son modèle.
+pub(crate) async fn verifier_les_dflash(
+    etat: &Etat,
+    donnees: &Donnees,
+    llms: &Map<String, Value>,
+    usage: (&str, &str),
+    avant: &Value,
+) -> Result<(), Probleme> {
+    for (id, valeurs) in llms {
+        let choisi = valeurs.as_object().map(reglages_du_llm::Options::relire);
+        let Dflash::Choisi(chemin) = choisi.unwrap_or_default().dflash else {
+            continue;
+        };
+        if Bibliotheque::dflash(donnees, id, avant) == Dflash::Choisi(chemin.clone()) {
+            continue;
+        }
+        let modele = if id == usage.0 {
+            usage.1.to_string()
+        } else {
+            un_llm(etat, &la_bibliotheque(etat).await?, donnees, id)
+                .await?
+                .ok_or_else(|| Probleme::new(Code::ModeleEnregistreIntrouvable))?
+                .model_path
+        };
+        tokio::task::spawn_blocking(move || dflash::convient(Path::new(&modele), Path::new(&chemin)))
+            .await
+            .map_err(Probleme::interne)??;
+    }
+    Ok(())
+}
+
+/// Le LLM `id`, enregistré ou trouvé.
+async fn un_llm(
+    etat: &Etat,
+    bibliotheque: &Bibliotheque,
+    donnees: &Donnees,
+    id: &str,
+) -> Result<Option<Llm>, Probleme> {
+    if let Some(llm) = donnees.models.iter().find(|llm| llm.id == id) {
+        return Ok(Some(llm.clone()));
+    }
+    let trouves = chercher(bibliotheque, donnees, &etat.modeles.familles).await?;
+    Ok(trouves.detected.into_iter().find(|llm| llm.id == id))
+}
+
 /// Les valeurs à eux des LLM donnés (`models.remember` de `/api/settings`), `config` étant config.json d'avant.
 pub(crate) async fn retenir_les_llm(etat: &Etat, entrees: &Value, config: &Value) -> Result<(), Probleme> {
     let bibliotheque = la_bibliotheque(etat).await?;
@@ -188,6 +247,34 @@ async fn chercher(
         .map_err(Probleme::interne)
 }
 
+/// Les faits d'un LLM réglé ainsi, et où en est ce qui devine ses mots suivants. `cartes` : les siennes, si on les sait.
+fn faits_du_llm(
+    etat: &Etat,
+    llm: &Llm,
+    valeurs: &Value,
+    moteur: &str,
+    cartes: Option<Option<Vec<String>>>,
+) -> Option<axolithe_models::faits::FaitsLlm> {
+    let chat = &etat.moteurs.chat;
+    // Lues comme config.json : celles d'un LLM ont les mêmes clés.
+    let regle: ConfigLlm = axolithe_engines::reglages::relire(Some(valeurs));
+    let suit = chat.suit_ses_auteurs(&llm.model_path);
+    let mut faits = axolithe_models::faits::faits(Path::new(&llm.model_path), suit, &regle.options.dflash)?;
+    if let Some(devineur) = &mut faits.draft {
+        let moment = Moment {
+            modele: &llm.model_path,
+            projecteur: &llm.projector_path,
+            contexte: regle.context_size,
+            couches_gpu: i64::from(regle.gpu_layers),
+            moteur,
+            mtp: regle.options.mtp,
+            cartes,
+        };
+        chat.juger(&moment, devineur);
+    }
+    Some(faits)
+}
+
 /// « Vos LLM » (Paramètres › Axolithe) : les LLM enregistrés et trouvés, ce que chacun a de lui (sa mémoire et son
 /// calcul) et ce que son fichier dit, et où ils sont cherchés (`home` d'abord, montré dans « Ajouter un LLM »).
 async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
@@ -211,26 +298,13 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
             ids.push(id);
         }
     }
-    let mut chemins: Vec<(String, String)> = tous
-        .iter()
-        .map(|llm| (llm.id.clone(), llm.model_path.clone()))
-        .collect();
     if !modele.is_empty() && !tous.iter().any(|llm| llm.model_path == modele) {
-        chemins.push((actif.clone(), modele.clone()));
-    }
-    let mut faits = tokio::task::spawn_blocking(move || {
-        chemins
-            .into_iter()
-            .map(|(id, chemin)| (id, json!(axolithe_models::faits::faits(Path::new(&chemin)))))
-            .collect::<Map<String, Value>>()
-    })
-    .await
-    .map_err(Probleme::interne)?;
-    // Ouvert, un modèle qui prend le tirage de son fichier dit celle qui part vraiment.
-    if let Some(temperature) = etat.moteurs.chat.temperature_du_fichier(&modele)
-        && let Some(Value::Object(siens)) = faits.get_mut(&actif)
-    {
-        siens.insert("temperature".into(), json!(temperature));
+        tous.push(Llm {
+            id: actif.clone(),
+            name: String::new(),
+            model_path: modele.clone(),
+            projector_path: projecteur.clone(),
+        });
     }
     let reglages: Map<String, Value> = ids
         .iter()
@@ -242,6 +316,26 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
         .cartes
         .suffisants(super::moteurs::config(&etat).await?)
         .await;
+    let faits = {
+        let (etat, moteur, actif, reglages) = (etat.clone(), lu("enginePath"), actif.clone(), reglages.clone());
+        tokio::task::spawn_blocking(move || {
+            // Le compte des cartes est celui du LLM en usage : celles d'un autre ne se savent pas.
+            let siennes = etat.moteurs.cartes.du_chat();
+            tous.iter()
+                .map(|llm| {
+                    let cartes = siennes.as_ref().filter(|_| llm.id == actif);
+                    let cartes = cartes.map(|cartes| cartes.as_ref().map(|cartes| cartes.cards.clone()));
+                    let valeurs = reglages.get(&llm.id).unwrap_or(&Value::Null);
+                    (
+                        llm.id.clone(),
+                        json!(faits_du_llm(&etat, llm, valeurs, &moteur, cartes)),
+                    )
+                })
+                .collect::<Map<String, Value>>()
+        })
+        .await
+        .map_err(Probleme::interne)?
+    };
     let maison = choisi.join("LLMs");
     Ok(json(
         StatusCode::OK,
@@ -338,8 +432,84 @@ fn meme_paire(modele: &str, projecteur: &str, config: &Value) -> bool {
     meme_chemin(modele, lu("modelPath")) && meme_chemin(projecteur, lu("projectorPath"))
 }
 
+/// Les fichiers de `llm`, et ce que chacun devient si on les supprime. Les autres LLM : ceux de la liste, et celui que
+/// config.json fait tourner s'il n'y est pas.
+async fn ses_fichiers(
+    etat: &Etat,
+    bibliotheque: &Bibliotheque,
+    donnees: &Donnees,
+    llm: &Llm,
+    config: &Value,
+) -> Result<Vec<Fichier>, Probleme> {
+    let mut autres = donnees.models.clone();
+    autres.extend(chercher(bibliotheque, donnees, &etat.modeles.familles).await?.detected);
+    let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (modele, projecteur) = (lu("modelPath"), lu("projectorPath"));
+    if !modele.is_empty() && !meme_paire(&llm.model_path, &llm.projector_path, config) {
+        autres.push(Llm {
+            id: bibliotheque::identifiant(&modele, &projecteur),
+            name: bibliotheque::nom_en_usage(&donnees.models, &modele, &projecteur),
+            model_path: modele,
+            projector_path: projecteur,
+        });
+    }
+    // Chacun une fois, sans lui.
+    let mut vus = vec![llm.id.clone()];
+    autres.retain(|autre| {
+        let neuf = !vus.contains(&autre.id);
+        vus.push(autre.id.clone());
+        neuf
+    });
+    let avec_le_sien = |llm: Llm| {
+        let sien = Bibliotheque::dflash(donnees, &llm.id, config);
+        (llm, sien)
+    };
+    let autres: Vec<(Llm, Dflash)> = autres.into_iter().map(avec_le_sien).collect();
+    let (llm, choisi) = avec_le_sien(llm.clone());
+    tokio::task::spawn_blocking(move || fichiers::lister(&llm, &choisi, &autres))
+        .await
+        .map_err(Probleme::interne)
+}
+
+/// Ce que « Supprimer aussi ses fichiers » effacerait : la page le montre avant de demander.
+async fn fichiers_du_llm(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
+    let id = question.get("id").map(String::as_str).unwrap_or_default();
+    let bibliotheque = la_bibliotheque(&etat).await?;
+    let donnees = lire_donnees(&etat, &bibliotheque).await?;
+    let llm = un_llm(&etat, &bibliotheque, &donnees, id)
+        .await?
+        .ok_or_else(|| Probleme::new(Code::ModeleEnregistreIntrouvable))?;
+    let siens = ses_fichiers(&etat, &bibliotheque, &donnees, &llm, &config(&etat).await?).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "id": llm.id, "bytes": fichiers::place(&siens), "files": siens }),
+    ))
+}
+
+/// Efface les fichiers de `llm`, si `montres` est la liste d'aujourd'hui, telle que la page l'a montrée ; jamais d'un modèle
+/// ouvert, ni sous une réponse ou une création.
+async fn effacer_ses_fichiers(
+    etat: &Etat,
+    siens: Vec<Fichier>,
+    montres: &Value,
+    ouvert: bool,
+) -> Result<Bilan, Probleme> {
+    if super::moteurs::occupe(etat, &[Genre::ReponseChat, Genre::DemandeChat, Genre::Creation]) {
+        return Err(Probleme::new(Code::OperationEnCours));
+    }
+    if ouvert {
+        return Err(Probleme::new(Code::ModeleAArreter));
+    }
+    if *montres != json!(siens) {
+        return Err(Probleme::new(Code::ModeleFichiersChanges));
+    }
+    tokio::task::spawn_blocking(move || fichiers::effacer(&siens))
+        .await
+        .map_err(Probleme::interne)?
+}
+
 /// Retire un LLM. Celui que config.json fait tourner : ses chemins sont vidés d'abord (rétablis si le retrait
-/// échoue).
+/// échoue). `files` : la liste que la page a montrée (`/api/models/files`) ; ses fichiers partent avec lui.
 async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_modele(&etat).await?;
@@ -348,17 +518,25 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let mut donnees = lire_donnees(&etat, &bibliotheque).await?;
     let familles = etat.modeles.familles.clone();
     let avant = config(&etat).await?;
-    let candidat = match donnees.models.iter().find(|llm| Some(llm.id.as_str()) == id.as_str()) {
-        Some(llm) => Some(llm.clone()),
-        None => chercher(&bibliotheque, &donnees, &familles)
-            .await?
-            .detected
-            .into_iter()
-            .find(|llm| Some(llm.id.as_str()) == id.as_str()),
-    };
+    let candidat = un_llm(&etat, &bibliotheque, &donnees, id.as_str().unwrap_or_default()).await?;
     let actif = candidat
         .as_ref()
         .is_some_and(|llm| meme_paire(&llm.model_path, &llm.projector_path, &avant));
+    // Le retrait se prépare avant : un LLM trouvé dans un dossier ne s'y retrouve plus sans ses fichiers.
+    let mut bilan = None;
+    if let (Some(montres), Some(llm)) = (entree.get("files"), &candidat) {
+        let siens = ses_fichiers(&etat, &bibliotheque, &donnees, llm, &avant).await?;
+        let chat = &etat.moteurs.chat;
+        let ouvert = actif && (chat.tourne() || !matches!(chat.etat_seul(), EtatModele::Stopped | EtatModele::Error));
+        if !donnees.models.iter().any(|autre| autre.id == llm.id) {
+            donnees.models.push(llm.clone());
+        }
+        bilan = Some(effacer_ses_fichiers(&etat, siens, montres, ouvert).await?);
+    }
+    let efface = bilan.is_some()
+        && candidat
+            .as_ref()
+            .is_some_and(|llm| !Path::new(&llm.model_path).exists());
     let mut config = avant.clone();
     if actif {
         if let Value::Object(objet) = &mut config {
@@ -373,7 +551,12 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
             .await
             .map_err(Probleme::interne)?;
     match retire {
-        Ok(lues) => donnees = lues,
+        Ok(lues) => {
+            donnees = lues;
+            if let Some(llm) = candidat.filter(|_| efface) {
+                Bibliotheque::oublier(&mut donnees, &llm.id);
+            }
+        }
         Err(erreur) => {
             if actif {
                 reglages::ecrire(&etat.base, Cle::Config, &avant).await?;
@@ -387,17 +570,18 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
         etat.moteurs.chat.arreter().await;
     }
     let trouves = chercher(&bibliotheque, &donnees, &familles).await?;
-    Ok(json(
-        StatusCode::OK,
-        &json!({
-            "models": donnees.models,
-            "detected": trouves.detected,
-            "errors": trouves.errors,
-            "config": config,
-            "modelName": nom_du_llm(&donnees.models, &config),
-            "status": crate::routes::systeme::statut(&etat),
-        }),
-    ))
+    let mut reponse = json!({
+        "models": donnees.models,
+        "detected": trouves.detected,
+        "errors": trouves.errors,
+        "config": config,
+        "modelName": nom_du_llm(&donnees.models, &config),
+        "status": crate::routes::systeme::statut(&etat),
+    });
+    if let (Value::Object(reponse), Value::Object(bilan)) = (&mut reponse, json!(bilan)) {
+        reponse.extend(bilan);
+    }
+    Ok(json(StatusCode::OK, &reponse))
 }
 
 /// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé). Un autre

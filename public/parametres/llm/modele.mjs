@@ -1,19 +1,16 @@
 /**
  * Les LLM de cet ordinateur : ceux que le serveur connaît, celui du chat, celui dont la page est ouverte, leurs réglages.
  */
+/** Les réglages d'un LLM tels que le serveur les tient : ceux qui ne sont pas choisis n'y sont pas. */
 export const memoryOf = values => ({
   contextSize: values?.contextSize,
   // (`null` : « Automatique ».)
   maxOutputTokens: values?.maxOutputTokens ?? null,
   gpuLayers: values?.gpuLayers,
-  // « Avancé » et la température, s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
-  ...(values?.mtp ? { mtp: values.mtp } : {}),
-  ...(values?.temperature != null ? { temperature: values.temperature } : {}),
+  ...Object.fromEntries(
+    ['mtp', 'temperature', 'topP', 'topK', 'dflash'].filter(key => values?.[key] != null).map(key => [key, values[key]]),
+  ),
 });
-export const sameMemory = (one, other) => {
-  const whole = values => JSON.stringify({ mtp: 'auto', temperature: 'auto', ...memoryOf(values) });
-  return whole(one) === whole(other);
-};
 
 export function modelesLocaux(axolithe) {
   const { $, state, node, api } = axolithe;
@@ -52,10 +49,10 @@ export function modelesLocaux(axolithe) {
   }
   /** The id the server gives a LLM: that of the LLM config.json runs for the line « current » (listed nowhere). */
   const llmServerId = item => (item?.id === 'current' ? state.llmActiveId || '' : item?.id || '');
-  /** The memory and the computing of a LLM as the page shows them: changed and not saved, else its own. */
+  /** Les réglages d'un LLM tels que la page les montre : les siens, avec ce qui attend d'être gardé. */
   function llmValues(item) {
     const id = llmServerId(item);
-    return state.llmDrafts?.[id] ?? state.llmValues?.[id] ?? memoryOf(state.config);
+    return { ...(state.llmValues?.[id] ?? memoryOf(state.config)), ...state.llmDrafts?.[id] };
   }
   /** The page of a LLM shows the one config.json runs (its memory is locked while it runs). */
   function llmPageIsActive() {

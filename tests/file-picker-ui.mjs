@@ -56,9 +56,7 @@ async function pickerUI(t) {
     coquille: { montrer: () => $('settings').showModal() },
     settingsSearch: { reset() {}, refresh() {} },
     settingsTabs: { opened() {} },
-    tokenControls: { setValues() {} },
     workflowsUI: { refresh: async () => {}, cancelSettings() {}, values: () => ({}) },
-    computeControls: { setValues() {} },
     notice() {},
     updateControls() {},
     // The bin of the history, read as the settings open (0.6.103): not what is checked here.

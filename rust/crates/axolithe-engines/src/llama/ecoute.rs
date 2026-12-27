@@ -31,19 +31,21 @@ impl Porte {
             .ok_or(())
     }
 
-    /// La force de réflexion que ce modèle écoute ; rien : son gabarit lit `enable_thinking`, ne lit ni l'un ni l'autre, ou
-    /// son moteur ne le dit pas.
-    pub(super) async fn effort(&self, tirage: Map<String, Value>) -> Option<Effort> {
-        let sans = self.ecrite(json!({ "enable_thinking": true })).await.ok()??;
-        if self.ecrite(json!({ "enable_thinking": false })).await.ok()?? != sans {
-            return None;
+    /// La force de réflexion que ce modèle écoute ; rien : son gabarit lit `enable_thinking`, ou ne lit ni l'un ni l'autre ;
+    /// `Err` : son moteur n'a pas répondu.
+    pub(super) async fn effort(&self, tirage: Map<String, Value>) -> Result<Option<Effort>, ()> {
+        let Some(sans) = self.ecrite(json!({ "enable_thinking": true })).await? else {
+            return Ok(None);
+        };
+        if self.ecrite(json!({ "enable_thinking": false })).await? != Some(sans.clone()) {
+            return Ok(None);
         }
         let avec = |mot: &'static str| self.ecrite(json!({ "enable_thinking": true, "reasoning_effort": mot }));
-        let invente = avec(INVENTE).await.ok()?;
+        let invente = avec(INVENTE).await?;
         let mut rendus = Vec::with_capacity(MOTS.len());
         for mot in MOTS {
-            rendus.push(avec(mot).await.ok()?);
+            rendus.push(avec(mot).await?);
         }
-        Effort::d_apres(&sans, invente.as_deref(), &rendus, tirage)
+        Ok(Effort::d_apres(&sans, invente.as_deref(), &rendus, tirage))
     }
 }

@@ -181,6 +181,14 @@ impl Affectation {
         qui_suffisent(&etat, &planificateur, config).await
     }
 
+    /// Les cartes que le modèle de chat recevrait d'après le dernier compte (rien : aucune donnée), sans le refaire ; `None` :
+    /// il n'a pas encore été fait.
+    pub fn du_chat(&self) -> Option<Option<Peripheriques>> {
+        let planificateur = self.deja_lu()?;
+        let plan = planificateur.dernier()?;
+        Some(planificateur.peripheriques(&plan, Ligne::Llm))
+    }
+
     /// Le compte de maintenant ; rien avant que l'état soit assemblé.
     pub async fn plan(&self) -> Option<(Arc<Planificateur>, Plan)> {
         let etat = self.etat()?;

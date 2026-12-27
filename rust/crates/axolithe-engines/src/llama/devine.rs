@@ -27,23 +27,52 @@ const DEBORDEMENTS: u32 = 2;
 /// quatre.
 const JUSTES: f64 = 0.05;
 
+/// Ce que les lancements précédents disent de cette façon d'écrire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Avis {
+    /// Elle sert.
+    Sert,
+    /// Pas encore de quoi choisir ; vrai : ce lancement l'essaie.
+    Essai(bool),
+    /// Elle ne fait pas gagner de temps.
+    Ralentit,
+    /// Le moteur la refuse, ou tombe avec elle.
+    Refuse,
+    /// Elle fait déborder la carte.
+    Deborde,
+}
+
 /// Ce lancement devine-t-il les mots suivants ? D'après ce que les précédents ont montré, `sans` cela et `avec`. `pose` :
 /// avec un fichier DFLASH.
 pub fn voulu(sans: &Constat, avec: &Constat, pose: bool) -> bool {
-    if avec.refus >= REFUSE || avec.crans >= sans.crans + DEBORDEMENTS {
-        return false;
+    matches!(avis(sans, avec, pose), Avis::Sert | Avis::Essai(true))
+}
+
+pub fn avis(sans: &Constat, avec: &Constat, pose: bool) -> Avis {
+    if avec.refus >= REFUSE {
+        return Avis::Refuse;
     }
+    if avec.crans >= sans.crans + DEBORDEMENTS {
+        return Avis::Deborde;
+    }
+    let juger = |sert| if sert { Avis::Sert } else { Avis::Ralentit };
     let gain = gain(&sans.reponses, &avec.reponses);
     if sans.reponses.len().min(avec.reponses.len()) >= SOUPCON && (gain <= -PERTE || gain >= GAIN_NET) {
-        return gain > 0.0;
+        return juger(gain > 0.0);
     }
     let connu = |constat: &Constat| constat.reponses.len() >= REPONSES && constat.lancements >= LANCEMENTS;
     match (connu(sans), connu(avec)) {
-        (true, true) => gain >= GAIN,
-        _ if pose => avec.reponses.len() < SOUPCON || avec.acceptes as f64 >= JUSTES * avec.proposes as f64,
-        (false, false) => avec.lancements < sans.lancements,
-        (sans_connu, _) => sans_connu,
+        (true, true) => juger(gain >= GAIN),
+        _ if pose => juger(avec.reponses.len() < SOUPCON || avec.acceptes as f64 >= JUSTES * avec.proposes as f64),
+        (false, false) => Avis::Essai(avec.lancements < sans.lancements),
+        (sans_connu, _) => Avis::Essai(sans_connu),
     }
+}
+
+/// Les jetons écrits par seconde, au dixième ; rien tant que trop peu de réponses le disent.
+pub fn vitesse(reponses: &[[f64; 4]]) -> Option<f64> {
+    let [_, ecriture] = couts(reponses);
+    (reponses.len() >= SOUPCON && ecriture > 0.0).then(|| (10.0 / ecriture).round() / 10.0)
 }
 
 /// La part de temps gagnée avec elle sur une réponse ordinaire, lecture comprise ; négative : elle en fait perdre.
@@ -182,6 +211,16 @@ mod essais {
         assert!(!voulu(&sans, &constat(1, 8, 1300.0, 48.0), false));
         // Gardé, puis devenu plus lent : il se retire.
         assert!(!voulu(&sans, &constat(5, 40, 1300.0, 36.0), false));
+    }
+
+    #[test]
+    fn une_vitesse_ne_se_dit_qu_apres_assez_de_reponses() {
+        let de = |nombre| vitesse(&constat(1, nombre, 1300.0, 84.04).reponses);
+        assert_eq!((de(0), de(SOUPCON - 1), de(SOUPCON)), (None, None, Some(84.0)));
+        // Un jeu occupait la carte pendant une réponse sur dix.
+        let mut reponses = constat(1, 10, 1300.0, 36.0).reponses;
+        reponses[3][3] *= 20.0;
+        assert_eq!(vitesse(&reponses), Some(36.0));
     }
 
     #[test]

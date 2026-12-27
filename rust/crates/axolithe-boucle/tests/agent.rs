@@ -6677,7 +6677,7 @@ async fn une_reponse_coupee_par_un_contexte_plein_est_redemandee_une_fois_la_con
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn un_nombre_choisi_part_tel_quel_et_la_ligne_sous_une_reponse_coupee_propose_automatique() {
+async fn un_nombre_choisi_part_tel_quel_et_la_ligne_sous_une_reponse_coupee_propose_de_le_retablir() {
     let monde = monde_a_fenetre(vec![vec![texte("Il était une"), fin("length")]], Some(65_536), true);
     let fini = un_tour_qui_finit(&monde, "Raconte.").await;
     assert_eq!(fini["etat"], "fini", "{fini}");
@@ -6689,7 +6689,7 @@ async fn un_nombre_choisi_part_tel_quel_et_la_ligne_sous_une_reponse_coupee_prop
         &[("n", "4\u{202f}096".to_string())],
     );
     assert!(
-        note.contains("« Automatique »") && fini.to_string().contains(&note),
+        note.contains("« Rétablir » sur la ligne « Sortie maximale »") && fini.to_string().contains(&note),
         "{fini}"
     );
 }

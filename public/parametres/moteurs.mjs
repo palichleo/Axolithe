@@ -186,11 +186,11 @@ export function moteurs(axolithe) {
                 : state.operation || state.generationSettingsWorking
                   ? 'Une autre opération est en cours. Attendez un instant.'
                   : '';
-    // « Arrêter le LLM », in the page of a LLM of Axolithe. (Il se lance avec le message suivant : rien à démarrer.)
+    // « Arrêter », in the page of a LLM of Axolithe.
     greyed($('llm-stop'), work);
-    // « Arrêter » on the line of the local LLM chosen, in « Vos LLM »: always there with it, greyed once it is stopped.
-    state.llmStopGreyed = work || (running ? '' : 'Déjà arrêté : votre prochain message le relance.');
-    greyed(state.llmLineStop, state.llmStopGreyed);
+    // « Lancer » ou « Arrêter » sur la ligne du LLM local choisi, dans « Vos LLM ».
+    state.llmLineGreyed = work;
+    peindreLaLigne();
     // The engine of a LLM that runs does not change under it (the server refuses it): stopped first.
     greyed(
       $('engine-locate'),
@@ -300,6 +300,39 @@ export function moteurs(axolithe) {
       /* Said again at the next opening. */
     }
   }
+  /** La ligne du LLM choisi, dans « Vos LLM » : « Lancer » ou « Arrêter », et où en est son chargement. */
+  function peindreLaLigne() {
+    const bouton = state.llmLineStop;
+    if (!bouton) return;
+    const s = state.status ?? {},
+      marche = ['loading', 'ready', 'stopping'].includes(s.state),
+      dit = state.llmLineSaid,
+      avance = Number.isFinite(s.progress) ? ` · ${Math.round(s.progress)} %` : '';
+    bouton.textContent = marche ? 'Arrêter' : 'Lancer';
+    bouton.setAttribute('aria-label', bouton.textContent + ' ' + bouton.dataset.modele);
+    delete bouton.dataset.idleTip;
+    bouton.dataset.tip = marche ? 'Arrêter ce modèle et rendre la mémoire qu’il tient' : 'Charger ce modèle maintenant';
+    greyed(bouton, state.llmLineGreyed);
+    // (Un chargement raté dit pourquoi, à la place de ce que la ligne dit de lui.)
+    const rate = s.state === 'error' ? s.error : '';
+    dit.textContent = s.state === 'loading' ? 'Se charge' + avance : rate || dit.dataset.repos;
+    if (rate) dit.dataset.tip = rate;
+    else delete dit.dataset.tip;
+  }
+  /** « Lancer » : le modèle choisi chargé sans attendre un message. */
+  async function startEngine() {
+    if (state.operation) return;
+    state.operation = true;
+    updateControls();
+    try {
+      await api('start', {});
+    } catch (error) {
+      settingsRefused(error);
+    } finally {
+      state.operation = false;
+      await refreshStatus();
+    }
+  }
   /** « Arrêter » of « Vos LLM » and of the page of a LLM : it leaves the card, the next message starts it again. */
   async function stopEngine() {
     if (state.operation) return;
@@ -337,7 +370,7 @@ export function moteurs(axolithe) {
     await refreshStatus();
   }
   return {
-    holdGenerationSettings, ligneLlama, pythonSaid, engineControls, freeMemory, checkComponents, stopEngine, loadSystemInfo,
-    recoverGPU,
+    holdGenerationSettings, ligneLlama, pythonSaid, engineControls, freeMemory, checkComponents, stopEngine, startEngine,
+    peindreLaLigne, loadSystemInfo, recoverGPU,
   };
 }

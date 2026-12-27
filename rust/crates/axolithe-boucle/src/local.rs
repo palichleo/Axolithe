@@ -15,7 +15,7 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_distants::reseau::{LecteurSse, Lu, donnees};
 use axolithe_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Precision, Reponse};
 use axolithe_engines::llama::{Adresse, Depart, Moteur, Pour};
-use axolithe_models::reglages::Temperature;
+use axolithe_models::reglages::Tirage;
 
 /// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
 const DETAIL_MAX: usize = 3000;
@@ -24,8 +24,8 @@ const TRAME_MAX: usize = 2 * 1024 * 1024;
 
 pub struct ModeleLocal {
     pub moteur: Arc<Moteur>,
-    /// Celle que l'utilisateur lui a choisie.
-    pub temperature: Temperature,
+    /// Celui que l'utilisateur lui a choisi.
+    pub tirage: Tirage,
     /// L'utilisateur garde ses conversations : ce qu'il écrit peut rester sur le disque.
     pub historique: bool,
 }
@@ -33,7 +33,7 @@ pub struct ModeleLocal {
 impl ModeleLocal {
     /// Le corps que le modèle ouvert reçoit, pour répondre comme pour compter.
     fn corps(&self, adresse: &Adresse, charge: &Value) -> Value {
-        axolithe_agent::corps::corps_a_l_effort(adresse.architecture, adresse.effort.as_ref(), self.temperature, charge)
+        axolithe_agent::corps::corps_a_l_effort(adresse.architecture, adresse.effort.as_ref(), self.tirage, charge)
     }
 
     /// Attend que le modèle ait de quoi tenir `corps` où sa conversation est déjà lue : le numéro de la place à lui dire, et ce qui

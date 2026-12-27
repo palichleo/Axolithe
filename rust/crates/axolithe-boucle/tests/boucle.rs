@@ -36,7 +36,7 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_distants::flux::dit;
 use axolithe_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Reponse};
 use axolithe_essais::attendre_que;
-use axolithe_models::reglages::Temperature;
+use axolithe_models::reglages::Tirage;
 use axolithe_models::sortie::Sortie;
 use axolithe_store::Base;
 use axolithe_store::prises::Session;
@@ -1574,7 +1574,7 @@ async fn tous_les_passages_d_un_tour_disent_le_meme_effort() {
         let recus = monde.modele.recus.lock().unwrap().clone();
         assert_eq!(recus.len(), if niveau == json!(false) { 2 } else { 3 }, "{niveau}");
         for (rang, recu) in recus.iter().enumerate() {
-            let envoye = axolithe_agent::corps::corps_a_l_effort(None, effort.as_ref(), Temperature::Auto, recu);
+            let envoye = axolithe_agent::corps::corps_a_l_effort(None, effort.as_ref(), Tirage::default(), recu);
             assert_eq!(
                 envoye["chat_template_kwargs"]["reasoning_effort"], mot,
                 "{niveau}, passage {rang}"
@@ -1591,7 +1591,7 @@ async fn tous_les_passages_d_un_tour_disent_le_meme_effort() {
                 axolithe_core::json::ecrire(&axolithe_agent::corps::corps_a_l_effort(
                     None,
                     None,
-                    Temperature::Auto,
+                    Tirage::default(),
                     recu
                 )),
                 axolithe_core::json::ecrire(&avant)

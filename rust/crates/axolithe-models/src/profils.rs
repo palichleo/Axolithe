@@ -7,13 +7,15 @@ use std::sync::LazyLock;
 
 use axolithe_core::{Code, Probleme};
 use regex::Regex;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::besoin::Mesure;
+use crate::effort;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe;
 use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
-use crate::reglages::Temperature;
+use crate::reglages::Tirage;
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
@@ -80,13 +82,35 @@ pub fn tirage_conseille(architecture: &str) -> Map<String, Value> {
     tirage.as_object().cloned().unwrap_or_default()
 }
 
-/// La température des réponses d'un modèle que l'utilisateur n'a pas réglée : celle que ses auteurs conseillent, sinon
-/// celle du chat.
-pub fn temperature_automatique(architecture: &str) -> f64 {
-    tirage_conseille(architecture)
-        .get("temperature")
-        .and_then(Value::as_f64)
-        .unwrap_or(TIRAGE_CHAT.0)
+/// Le même, complété par ce qu'ils ont écrit dans leur fichier. Suivi par un modèle qui écoute sa force de réflexion
+/// (`effort.rs`), et par lui seul.
+pub fn tirage_des_auteurs(entete: &Entete) -> Map<String, Value> {
+    let mut tirage = tirage_conseille(&entete.architecture);
+    tirage.extend(effort::tirage_du_fichier(&entete.metadonnees));
+    tirage
+}
+
+/// Ce qu'« Automatique » vaut pour chacun ; rien : pas encore su.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Automatique {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    /// 0 : sans limite.
+    pub top_k: Option<i64>,
+}
+
+/// Le tirage d'une réponse que personne n'a réglée, lu dans la requête même qui partirait. `suivi` : celui de ses auteurs,
+/// quand le modèle le prend ; vide sinon.
+pub fn automatique(architecture: &str, suivi: &Map<String, Value>) -> Automatique {
+    let (temperature, top_p, top_k) = TIRAGE_CHAT;
+    let corps = json!({ "temperature": temperature, "top_p": top_p, "top_k": top_k });
+    let envoyee = requete_au_tirage(Architecture::depuis(architecture), suivi, Tirage::default(), &corps);
+    Automatique {
+        temperature: envoyee["temperature"].as_f64(),
+        top_p: envoyee["top_p"].as_f64(),
+        top_k: envoyee["top_k"].as_i64().map(|mots| mots.max(0)),
+    }
 }
 
 /// Ce que la table dit d'une architecture, pour la page d'un LLM (`architectureFacts`).
@@ -569,17 +593,17 @@ pub fn modele_illisible_par(raison: &str) -> String {
 }
 
 /// Une requête au modèle local telle que son profil la veut : `corps` tel quel, sans profil ni réglage. Avec un profil :
-/// son mot pour une réflexion coupée, et son tirage à la place de celui du chat. Puis la `temperature` que l'utilisateur
-/// lui a choisie. (Une requête qui demande son tirage, comme les titres et les prompts du Studio, le garde.)
-pub fn requete_locale(architecture: Option<Architecture>, temperature: Temperature, corps: &Value) -> Value {
-    requete_au_tirage(architecture, &Map::new(), temperature, corps)
+/// son mot pour une réflexion coupée, et son tirage à la place de celui du chat. Puis ce que l'utilisateur a `choisi` pour
+/// lui. (Une requête qui demande son tirage, comme les titres et les prompts du Studio, le garde.)
+pub fn requete_locale(architecture: Option<Architecture>, choisi: Tirage, corps: &Value) -> Value {
+    requete_au_tirage(architecture, &Map::new(), choisi, corps)
 }
 
 /// La même, avec le tirage que ses auteurs ont écrit dans son fichier (`du_fichier`), avant celui de la table.
 pub fn requete_au_tirage(
     architecture: Option<Architecture>,
     du_fichier: &Map<String, Value>,
-    temperature: Temperature,
+    choisi: Tirage,
     corps: &Value,
 ) -> Value {
     let Value::Object(objet) = corps else {
@@ -604,9 +628,7 @@ pub fn requete_au_tirage(
             resultat.extend(tirage);
         }
         resultat.extend(du_fichier.clone());
-        if let Some(choisie) = temperature.valeur() {
-            resultat.insert("temperature".into(), json!(choisie));
-        }
+        resultat.extend(choisi.choisi());
     }
     Value::Object(resultat)
 }

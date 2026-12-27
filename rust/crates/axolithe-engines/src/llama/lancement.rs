@@ -9,7 +9,7 @@ use axolithe_machine::processus::{self, Commande};
 use axolithe_models::leger::{self, Ordinaire, Ou};
 use axolithe_models::placement::{Memoire, Placement, marge_de_carte, milliers};
 use axolithe_models::profils::{self, Lancement as LancementProfil};
-use axolithe_models::reglages::{self as reglages_llm, Mtp};
+use axolithe_models::reglages::Mtp;
 use serde_json::json;
 
 use super::ajustement::{Ajustement, entier_sur_sa_carte};
@@ -21,7 +21,7 @@ use super::places::{self, EnCours};
 use super::reprise::Reprise;
 use super::reserve::Vive;
 use super::veille::Veille;
-use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, devine, joindre, occupee};
+use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, devine, joindre, occupee, vitesses};
 use crate::etat::EtatModele;
 
 // Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
@@ -62,29 +62,14 @@ impl Moteur {
             lancement.couches_gpu,
             demandees.as_deref(),
         );
-        // Avec et sans les mots devinés, ce sont deux constats.
-        let constat = |mtp| {
-            json!([
-                placee,
-                contexte.fichiers,
-                lancement.moteur,
-                reglages_llm::Options {
-                    mtp,
-                    ..lancement.options
-                },
-            ])
-            .to_string()
-        };
-        let (sans, mut avec) = (constat(Mtp::Auto), constat(Mtp::Always));
         let automatique = lancement.options.mtp == Mtp::Auto;
-        // Un fichier DFLASH a les siens ; il a fait tomber ce moteur une fois : plus jamais avec lui, à aucun réglage.
+        // Avec et sans les mots devinés, ce sont deux constats. Un fichier DFLASH a les siens ; il a fait tomber ce moteur une
+        // fois : plus jamais avec lui, à aucun réglage.
         let dflash = contexte
             .devineur
             .as_ref()
             .and_then(|devineur| devineur.dflash.as_deref());
-        if let Some(dflash) = dflash {
-            avec = json!([avec, dflash]).to_string();
-        }
+        let (sans, avec) = vitesses::cles(&placee, contexte.fichiers, &lancement.moteur, dflash);
         let refuse = dflash.is_some_and(|dflash| self.options.constats.lire(dflash).refus >= constats::REFUSE);
         let mut sans_lui = (refuse && !automatique).then(|| Probleme::new(Code::MoteurMtpRefuse).texte());
         let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
@@ -92,6 +77,7 @@ impl Moteur {
             .devineur
             .as_ref()
             .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec, dflash.is_some())));
+        let voulu = devineur.is_some();
         // Une carte qui a débordé la dernière fois garde plus de place libre, avec ce qui devine ou non.
         let en_plus = devineur.map_or(0, |_| su_avec.crans);
         let crans = f64::from(su_sans.crans.max(en_plus));
@@ -181,6 +167,11 @@ impl Moteur {
             }
         }
         let devine = devineur.is_some();
+        if voulu {
+            self.options
+                .constats
+                .changer(&avec, |constat| constat.sans_place = !devine);
+        }
         let prise = devineur.map_or(0.0, |devineur| devineur.prise(1));
         // Ralenti par un autre programme : le dire, plutôt qu'accuser l'ordinateur ou le modèle.
         let occupee = self

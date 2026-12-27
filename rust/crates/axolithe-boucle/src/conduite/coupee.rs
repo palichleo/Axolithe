@@ -117,7 +117,7 @@ mod essais {
         assert!(
             reponse(&vue(true, choisie, None), None)
                 .texte()
-                .contains("« Automatique »")
+                .contains("« Rétablir » sur la ligne « Sortie maximale »")
         );
     }
 }

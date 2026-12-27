@@ -1,6 +1,8 @@
 //! La conversation du modèle : gardée quand une création prend sa carte et rendue à son retour, son début lu
 //! d'avance ; et ce que son gabarit écoute de la réflexion.
 
+use std::path::Path;
+
 use axolithe_core::Annulation;
 use axolithe_core::file::{Case, empreinte};
 use axolithe_models::effort::Effort;
@@ -211,13 +213,18 @@ impl Moteur {
         reprise.rendre(&porte, places, ouvert.as_ref(), arret).await
     }
 
-    /// Ce que le gabarit du modèle de chat écoute de la réflexion (ecoute.rs), demandé avant sa première réponse.
+    /// Ce que le gabarit du modèle de chat écoute de la réflexion (ecoute.rs), demandé avant sa première réponse. Retenu :
+    /// fermé, sa page dit encore le tirage qu'il prend.
     pub(super) async fn ecouter(&self, arret: &Annulation) -> Option<Effort> {
-        let tirage = self.verrou().du_chat.clone()?.1;
+        let (modele, tirage) = self.verrou().du_chat.clone()?;
         let porte = self.porte()?;
-        tokio::select! {
-            effort = porte.effort(tirage) => effort,
-            () = arret.annulee() => None,
-        }
+        let effort = tokio::select! {
+            effort = porte.effort(tirage) => effort.ok()?,
+            () = arret.annulee() => return None,
+        };
+        self.options
+            .sondes
+            .retenir_l_ecoute(Path::new(&modele), effort.is_some());
+        effort
     }
 }

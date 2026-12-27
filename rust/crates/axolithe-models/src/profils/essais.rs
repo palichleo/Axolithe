@@ -6,6 +6,7 @@ use std::fs;
 use serde_json::json;
 
 use super::*;
+use crate::reglages::{Temperature, TopK, TopP};
 
 fn mots(valeur: &str) -> Vec<u8> {
     let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
@@ -111,7 +112,7 @@ fn la_requete_sans_profil_le_meme_objet_inkling_sa_reflexion_coupee_et_son_tirag
         "temperature": 0.7, "top_p": 0.95, "top_k": 20,
         "chat_template_kwargs": { "enable_thinking": false }
     });
-    let auto = Temperature::Auto;
+    let auto = Tirage::default();
     assert_eq!(requete_locale(None, auto, &corps), corps);
     let change = requete_locale(Some(Architecture::Inkling2), auto, &corps);
     assert_eq!(
@@ -143,7 +144,11 @@ fn la_requete_sans_profil_le_meme_objet_inkling_sa_reflexion_coupee_et_son_tirag
 #[test]
 fn la_temperature_choisie_part_avec_chaque_reponse() {
     let corps = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 });
-    let choisie = Temperature::Choisie(35);
+    let a = |centiemes| Tirage {
+        temperature: Temperature::choisi(centiemes),
+        ..Tirage::default()
+    };
+    let choisie = a(35);
     assert_eq!(
         requete_locale(None, choisie, &corps).to_string(),
         json!({ "messages": [], "temperature": 0.35, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 }).to_string()
@@ -153,10 +158,7 @@ fn la_temperature_choisie_part_avec_chaque_reponse() {
         (&qwen4["temperature"], &qwen4["top_p"], &qwen4["min_p"]),
         (&json!(0.35), &json!(0.95), &json!(0))
     );
-    assert_eq!(
-        requete_locale(None, Temperature::Choisie(0), &corps)["temperature"],
-        0.0
-    );
+    assert_eq!(requete_locale(None, a(0), &corps)["temperature"], 0.0);
     let titre = json!({ "messages": [], "temperature": 0.2 });
     assert_eq!(requete_locale(Some(Architecture::Qwen4), choisie, &titre), titre);
     // Ce que la page dit d'un modèle jamais réglé est ce qui part.
@@ -165,11 +167,53 @@ fn la_temperature_choisie_part_avec_chaque_reponse() {
         (Some(Architecture::Qwen4), "qwen4exp"),
         (Some(Architecture::Inkling2), "inkling2_loop"),
     ] {
+        let partie = requete_locale(architecture, Tirage::default(), &corps);
+        let dite = automatique(cle, &Map::new());
         assert_eq!(
-            requete_locale(architecture, Temperature::Auto, &corps)["temperature"].as_f64(),
-            Some(temperature_automatique(cle))
+            json!([
+                partie["temperature"].as_f64(),
+                partie["top_p"].as_f64(),
+                partie["top_k"]
+            ]),
+            json!([dite.temperature, dite.top_p, dite.top_k])
         );
     }
+}
+
+/// Top P et top K comme la température : chacun à part, au même endroit de la requête, et rien de plus.
+#[test]
+fn top_p_et_top_k_choisis_partent_sans_figer_le_reste() {
+    let corps = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 });
+    let k = Tirage {
+        top_k: TopK::choisi(40),
+        ..Tirage::default()
+    };
+    let p = Tirage {
+        top_p: TopP::choisi(800),
+        ..Tirage::default()
+    };
+    assert_eq!(
+        requete_locale(None, k, &corps).to_string(),
+        json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 40, "max_tokens": 4096 }).to_string()
+    );
+    assert_eq!(
+        requete_locale(None, p, &corps).to_string(),
+        json!({ "messages": [], "temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 4096 }).to_string()
+    );
+    // Le reste suit encore ses auteurs, et ce qu'ils ont écrit dans leur fichier.
+    let nano = tirage_conseille("nemochonk");
+    assert_eq!(
+        requete_au_tirage(None, &nano, k, &corps),
+        json!({ "messages": [], "temperature": 1, "top_p": 1, "top_k": 40, "max_tokens": 4096, "min_p": 0.005 })
+    );
+    // 0 : sans limite, et c'est un choix.
+    let tous = Tirage {
+        top_k: TopK::choisi(0),
+        ..Tirage::default()
+    };
+    assert_eq!(requete_locale(Some(Architecture::Qwen4), tous, &corps)["top_k"], 0);
+    let titre = json!({ "messages": [], "temperature": 0.2 });
+    assert_eq!(requete_locale(Some(Architecture::Qwen4), p, &titre), titre);
 }
 
 /// Nano (NemoChonk) : le tirage de sa fiche, la température choisie avant lui, et rien d'autre d'un modèle à part.
@@ -177,18 +221,25 @@ fn la_temperature_choisie_part_avec_chaque_reponse() {
 fn nano_recoit_le_tirage_de_sa_fiche() {
     let corps = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 });
     let nano = tirage_conseille("nemochonk");
-    let recue = |temperature| requete_au_tirage(None, &nano, temperature, &corps);
+    let recue = |choisi| requete_au_tirage(None, &nano, choisi, &corps);
     assert_eq!(
-        recue(Temperature::Auto),
+        recue(Tirage::default()),
         json!({ "messages": [], "temperature": 1, "top_p": 1, "top_k": 0, "max_tokens": 4096, "min_p": 0.005 })
     );
     assert_eq!(
-        recue(Temperature::Choisie(35)),
+        recue(Tirage {
+            temperature: Temperature::choisi(35),
+            ..Tirage::default()
+        }),
         json!({ "messages": [], "temperature": 0.35, "top_p": 1, "top_k": 0, "max_tokens": 4096, "min_p": 0.005 })
     );
     let titre = json!({ "messages": [], "temperature": 0.2 });
-    assert_eq!(requete_au_tirage(None, &nano, Temperature::Auto, &titre), titre);
-    assert_eq!(temperature_automatique("nemochonk"), 1.0);
+    assert_eq!(requete_au_tirage(None, &nano, Tirage::default(), &titre), titre);
+    let suivi = automatique("nemochonk", &nano);
+    assert_eq!(
+        (suivi.temperature, suivi.top_p, suivi.top_k),
+        (Some(1.0), Some(1.0), Some(0))
+    );
     assert_eq!(faits_architecture("nemochonk"), None);
     assert!(tirage_conseille("llama").is_empty());
 }

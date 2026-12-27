@@ -4633,7 +4633,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       body: JSON.stringify({ modelPath, name: 'LLM de vérification' }),
     });
     if (!registered.ok) throw new Error('Impossible d’ajouter le LLM temporaire (' + registered.status + ').');
-    // (0.6.657) « Retirer ce modèle » is in the page of the LLM, behind the icon Réglages of its line.
+    // (0.6.657) « Supprimer » is in the page of the LLM, behind the icon Réglages of its line.
     const removeLLM = '#llm-list button[aria-label="Réglages de LLM de vérification"]';
     await run(
       'Configuration avec le LLM actif',
@@ -4649,10 +4649,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           if (!button || button.disabled) return false;
           button.click();
           const remove = document.getElementById('remove-llm');
-          if (remove.hidden || remove.disabled) return false;
+          if (remove.hidden || remove.disabled || remove.getAttribute('aria-disabled') === 'true') return false;
           remove.click();
+          // Le panneau : « L’enlever de la liste » est coché, ses fichiers restent.
+          const yes = document.getElementById('llm-supprimer-oui');
+          if (!document.getElementById('llm-supprimer').matches(':popover-open') || yes.textContent !== 'Enlever de la liste') return false;
+          yes.click();
           return true;
-        })()`)) && accepter('Retirer'),
+        })()`)),
       () =>
         js(`document.getElementById('settings').open && !document.querySelector(${JSON.stringify(removeLLM)})`),
       { within: 2500 },
@@ -14882,7 +14886,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }, { within: 2000 });
   await run('Axolithe : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
     js(`${pastilles}.length === 1`), { within: 4000 });
-  await run('Axolithe : « Arrêter » sur la ligne du LLM local choisi seulement, à droite de ses réglages', async () => {}, () =>
+  await run('Axolithe : « Lancer » sur la ligne du LLM local choisi seulement, à droite de ses réglages', async () => {}, () =>
     js(`(() => {
       const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
       return rows.every(row => {
@@ -14890,13 +14894,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           chosen = row.classList.contains('is-chosen') && row.dataset.line.startsWith('local:');
         if (!chosen) return !stop;
         const at = stop.getBoundingClientRect(), settings = row.querySelector('.llm-settings').getBoundingClientRect();
-        return stop.getAttribute('aria-disabled') === 'true' && settings.right <= at.left && at.width > 0;
+        return stop.textContent === 'Lancer' && stop.getAttribute('aria-disabled') === 'false' && settings.right <= at.left && at.width > 0;
       }) && rows.some(row => row.querySelector('.llm-line-stop'));
     })()`), { within: 2500 });
-  await run('Axolithe : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
+  await run('Axolithe : la page d’un LLM, ses fichiers, ses réponses, son contexte', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
-      document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&
-      document.getElementById('llm-stop').hidden &&
+      ['llm-temperature', 'llm-top-p', 'llm-top-k', 'context-size'].every(id => !document.getElementById(id).matches(':disabled') &&
+        document.getElementById(id).getClientRects().length) && document.querySelectorAll('#context-marks .notch-label').length === 6 &&
+      // Rien à deviner dans ce fichier d’essai, et aucun choix d’avant : ces lignes n’y sont pas.
+      ['llm-draft-row', 'llm-sortie-row', 'llm-couches-row', 'llm-toujours-row', 'llm-stop'].every(id => !document.getElementById(id).getClientRects().length) &&
       document.activeElement?.matches('[data-settings-back]')`), { within: 2500 });
   // (0.6.732) The focus back on the icon Réglages of its line, as on any button that opened a sub-page.
   await run('Axolithe : « ‹ Axolithe » ramène à l’onglet, le focus sur Réglages', () =>
@@ -14906,7 +14912,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await run('Axolithe : « mémoire » trouve le contexte, « Ouvrir » mène à la page du LLM, écrite', () =>
     js(`(() => { document.getElementById('llm-page-title').textContent = '';
       const input = document.getElementById('settings-search'); input.value = 'memoire'; input.dispatchEvent(new Event('input'));
-      const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Contexte total et sortie maximale');
+      const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Contexte total');
       row?.querySelector('button').click(); return Boolean(row); })()`), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0`), { within: 2500 });
   await run('Axolithe : revenu de la page trouvée, à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
@@ -15052,47 +15058,43 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   { within: 3000 });
   await run('Axolithe : le serveur retiré, « Vos LLM » comme avant lui', async () => (await click('#api-remove')) && accepter('Retirer'), () =>
     js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
-  // « Avancé » : deviner les mots suivants, gardé pour ce LLM (ici aucune création ne tourne : pendant une création,
-  // toute sa page est verrouillée).
-  const advancedKept = () => js(`(async () => {
+  // Le contexte et la température : gardés pour ce LLM dès qu'on les lâche ; « Rétablir » rend la température conseillée.
+  const llmKept = () => js(`(async () => {
     const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
     const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
-    return Object.values(library.settings || {}).filter(kept => kept.mtp === 'never').length;
+    const essai = (library.models || []).find(model => model.name === 'Essai-Q4');
+    return library.settings?.[essai?.id] ?? {};
   })()`);
-  const advancedPick = mtp => js(`(() => { if (document.getElementById('config-fields').disabled) return false;
-    document.querySelector('.llm-advanced').open = true;
-    document.querySelector('#llm-mtp [data-value="${mtp}"]').click(); return true; })()`);
-  await run('Axolithe : « Avancé », le réglage est gardé', async () => {
-    await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
-    return advancedPick('never');
-  }, async () => (await advancedKept()) === 1, { within: 4000 });
-  await run('Axolithe : « Avancé », « Automatique » revient', () => advancedPick('auto'), async () => (await advancedKept()) === 0, { within: 4000 });
-  // La température : gardée pour ce LLM dès qu'on la lâche ; « Rétablir » rend celle qu'Axolithe prend.
-  const temperatureKept = () => js(`(async () => {
-    const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
-    const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
-    return Object.values(library.settings || {}).map(kept => kept.temperature ?? 'auto').join() + ' ' + document.getElementById('temperature-value').textContent;
-  })()`);
-  await run('Axolithe : la température d’un LLM se garde seule', () => js(`(() => {
-    const field = document.getElementById('llm-temperature');
+  // (Ici aucune création ne tourne : pendant une création, la page est verrouillée.)
+  const lacher = (id, value) => js(`(() => {
+    const field = document.getElementById(${JSON.stringify(id)});
     if (field.matches(':disabled')) return false;
-    field.value = '35';
+    field.value = ${JSON.stringify(value)};
     for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
     return true;
-  })()`), async () => /(^|,)0\.35(,| ).*0,35$/.test(await temperatureKept()), { within: 4000 });
-  await run('Axolithe : « Rétablir » rend la température automatique', () => click('#temperature-auto'), async () => {
-    const kept = await temperatureKept();
-    return !kept.includes('0.35') && kept.endsWith('Automatique · 0,7');
-  }, { within: 4000 });
+  })()`);
+  await run('Axolithe : le contexte d’un LLM se garde seul', async () => {
+    await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
+    return lacher('context-size', '1');
+  }, async () => (await llmKept()).contextSize === 65536, { within: 4000 });
+  await run('Axolithe : la température d’un LLM se garde seule', () => lacher('llm-temperature', '0.35'), async () =>
+    (await llmKept()).temperature === 0.35 && (await js(`document.getElementById('temperature-value').value === '0,35' &&
+      document.getElementById('temperature-auto').textContent === 'Rétablir'`)), { within: 4000 });
+  await run('Axolithe : « Rétablir » rend la température conseillée', () => click('#temperature-auto'), async () =>
+    (await llmKept()).temperature === undefined && (await js(`document.getElementById('temperature-value').value !== '0,35' &&
+      document.getElementById('temperature-auto').textContent === 'Automatique'`)), { within: 4000 });
   await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
   await run('Axolithe : le LLM de l’essai retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
     return (await js(`(() => {
       const remove = document.getElementById('remove-llm');
-      if (remove.hidden || remove.disabled) return false;
+      if (remove.hidden || remove.disabled || remove.getAttribute('aria-disabled') === 'true') return false;
       remove.click();
+      const yes = document.getElementById('llm-supprimer-oui');
+      if (yes.textContent !== 'Enlever de la liste') return false;
+      yes.click();
       return true;
-    })()`)) && accepter('Retirer');
+    })()`));
   }, () => js(`${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 4000 });
   await js(`document.getElementById('settings-tab-ai').click()`);
   const AI_PAGES = [

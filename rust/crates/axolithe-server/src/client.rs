@@ -63,8 +63,9 @@ impl Client {
 /// Ce qui se lit et ne se donne qu'à un programme connu : la clé de la page, les services et leurs comptes.
 const LECTURES: [&str; 4] = ["/api/bootstrap", "/api/remote", "/api/cloud", "/api/web/exa"];
 
-/// Ce qui ne se change que par un programme connu : les autorisations, les services et leurs clés, les créations.
-const CHANGEMENTS: [&str; 11] = [
+/// Ce qui ne se change que par un programme connu : les autorisations, les services et leurs clés, les créations, les fichiers
+/// d'un modèle, qui partent pour de bon.
+const CHANGEMENTS: [&str; 12] = [
     "/api/agent",
     "/api/auto-launch",
     "/api/remote",
@@ -75,6 +76,7 @@ const CHANGEMENTS: [&str; 11] = [
     "/api/file",
     "/api/film",
     "/api/generation/test",
+    "/api/models/remove",
     "/api/voice/speak",
 ];
 
@@ -148,6 +150,7 @@ mod essais {
             "/api/tools/execute",
             "/api/file",
             "/api/file/film",
+            "/api/models/remove",
         ] {
             assert!(sensible(&changer, chemin), "{chemin}");
         }

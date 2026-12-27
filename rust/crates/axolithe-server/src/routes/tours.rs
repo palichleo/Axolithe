@@ -462,7 +462,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
     Ok((
         Arc::new(ModeleLocal {
             moteur: etat.moteurs.chat.clone(),
-            temperature: config.options.temperature,
+            tirage: config.options.tirage,
             historique: crate::routes::donnees::historique_garde(etat).await?,
         }),
         VueDuModele {
@@ -564,7 +564,11 @@ impl Modeles for ModelesDuServeur {
             }
             let chemin = crate::routes::moteurs::config(&etat).await.ok()?.model_path;
             // L'en-tête du fichier : hors du fil des demandes.
-            tokio::task::spawn_blocking(move || axolithe_models::faits::faits(std::path::Path::new(&chemin)))
+            let faits = move || {
+                let chemin = std::path::Path::new(&chemin);
+                axolithe_models::faits::faits(chemin, None, &axolithe_models::reglages::Dflash::Auto)
+            };
+            tokio::task::spawn_blocking(faits)
                 .await
                 .ok()?
                 .map(|faits| u64::from(faits.context_max))

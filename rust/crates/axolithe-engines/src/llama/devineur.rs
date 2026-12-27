@@ -5,6 +5,7 @@ use std::path::Path;
 
 use axolithe_core::Code;
 use axolithe_models::gguf::{Disposition, dflash, mtp};
+use axolithe_models::reglages::Dflash;
 use serde_json::json;
 
 use super::places;
@@ -33,15 +34,20 @@ impl Devineur {
     }
 }
 
-/// Le fichier DFLASH posé à côté de ce modèle, entier, prêt à deviner ses mots à ce contexte.
-pub(super) fn avec_dflash(modele: &Path, moteur: &str, contexte: u32) -> Option<Devineur> {
-    let fichier = dflash::trouver(modele)?;
+/// La clé d'un fichier DFLASH dans les constats, avec ce moteur.
+pub(super) fn cle_dflash(fichier: &str, octets: u64, moteur: &str) -> String {
+    json!(["dflash", fichier, octets, moteur]).to_string()
+}
+
+/// Le fichier DFLASH de ce modèle (`choisi`, sinon celui d'à côté), entier, prêt à deviner ses mots à ce contexte.
+pub(super) fn avec_dflash(modele: &Path, choisi: &Dflash, moteur: &str, contexte: u32) -> Option<Devineur> {
+    let fichier = dflash::sien(modele, choisi)?;
     let prise = |places| dflash::octets(&fichier, places::total(contexte, places), places);
     let (prise, a_deux) = (prise(1)?, prise(2)?);
     let octets = std::fs::metadata(&fichier).ok()?.len();
     let fichier = fichier.to_string_lossy().into_owned();
     Some(Devineur {
-        dflash: Some(json!(["dflash", fichier, octets, moteur]).to_string()),
+        dflash: Some(cle_dflash(&fichier, octets, moteur)),
         args: vec![
             "--spec-type".into(),
             "draft-dflash2".into(),

@@ -61,8 +61,10 @@ test('la page d’un LLM : le bloc « Contexte », trouvé aussi par « mémoire
   const bloc = page.slice(page.indexOf('data-settings-section="Contexte"')).split('</section>')[0];
   assert.match(bloc, /<h3>Contexte<\/h3>/);
   assert.match(bloc, /data-settings-keywords="[^"]*mémoire/);
-  assert.match(bloc, />Contexte total<[^]*>Sortie maximale</);
-  assert.doesNotMatch(page, /Mémoire de la conversation|llm-kv/);
+  assert.match(bloc, />Contexte total<[^]*>Sortie maximale<[^]*>Où il tourne</);
+  // Ce qui n'est plus proposé ne se voit que choisi : sa ligne part cachée.
+  for (const id of ['llm-sortie', 'llm-couches', 'llm-toujours']) assert.match(bloc, new RegExp(`<div id="${id}-row"[^>]* hidden>`));
+  assert.doesNotMatch(page, /Mémoire de la conversation|llm-kv|compute-mode|output-tokens|Avancé/);
   assert.match(html, /data-settings-section="Mémoire"><h3>Mémoire</, 'le bloc des souvenirs garde son nom');
   // Gardé par une version d'avant : ni montré, ni renvoyé.
   assert.deepEqual(memoryOf({ contextSize: 8192, gpuLayers: 999, kvCache: 'f16', mtp: 'never' }), {

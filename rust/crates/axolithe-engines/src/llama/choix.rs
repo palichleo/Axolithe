@@ -77,6 +77,12 @@ pub trait Sondes: Send + Sync {
     }
     /// Il vient de le refuser.
     fn retenir_le_refus(&self, _moteur: &Path, _modele: &Path) {}
+    /// Ce modèle, ouvert, écoute sa force de réflexion, ou non (`ecoute.rs`) : il prend alors le tirage de ses auteurs.
+    fn retenir_l_ecoute(&self, _modele: &Path, _ecoute: bool) {}
+    /// Ce qui en a été vu la dernière fois ; rien : jamais ouvert depuis qu'il est ainsi.
+    fn ecoute_connue(&self, _modele: &Path) -> Option<bool> {
+        None
+    }
     /// Un vrai lancement a démenti ce qui était su de ce modèle.
     fn oublier(&self, _moteur: &Path, _modele: &Path) {}
 }

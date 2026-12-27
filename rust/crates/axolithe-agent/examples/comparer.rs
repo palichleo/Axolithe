@@ -94,7 +94,7 @@ fn corps_entier(cas: &Value, familles: &axolithe_models::familles::Familles) -> 
         table: None,
     };
     corps::avec_outils(&mut charge, &contexte);
-    let envoye = corps::corps_local(None, axolithe_models::reglages::Temperature::Auto, &charge);
+    let envoye = corps::corps_local(None, axolithe_models::reglages::Tirage::default(), &charge);
     ecrire(&json!({"sent": ecrire(&envoye)}))
 }
 

@@ -13,8 +13,10 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::contexte;
+use crate::effort;
 use crate::gguf::{self, Entete, LIMITE_DISPOSITION, morceaux};
-use crate::profils;
+use crate::profils::{self, Automatique};
+use crate::reglages::Dflash;
 
 /// `general.file_type` de llama.cpp (`enum llama_ftype`), pour un fichier dont le nom n'en dit rien.
 fn type_de_fichier(numero: u64) -> Option<&'static str> {
@@ -189,6 +191,113 @@ pub fn taille_lisible(etiquette: &str) -> String {
     }
 }
 
+/// De quoi deviner les mots suivants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GenreDevineur {
+    Dflash,
+    /// Une tête, dans le fichier du modèle.
+    Mtp,
+}
+
+/// Où en est ce qui devine les mots suivants, sur cet ordinateur.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EtatDevineur {
+    /// Il sert.
+    Used,
+    /// Pas encore essayé, ou pas assez pour choisir.
+    #[default]
+    Untried,
+    /// Mis de côté : il ne fait pas gagner de temps ici.
+    Slower,
+    /// Mis de côté : le moteur s'arrête avec lui, ou ne le connaît pas.
+    Refused,
+    /// Mis de côté : il ne tient pas à côté du modèle entier.
+    NoRoom,
+    /// Axolithe ne l'essaie pas de lui-même aujourd'hui (`llama::Options::mtp_essaye`).
+    Paused,
+    /// Coupé par l'utilisateur.
+    Off,
+    /// Le fichier choisi ne peut pas servir.
+    Missing,
+}
+
+/// Ce qui devine les mots suivants d'un LLM, pour sa page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Devineur {
+    pub kind: GenreDevineur,
+    /// Le fichier DFLASH en usage ; vide pour une tête MTP.
+    pub path: String,
+    /// Celui qui est posé à côté du modèle ; vide : aucun.
+    pub found: String,
+    /// Dit par le moteur, d'après ce qu'il a noté (`Moteur::juger`), comme les deux vitesses.
+    pub state: EtatDevineur,
+    /// « Automatique » s'en sert, quel que soit le choix de l'utilisateur. Une tête MTP : seulement quand le moteur l'essaie de
+    /// lui-même (`llama::Options::mtp_essaye`).
+    pub auto: bool,
+    /// Les tokens qu'il écrit par seconde avec lui, puis sans.
+    pub with: Option<f64>,
+    pub without: Option<f64>,
+}
+
+/// Le fichier DFLASH choisi, sinon celui d'à côté, sinon la tête du modèle ; rien : il ne sait pas deviner.
+fn devineur(chemin: &Path, choisi: &Dflash, tete: bool) -> Option<Devineur> {
+    let ecrit = |chemin: std::path::PathBuf| chemin.to_string_lossy().into_owned();
+    let trouve = gguf::dflash::trouver(chemin).map(ecrit);
+    let (path, state) = match choisi {
+        Dflash::Auto => (trouve.clone(), EtatDevineur::Untried),
+        Dflash::Choisi(sien) => {
+            let bon = gguf::dflash::convient(chemin, Path::new(sien)).is_ok();
+            let etat = if bon {
+                EtatDevineur::Untried
+            } else {
+                EtatDevineur::Missing
+            };
+            (Some(sien.clone()), etat)
+        }
+    };
+    let kind = if path.is_some() {
+        GenreDevineur::Dflash
+    } else if tete {
+        GenreDevineur::Mtp
+    } else {
+        return None;
+    };
+    Some(Devineur {
+        kind,
+        path: path.unwrap_or_default(),
+        found: trouve.unwrap_or_default(),
+        state,
+        auto: kind == GenreDevineur::Dflash,
+        with: None,
+        without: None,
+    })
+}
+
+/// Ce qu'« Automatique » peut valoir pour ce fichier.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Tirages {
+    ordinaire: Automatique,
+    des_auteurs: Automatique,
+    /// Ce que son gabarit laisse deviner de celui qu'il prend.
+    d_apres_le_gabarit: Option<bool>,
+}
+
+impl Tirages {
+    /// `suit` : ce que son moteur en a dit, qui passe avant son gabarit.
+    fn selon(&self, suit: Option<bool>) -> Automatique {
+        if self.ordinaire == self.des_auteurs {
+            return self.ordinaire;
+        }
+        match suit.or(self.d_apres_le_gabarit) {
+            Some(true) => self.des_auteurs,
+            Some(false) => self.ordinaire,
+            None => Automatique::default(),
+        }
+    }
+}
+
 /// Ce que « Vos LLM » montre d'un LLM.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,18 +314,29 @@ pub struct FaitsLlm {
     pub context_max: u32,
     /// Il a une tête MTP, poids compris, ou un fichier DFLASH à côté de lui : il sait deviner les mots suivants.
     pub mtp: bool,
-    /// La température de ses réponses tant que l'utilisateur ne l'a pas réglée.
-    pub temperature: f64,
+    /// Le tirage de ses réponses tant que l'utilisateur ne l'a pas réglé.
+    #[serde(flatten)]
+    pub automatique: Automatique,
+    /// Ce qui devine ses mots suivants.
+    pub draft: Option<Devineur>,
+    #[serde(skip)]
+    tirages: Tirages,
 }
 
 static GARDES: LazyLock<Mutex<HashMap<String, FaitsLlm>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Les faits du LLM dont le fichier principal est `chemin` ; rien quand il ne se lit pas.
-pub fn faits(chemin: &Path) -> Option<FaitsLlm> {
+/// Les faits du LLM dont le fichier principal est `chemin` ; rien quand il ne se lit pas. `suit` : son moteur a dit qu'il
+/// prend le tirage de ses auteurs, ou non ; `choisi` : son fichier DFLASH.
+pub fn faits(chemin: &Path, suit: Option<bool>, choisi: &Dflash) -> Option<FaitsLlm> {
     let faits = faits_avec(chemin, profils::entete)?;
     // Cherché à chaque fois : ce fichier arrive ou part sans que celui du modèle change.
-    let mtp = faits.mtp || gguf::dflash::trouver(chemin).is_some();
-    Some(FaitsLlm { mtp, ..faits })
+    let draft = devineur(chemin, choisi, faits.mtp);
+    Some(FaitsLlm {
+        mtp: draft.is_some(),
+        draft,
+        automatique: faits.tirages.selon(suit),
+        ..faits
+    })
 }
 
 pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Option<FaitsLlm> {
@@ -243,6 +363,20 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
         .map(|entete| entete.architecture.clone())
         .unwrap_or_default();
     let connue = profils::faits_architecture(&architecture);
+    // L'en-tête entier (plusieurs Mio, le vocabulaire compris) n'est lu que pour qui en a besoin.
+    let entier = std::cell::LazyCell::new(|| gguf::disposition(chemin, LIMITE_DISPOSITION));
+    let des_auteurs = lu.as_ref().map(profils::tirage_des_auteurs).unwrap_or_default();
+    let mut tirages = Tirages {
+        ordinaire: profils::automatique(&architecture, &vide),
+        des_auteurs: profils::automatique(&architecture, &des_auteurs),
+        d_apres_le_gabarit: None,
+    };
+    if tirages.ordinaire != tirages.des_auteurs {
+        tirages.d_apres_le_gabarit = entier.as_ref().and_then(|lue| {
+            let gabarit = lue.metadonnees.get("tokenizer.chat_template");
+            effort::d_apres_le_gabarit(gabarit.and_then(Value::as_str))
+        });
+    }
     let faits = FaitsLlm {
         bytes: if octets > 0 { octets } else { infos.len() },
         quant: quantification(chemin, metadonnees),
@@ -252,13 +386,15 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
         ),
-        // L'en-tête entier n'est lu que pour un modèle qui l'annonce : certains le font sans ses poids.
+        // Certains l'annoncent sans ses poids.
         mtp: metadonnees
             .get(&format!("{architecture}.nextn_predict_layers"))
             .and_then(Value::as_u64)
             .is_some_and(|couches| couches > 0)
-            && gguf::disposition(chemin, LIMITE_DISPOSITION).is_some_and(|lue| gguf::mtp::present(&lue)),
-        temperature: profils::temperature_automatique(&architecture),
+            && entier.as_ref().is_some_and(gguf::mtp::present),
+        automatique: tirages.selon(None),
+        draft: None,
+        tirages,
         architecture,
         family: connue.as_ref().map(|faits| faits.nom.to_string()).unwrap_or_default(),
         min_build: connue.as_ref().and_then(|faits| faits.version_minimale),
@@ -309,9 +445,93 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         let chemin = dossier.path().join("m.gguf");
         fs::write(&chemin, modele("muse", 4096)).unwrap();
-        assert!(!faits(&chemin).unwrap().mtp);
-        fs::write(dossier.path().join("dflash-m.gguf"), dflash(4096, &[2, 14])).unwrap();
-        assert!(faits(&chemin).unwrap().mtp);
+        let lus = |choisi: &Dflash| faits(&chemin, None, choisi).unwrap();
+        assert!(!lus(&Dflash::Auto).mtp && lus(&Dflash::Auto).draft.is_none());
+        let a_cote = dossier.path().join("dflash-m.gguf");
+        fs::write(&a_cote, dflash(4096, &[2, 14])).unwrap();
+        let ecrit = |chemin: &Path| chemin.to_string_lossy().into_owned();
+        let dit = |choisi: &Dflash| {
+            let lus = lus(choisi);
+            assert!(lus.mtp);
+            json!(lus.draft)
+        };
+        assert_eq!(
+            dit(&Dflash::Auto),
+            json!({ "kind": "dflash", "path": ecrit(&a_cote), "found": ecrit(&a_cote), "state": "untried", "auto": true,
+                "with": null, "without": null })
+        );
+        // Choisi ailleurs, celui d'à côté se dit encore ; perdu depuis, il n'est pas remplacé.
+        let ailleurs = dossier.path().join("autre.dflash");
+        let choisi = Dflash::Choisi(ecrit(&ailleurs));
+        for (pose, etat) in [(true, "untried"), (false, "missing")] {
+            if pose {
+                fs::write(&ailleurs, dflash(4096, &[3])).unwrap();
+            } else {
+                fs::remove_file(&ailleurs).unwrap();
+            }
+            assert_eq!(
+                dit(&choisi),
+                json!({ "kind": "dflash", "path": ecrit(&ailleurs), "found": ecrit(&a_cote), "state": etat, "auto": true,
+                    "with": null, "without": null })
+            );
+        }
+    }
+
+    /// Fermé, un modèle dit le tirage qu'il prendra : celui de ses auteurs quand son gabarit écoute sa force de réflexion, et
+    /// ce que son moteur en a dit passe avant. Personne ne le sait encore : rien n'est dit.
+    #[test]
+    fn automatique_se_dit_aussi_modele_ferme() {
+        use crate::gguf::lecteur::fabrique::{Paire, paire_texte, u32};
+        use crate::gguf::nature::essais::avec;
+        let dossier = tempfile::tempdir().unwrap();
+        let virgule = |cle: &str, valeur: f32| -> Paire { (cle.into(), 6, valeur.to_le_bytes().to_vec()) };
+        let poser = |nom: &str, architecture: &str, gabarit: Option<&str>| {
+            let mut paires = vec![
+                paire_texte("general.architecture", architecture),
+                paire_texte("tokenizer.ggml.model", "gpt2"),
+            ];
+            if architecture == "muse" {
+                paires.push(virgule("general.sampling.temp", 1.0));
+                paires.push(virgule("general.sampling.top_p", 0.95));
+                paires.push(("general.sampling.top_k".into(), 5, u32(64)));
+            }
+            paires.extend(gabarit.map(|gabarit| paire_texte("tokenizer.chat_template", gabarit)));
+            let chemin = dossier.path().join(nom);
+            fs::write(&chemin, avec(&paires, "token_embd.weight")).unwrap();
+            chemin
+        };
+        let dit = |chemin: &Path, suit: Option<bool>| {
+            let lus = json!(faits(chemin, suit, &Dflash::Auto).unwrap());
+            json!([lus["temperature"], lus["topP"], lus["topK"]])
+        };
+        let (chat, muse, nano) = (json!([0.7, 0.95, 20]), json!([1.0, 0.95, 64]), json!([1.0, 1.0, 0]));
+        let rien = json!([null, null, null]);
+        for (nom, architecture, gabarit, attendu, suivi) in [
+            ("force", "muse", Some("{{ reasoning_effort }}"), &muse, &muse),
+            ("pense", "muse", Some("{% if enable_thinking %}"), &chat, &muse),
+            (
+                "deux",
+                "muse",
+                Some("{{ reasoning_effort or enable_thinking }}"),
+                &rien,
+                &muse,
+            ),
+            ("aucun", "muse", None, &chat, &muse),
+            ("nano", "nemochonk", Some("{{ reasoning_effort }}"), &nano, &nano),
+            // Ni table, ni tirage écrit : rien à savoir.
+            (
+                "autre",
+                "qwen35",
+                Some("{{ reasoning_effort or enable_thinking }}"),
+                &chat,
+                &chat,
+            ),
+        ] {
+            let chemin = poser(&format!("{nom}.gguf"), architecture, gabarit);
+            assert_eq!(dit(&chemin, None), *attendu, "{nom}");
+            assert_eq!(dit(&chemin, Some(true)), *suivi, "{nom}");
+            assert_eq!(dit(&chemin, Some(false)), chat, "{nom}");
+        }
     }
 
     #[test]
@@ -338,9 +558,9 @@ mod essais {
             json!({
                 "bytes": 150, "quant": "Q8_0", "size": "35 B (3 B actifs)", "architecture": "qwen4exp",
                 "family": "Qwen4", "minBuild": 12977, "automatic": true, "contextMax": 262_144, "mtp": false,
-                "temperature": 1.0
+                "temperature": 1.0, "topP": 0.95, "topK": 20, "draft": null
             })
         );
-        assert!(faits(&dossier.path().join("absent.gguf")).is_none());
+        assert!(faits(&dossier.path().join("absent.gguf"), None, &Dflash::Auto).is_none());
     }
 }

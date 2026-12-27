@@ -43,6 +43,12 @@ pub struct Constat {
     /// Les essais des mots devinés, ou de plusieurs places, arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou
     /// la mémoire manque (un).
     pub refus: u32,
+    /// La dernière fois, deviner les mots suivants ne tenait pas sur la carte à côté du modèle entier.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sans_place: bool,
+    /// Ce moteur ne sait pas se servir de ce fichier DFLASH.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inconnu: bool,
     /// Le temps de ses ouvertures, selon la façon de lire son fichier.
     #[serde(skip_serializing_if = "Lectures::vides")]
     pub lectures: Lectures,
@@ -168,7 +174,7 @@ impl Constats {
     /// Les moteurs dont un modèle encore là se sert : pour chacun, le dernier qui l'a ouvert.
     pub fn moteurs_utiles(&self) -> Vec<String> {
         let mut derniers: BTreeMap<String, (u64, String)> = BTreeMap::new();
-        for (vu, constat) in self.toutes() {
+        for (_, vu, constat) in self.toutes() {
             let dernier = derniers.entry(constat.modele).or_default();
             if !constat.moteur.is_empty() && vu >= dernier.0 {
                 *dernier = (vu, constat.moteur);

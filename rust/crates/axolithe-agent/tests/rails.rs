@@ -13,7 +13,7 @@ use axolithe_agent::formulation::Formulation;
 use axolithe_agent::references::{message_des_citees, outil_references, texte_du_catalogue};
 use axolithe_agent::sorties::outil_sortie;
 use axolithe_agent::textes::consignes;
-use axolithe_models::reglages::Temperature;
+use axolithe_models::reglages::Tirage;
 use serde_json::{Value, json};
 
 fn racine() -> PathBuf {
@@ -152,7 +152,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         table: None,
     };
     corps::avec_outils(&mut charge, &contexte);
-    let envoye = corps::corps_local(None, Temperature::Auto, &charge);
+    let envoye = corps::corps_local(None, Tirage::default(), &charge);
     let recu = json!({"messages": envoye["messages"], "tools": envoye["tools"], "tool_choice": envoye["tool_choice"]});
     assert_eq!(
         axolithe_agent::json::ecrire(&recu),
@@ -197,7 +197,7 @@ fn une_image_jointe_dit_son_numero_de_reference_juste_avant_elle() {
     let demande = json!({ "messages": cas["sent"], "project": "inbox" });
     let charge = corps::charge(&demande, true, &json!(4096), false).unwrap();
     assert_eq!(
-        axolithe_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &charge)["messages"]),
+        axolithe_agent::json::ecrire(&corps::corps_local(None, Tirage::default(), &charge)["messages"]),
         axolithe_agent::json::ecrire(&cas["received"])
     );
     // `{"image": n}` compte les images, pas leurs numéros.
@@ -308,8 +308,8 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     ])));
     assert_eq!(axolithe_agent::json::ecrire(&avec), axolithe_agent::json::ecrire(&sans));
     assert_eq!(
-        axolithe_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &avec)),
-        axolithe_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &sans))
+        axolithe_agent::json::ecrire(&corps::corps_local(None, Tirage::default(), &avec)),
+        axolithe_agent::json::ecrire(&corps::corps_local(None, Tirage::default(), &sans))
     );
     let ecrit = axolithe_agent::json::ecrire(&avec);
     assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan") && !ecrit.contains("taches"));

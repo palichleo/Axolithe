@@ -181,9 +181,10 @@ export function commandes(axolithe) {
     state.remoteUI?.lock($('add-llm').disabled);
     $('detected-model').disabled = $('add-llm').disabled || ['loading', 'stopping'].includes(s.state);
     $('llm-fields').disabled = $('add-llm').disabled || ['loading', 'stopping'].includes(s.state);
+    // (Retenu par le modèle en marche, « Supprimer » se grise avec sa raison : verrouillerLaPage.)
     $('remove-llm').disabled =
-      $('detected-model').disabled ||
-      !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
+      $('add-llm').disabled || !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
+    axolithe.verrouillerLaPage(running);
     if (state.llmListKey && state.llmListKey !== axolithe.llmListKey()) axolithe.renderLLMList();
     // While a work goes on (0.6.81): the Paramètres say what they lock.
     const working = Boolean(state.work || state.generating || toolBusy);

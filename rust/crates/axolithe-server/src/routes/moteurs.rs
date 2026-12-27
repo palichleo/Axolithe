@@ -393,7 +393,13 @@ async fn configurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
     {
         return Err(Probleme::new(Code::MoteurArreterAvantConfig).into());
     }
-    let suivante = reglages_llm::normaliser_depuis(&Value::Object(corps), &config(&etat).await?)?;
+    let avant = config(&etat).await?;
+    let suivante = reglages_llm::normaliser_depuis(&Value::Object(corps), &avant)?;
+    let (id, memoire) = (identifiant(&suivante), memoire_reglee(&suivante));
+    let usage = (id.as_str(), suivante.model_path.as_str());
+    let donnees = super::modeles::llm_connus(&etat).await;
+    let llms = Map::from_iter([(id.clone(), memoire)]);
+    super::modeles::verifier_les_dflash(&etat, &donnees, &llms, usage, &avant.en_json()).await?;
     let _place = etat
         .file
         .prendre(
@@ -446,6 +452,14 @@ pub async fn demarrer_le_chat(etat: &Etat, config: &ConfigLlm) -> Result<(), Pro
         etat.createur.rendre_la_carte().await;
     }
     etat.moteurs.chat.demarrer(Lancement::depuis(config)).await
+}
+
+/// L'identifiant du LLM de `config` ; vide : aucun.
+fn identifiant(config: &ConfigLlm) -> String {
+    if config.model_path.is_empty() {
+        return String::new();
+    }
+    axolithe_models::bibliotheque::identifiant(&config.model_path, &config.projector_path)
 }
 
 /// La mémoire d'un LLM telle que ses réglages la gardent, celui de `config`.
@@ -1128,13 +1142,15 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         None => consignes_avant.clone(),
         donnee => axolithe_store::conversations::consignes(donnee)?,
     };
-    let llms = valeurs_des_llm(demande.get("llms"))?;
-    let actif = if suivante.model_path.is_empty() {
-        String::new()
-    } else {
-        axolithe_models::bibliotheque::identifiant(&suivante.model_path, &suivante.projector_path)
-    };
-    let mut llms = llms;
+    let actif = identifiant(&suivante);
+    let connus = super::modeles::llm_connus(&etat).await;
+    let mut llms = valeurs_des_llm(demande.get("llms"), |id| {
+        if id == actif {
+            memoire_reglee(&suivante)
+        } else {
+            axolithe_models::bibliotheque::Bibliotheque::memoire(&connus, id, &avant.en_json())
+        }
+    })?;
     if let Some(Value::Object(siennes)) = llms.get(&actif) {
         let mut fusion = match suivante.en_json() {
             Value::Object(objet) => objet,
@@ -1144,11 +1160,13 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         suivante = reglages_llm::normaliser(&Value::Object(fusion))?;
     }
     if !actif.is_empty() {
-        llms.insert(actif, memoire_reglee(&suivante));
+        llms.insert(actif.clone(), memoire_reglee(&suivante));
     }
+    let usage = (actif.as_str(), suivante.model_path.as_str());
+    super::modeles::verifier_les_dflash(&etat, &connus, &llms, usage, &avant.en_json()).await?;
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;
-    // Sa température se règle aussi pendant qu'il est ouvert : elle part avec sa réponse suivante.
+    // Son tirage se règle aussi pendant qu'il est ouvert : il part avec sa réponse suivante.
     if suivante.a_l_arret() != avant.a_l_arret()
         && (chat.tourne() || matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Stopping))
     {
@@ -1207,8 +1225,9 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     ))
 }
 
-/// Les valeurs données pour plusieurs LLM (`llmSettings`) : chacune vérifiée ; rien quand il n'y en a pas.
-fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Probleme> {
+/// Les valeurs données pour plusieurs LLM (`llmSettings`) : chacune vérifiée ; rien quand il n'y en a pas. Ce que la page
+/// n'envoie pas garde sa valeur d'`avant` : une sortie ou des couches choisies ne redeviennent pas automatiques en silence.
+fn valeurs_des_llm(donnees: Option<&Value>, avant: impl Fn(&str) -> Value) -> Result<Map<String, Value>, Probleme> {
     let donnees = match donnees {
         None | Some(Value::Null) => return Ok(Map::new()),
         Some(Value::Object(donnees)) if donnees.len() <= 1000 => donnees,
@@ -1220,7 +1239,16 @@ fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Proble
         if !valide {
             return Err(Probleme::new(Code::IdentifiantModeleInvalide));
         }
-        let memoire = axolithe_models::bibliotheque::valeurs_memoire(valeurs, reglages_du_llm::Options::default())?;
+        let mut valeurs = valeurs.clone();
+        if let Value::Object(valeurs) = &mut valeurs {
+            let avant = avant(id);
+            for cle in ["contextSize", "maxOutputTokens", "gpuLayers"] {
+                if !valeurs.contains_key(cle) {
+                    valeurs.insert(cle.into(), avant[cle].clone());
+                }
+            }
+        }
+        let memoire = axolithe_models::bibliotheque::valeurs_memoire(&valeurs, reglages_du_llm::Options::default())?;
         let mut verifiee = json!(memoire);
         // « Automatique » se dit ; un réglage que la page n'envoie pas garde sa valeur d'avant.
         for (cle, valeur) in memoire.options.explicites() {

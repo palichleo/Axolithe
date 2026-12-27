@@ -3,13 +3,13 @@
  */
 import { wholeWhenCut } from '../../help-tips.mjs';
 import { localLine } from '../../llm-lines.mjs';
-import { greyed, isGreyed } from '../moteurs.mjs';
+import { isGreyed } from '../moteurs.mjs';
 
 /** Combien de modèles la liste montre avant « Voir les N autres ». */
 const LLM_SHOWN = 8;
 
 export function listeDesLLM(axolithe) {
-  const { $, state, node, icon, llmServerId, openLLMPage, stopEngine, keepSetting, updateControls, prendreLeLLM } = axolithe;
+  const { $, state, node, icon, llmServerId, openLLMPage, keepSetting, updateControls, prendreLeLLM } = axolithe;
   /**
    * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat first, the living logo before it (logos.mjs). Its name, one badge
    * (LOCAL or CLOUD), what it is (« Q4_K_M · 20,1 Go », or how a service is linked), its
@@ -29,7 +29,7 @@ export function listeDesLLM(axolithe) {
       chosen = $('detected-model').value,
       off = $('detected-model').disabled;
     state.llmListKey = llmListKey();
-    state.llmLineStop = null;
+    state.llmLineStop = state.llmLineSaid = null;
     const rows = (state.detectedModels || []).map(item => {
       // A remote model in use: its own line is lit, not the local one kept in the configuration.
       const lit = item.id === chosen && !state.status?.remote,
@@ -66,19 +66,26 @@ export function listeDesLLM(axolithe) {
       settings.onclick = () => openLLMPage(item.id);
       row.append(pick);
       if (lit) {
-        const stop = node('button', 'bouton creux settings-head-button llm-line-stop', 'Arrêter');
+        // « Lancer » ou « Arrêter » (moteurs.mjs, peindreLaLigne).
+        const stop = node('button', 'bouton creux settings-head-button llm-line-stop');
         stop.type = 'button';
-        stop.title = 'Arrêter ce modèle et rendre la mémoire qu’il tient';
-        stop.setAttribute('aria-label', 'Arrêter ' + name);
-        stop.onclick = () => (isGreyed(stop) ? undefined : stopEngine());
+        (stop.dataset ??= {}).modele = name;
+        stop.onclick = () =>
+          isGreyed(stop)
+            ? undefined
+            : ['loading', 'ready', 'stopping'].includes(state.status?.state)
+              ? axolithe.stopEngine()
+              : axolithe.startEngine();
+        (said.dataset ??= {}).repos = said.textContent;
         row.classList.add('has-stop');
         row.append(stop);
         state.llmLineStop = stop;
-        greyed(stop, state.llmStopGreyed);
+        state.llmLineSaid = said;
       }
       row.append(settings);
       return row;
     });
+    axolithe.peindreLaLigne();
     const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
     paintAccountWay();
     if (!lines.length) {

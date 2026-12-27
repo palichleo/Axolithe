@@ -469,6 +469,14 @@ codes! {
     GgufAbime => "gguf-abime", 400;
     ProjecteurAttendu => "projecteur-attendu", 400;
     ProjecteursAuChoix => "projecteurs-au-choix", 400;
+    DflashAttendu => "dflash-attendu", 400;
+    DflashAutreModele => "dflash-autre-modele", 400;
+    DflashAbime => "dflash-abime", 400;
+    ModeleAArreter => "modele-a-arreter", 409;
+    ModeleFichiersChanges => "modele-fichiers-changes", 409;
+    ModeleFichierOuvert => "modele-fichier-ouvert", 409;
+    ModeleFichierProtege => "modele-fichier-protege", 409;
+    ModeleFichierReste => "modele-fichier-reste", 409;
     CopieDeModeleInconnue => "copie-de-modele-inconnue", 404;
     CopieDeModeleOuverte => "copie-de-modele-ouverte", 409;
     MorceauDeModeleAbsent => "morceau-de-modele-absent", 400;
@@ -860,6 +868,7 @@ codes! {
     MoteurMtpInconnu => "moteur-mtp-inconnu", 400;
     MoteurMtpSansPlace => "moteur-mtp-sans-place", 400;
     MoteurMtpRefuse => "moteur-mtp-refuse", 400;
+    MoteurDflashPerdu => "moteur-dflash-perdu", 400;
     MoteurDit => "moteur-dit", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;

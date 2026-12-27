@@ -38,7 +38,7 @@ import { icone } from './composants/noeud.mjs';
 import { animer, avancer, vif } from './vivant/vif.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
-import { setupTokenControls, setupComputeControls, setupTemperatureControl } from './settings-controls.mjs';
+import { setupContextControl, setupSamplingControl } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
@@ -91,7 +91,8 @@ import { conversationsDeCote } from './conversations/de-cote.mjs';
 import { filDuChat, pinChat } from './chat/fil/ecrire.mjs';
 import { relecture, savedUser } from './chat/fil/relire.mjs';
 import { messagesQuiAttendent } from './chat/saisie/attendre.mjs';
-import { pageDUnLLM } from './parametres/llm/page.mjs';
+import { pageDUnLLM, REPONSES } from './parametres/llm/page.mjs';
+import { supprimerUnLLM } from './parametres/llm/supprimer.mjs';
 import { reglagesGardes } from './parametres/garder.mjs';
 import { moteurs, GENERATION_FOLDERS, isGreyed } from './parametres/moteurs.mjs';
 import { listeDesLLM } from './parametres/llm/liste.mjs';
@@ -191,7 +192,7 @@ const axolithe = {
 for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
   filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes,
-  reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, memoireDeLaPage,
+  reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, supprimerUnLLM, memoireDeLaPage,
   ouverture, dicteeDuChat, axolitheAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
   Object.assign(axolithe, partie(axolithe));
@@ -201,14 +202,14 @@ const {
   updateControls, dossierDesModeles, refreshStatus, writeReference, ecouterLesFichiers, remettreDansLaSaisie,
   rendreLesMessages, brouillonDuProjetRetire, historiqueEcrit, setConversationTitle, refreshHistory, changePreferences,
   persistConversation, readAgain, mayBeginBeside, scrollToBottom, renderText, userMessage, dossierDuProjet,
-  reponseDuSousAgent, ecriteAuServeur, rerender, rememberLLMValues, keepLLMMemory, keepSetting, settingsRefused,
+  reponseDuSousAgent, ecriteAuServeur, rerender, keepLLMMemory, keepSetting, settingsRefused,
   keepFieldInHand, settingsKept, partiesDesParametres, pythonSaid, freeMemory, checkComponents, stopEngine, loadSystemInfo,
   recoverGPU, renderLLMList, filterLLMList, chooseDetectedModel, addressLeft, openAccountPage, accountPageLeft,
   accountPageChanged, agentChanged, changeAgent, creationLocaleSeule, setCreationLocale, confirmHistoryDeletion,
   clearHistory, putInBin, tokenSaved, requestSettingsClose, openSettings, parametresFermes, openFound, paintGraphicsCards, openCloudLit,
   ecouterLocaliser, creationsPerdues, projectTakes, garderLeResultat, modeleQuiManque, gesteDuFil, ecouterLesConversations,
   partirDeCeQuiEstEcrit, lireLesLLMEnAvance, screensReady, piecesReady, recentReady, firstScreens, chatRequest,
-  suivreLeSousAgent, addLLM, removeLLM, welcomeInLastProject, loadConversation, sendAfterDictation, dicteeGardee,
+  suivreLeSousAgent, addLLM, welcomeInLastProject, loadConversation, sendAfterDictation, dicteeGardee,
   dictatedAway, couverte, openChat, closeChat, sayHead, sayPill, asksYou, hostChat, takeOpened, coin, showLibrary,
   toBobine, showBobine, openBobine, bobineFromArchives, tabLine, backFromLibrary, openInFace, afterMove, revealStudio,
   showStudio, showChat, goTo, goHome, answerQuestion, sendMessage, sessionOfPage, reprendreLEndroit, restoreUpdate,
@@ -224,9 +225,10 @@ const parFile = parLaFile({ api, file: state.file }),
   fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message), reprise: () => state.studio?.reprise });
 const creerParLaFile = (axolithe.creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(proposal, options) : parFile.run(proposal, options)));
 
-axolithe.tokenControls = setupTokenControls($);
-axolithe.computeControls = setupComputeControls($);
-const temperatureControl = (axolithe.temperatureControl = setupTemperatureControl($));
+axolithe.contextControl = setupContextControl($, contextSize => axolithe.reglerLeLLM({ contextSize }));
+axolithe.samplingControls = Object.fromEntries(
+  Object.entries(REPONSES).map(([key, nom]) => [key, setupSamplingControl($, 'llm-' + nom, nom, value => axolithe.reglerLeLLM({ [key]: value }))]),
+);
 // The one tooltip of the page: the « ? » of the settings and of the Studio, the names of the
 // controls (their titles become its tips), in one bubble (help-tips.mjs).
 const helpTips = (axolithe.helpTips = setupHelpTips(document.body));
@@ -755,7 +757,7 @@ axolithe.settingsFields = watchSettingsFields(
     [$('llm-name'), 'llm'],
     [$('model-path'), 'llm'],
     [$('projector-path'), 'llm'],
-    [$('gpu-layers'), 'llm-memory'],
+    ...Object.values(REPONSES).map(nom => [$(nom + '-value'), 'llm-memory']),
   ],
   name => (name === 'llm-memory' ? keepLLMMemory() : void keepSetting(name)),
   { page: document },
@@ -956,7 +958,6 @@ axolithe.coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
 $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() : openSettings());
 $('detected-model').onchange = chooseDetectedModel;
 $('add-llm').onclick = addLLM;
-$('remove-llm').onclick = removeLLM;
 for (const id of ['llm-page-title', 'model-page-title']) if ($(id)) wholeWhenCut($(id));
 $('llm-search').oninput = filterLLMList;
 $('llm-more').onclick = () => {
@@ -967,17 +968,6 @@ globalThis.addEventListener?.('resize', () => {
   // (0.6.731) « Vos comptes » of Paramètres › Cloud, in pages as « Vos LLM ».
   state.cloudUI?.fit?.();
 });
-// (0.6.657) The memory and the computing of the LLM whose page is open, in hand for it as they change. (0.6.800) Kept
-// once a slider is let go, at a choice of « Où il tourne »; the number of layers, once its field is left
-// (settingsFields).
-for (const id of ['context-size', 'output-tokens', 'gpu-layers', 'llm-temperature'])
-  $(id).addEventListener('input', () => rememberLLMValues());
-for (const id of ['context-size', 'output-tokens', 'llm-temperature']) $(id).addEventListener('change', () => keepLLMMemory());
-$('temperature-auto').addEventListener('click', () => {
-  temperatureControl.retablir();
-  keepLLMMemory();
-});
-$('compute-segments').addEventListener('click', () => queueMicrotask(() => keepLLMMemory()));
 $('llm-name').addEventListener('input', () => {
   if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';
 });

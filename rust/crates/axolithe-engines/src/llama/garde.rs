@@ -51,11 +51,11 @@ impl<T: Clone + Default + PartialEq + Serialize + DeserializeOwned> Garde<T> {
             .unwrap_or_default()
     }
 
-    /// Tout ce qui est su, avec sa dernière fois.
-    pub fn toutes(&self) -> Vec<(u64, T)> {
+    /// Tout ce qui est su : sa clé, sa dernière fois, ce que c'est.
+    pub fn toutes(&self) -> Vec<(String, u64, T)> {
         self.verrou()
-            .values()
-            .map(|fiche| (fiche.vu, fiche.valeur.clone()))
+            .iter()
+            .map(|(cle, fiche)| (cle.clone(), fiche.vu, fiche.valeur.clone()))
             .collect()
     }
 

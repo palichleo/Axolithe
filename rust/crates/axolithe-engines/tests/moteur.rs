@@ -24,12 +24,12 @@ use axolithe_engines::llama::constats::Constats;
 use axolithe_engines::llama::occupee::Tenue;
 use axolithe_engines::llama::part::Parts;
 use axolithe_engines::llama::retenues::Retenues;
-use axolithe_engines::llama::{Lancement, Moteur, Options, Pour, Raison};
+use axolithe_engines::llama::{Lancement, Moment, Moteur, Options, Pour, Raison};
 use axolithe_engines::reglages::ConfigLlm;
 use axolithe_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use axolithe_machine::affectation::Peripheriques;
 use axolithe_models::placement::{GIO, MIO, Memoire};
-use axolithe_models::reglages::Mtp;
+use axolithe_models::reglages::{Dflash, Mtp};
 use axolithe_models::visual_cpp::{Poste, VisualCpp};
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
@@ -90,6 +90,9 @@ fn main() -> ExitCode {
         }),
         ("le_fichier_dflash_quand_il_est_choisi", || {
             le_fichier_dflash_quand_il_est_choisi().boxed()
+        }),
+        ("le_fichier_dflash_choisi_ailleurs", || {
+            le_fichier_dflash_choisi_ailleurs().boxed()
         }),
         ("le_fichier_dflash_sur_deux_cartes", || {
             le_fichier_dflash_sur_deux_cartes().boxed()
@@ -960,7 +963,7 @@ async fn une_carte_pleine_est_dite_et_garde_plus_de_place() {
         pret(&moteur).await;
         assert_eq!(
             avis_de(moteur).await,
-            "La carte graphique est pleine : ce modèle répondra plus lentement. Baissez son contexte ou ses couches GPU."
+            "La carte graphique est pleine : ce modèle répondra plus lentement. Baissez son contexte, ou choisissez « Rétablir » sur la ligne « Où il tourne »."
         );
         assert!(arguments_de(&lieu.lancements().pop().unwrap()).contains("--n-gpu-layers 20"));
     }
@@ -1189,6 +1192,25 @@ impl Lieu {
         }
     }
 
+    /// Ce que la page dit de son fichier DFLASH, modèle fermé : où il en est, ses vitesses avec et sans.
+    fn page_du_dflash(&self, moteur: &Moteur) -> Value {
+        let lancement = self.lancement_entier();
+        let moment = Moment {
+            modele: &lancement.modele,
+            projecteur: &lancement.projecteur,
+            contexte: lancement.contexte,
+            couches_gpu: lancement.couches_gpu,
+            moteur: &lancement.moteur,
+            mtp: Mtp::Auto,
+            cartes: None,
+        };
+        let modele = std::path::Path::new(&lancement.modele);
+        let lus = axolithe_models::faits::faits(modele, None, &Dflash::Auto).unwrap();
+        let mut devineur = lus.draft.unwrap();
+        moteur.juger(&moment, &mut devineur);
+        json!([devineur.state, devineur.with, devineur.without])
+    }
+
     /// Pour chaque lancement : devine-t-il les mots suivants ?
     fn devines(&self) -> Vec<bool> {
         let lances = self.lancements();
@@ -1206,8 +1228,24 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
     let sans_option = |option: &str| json!({ "aide": faux::AIDE_DFLASH.replace(option, "autre") });
     let rien = json!({});
     let cas = [
-        ("dflash-net", 180.0, 2, rien.clone(), 24576.0, [true; 4]),
-        ("dflash-peu", 110.0, 2, rien.clone(), 24576.0, [true; 4]),
+        (
+            "dflash-net",
+            180.0,
+            2,
+            rien.clone(),
+            24576.0,
+            [true; 4],
+            json!(["used", 180.0, null]),
+        ),
+        (
+            "dflash-peu",
+            110.0,
+            2,
+            rien.clone(),
+            24576.0,
+            [true; 4],
+            json!(["used", 110.0, null]),
+        ),
         (
             "dflash-perd",
             60.0,
@@ -1215,9 +1253,18 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
             rien.clone(),
             24576.0,
             [true, false, false, false],
+            json!(["slower", 60.0, 100.0]),
         ),
         // Le modèle y tient entier, mais pas avec 2 Gio de plus.
-        ("dflash-serre", 180.0, 32, rien, 12282.0, [false; 4]),
+        (
+            "dflash-serre",
+            180.0,
+            32,
+            rien,
+            12282.0,
+            [false; 4],
+            json!(["noRoom", null, 100.0]),
+        ),
         (
             "dflash-genre",
             180.0,
@@ -1225,6 +1272,7 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
             sans_option("draft-dflash2"),
             24576.0,
             [false; 4],
+            json!(["refused", null, 100.0]),
         ),
         (
             "dflash-tirage",
@@ -1233,6 +1281,7 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
             sans_option("probabilistic"),
             24576.0,
             [false; 4],
+            json!(["refused", null, 100.0]),
         ),
         // La mémoire manque avec lui : relancé sans aussitôt, essayé une seconde fois, puis plus.
         (
@@ -1242,10 +1291,13 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
             json!({ "refuseMtp": "memoire" }),
             24576.0,
             [true, false, true, false],
+            json!(["refused", null, 100.0]),
         ),
     ];
-    join_all(cas.map(async |(nom, avec, couches, plus, carte, attendus)| {
+    join_all(cas.map(async |(nom, avec, couches, plus, carte, attendus, page)| {
         let lieu = lieu_dflash(nom, avec, couches, &plus);
+        let neuf = lieu.page_du_dflash(&lieu.moteur_avec(carte_de(carte)));
+        assert_eq!(neuf, json!(["untried", null, null]), "{nom}");
         while lieu.lancements().len() < attendus.len() {
             let moteur = lieu.moteur_avec(carte_de(carte));
             moteur.demarrer(lieu.lancement_entier()).await.unwrap();
@@ -1255,6 +1307,8 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
             moteur.arreter().await;
         }
         assert_eq!(lieu.devines()[..4], attendus, "{nom}");
+        // Ce que la page en dit, l'application rouverte.
+        assert_eq!(lieu.page_du_dflash(&lieu.moteur_avec(carte_de(carte))), page, "{nom}");
         if attendus[0] {
             let args = arguments_de(&lieu.lancements()[0]);
             let fichier = lieu.dossier.join("dflash-modele.gguf");
@@ -1382,6 +1436,31 @@ async fn le_fichier_dflash_quand_il_est_choisi() {
         assert!(!arguments_de(&lance).contains("--spec-type") && dit.is_empty(), "{nom}");
         plus_rien(&lieu);
     }
+}
+
+/// Le fichier DFLASH que l'utilisateur a choisi sert où qu'il soit, avant celui d'à côté. Perdu, celui d'à côté ne le remplace
+/// pas en silence : c'est dit, et le modèle s'ouvre.
+async fn le_fichier_dflash_choisi_ailleurs() {
+    let lieu = lieu_dflash("dflash-ailleurs", 180.0, 2, &json!({}));
+    let ailleurs = lieu.dossier.join("ailleurs");
+    std::fs::create_dir(&ailleurs).unwrap();
+    let choisi = ailleurs.join("le-mien.gguf");
+    std::fs::copy(lieu.dossier.join("dflash-modele.gguf"), &choisi).unwrap();
+    let choisi = choisi.to_string_lossy().into_owned();
+    let mut lancement = lieu.lancement_entier();
+    lancement.options.dflash = Dflash::Choisi(choisi.clone());
+    let lancer = async || lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lancement.clone()).await;
+    let (lance, dit) = lancer().await;
+    assert!(arguments_de(&lance).contains(&format!("--spec-draft-model {choisi} ")));
+    assert_eq!(dit, "");
+    std::fs::remove_file(&choisi).unwrap();
+    let (lance, dit) = lancer().await;
+    assert!(!arguments_de(&lance).contains("--spec-type"));
+    assert_eq!(
+        dit,
+        "Le fichier DFLASH choisi ne peut pas servir : il est absent, abîmé ou fait pour un autre modèle."
+    );
+    plus_rien(&lieu);
 }
 
 /// Sur deux cartes, sa place compte aussi : pris quand elles tiennent le modèle et lui, laissé quand elles ne tiennent que

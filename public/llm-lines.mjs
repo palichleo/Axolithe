@@ -41,15 +41,6 @@ export function addressBadge(url) {
   return near ? 'LOCAL' : 'CLOUD';
 }
 
-/** The three ways the computing of a LLM is said, `automatic` when Axolithe places it itself (Qwen4, Inkling 2). */
-export function computeNames(automatic) {
-  return {
-    999: automatic ? 'Carte graphique (automatique)' : 'Carte graphique · tout',
-    0: 'Processeur',
-    custom: 'Carte · couches choisies',
-  };
-}
-
 /**
  * The page `page` (from 0) of `count` lines shown `size` at a time: { page, pages, from, to } (`to` excluded). A
  * page past the last is the last.
