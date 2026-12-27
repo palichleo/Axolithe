@@ -22,6 +22,7 @@ use tokio::sync::{Mutex as MutexAsync, oneshot};
 
 use super::Famille;
 use super::rapport::fin_de;
+use crate::conduite::agent::Jugee;
 use crate::conduite::vivant::arreter_et_attendre;
 use crate::conduite::{Boucle, Conduite, Services, Suivis, Vivant, programmes};
 use crate::evenement::EvenementTour;
@@ -133,14 +134,14 @@ impl Vivant {
 
     /// Ce qu'elle en a fait décider. Elle s'en est occupée : c'est elle qui la rend, même quand il passe en fond, et une réponse de
     /// l'utilisateur ne se perd pas entre les deux. Rien : rendue sans être décidée, il la reprend.
-    pub(in crate::conduite) async fn question_decidee(&self, retour: oneshot::Receiver<bool>) -> Option<bool> {
+    pub(in crate::conduite) async fn question_decidee(&self, retour: oneshot::Receiver<Jugee>) -> Option<Jugee> {
         let decidee = tokio::select! {
             biased;
             decidee = retour => decidee.ok(),
-            () = self.annulation.annulee() => Some(false),
+            () = self.annulation.annulee() => Some(Jugee::Refusee),
         };
         // Sa réponse partie sans la décider, et lui toujours attendu : il s'arrête avec elle.
-        decidee.or_else(|| (!self.en_fond()).then_some(false))
+        decidee.or_else(|| (!self.en_fond()).then_some(Jugee::Refusee))
     }
 
     /// « Arrêter » à « Continuer ? » : en fond, c'est lui que l'utilisateur arrête, et son rapport le dit.

@@ -102,12 +102,7 @@ impl Conduite {
     /// Ce qui est demandé, exactement : ce que la page en montre, et ce qu'elle n'en montre pas. Rien : un chemin qui ne
     /// s'écrit pas, qu'on ne saurait pas comparer.
     pub(super) fn exacte(&self, demande: &Demande) -> Option<String> {
-        let demande = self.situee(demande);
-        let workspace = self
-            .revu
-            .as_ref()
-            .or(self.agent.as_ref().map(|boite| &boite.workspace))?;
-        let racine = match workspace.racine() {
+        let racine = match self.agent.as_ref()?.workspace.racine() {
             Some(racine) => Some(racine.to_str()?),
             None => None,
         };
@@ -165,12 +160,12 @@ impl Conduite {
             self.vivant
                 .etape_attend_l_accord(&id_de(&question, "detail"), Some(&appel));
         }
-        let Some(choix) = self.reponse_a(&id_de(&question, "id"), None).await else {
+        let Some(choix) = self.reponse_a(&id_de(&question, "id"), None, !continuer).await else {
             return Err(Arret::Arrete);
         };
         self.vivant.etape_finie(None);
         self.changer(|d| d.attente = None);
-        if continuer && matches!(choix, Choix::Refuser | Choix::Revoir) {
+        if continuer && choix == Choix::Refuser {
             self.vivant.ne_continue_pas();
             return Err(Arret::Arrete);
         }

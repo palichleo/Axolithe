@@ -200,14 +200,8 @@ async fn deux_demandes_a_la_fois_ne_font_qu_une_demande_de_windows() {
 async fn hors_ligne_rien_n_est_lance() {
     let poste = faux(0, true);
     let ici = tempfile::tempdir().unwrap();
-    // Un port fermé : le serveur ne répond pas.
-    let port = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let adresse = format!("http://127.0.0.1:{port}/permanente");
+    let muet = axolithe_essais::PortMuet::new().unwrap();
+    let adresse = format!("http://127.0.0.1:{}/permanente", muet.port());
     let visual_cpp = VisualCpp::new(adresse, ici.path().join("attente"), Arc::new(poste.clone()));
     let refus = assurer(&visual_cpp).await.0.unwrap_err();
     assert_eq!(

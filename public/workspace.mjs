@@ -69,7 +69,7 @@ export function setupWorkspace({
     marque = $('workspace-choice-remote');
   /** Ce que le serveur dit de l'agent pour le projet montré. */
   let vue = null,
-    lu = null,
+    lectures = 0,
     travail = false;
 
   function dessinerLaPuce() {
@@ -103,15 +103,16 @@ export function setupWorkspace({
 
   /** Relit ce que le serveur dit pour le projet montré. */
   async function lire() {
-    const projet = getProject();
-    lu = projet;
+    const mienne = ++lectures;
+    let recu = null;
     try {
-      const recu = await (await api(`agent?project=${encodeURIComponent(projet)}`)).json();
-      if (lu !== projet) return;
-      vue = recu;
+      recu = await (await api(`agent?project=${encodeURIComponent(getProject())}`)).json();
     } catch {
-      vue = null;
+      // Rien à montrer.
     }
+    // (Dépassée par une autre lecture, ou par un choix que le serveur a gardé entre-temps.)
+    if (mienne !== lectures) return;
+    vue = recu;
     dessinerLaPuce();
     if (ouvertIci(menu)) dessinerLeMenu();
     onChange(vue);
@@ -123,7 +124,11 @@ export function setupWorkspace({
     travail = true;
     dessinerLeMenu();
     try {
-      vue = await (await api(route, corps)).json();
+      const recu = await (await api(route, corps)).json();
+      // (Une autre conversation est montrée depuis : la puce garde le dossier de son projet.)
+      if (corps.project !== getProject()) return true;
+      lectures++;
+      vue = recu;
       dessinerLaPuce();
       onChange(vue);
       return true;
@@ -136,16 +141,17 @@ export function setupWorkspace({
     }
   }
 
-  /** Le sélecteur de Windows, puis ce dossier pour le projet montré. Vrai : c'est fait. */
+  /** Le sélecteur de Windows, puis ce dossier pour le projet montré quand il s'ouvre. Vrai : c'est fait. */
   async function choisirUnDossier() {
+    const project = getProject();
     let chemin = '';
     try {
-      chemin = (await (await api('files/choose', { kind: 'directory', initialPath: vue?.workspace?.path ?? '' })).json()).path || '';
+      chemin = (await (await api('files/choose', { kind: 'project', initialPath: vue?.workspace?.path ?? '' })).json()).path || '';
     } catch (error) {
       notice(error?.message ?? String(error));
       return false;
     }
-    return Boolean(chemin) && faire('agent/workspace', { project: getProject(), path: chemin });
+    return Boolean(chemin) && faire('agent/workspace', { project, path: chemin });
   }
 
   // ---------- son panneau, contre la puce

@@ -143,7 +143,7 @@ pub fn par_workspace(connexion: &Connection, dossier: &str) -> Result<Option<Str
 }
 
 /// Choisit le Workspace du projet `id` (rien : tout l'ordinateur). Le dossier est vérifié avant, par qui sait lire
-/// le disque. Rend vrai s'il a changé ; les accords retenus du projet sont alors oubliés : ils valaient pour l'autre dossier.
+/// le disque. Rend vrai s'il a changé ; les accords retenus qui valaient pour l'autre dossier sont alors oubliés.
 pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
     let dossier = dossier.map(str::trim).filter(|dossier| !dossier.is_empty());
     exiger(connexion, id)?;
@@ -154,7 +154,7 @@ pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>
     connexion
         .execute("UPDATE projets SET workspace = ?1 WHERE id = ?2", params![dossier, id])
         .sql()?;
-    crate::accords::oublier_tout(connexion, id)?;
+    crate::accords::oublier_du_dossier(connexion, id)?;
     Ok(true)
 }
 

@@ -189,7 +189,7 @@ export function setupProjectNavigation({
       ...others.filter(group => group.newest).sort((a, b) => b.newest.localeCompare(a.newest)),
       ...others.filter(group => !group.newest).reverse(),
       ...(full ? [] : own),
-    ].map(group => ({ id: group.id, nom: projectLabel(group), defaut: group.id === 'inbox', dossier: group.id === 'inbox' ? (works.travaux.length ? works.path : '') : group.workspace || '' }));
+    ].map(group => ({ id: group.id, nom: projectLabel(group), defaut: group.id === 'inbox', dossier: group.workspace || (group.id === 'inbox' && works.travaux.length ? works.path : '') }));
   }
   /** The conversations of a project. */
   function panelTalks(project) {

@@ -51,6 +51,7 @@ impl Conduite {
             }
             // Ce que l'utilisateur a écrit pendant la réponse part avant la prochaine réponse du modèle.
             self.livrer().await?;
+            self.suivre_le_dossier().await;
             self.chercher_l_indice().await;
             if self.suite_a_taire() {
                 self.silencieux = true;

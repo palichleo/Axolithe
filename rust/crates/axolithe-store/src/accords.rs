@@ -2,8 +2,8 @@
 //! le fournisseur du modèle : une commande exacte, lire ou écrire dans un dossier hors du Workspace (ou, retenu avant le
 //! 22/12, partout hors de lui), écrire dans le Workspace, ou lire
 //! ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Ils ne
-//! s'écrivent que sur une réponse de l'utilisateur (la zone de demande) ; ils se retirent un par un, et tous quand le
-//! Workspace du projet change ou que le projet est retiré.
+//! s'écrivent que sur une réponse de l'utilisateur (la zone de demande) ; ils se retirent un par un, ceux qui valaient pour le
+//! Workspace du projet quand il change, et tous quand le projet est retiré.
 
 use axolithe_core::Probleme;
 use rusqlite::{Connection, params};
@@ -83,6 +83,23 @@ impl Retenu {
         }
     }
 
+    /// Il ne vaut que pour le dossier que le projet a maintenant.
+    fn vaut_pour_le_dossier(&self) -> bool {
+        match self {
+            Retenu::Commande(_)
+            | Retenu::LectureDehors
+            | Retenu::LecturePartout
+            | Retenu::EcritureDedans
+            | Retenu::EcritureDehors
+            | Retenu::EcriturePartout => true,
+            Retenu::LectureDossier(_)
+            | Retenu::EcritureDossier(_)
+            | Retenu::Site(_)
+            | Retenu::Recherche
+            | Retenu::Conversations => false,
+        }
+    }
+
     /// Lu tel que la page le dit (`{genre, commande}`) ; rien s'il n'en est pas un.
     pub fn depuis(genre: &str, commande: &str) -> Option<Retenu> {
         match genre {
@@ -139,6 +156,19 @@ pub fn oublier(connexion: &Connection, projet: &str, retenu: &Retenu) -> Result<
         )
         .sql()?;
     Ok(retires > 0)
+}
+
+/// Le dossier du projet a changé : retire ce qui valait pour l'ancien (une commande, qui s'y lançait ; lire ou écrire dedans, partout
+/// hors de lui, ou sur tout l'ordinateur). Un site, une recherche, un autre dossier nommé ne disent rien de lui : retenus pour le
+/// projet, ils le restent.
+pub fn oublier_du_dossier(connexion: &Connection, projet: &str) -> Result<(), Probleme> {
+    for retenu in liste(connexion, projet)?
+        .iter()
+        .filter(|retenu| retenu.vaut_pour_le_dossier())
+    {
+        oublier(connexion, projet, retenu)?;
+    }
+    Ok(())
 }
 
 /// Retire tous les accords du projet.

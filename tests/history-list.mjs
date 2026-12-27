@@ -433,6 +433,17 @@ test('the folders where the agent worked in no project: under the default one, �
   assert.deepEqual(calls.filter(([route]) => route === 'agent/travaux/projet'), [['agent/travaux/projet', { folder: 'compteur' }]]);
 });
 
+test('the folder chosen for the default project is the one the panel says, not the one where Axolithe worked before', async t => {
+  const works = { path: 'D:\\travaux', travaux: [{ folder: 'compteur', path: 'D:\\travaux\\compteur', about: '', project: null }] },
+    beside = ui => ui.projects().find(line => line.name === 'Default project').row.querySelector('.projets-chemin')?.textContent;
+  for (const [workspace, said] of [[undefined, 'D:\\travaux'], ['F:\\site', 'F:\\site']]) {
+    const ui = fixture(t, { works, projects: [{ id: 'inbox', name: 'Conversations', ...(workspace && { workspace }) }, { id: 'project', name: 'A project' }] });
+    ui.open();
+    await attendre();
+    assert.equal(beside(ui), said);
+  }
+});
+
 test('the date of a conversation in the panel: minutes, hours, « hier », then the day', () => {
   const now = new Date(2026, 10, 16, 15, 30);
   assert.equal(shortDate(new Date(2026, 10, 16, 15, 29, 40).toISOString(), now), 'à l’instant');

@@ -57,10 +57,11 @@ struct Partis {
     delegue: Option<Ouverte>,
 }
 
-/// Le sous-agent qui demande un accord : son nom, et l'appel `task` qui l'a lancé.
+/// Le sous-agent qui demande un accord : son nom, l'appel `task` qui l'a lancé, et le dossier du projet où il travaille.
 pub(super) struct Demandeur {
     nom: String,
     appel: String,
+    dossier: Option<String>,
 }
 
 /// Comment une question se pose à l'utilisateur, s'il le faut.
@@ -94,15 +95,30 @@ impl Pose {
     }
 }
 
+/// Ce que devient une demande d'accord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Jugee {
+    Accordee,
+    Refusee,
+    /// L'utilisateur a choisi un autre dossier avant d'y répondre : l'appel s'y refait depuis le début (`dossier`).
+    ARefaire,
+}
+
+impl From<bool> for Jugee {
+    fn from(accordee: bool) -> Self {
+        if accordee { Jugee::Accordee } else { Jugee::Refusee }
+    }
+}
+
 /// À qui va la réponse d'une question. Lâché sans être donné : elle n'est pas décidée.
 pub(super) struct Retour {
-    envoi: oneshot::Sender<bool>,
+    envoi: oneshot::Sender<Jugee>,
     /// Le sous-agent qui la fait poser.
     sous_agent: Option<Arc<Vivant>>,
 }
 
 impl Retour {
-    pub(super) fn neuf(sous_agent: Option<Arc<Vivant>>) -> (Retour, oneshot::Receiver<bool>) {
+    pub(super) fn neuf(sous_agent: Option<Arc<Vivant>>) -> (Retour, oneshot::Receiver<Jugee>) {
         let (envoi, recu) = oneshot::channel();
         (Retour { envoi, sous_agent }, recu)
     }
@@ -123,8 +139,8 @@ impl Retour {
         }
     }
 
-    fn donner(self, accorde: bool) {
-        let _ = self.envoi.send(accorde);
+    fn donner(self, jugee: Jugee) {
+        let _ = self.envoi.send(jugee);
     }
 }
 
@@ -213,7 +229,7 @@ impl Accord for ParLaConduite {
                 lecture: self.lecture.clone(),
                 retour,
             }));
-            let accorde = envoyee.is_ok() && recu.await.unwrap_or(false);
+            let accorde = envoyee.is_ok() && recu.await == Ok(Jugee::Accordee);
             if !accorde {
                 self.refuse.store(true, Ordering::Relaxed);
             }
@@ -248,12 +264,29 @@ pub(super) fn adresse_dite(messages: &[Value], demande: &Demande) -> bool {
     }
 }
 
+/// Ce que `demande` touche est quelque part sur le disque : le dossier du projet compte. Le web et les conversations ne sont nulle part.
+fn a_un_lieu(demande: &Demande) -> bool {
+    !matches!(
+        demande.genre,
+        Demandee::Web | Demandee::Recherche | Demandee::Conversations { .. }
+    )
+}
+
 /// L'outil qu'un appel nomme.
 fn nom_de_l_appel(appel: &Value) -> &str {
     appel
         .pointer("/function/name")
         .and_then(Value::as_str)
         .unwrap_or_default()
+}
+
+/// `appel` lit un fichier ou un dossier de l'ordinateur.
+fn lit_un_fichier(boite: &Boite, appel: &Value) -> bool {
+    let nom = crate::agent::outil_vise(boite, nom_de_l_appel(appel));
+    nom.is_some_and(|nom| {
+        crate::agent::ne_fait_que_lire(&nom)
+            && ![axolithe_outils::web::lire::NOM, axolithe_outils::web::chercher::NOM].contains(&nom.as_str())
+    })
 }
 
 /// Les lectures en tête de `appels`, parties ensemble ; une seule n'a pas à partir d'avance. Un appel répété
@@ -379,9 +412,7 @@ impl Conduite {
         ecrits: &[String],
         partis: &mut Partis,
     ) -> Result<(), Arret> {
-        let Some(boite) = self.agent.clone() else {
-            return Err(Probleme::new(Code::AgentOutilIndisponible).into());
-        };
+        let mut boite = self.boite()?;
         let annulation = self.vivant.annulation.clone();
         let mut images: Vec<Value> = Vec::new();
         // Les demandes d'accord de cette réponse : celles de ses outils, et celles que ses sous-agents relaient.
@@ -429,6 +460,8 @@ impl Conduite {
         // Les demandes d'accord des lectures parties d'avance, jusqu'au tour de leur appel.
         let mut reportees: HashMap<String, DemandeDAccord> = HashMap::new();
         for (rang, (appel, ecrit)) in appels.iter().zip(ecrits).enumerate() {
+            self.suivre_le_dossier().await;
+            self.reprendre_la_boite(&mut boite, &appels[rang..], partis, &mut reportees)?;
             let id = appel["id"].as_str().unwrap_or_default().to_string();
             let outil = nom_de_l_appel(appel);
             if let Some(message) = &refaits[rang] {
@@ -455,7 +488,7 @@ impl Conduite {
             };
             self.ecrire(EtatTour::Effet, Some(&effet), true).await?;
             // Refusé après un arrêt d'Axolithe : l'outil n'est pas appelé, quoi que les réglages permettent depuis.
-            let refusee = self
+            let mut refusee = self
                 .deja
                 .reponse
                 .take_if(|donnee| donnee.appel == id && donnee.choix == Choix::Refuser)
@@ -508,13 +541,28 @@ impl Conduite {
                 ecoute: Some(&en_direct),
                 temoin: self.temoin(&id),
             };
-            if let Some(demande) = reportees.remove(&id) {
-                self.repondre_a_la_famille(&effet, DemandeALaConduite::Accord(demande))
-                    .await?;
-            }
-            let (fait, refuse) = {
+            let mut a_refaire = match reportees.remove(&id) {
+                Some(demande) => {
+                    self.repondre_a_la_famille(&effet, DemandeALaConduite::Accord(demande))
+                        .await?
+                }
+                None => false,
+            };
+            let (fait, refuse) = loop {
+                if a_refaire {
+                    // Dans le dossier que l'utilisateur vient de choisir. Lire n'y demande peut-être plus rien : la question s'en va.
+                    self.reprendre_la_boite(&mut boite, &appels[rang..], partis, &mut reportees)?;
+                    lecture = None;
+                    if let (true, Some(genre)) = (crate::agent::ne_fait_que_lire(&nom), etape) {
+                        let vise = crate::agent::vise(&boite, outil, ecrit);
+                        self.ne_plus_attendre(&effet, |tour| {
+                            tour.vivant.etape_de_l_outil((&nom, genre), &vise, &id);
+                        })
+                        .await?;
+                    }
+                }
                 let en_cours = async {
-                    if let Some(sortie) = refusee {
+                    if let Some(sortie) = refusee.take() {
                         return Ok((Ok(sortie), true));
                     }
                     match &mut lecture {
@@ -531,9 +579,9 @@ impl Conduite {
                     }
                 };
                 tokio::pin!(en_cours);
-                loop {
+                let fait = loop {
                     tokio::select! {
-                        fait = &mut en_cours => break fait?,
+                        fait = &mut en_cours => break Some(fait?),
                         Some(demande) = demandes.recv() => match demande {
                             // Une lecture dont ce n'est pas le tour : ce que la règle décide l'est aussitôt ; ce qui
                             // vous est demandé l'est à son tour, une question à la fois. Sauf chercher dans vos
@@ -551,7 +599,7 @@ impl Conduite {
                                     {
                                         self.note_parti(autre);
                                     }
-                                    accord.retour.donner(accorde);
+                                    accord.retour.donner(accorde.into());
                                 } else if let Some(autre) = accord.lecture.clone() {
                                     reportees.insert(autre, accord);
                                 }
@@ -560,18 +608,26 @@ impl Conduite {
                             // se voit toujours.
                             demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(..)) => {
                                 let mut repond = std::pin::pin!(self.repondre_a_la_famille(&effet, demande));
-                                tokio::select! {
+                                let refaire = tokio::select! {
                                     repondu = &mut repond => repondu?,
                                     fait = &mut en_cours => {
                                         repond.await?;
-                                        break fait?;
+                                        break Some(fait?);
                                     }
+                                };
+                                if refaire {
+                                    break None;
                                 }
                             }
                         },
                     }
+                };
+                match fait {
+                    Some(fait) => break fait,
+                    None => a_refaire = true,
                 }
             };
+            self.ne_plus_attendre(&effet, |_| {}).await?;
             en_direct.ranger("");
             let sortie = match fait {
                 Ok(sortie) => sortie,
@@ -661,12 +717,13 @@ impl Conduite {
             && !demande.lecture_seule
     }
 
-    /// Ce qu'un outil de cette conduite, ou un de ses sous-agents, lui demande pendant l'appel `effet`.
-    async fn repondre_a_la_famille(&mut self, effet: &Effet, demande: DemandeALaConduite) -> Result<(), Arret> {
-        let (retour, accorde) = match demande {
+    /// Ce qu'un outil de cette conduite, ou un de ses sous-agents, lui demande pendant l'appel `effet`. Vrai : l'appel est à refaire
+    /// dans le dossier que l'utilisateur vient de choisir.
+    async fn repondre_a_la_famille(&mut self, effet: &Effet, demande: DemandeALaConduite) -> Result<bool, Arret> {
+        let (retour, jugee) = match demande {
             DemandeALaConduite::Continuer(pose, mut retour) => {
                 let continuer = self.demander_de_continuer(pose, Some(effet), Some(&mut retour)).await?;
-                (retour, continuer)
+                (retour, continuer.map(Jugee::from))
             }
             DemandeALaConduite::Accord(DemandeDAccord {
                 demande,
@@ -675,27 +732,83 @@ impl Conduite {
                 lecture: _,
                 mut retour,
             }) => {
+                // Demandé d'un dossier qui n'est plus celui du projet : l'appel s'y refait, sans rien demander pour l'ancien.
+                let change = self.suivre_le_dossier().await;
+                let ailleurs = qui.as_ref().map_or(change, |lui| lui.dossier != self.dossier);
+                if ailleurs && a_un_lieu(&demande) {
+                    if qui.is_none() {
+                        return Ok(true);
+                    }
+                    retour.donner(Jugee::ARefaire);
+                    return Ok(false);
+                }
                 // Un sous-agent que sa réponse attend : sa demande va à la conversation principale, qui la pose avec son nom
                 // (`explore` refuse d'abord tout ce qui ne fait pas que lire). En fond, ou passé en fond avant la réponse, il la
                 // pose lui-même.
-                let mut accorde = None;
+                let mut jugee = None;
                 if let Some((principale, demandeur)) = self.principale_qui_attend()
                     && !self.refuse_par_le_genre(&demande)
                 {
-                    accorde = self
+                    jugee = self
                         .accord_de_la_principale(effet, &principale, &demande, demandeur, &pose)
                         .await?;
+                    // Elle a changé de dossier : lui aussi, et l'appel s'y refait. S'il ne le peut pas, rien ne se fait dans l'ancien.
+                    if jugee == Some(Jugee::ARefaire) && !self.relire_le_dossier().await {
+                        jugee = Some(Jugee::Refusee);
+                    }
                 }
-                if accorde.is_none() {
+                if jugee.is_none() {
                     pose.vue = pose.vue || self.vue_par_la_principale(&demande).await;
-                    accorde = self.accord(effet, &demande, qui.as_ref(), pose, &mut retour).await?;
+                    jugee = self.accord(effet, &demande, qui.as_ref(), pose, &mut retour).await?;
                 }
-                (retour, accorde)
+                if qui.is_none() && jugee == Some(Jugee::ARefaire) {
+                    return Ok(true);
+                }
+                (retour, jugee)
             }
         };
-        if let Some(accorde) = accorde {
-            retour.donner(accorde);
+        if let Some(jugee) = jugee {
+            retour.donner(jugee);
         }
+        Ok(false)
+    }
+
+    /// Les outils du tour.
+    fn boite(&self) -> Result<Arc<Boite>, Arret> {
+        let boite = self.agent.clone();
+        boite.ok_or_else(|| Probleme::new(Code::AgentOutilIndisponible).into())
+    }
+
+    /// `boite` redevient celle du tour. Il a changé de dossier : les fichiers d'`appels` lus d'avance l'étaient dans l'ancien, ils se
+    /// relisent dans celui-ci, à leur tour.
+    fn reprendre_la_boite(
+        &self,
+        boite: &mut Arc<Boite>,
+        appels: &[Value],
+        partis: &mut Partis,
+        reportees: &mut HashMap<String, DemandeDAccord>,
+    ) -> Result<(), Arret> {
+        let avant = std::mem::replace(boite, self.boite()?);
+        if Arc::ptr_eq(&avant, boite) {
+            return Ok(());
+        }
+        for appel in appels.iter().filter(|appel| lit_un_fichier(boite, appel)) {
+            let id = appel["id"].as_str().unwrap_or_default();
+            partis.lectures.remove(id);
+            reportees.remove(id);
+        }
+        Ok(())
+    }
+
+    /// L'appel `effet`, refait dans le dossier choisi, n'a plus rien à demander : sa question s'en va, `etape` dit ce qu'il fait.
+    async fn ne_plus_attendre(&mut self, effet: &Effet, etape: impl FnOnce(&Conduite)) -> Result<(), Arret> {
+        if !self.vivant.etape_attend(effet.appel()) {
+            return Ok(());
+        }
+        self.vivant.etape_finie(None);
+        self.changer(|d| d.attente = None);
+        etape(self);
+        self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         Ok(())
     }
 
@@ -705,6 +818,7 @@ impl Conduite {
         let demandeur = Demandeur {
             nom: famille.nom.clone(),
             appel: famille.appel.clone(),
+            dossier: self.dossier.clone(),
         };
         Some((famille.accords.clone()?, demandeur))
     }
@@ -760,7 +874,7 @@ impl Conduite {
         demande: &Demande,
         demandeur: Demandeur,
         pose: &Pose,
-    ) -> Result<Option<bool>, Arret> {
+    ) -> Result<Option<Jugee>, Arret> {
         let (retour, recu) = Retour::neuf(Some(self.vivant.clone()));
         // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
         let (confiee, est_posee) = pose.confiee(pose.vue || self.adresse_vue(demande));
@@ -778,15 +892,15 @@ impl Conduite {
             self.vivant.etape_attend_l_accord(&demande.detail, Some(effet.appel()));
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
-        let accorde = self.vivant.question_decidee(recu).await;
+        let jugee = self.vivant.question_decidee(recu).await;
         if attend {
             self.vivant.etape_finie(None);
-            if accorde == Some(true) {
+            if matches!(jugee, Some(Jugee::Accordee | Jugee::ARefaire)) {
                 self.etape_de_l_outil(demande, effet.appel());
             }
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
-        Ok(accorde)
+        Ok(jugee)
     }
 
     /// L'étape d'un outil qui a demandé un accord : il fait maintenant ce qu'il a demandé.
@@ -823,16 +937,16 @@ impl Conduite {
         qui: Option<&Demandeur>,
         pose: Pose,
         demandeur: &mut Retour,
-    ) -> Result<Option<bool>, Arret> {
+    ) -> Result<Option<Jugee>, Arret> {
         if demandeur.est_parti() {
             return Ok(None);
         }
         if self.refuse_par_le_genre(demande) {
-            return Ok(Some(false));
+            return Ok(Some(Jugee::Refusee));
         }
         let decision = self.regle(demande, pose.vue).await;
         // La réponse donnée à cet appel après un arrêt d'Axolithe ne vaut que pour ce qui était montré : autre chose est
-        // redemandé, même ce que les réglages permettent.
+        // redemandé, même ce que les réglages permettent. Sauf quand l'utilisateur a tout autorisé : rien ne se demande.
         let donnee = self
             .deja
             .reponse
@@ -840,17 +954,18 @@ impl Conduite {
         let reprise = donnee.is_some();
         let la_meme = donnee.filter(|donnee| donnee.vaut_pour(self.exacte(demande).as_deref()));
         let decision = match decision {
-            Some(Decision::Accorde) if reprise && la_meme.is_none() => Some(accords::decider_vu(
-                Niveau::ToujoursDemander,
-                &self.situee(demande),
-                &[],
-                false,
-            )),
+            Some(Decision::Accorde) if reprise && la_meme.is_none() && !self.tout_est_autorise().await => {
+                Some(accords::decider_vu(Niveau::ToujoursDemander, demande, &[], false))
+            }
             decision => decision,
         };
         let question = match decision {
-            None => return Ok(Some(false)),
-            Some(Decision::Accorde) => return Ok(Some(true)),
+            None => return Ok(Some(Jugee::Refusee)),
+            Some(Decision::Accorde) => {
+                self.ne_plus_attendre(effet, |tour| tour.etape_de_l_outil(demande, effet.appel()))
+                    .await?;
+                return Ok(Some(Jugee::Accordee));
+            }
             Some(Decision::Demander(question)) => question,
         };
         if let Some(donnee) = la_meme.filter(|donnee| donnee.repond_a(&question, &demande.outil)) {
@@ -858,7 +973,7 @@ impl Conduite {
             if let Some(retenu) = retenu {
                 self.retenir(retenu).await;
             }
-            return Ok(Some(accorde));
+            return Ok(Some(accorde.into()));
         }
         self.demander_l_accord(effet, demande, question, qui, pose, demandeur)
             .await
@@ -877,52 +992,9 @@ impl Conduite {
         }
     }
 
-    /// La demande telle que le Workspace choisi pendant le tour la situe : les outils gardent celui d'avant jusqu'au
-    /// message suivant. Le web n'est nulle part.
-    pub(super) fn situee(&self, demande: &Demande) -> Demande {
-        use axolithe_outils::Genre as Quoi;
-        let mut situee = demande.clone();
-        if let Some(revu) = &self.revu {
-            situee.lieu = match demande.genre {
-                Quoi::Lecture | Quoi::Commande | Quoi::Envoi { .. } => revu.lieu(&demande.chemin),
-                Quoi::Ecriture => revu.lieu_d_ecriture(&demande.chemin),
-                Quoi::Web | Quoi::Recherche | Quoi::Conversations { .. } => demande.lieu,
-            };
-            if let Some(liste) = &mut situee.deplacements {
-                for (chemin, lieu) in &mut liste.endroits {
-                    *lieu = revu.lieu_d_ecriture(chemin);
-                }
-                liste
-                    .endroits
-                    .sort_by_key(|(_, lieu)| std::cmp::Reverse(lieu.exigence()));
-                if let Some((chemin, lieu)) = liste.endroits.first() {
-                    situee.chemin.clone_from(chemin);
-                    situee.lieu = *lieu;
-                }
-            }
-        }
-        situee
-    }
-
-    /// Le Workspace que le projet a maintenant juge les demandes du tour, tel qu'un nouveau tour le recevrait. Illisible,
-    /// ou son dossier disparu : celui d'avant reste.
-    async fn revoir_le_workspace(&mut self) {
-        match self
-            .services
-            .modeles
-            .agent(&self.projet, &self.vivant.conversation)
-            .await
-        {
-            Ok(Some(boite)) => self.revu = Some(boite.workspace.clone()),
-            Ok(None) => {}
-            Err(probleme) => tracing::warn!("Workspace non relu : {probleme}"),
-        }
-    }
-
     /// La règle : le niveau du fournisseur qui répond, puis ce qui est retenu pour le projet. Rien : un réglage qui ne se
     /// lit pas, un refus.
     async fn regle(&self, demande: &Demande, vue: bool) -> Option<Decision> {
-        let demande = &self.situee(demande);
         // Le fournisseur du modèle qui répond (celui d'un sous-agent est le même : sa demande est décidée ici).
         let fournisseur = match self.services.modeles.actuel().await {
             Ok((_, vue)) => vue.fournisseur,
@@ -957,9 +1029,19 @@ impl Conduite {
         Some(accords::decider_vu(niveau, demande, &retenus, vue))
     }
 
+    /// Le fournisseur qui répond est à « Tout autoriser ».
+    async fn tout_est_autorise(&self) -> bool {
+        let reglage = reglages::lire(&self.services.base, Cle::Agent).await;
+        match (self.services.modeles.actuel().await, reglage) {
+            (Ok((_, vue)), Ok(reglage)) => Niveau::lu(reglage.as_ref(), &vue.fournisseur) == Niveau::ToutAutoriser,
+            (Err(_), _) | (_, Err(_)) => false,
+        }
+    }
+
     /// La demande posée à l'utilisateur, le tour en attente jusqu'à sa réponse. Arrêté : refusé (l'appel est ensuite
-    /// dit arrêté). Le sous-agent qui demandait arrêté : la demande s'efface. « Revoir » : jugée de nouveau, elle est
-    /// accordée sans rien demander, ou reposée avec sa raison du moment.
+    /// dit arrêté). Le sous-agent qui demandait arrêté : la demande s'efface. Le dossier ou un niveau changé entre-temps : l'appel se
+    /// refait dans ce dossier ; sinon, jugée de nouveau, elle est accordée sans rien demander, reposée avec sa raison du moment, ou
+    /// reste telle qu'elle est à l'écran.
     async fn demander_l_accord(
         &mut self,
         effet: &Effet,
@@ -968,14 +1050,14 @@ impl Conduite {
         qui: Option<&Demandeur>,
         pose: Pose,
         demandeur: &mut Retour,
-    ) -> Result<Option<bool>, Arret> {
+    ) -> Result<Option<Jugee>, Arret> {
         let Pose { mut id, vue, mut posee } = pose;
         // La demande d'un sous-agent n'interrompt pas ce que la conversation principale fait elle-même : son étape
         // revient ensuite. Celle de son propre outil s'efface : il n'a encore rien fait.
-        let suspendue = self.vivant.etape_suspendue().filter(|_| qui.is_some());
+        let suspendue = qui.and_then(|_| self.vivant.etape_suspendue());
         let appel = qui.map_or(effet.appel(), |demandeur| demandeur.appel.as_str());
         self.vivant.etape_attend_l_accord(&question.detail, Some(appel));
-        let choisi = loop {
+        let choisi = 'posee: loop {
             let reprise = self.a_reprendre(effet.appel(), qui.is_none().then_some(demande));
             let mut montree = question.json(&id, &demande.outil);
             if let (Some(nom), Some(objet)) = (self.nom_montre(qui), montree.as_object_mut()) {
@@ -992,24 +1074,39 @@ impl Conduite {
             if let Some(posee) = posee.take() {
                 let _ = posee.send(());
             }
-            match self.reponse_a(&id, Some(&mut *demandeur)).await {
-                Some(Choix::Revoir) => {
-                    self.revoir_le_workspace().await;
-                    id = uuid::Uuid::new_v4().to_string();
-                    match self.regle(demande, vue).await {
-                        Some(Decision::Accorde) => break Some((true, None)),
-                        Some(Decision::Demander(autre)) => question = autre,
-                        None => break Some((false, None)),
+            loop {
+                match self.reponse_a(&id, Some(&mut *demandeur), true).await {
+                    Some(Choix::Revoir) => {
+                        if self.relire_le_dossier().await && a_un_lieu(demande) {
+                            if qui.is_none() {
+                                // Il la repose, l'efface ou se fait dans un instant : d'ici là, elle reste à l'écran.
+                                return Ok(Some(Jugee::ARefaire));
+                            }
+                            break 'posee Some((Jugee::ARefaire, None));
+                        }
+                        match self.regle(demande, vue).await {
+                            Some(Decision::Accorde) => break 'posee Some((Jugee::Accordee, None)),
+                            Some(Decision::Demander(autre)) if autre == question => {}
+                            Some(Decision::Demander(autre)) => {
+                                question = autre;
+                                id = uuid::Uuid::new_v4().to_string();
+                                continue 'posee;
+                            }
+                            None => break 'posee Some((Jugee::Refusee, None)),
+                        }
                     }
+                    Some(choix) => {
+                        let (accorde, retenu) = accords::repondre(&question, choix);
+                        break 'posee Some((accorde.into(), retenu));
+                    }
+                    None => break 'posee None,
                 }
-                Some(choix) => break Some(accords::repondre(&question, choix)),
-                None => break None,
             }
         };
         self.vivant.etape_finie(None);
         self.vivant.etape_reprise(suspendue);
         self.changer(|d| d.attente = None);
-        let Some((accorde, retenu)) = choisi else {
+        let Some((jugee, retenu)) = choisi else {
             if !self.vivant.annulation.est_annulee() {
                 self.ecrire(EtatTour::Effet, Some(effet), false).await?;
             }
@@ -1019,11 +1116,11 @@ impl Conduite {
             self.retenir(retenu).await;
         }
         // Refusé, l'outil ne fait rien : son étape ne reprend pas. Celle de l'outil d'un sous-agent est dans son tour.
-        if accorde && qui.is_none() {
+        if jugee == Jugee::Accordee && qui.is_none() {
             self.etape_de_l_outil(demande, effet.appel());
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
-        Ok(Some(accorde))
+        Ok(Some(jugee))
     }
 
     /// La fin du tour pour les dossiers de travail du projet par défaut : une fiche à ceux que le modèle a laissés sans
@@ -1065,6 +1162,8 @@ impl Conduite {
         if self.agent.is_some() {
             return;
         }
+        // Lu d'abord : changé juste après, il serait repris au geste suivant (`dossier`).
+        self.dossier = self.dossier_choisi().await.unwrap_or_default();
         match self
             .services
             .modeles

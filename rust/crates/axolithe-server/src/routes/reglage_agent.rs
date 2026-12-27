@@ -120,11 +120,15 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
         }
         Some(_) => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
     };
-    {
+    let change = {
         let projet = projet.clone();
         etat.base
             .faire(move |connexion| projets::choisir_workspace(connexion, &projet, dossier.as_deref()))
-            .await?;
+            .await?
+    };
+    // Les réponses en cours du projet y travaillent tout de suite.
+    if change {
+        etat.boucle().revoir(Some(&projet)).await;
     }
     Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
 }
@@ -133,13 +137,24 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
 /// Un niveau reste écrit quand son compte se déconnecte : reconnecté, il le retrouve.
 async fn regler(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
-    let mut reglage = reglages::lire(&etat.base, Cle::Agent)
-        .await?
-        .and_then(|reglage| reglage.as_object().cloned())
-        .unwrap_or_default();
+    let projet = projet_de(entree.get("project"))?;
+    reglages::changer(&etat.base, Cle::Agent, move |avant| regle(avant, &entree)).await?;
+    // Une question posée avant ne l'est peut-être plus.
+    etat.boucle().revoir(None).await;
+    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+}
+
+/// Le réglage `agent`, tel qu'il est gardé.
+fn garde(reglage: Option<&Value>) -> Map<String, Value> {
+    reglage.and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// Le réglage `agent` d'`avant`, avec ce que `entree` y change.
+fn regle(avant: Option<&Value>, entree: &Map<String, Value>) -> Result<Value, Probleme> {
+    let mut reglage = garde(avant);
     // L'ancien réglage général n'existe plus : le dire plutôt que l'ignorer.
     if entree.contains_key("accords") {
-        return Err(Probleme::new(Code::AgentReglageInvalide).into());
+        return Err(Probleme::new(Code::AgentReglageInvalide));
     }
     match (entree.get("fournisseur"), entree.get("niveau")) {
         (None, None) => {}
@@ -161,7 +176,7 @@ async fn regler(State(etat): State<Etat>, requete: Request) -> Resultat {
             niveaux.insert(fournisseur.to_string(), json!(niveau.mot()));
             reglage.insert("niveaux".into(), Value::Object(niveaux));
         }
-        _ => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
+        _ => return Err(Probleme::new(Code::AgentReglageInvalide)),
     }
     for (cle, nom) in [("agent", "allume"), ("creation", "creation")] {
         if let Some(valeur) = entree.get(cle) {
@@ -172,13 +187,11 @@ async fn regler(State(etat): State<Etat>, requete: Request) -> Resultat {
         }
     }
     // Au moins une capacité reste allumée.
-    let ecrit = Value::Object(reglage.clone());
-    if !allumee(Some(&ecrit)) && !creation_allumee(Some(&ecrit)) {
-        return Err(Probleme::new(Code::CapacitesToutesEteintes).into());
+    let reglage = Value::Object(reglage);
+    if !allumee(Some(&reglage)) && !creation_allumee(Some(&reglage)) {
+        return Err(Probleme::new(Code::CapacitesToutesEteintes));
     }
-    reglages::ecrire(&etat.base, Cle::Agent, &Value::Object(reglage)).await?;
-    let projet = projet_de(entree.get("project"))?;
-    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+    Ok(reglage)
 }
 
 /// Un accord retenu pour le projet, oublié : il sera demandé de nouveau.
@@ -248,25 +261,27 @@ async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
         Some(Value::String(dossier)) => Some(dossier.trim().to_string()),
         Some(_) => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
     };
-    let mut reglage = reglages::lire(&etat.base, Cle::Agent)
-        .await?
-        .and_then(|reglage| reglage.as_object().cloned())
-        .unwrap_or_default();
-    let mut avertis: Vec<Value> = reglage
-        .get("avertis")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let lu = dossier.map(|dossier| json!({ "service": service, "dossier": dossier }));
-    let dites = lu.into_iter().chain(images.then(|| annonce_des_copies(&service)));
-    let neuves: Vec<Value> = dites.filter(|annonce| !avertis.contains(annonce)).collect();
-    if !neuves.is_empty() {
-        avertis.extend(neuves);
+    let dites: Vec<Value> = lu
+        .into_iter()
+        .chain(images.then(|| annonce_des_copies(&service)))
+        .collect();
+    reglages::changer(&etat.base, Cle::Agent, move |avant| {
+        let mut reglage = garde(avant);
+        let avertis = reglage.get("avertis").and_then(Value::as_array);
+        let mut avertis = avertis.cloned().unwrap_or_default();
+        avertis.extend(
+            dites
+                .into_iter()
+                .filter(|annonce| !avertis.contains(annonce))
+                .collect::<Vec<_>>(),
+        );
         let trop = avertis.len().saturating_sub(AVERTIS_MAX);
         avertis.drain(..trop);
         reglage.insert("avertis".into(), Value::Array(avertis));
-        reglages::ecrire(&etat.base, Cle::Agent, &Value::Object(reglage)).await?;
-    }
+        Ok(Value::Object(reglage))
+    })
+    .await?;
     let projet = projet_de(entree.get("project"))?;
     Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
 }

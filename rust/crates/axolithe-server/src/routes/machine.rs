@@ -152,7 +152,8 @@ async fn ouvrir_dossier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
     Ok(json(StatusCode::OK, &json!({ "opened": ouvert.to_string_lossy() })))
 }
 
-/// Choisir un fichier ou un dossier par la fenêtre du système : une à la fois, jamais pendant que le modèle tourne.
+/// Choisir un fichier ou un dossier par la fenêtre du système : une à la fois, jamais pendant que le modèle tourne, sauf le dossier
+/// d'un projet, qui ne touche à aucun modèle : c'est souvent en voyant Axolithe travailler ailleurs qu'on le choisit.
 async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let genre = corps
@@ -166,7 +167,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
             Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChargementModeleChat
         )
     });
-    if occupe {
+    if occupe && genre != systeme::Genre::Projet {
         return Err(Probleme::new(Code::ArretezLeModele).into());
     }
     let _place = etat
@@ -193,7 +194,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
     let choisi = systeme::choisir_fichier(genre, &initial, axolithe_machine::detection::systeme()).await?;
     let mut reponse = serde_json::Map::new();
     reponse.insert("path".into(), json!(choisi));
-    if let Some(chemin) = choisi.as_ref().filter(|_| genre != systeme::Genre::Dossier)
+    if let Some(chemin) = choisi.as_ref().filter(|_| !genre.est_un_dossier())
         && let Ok(infos) = tokio::fs::metadata(chemin).await
         && infos.is_file()
     {
@@ -204,7 +205,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
 }
 
 /// Où la fenêtre s'ouvre : un LLM dans le dossier où « Vos LLM » cherche d'abord, un projecteur dans `vision`, un
-/// modèle de génération ou le dossier des modèles dans celui des modèles de diffusion.
+/// modèle de génération ou le dossier des modèles dans celui des modèles de diffusion, le dossier d'un projet chez l'utilisateur.
 async fn depart(etat: &Etat, genre: systeme::Genre) -> Result<String, Probleme> {
     let modeles = dossier_des_modeles(etat).await?;
     let chemin = match genre {
@@ -225,6 +226,7 @@ async fn depart(etat: &Etat, genre: systeme::Genre) -> Result<String, Probleme> 
                 PathBuf::from(a_part)
             }
         }
+        systeme::Genre::Projet => axolithe_outils::workspace::maison().unwrap_or_default(),
         systeme::Genre::Moteur | systeme::Genre::Tokenizer => return Ok(String::new()),
     };
     Ok(chemin.to_string_lossy().into_owned())

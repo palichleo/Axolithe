@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use super::{Reponse, sous_agents};
 use crate::etapes::Ouverte;
@@ -41,6 +41,8 @@ pub struct Vivant {
     pub(super) rappels: std::sync::Mutex<Vec<(usize, Value)>>,
     /// Sans historique, la conversation telle qu'il l'aurait écrite : la page la lit à sa fin, elle n'est nulle part ailleurs.
     pub(super) gardee: std::sync::Mutex<Option<Value>>,
+    /// Le dossier du projet ou un niveau vient de changer (`Boucle::revoir`).
+    pub(super) a_revoir: watch::Sender<()>,
 }
 
 impl Vivant {
@@ -69,6 +71,7 @@ impl Vivant {
             appels: std::sync::Mutex::default(),
             rappels: std::sync::Mutex::default(),
             gardee: std::sync::Mutex::default(),
+            a_revoir: watch::Sender::new(()),
         };
         (Arc::new(vivant), reception)
     }

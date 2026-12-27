@@ -21,10 +21,17 @@ pub enum Genre {
     Projecteur,
     Generation,
     Tokenizer,
+    /// Le dossier des modèles.
     Dossier,
+    /// Le dossier d'un projet, où Axolithe travaille.
+    Projet,
 }
 
 impl Genre {
+    pub fn est_un_dossier(self) -> bool {
+        matches!(self, Genre::Dossier | Genre::Projet)
+    }
+
     pub fn depuis(nom: &str) -> Option<Self> {
         Some(match nom {
             "engine" => Genre::Moteur,
@@ -33,6 +40,7 @@ impl Genre {
             "generation" => Genre::Generation,
             "tokenizer" => Genre::Tokenizer,
             "directory" => Genre::Dossier,
+            "project" => Genre::Projet,
             _ => return None,
         })
     }
@@ -45,6 +53,7 @@ impl Genre {
             Genre::Generation => "Choisir un modèle de génération",
             Genre::Tokenizer => "Choisir tokenizer.json",
             Genre::Dossier => "Choisir le dossier des modèles",
+            Genre::Projet => "Choisir un dossier",
         }
     }
 }
@@ -116,9 +125,9 @@ fn script_windows(genre: Genre) -> String {
         Genre::Generation => "Modèles Safetensors (*.safetensors)|*.safetensors",
         Genre::Tokenizer => "Fichiers JSON (*.json)|*.json",
         Genre::Moteur => "llama-server.exe|llama-server.exe|Exécutables (*.exe)|*.exe",
-        Genre::Modele | Genre::Projecteur | Genre::Dossier => "Modèles GGUF (*.gguf)|*.gguf",
+        Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "Modèles GGUF (*.gguf)|*.gguf",
     };
-    let corps = if genre == Genre::Dossier {
+    let corps = if genre.est_un_dossier() {
         format!(
             "  $dialog.Description = '{}'\n  $dialog.ShowNewFolderButton = $true\n  if ($env:ATELIER_DIALOG_INITIAL -and (Test-Path -LiteralPath $env:ATELIER_DIALOG_INITIAL -PathType Container)) {{ $dialog.SelectedPath = $env:ATELIER_DIALOG_INITIAL }}\n  if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ [Console]::WriteLine($dialog.SelectedPath) }}",
             genre.titre()
@@ -131,7 +140,7 @@ fn script_windows(genre: Genre) -> String {
     };
     format!(
         "$ErrorActionPreference = 'Stop'\nAdd-Type -AssemblyName System.Windows.Forms\n[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n$dialog = New-Object System.Windows.Forms.{}\ntry {{\n{corps}\n}} finally {{ $dialog.Dispose() }}",
-        if genre == Genre::Dossier {
+        if genre.est_un_dossier() {
             "FolderBrowserDialog"
         } else {
             "OpenFileDialog"
@@ -189,10 +198,10 @@ pub async fn choisir_fichier(genre: Genre, initial: &str, plateforme: &str) -> R
                 Genre::Generation => "*.safetensors",
                 Genre::Tokenizer => "*.json",
                 Genre::Moteur => "*",
-                Genre::Modele | Genre::Projecteur | Genre::Dossier => "*.gguf *.GGUF",
+                Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "*.gguf *.GGUF",
             };
             let mut zenity = vec!["--file-selection".to_string(), format!("--title={}", genre.titre())];
-            if genre == Genre::Dossier {
+            if genre.est_un_dossier() {
                 zenity.push("--directory".into());
             } else {
                 zenity.push(format!("--file-filter={filtre}"));
@@ -203,7 +212,7 @@ pub async fn choisir_fichier(genre: Genre, initial: &str, plateforme: &str) -> R
             match selecteur("zenity", &zenity, &[], Some(1)).await? {
                 Ok(choisi) => choisi,
                 Err(erreur) if erreur.kind() == std::io::ErrorKind::NotFound => {
-                    let kdialog: Vec<String> = if genre == Genre::Dossier {
+                    let kdialog: Vec<String> = if genre.est_un_dossier() {
                         vec![
                             "--getexistingdirectory".into(),
                             depart,
@@ -280,9 +289,13 @@ pub fn verifier_choix(genre: Genre, choisi: &str, plateforme: &str) -> Result<Op
         Genre::Generation if !finit(".safetensors") => Err(Probleme::new(Code::SelectionnezSafetensors)),
         Genre::Tokenizer if !finit(".json") => Err(Probleme::new(Code::SelectionnezJson)),
         Genre::Moteur if plateforme == "win32" && !finit(".exe") => Err(Probleme::new(Code::SelectionnezExe)),
-        Genre::Moteur | Genre::Modele | Genre::Projecteur | Genre::Generation | Genre::Tokenizer | Genre::Dossier => {
-            Ok(Some(choisi.to_string()))
-        }
+        Genre::Moteur
+        | Genre::Modele
+        | Genre::Projecteur
+        | Genre::Generation
+        | Genre::Tokenizer
+        | Genre::Dossier
+        | Genre::Projet => Ok(Some(choisi.to_string())),
     }
 }
 

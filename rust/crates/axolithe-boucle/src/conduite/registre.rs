@@ -235,10 +235,8 @@ impl Boucle {
             (Reponse::Personnage { .. }, Some(attente)) => matches!(attente, Attente::Personnage { .. }),
             (Reponse::SurPrises(_), Some(attente)) => matches!(attente, Attente::SurPrises { .. }),
             // Un accord, à la demande montrée seulement : une page d'avant ne répond pas à une autre.
-            (Reponse::Accord { id, choix }, Some(attente)) => {
-                // « Revoir » ne vaut que pour un accord : « Continuer ? » n'a rien à juger de nouveau.
-                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str())
-                    && (*choix != crate::accords::Choix::Revoir || demande["kind"] == "accord"))
+            (Reponse::Accord { id, .. }, Some(attente)) => {
+                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str()))
             }
             (Reponse::Decision(_), Some(_)) => true,
             (Reponse::Revue(revue), Some(attente)) => {

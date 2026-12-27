@@ -21,6 +21,11 @@ fn le_selecteur_de_windows_ne_met_jamais_le_chemin_dans_le_script() {
     assert!(modele.contains("$env:ATELIER_DIALOG_INITIAL") && modele.contains("UTF8Encoding"));
     let dossier = script(Genre::Dossier);
     assert!(dossier.contains("FolderBrowserDialog") && dossier.contains("Choisir le dossier des modèles"));
+    // Le dossier d'un projet n'est pas celui des modèles : la fenêtre ne le dit pas.
+    let projet = script(Genre::Projet);
+    assert!(projet.contains("FolderBrowserDialog") && projet.contains("'Choisir un dossier'"));
+    assert!(!projet.contains("modèles"));
+    assert_eq!(Genre::depuis("project"), Some(Genre::Projet));
     assert!(script(Genre::Tokenizer).contains("Fichiers JSON (*.json)|*.json"));
     assert!(script(Genre::Moteur).contains("llama-server.exe|llama-server.exe"));
     assert_eq!(Genre::depuis("workflow"), None);

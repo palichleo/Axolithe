@@ -2236,6 +2236,17 @@ fn choisir_le_workspace(monde: &Monde, dossier: &Path) {
     *monde.modele.choisi.lock().unwrap() = Some(dossier.to_owned());
 }
 
+/// Choisi par l'utilisateur, comme le serveur le fait : gardé avec le projet, puis dit aux tours.
+async fn choisir_en_route(monde: &Monde, dossier: &Path) {
+    choisir_le_workspace(monde, dossier);
+    let chemin = dossier.to_string_lossy().into_owned();
+    let choisir = move |connexion: &mut _| {
+        axolithe_store::projets::choisir_workspace(connexion, axolithe_store::projets::INBOX, Some(&chemin))
+    };
+    assert!(monde.services.base.faire(choisir).await.unwrap());
+    monde.boucle.revoir(Some(axolithe_store::projets::INBOX)).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn revoir_juge_la_demande_avec_le_workspace_choisi_entre_temps() {
     let ailleurs = axolithe_essais::dossier().unwrap();
@@ -2258,15 +2269,13 @@ async fn revoir_juge_la_demande_avec_le_workspace_choisi_entre_temps() {
     let (_, id) = attendre_l_accord(&monde, &tour).await;
     // Le nouveau Workspace ne contient pas le fichier : elle revient, l'ancienne demande n'attend plus.
     let autre = axolithe_essais::dossier().unwrap();
-    choisir_le_workspace(&monde, autre.path());
-    repondre(&monde, &tour, &id, Choix::Revoir).await.unwrap();
+    choisir_en_route(&monde, autre.path()).await;
     let (vue, seconde) = une_autre_demande(&monde, &tour, &id).await;
     assert_eq!(vue["attente"]["raison"], "dehors");
     assert!(repondre(&monde, &tour, &id, Choix::Autoriser).await.is_err());
     // Il le contient, mais chaque écriture se demande à ce niveau : elle revient avec sa nouvelle raison.
     regler(&monde, "toujours-demander").await;
-    choisir_le_workspace(&monde, ailleurs.path());
-    repondre(&monde, &tour, &seconde, Choix::Revoir).await.unwrap();
+    choisir_en_route(&monde, ailleurs.path()).await;
     let (vue, troisieme) = une_autre_demande(&monde, &tour, &seconde).await;
     assert_eq!(
         (&vue["attente"]["raison"], &vue["attente"]["lieu"]),
@@ -2274,15 +2283,105 @@ async fn revoir_juge_la_demande_avec_le_workspace_choisi_entre_temps() {
     );
     assert_eq!(vue["attente"]["toujours"], "ecriture-dedans");
     assert!(!ailleurs.path().join("un.txt").exists());
+    // Rien n'a changé pour elle : elle reste telle qu'elle est à l'écran.
+    monde.boucle.revoir(None).await;
+    monde.boucle.revoir(Some("un autre projet")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (_, la_meme) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(la_meme, troisieme);
     // Écrire dans le Workspace est libre : elle se fait sans rien demander, et la suivante aussi.
     regler(&monde, "workspace").await;
-    repondre(&monde, &tour, &troisieme, Choix::Revoir).await.unwrap();
+    monde.boucle.revoir(None).await;
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     for nom in ["un.txt", "deux.txt"] {
         assert_eq!(std::fs::read_to_string(ailleurs.path().join(nom)).unwrap(), nom);
     }
     let genres: Vec<&Value> = fini["etapes"].as_array().unwrap().iter().map(|e| &e["genre"]).collect();
     assert_eq!(genres, ["attend", "ecrit", "ecrit"]);
+}
+
+/// La question remontrée après un arrêt d'Axolithe se règle aussi en choisissant un dossier, ou en autorisant tout : sans un clic
+/// sur elle, une seule fois, et dans le dossier choisi.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_choisir_un_dossier_ou_tout_autoriser_regle_la_question() {
+    for par_le_dossier in [true, false] {
+        let mut monde = monde(puis_des_mots(&[(
+            "write",
+            json!({"path": "note.txt", "content": "bonjour"}),
+        )]));
+        regler(&monde, "toujours-demander").await;
+        let tour = commencer(&monde, "Écris.").await;
+        attendre_l_accord(&monde, &tour).await;
+        let _ancienne = relancer(&mut monde).await;
+        attendre_l_accord(&monde, &tour).await;
+        let autre = axolithe_essais::dossier().unwrap();
+        if par_le_dossier {
+            regler(&monde, "workspace").await;
+            choisir_en_route(&monde, autre.path()).await;
+        } else {
+            regler(&monde, "tout-autoriser").await;
+            monde.boucle.revoir(None).await;
+        }
+        attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        let ici = monde.workspace.path().join("note.txt");
+        let la = autre.path().join("note.txt");
+        assert_eq!((la.exists(), ici.exists()), (par_le_dossier, !par_le_dossier));
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    }
+}
+
+/// « Tout autoriser » : rien ne se redemande, même quand ce qui se fait n'est plus exactement ce qui était montré.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_tout_autoriser_ne_redemande_rien() {
+    let mut monde = monde(puis_des_mots(&[(
+        "write",
+        json!({"path": "note.txt", "content": "bonjour"}),
+    )]));
+    regler(&monde, "toujours-demander").await;
+    let tour = commencer(&monde, "Écris.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let autre = axolithe_essais::dossier().unwrap();
+    choisir_le_workspace(&monde, autre.path());
+    regler(&monde, "tout-autoriser").await;
+    let _ancienne = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(autre.path().join("note.txt").exists());
+}
+
+/// Ce que coûte un dossier choisi pendant la réponse : le modèle relit la conversation une fois, à sa réponse suivante. Le message
+/// d'après ne fait plus rien relire ; choisi entre deux messages, c'est lui qui le faisait.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_choisi_en_route_ne_fait_relire_la_conversation_qu_une_fois() {
+    let mut premiere = vec![json!({"attendre": "choisi"})];
+    premiere.extend([
+        appels(&[("write", json!({"path": "note.txt", "content": "1"}))]),
+        fin("tool_calls"),
+    ]);
+    let monde = monde(vec![
+        premiere,
+        vec![texte("Écrit."), fin("stop")],
+        vec![texte("De rien."), fin("stop")],
+    ]);
+    let tour = commencer(&monde, "Écris.").await;
+    attendre_que("la demande au modèle", async || {
+        let recus = monde.modele.recus.lock().unwrap().len();
+        if recus == 1 { Ok(()) } else { Err(recus) }
+    })
+    .await;
+    let choisi = axolithe_essais::dossier().unwrap();
+    choisir_en_route(&monde, choisi.path()).await;
+    monde.modele.porte_de("choisi").annuler();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    un_tour(&monde, "Merci.").await;
+    assert_eq!(std::fs::read_to_string(choisi.path().join("note.txt")).unwrap(), "1");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let consignes = |rang: usize| &recus[rang]["messages"][0];
+    assert_ne!(consignes(0), consignes(1));
+    assert_eq!(consignes(1), consignes(2));
+    assert_eq!(recus[0]["tools"], recus[1]["tools"]);
+    // Ses messages, eux, ne changent pas : seul le début, qui dit le dossier.
+    assert_eq!(recus[0]["messages"][1], recus[1]["messages"][1]);
 }
 
 /// Dans le projet par défaut, un modèle qui oublie de dire ce qu'est son dossier : Axolithe le dit à la fin du tour, et la

@@ -14,6 +14,7 @@ pub mod creation;
 mod debut;
 mod demande;
 mod demandes;
+mod dossier;
 mod ecriture;
 mod en_rond;
 mod etape;
@@ -55,7 +56,7 @@ use fin::Arret;
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::sync::{Mutex as MutexAsync, mpsc};
+use tokio::sync::{Mutex as MutexAsync, mpsc, watch};
 
 use crate::etapes::Carnet;
 use crate::evenement::EvenementTour;
@@ -100,8 +101,8 @@ struct Conduite {
     regard: Option<regard::Regard>,
     /// La conversation ne tient plus dans le contexte du modèle : ce contexte, et le plus grand qu'il accepte.
     trop_petit: Option<(Option<u64>, Option<u64>)>,
-    /// Le Workspace choisi pendant le tour (`Choix::Revoir`), qui juge les demandes d'accord depuis.
-    revu: Option<Arc<axolithe_outils::Workspace>>,
+    /// L'utilisateur a changé le dossier du projet ou un niveau (`Boucle::revoir`) depuis que le tour l'a regardé.
+    a_revoir: watch::Receiver<()>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
     /// Où en était la création que l'utilisateur vient d'arrêter, de 0 à 1.
@@ -111,6 +112,8 @@ struct Conduite {
     confiable: Option<Vec<String>>,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
+    /// Le dossier du projet quand ils ont été lus.
+    dossier: Option<String>,
     /// Ce que le tour sait des anciennes conversations, lu avec ses outils.
     memoire: crate::anciennes::Memoire,
     /// La réponse dont les appels se font, à garder avec l'accord que l'un d'eux attend.
@@ -181,11 +184,12 @@ impl Conduite {
             regardees: Vec::new(),
             regard: None,
             trop_petit: None,
-            revu: None,
+            a_revoir: vivant.a_revoir.subscribe(),
             apres_creation: false,
             part: None,
             confiable: None,
             agent: None,
+            dossier: None,
             memoire: crate::anciennes::Memoire::default(),
             en_cours: None,
             deja: reprise::Deja::default(),

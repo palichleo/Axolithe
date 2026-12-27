@@ -144,7 +144,7 @@ export function toujoursDit(demande) {
 }
 
 const nomDe = demande => [visible(quiDemande(demande)), titreDe(demande)].filter(Boolean).join(' : ');
-/** Une autorisation ; `choisir(choix, avant)` fait le geste d'un bouton. */
+/** Une autorisation ; `choisir(choix)` et `choisirUnDossier` : le geste d'un bouton. */
 function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
   const toujours = toujoursDit(demande);
   return blocDeDemande({
@@ -157,7 +157,7 @@ function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
       { mot: 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? retenuDit() : '' },
       { mot: 'Refuser', sorte: 'creux', action: choisir('deny') },
       ...(toujours ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }] : []),
-      ...(demande.raison === 'sans-workspace' && choisirUnDossier ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisir('revoir', choisirUnDossier) }] : []),
+      ...(demande.raison === 'sans-workspace' && choisirUnDossier ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisirUnDossier }] : []),
     ],
   });
 }
@@ -176,7 +176,7 @@ const blocDeLaSuite = (demande, { choisir }) =>
 
 /**
  * `file` : ce qui vous attend (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
- * `deny`, `always`, `revoir` : la juger de nouveau) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace ;
+ * `deny`, `always`) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace, et le serveur juge la demande de nouveau ;
  * `notice` dit une erreur.
  */
 export function demandesDAccord({ file, repondre, choisirUnDossier = null, notice = () => {} }) {
@@ -185,20 +185,21 @@ export function demandesDAccord({ file, repondre, choisirUnDossier = null, notic
 
   function blocDe(tourId, demande) {
     let parti = false;
-    /** `avant()` : ce qui se fait d'abord ; faux, rien ne part. */
-    const choisir = (choix, avant = null) => async () => {
+    /** `faire()` : faux, rien n'est parti. */
+    const geste = faire => async () => {
       if (parti) return;
       parti = true;
       bloc.occuper(true);
       try {
-        if (!avant || (await avant())) return void (await repondre(tourId, demande.id, choix));
+        if ((await faire()) !== false) return;
       } catch (erreur) {
         notice(erreur?.message ?? String(erreur));
       }
       parti = false;
       bloc.occuper(false);
     };
-    const bloc = (demande.kind === 'continuer' ? blocDeLaSuite : blocDeLAccord)(demande, { choisir, choisirUnDossier });
+    const choisir = choix => geste(() => repondre(tourId, demande.id, choix));
+    const bloc = (demande.kind === 'continuer' ? blocDeLaSuite : blocDeLAccord)(demande, { choisir, choisirUnDossier: choisirUnDossier && geste(choisirUnDossier) });
     return bloc;
   }
 

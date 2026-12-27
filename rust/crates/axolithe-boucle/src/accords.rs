@@ -472,18 +472,17 @@ pub enum Choix {
     Autoriser,
     Refuser,
     ToujoursAutoriser,
-    /// Le Workspace ou le niveau vient de changer : la demande est jugée de nouveau.
+    /// Sans réponse : le dossier ou un niveau vient de changer (`Boucle::revoir`), la demande est jugée de nouveau.
     Revoir,
 }
 
 impl Choix {
-    /// Tel que la page le dit : `allow`, `deny`, `always`, `revoir`.
+    /// Tel que la page le dit : `allow`, `deny`, `always`.
     pub fn depuis(mot: &str) -> Option<Choix> {
         match mot {
             "allow" => Some(Choix::Autoriser),
             "deny" => Some(Choix::Refuser),
             "always" => Some(Choix::ToujoursAutoriser),
-            "revoir" => Some(Choix::Revoir),
             _ => None,
         }
     }

@@ -1,0 +1,746 @@
+//! Le dossier où Axolithe travaille et ce qu'il a le droit d'y faire, changés pendant qu'il répond : par le serveur lancé pour de
+//! vrai et un faux modèle (un service « compatible OpenAI » sur cet ordinateur), dont chaque réponse est écrite d'avance.
+
+// Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
+#![cfg(test)]
+
+use std::collections::{HashSet, VecDeque};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axolithe_core::chemins::Dossiers;
+use axolithe_essais::{AU_PLUS, attendre_que};
+use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
+use axolithe_store::accords::{self, Retenu};
+use serde_json::{Value, json};
+
+const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const AUTRE: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+
+fn recevoir(flux: &mut TcpStream) -> Option<Value> {
+    let (mut lu, mut morceau) = (Vec::new(), [0u8; 8192]);
+    loop {
+        if let Some(fin) = lu.windows(4).position(|f| f == b"\r\n\r\n") {
+            let tete = String::from_utf8_lossy(&lu[..fin]).to_lowercase();
+            let longueur = tete.lines().find_map(|ligne| ligne.strip_prefix("content-length:"));
+            let longueur: usize = longueur.and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+            if lu.len() >= fin + 4 + longueur {
+                return Some(serde_json::from_slice(&lu[fin + 4..]).unwrap_or_default());
+            }
+        }
+        let n = flux.read(&mut morceau).ok().filter(|n| *n > 0)?;
+        lu.extend_from_slice(&morceau[..n]);
+    }
+}
+
+/// Une réponse du faux modèle : des mots, ou des appels ; `porte` : elle ne vient qu'une fois cette porte ouverte.
+struct Ecrite {
+    porte: Option<&'static str>,
+    delta: Value,
+    fin: &'static str,
+}
+
+fn mots(texte: &str) -> Ecrite {
+    Ecrite {
+        porte: None,
+        delta: json!({"content": texte}),
+        fin: "stop",
+    }
+}
+
+fn appels(faits: &[(&str, Value)]) -> Ecrite {
+    let appel = |(rang, (nom, arguments)): (usize, &(&str, Value))| {
+        json!({"index": rang, "id": format!("call_{}", uuid::Uuid::new_v4().simple()), "type": "function",
+               "function": {"name": nom, "arguments": arguments.to_string()}})
+    };
+    Ecrite {
+        porte: None,
+        delta: json!({"tool_calls": faits.iter().enumerate().map(appel).collect::<Vec<_>>()}),
+        fin: "tool_calls",
+    }
+}
+
+fn ecrire(chemin: impl AsRef<Path>, contenu: &str) -> Ecrite {
+    appels(&[(
+        "write",
+        json!({"path": chemin.as_ref().to_string_lossy(), "content": contenu}),
+    )])
+}
+
+impl Ecrite {
+    fn derriere(self, porte: &'static str) -> Self {
+        Ecrite {
+            porte: Some(porte),
+            ..self
+        }
+    }
+}
+
+#[derive(Default)]
+struct FauxModele {
+    /// Ses réponses à la conversation, et celles à ses sous-agents.
+    reponses: Mutex<VecDeque<Ecrite>>,
+    aux_sous_agents: Mutex<VecDeque<Ecrite>>,
+    ouvertes: Mutex<HashSet<&'static str>>,
+    /// Les demandes reçues, dans l'ordre.
+    recus: Mutex<Vec<Value>>,
+}
+
+impl FauxModele {
+    fn ouvrir(&self, porte: &'static str) {
+        self.ouvertes.lock().unwrap().insert(porte);
+    }
+
+    fn repondre(&self, prise: &mut TcpStream) {
+        let Some(demande) = recevoir(prise) else { return };
+        let messages = demande["messages"].as_array().cloned().unwrap_or_default();
+        let premier = messages.iter().find(|un| un["role"] == "user");
+        let sous_agent = premier
+            .and_then(|un| un["content"].as_str())
+            .is_some_and(|dit| dit.starts_with("You are a subagent"));
+        let outils = demande["tools"].as_array().is_some_and(|outils| !outils.is_empty());
+        let (genre, corps) = if messages.is_empty() {
+            ("application/json", json!({"data": [{"id": "essai"}]}).to_string())
+        } else {
+            // Ce qu'Axolithe demande pour lui-même (un titre, un souvenir) n'a pas d'outil, et ne prend la réponse de personne.
+            let ecrite = match (outils, sous_agent) {
+                (false, _) => None,
+                (true, true) => self.aux_sous_agents.lock().unwrap().pop_front(),
+                (true, false) => self.reponses.lock().unwrap().pop_front(),
+            };
+            if outils {
+                self.recus.lock().unwrap().push(demande);
+            }
+            let ecrite = ecrite.unwrap_or_else(|| mots("Voilà."));
+            let depuis = std::time::Instant::now();
+            while ecrite
+                .porte
+                .is_some_and(|porte| !self.ouvertes.lock().unwrap().contains(porte))
+            {
+                if depuis.elapsed() > AU_PLUS {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let choix = json!({"choices": [{"index": 0, "delta": ecrite.delta, "finish_reason": ecrite.fin}]});
+            ("text/event-stream", format!("data: {choix}\n\ndata: [DONE]\n\n"))
+        };
+        let texte = format!(
+            "HTTP/1.1 200 X\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corps}",
+            corps.len()
+        );
+        let _ = prise.write_all(texte.as_bytes());
+    }
+}
+
+struct Banc {
+    lance: Lance,
+    modele: Arc<FauxModele>,
+    /// La clé de son service, telle que les Autorisations la règlent.
+    fournisseur: String,
+    donnees: PathBuf,
+    _dossiers: [axolithe_essais::Dossier; 2],
+}
+
+impl Banc {
+    async fn new(reponses: Vec<Ecrite>) -> Self {
+        let [donnees, public] = [0; 2].map(|_| axolithe_essais::dossier().unwrap());
+        fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let modele = Arc::new(FauxModele::default());
+        modele.reponses.lock().unwrap().extend(reponses);
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}/v1", ecoute.local_addr().unwrap());
+        let sien = modele.clone();
+        std::thread::spawn(move || {
+            for prise in ecoute.incoming() {
+                let (mut prise, modele) = (prise.unwrap(), sien.clone());
+                std::thread::spawn(move || modele.repondre(&mut prise));
+            }
+        });
+        let mut banc = Banc {
+            lance: lancer(Options {
+                port: 0,
+                dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+                coffre: ChoixCoffre::Memoire,
+                controle: Default::default(),
+            })
+            .await
+            .unwrap(),
+            modele,
+            fournisseur: String::new(),
+            donnees: donnees.path().to_path_buf(),
+            _dossiers: [donnees, public],
+        };
+        let connexion = json!({ "preset": "custom", "name": "Essai", "baseUrl": adresse, "model": "essai", "key": "", "contextSize": 131_072 });
+        let gardee = banc.poster("/api/remote/save", connexion).await;
+        banc.poster("/api/remote/select", json!({ "id": gardee["saved"]["id"] }))
+            .await;
+        let connues = banc.lire("/api/remote").await;
+        banc.fournisseur = connues["connections"][0]["fournisseur"].as_str().unwrap().to_string();
+        banc
+    }
+
+    async fn demander(&self, ligne: &str, corps: Value) -> (u16, Value) {
+        let (port, jeton) = (self.lance.adresse.port(), self.lance.etat.jeton.clone());
+        let (ligne, corps) = (ligne.to_string(), corps.to_string());
+        let texte = tokio::task::spawn_blocking(move || {
+            let mut flux = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            flux.set_read_timeout(Some(AU_PLUS)).unwrap();
+            let demande = format!(
+                "{ligne} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {jeton}\r\n\
+                 Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{corps}",
+                corps.len()
+            );
+            flux.write_all(demande.as_bytes()).unwrap();
+            let mut texte = String::new();
+            flux.read_to_string(&mut texte).unwrap();
+            texte
+        })
+        .await
+        .unwrap();
+        let (tete, corps) = texte.split_once("\r\n\r\n").unwrap();
+        let statut = tete.split(' ').nth(1).unwrap().parse().unwrap();
+        (statut, serde_json::from_str(corps).unwrap_or(Value::Null))
+    }
+
+    async fn poster(&self, chemin: &str, corps: Value) -> Value {
+        let (statut, dit) = self.demander(&format!("POST {chemin}"), corps).await;
+        assert!(statut < 300, "{chemin} : {statut} {dit}");
+        dit
+    }
+
+    async fn lire(&self, chemin: &str) -> Value {
+        self.demander(&format!("GET {chemin}"), json!({})).await.1
+    }
+
+    /// Les dossiers qu'Axolithe a faits de lui-même, dans ses données.
+    fn travaux(&self) -> Vec<String> {
+        let mut noms: Vec<String> = fs::read_dir(self.donnees.join("travaux"))
+            .into_iter()
+            .flatten()
+            .map(|entree| entree.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        noms.sort();
+        noms
+    }
+
+    /// Un message part ; son tour.
+    async fn envoyer(&self, conversation: &str, projet: &str, dit: &str) -> String {
+        let message =
+            json!({ "conversationId": conversation, "project": projet, "message": { "role": "user", "content": dit } });
+        let vue = self.poster("/api/tours", message).await;
+        vue["id"].as_str().unwrap_or_default().to_string()
+    }
+
+    async fn choisir(&self, projet: &str, dossier: Option<&Path>) -> Value {
+        let chemin = dossier.map(|dossier| dossier.to_string_lossy().into_owned());
+        self.poster("/api/agent/workspace", json!({"project": projet, "path": chemin}))
+            .await
+    }
+
+    async fn regler(&self, niveau: &str) {
+        self.poster(
+            "/api/agent/settings",
+            json!({"fournisseur": self.fournisseur, "niveau": niveau}),
+        )
+        .await;
+    }
+
+    async fn repondre(&self, tour: &str, question: &Value, choix: &str) {
+        let accord = json!({"accord": {"id": question["id"], "choix": choix}});
+        self.poster(&format!("/api/tours/{tour}/reponse"), accord).await;
+    }
+
+    async fn attendre_le_modele(&self, combien: usize) {
+        attendre_que("la demande au modèle", async || {
+            let recus = self.modele.recus.lock().unwrap().len();
+            if recus >= combien { Ok(()) } else { Err(json!(recus)) }
+        })
+        .await;
+    }
+
+    /// Sa question suivante, autre que `avant`.
+    async fn question(&self, tour: &str, avant: Option<&Value>) -> Value {
+        attendre_que("une question", async || {
+            let vue = self.lire(&format!("/api/tours/{tour}")).await;
+            let attente = &vue["attente"];
+            if attente["id"].is_string() && avant.is_none_or(|avant| avant["id"] != attente["id"]) {
+                Ok(attente.clone())
+            } else {
+                Err(vue)
+            }
+        })
+        .await
+    }
+
+    /// Le tour finit sans plus rien demander : la question qu'il poserait est dite.
+    async fn finir(&self, tour: &str) -> Value {
+        let fini = attendre_que("la fin sans question", async || {
+            let vue = self.lire(&format!("/api/tours/{tour}")).await;
+            if ["fini", "interrompu", "echec"].contains(&vue["etat"].as_str().unwrap_or_default()) {
+                Ok(vue)
+            } else {
+                Err(vue)
+            }
+        })
+        .await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        fini
+    }
+
+    /// Le message système de la demande `rang`.
+    fn consignes(&self, rang: usize) -> String {
+        let recus = self.modele.recus.lock().unwrap();
+        recus[rang]["messages"][0]["content"].as_str().unwrap().to_string()
+    }
+
+    fn dernier_resultat(&self, rang: usize) -> String {
+        let recus = self.modele.recus.lock().unwrap();
+        let messages = recus[rang]["messages"].as_array().unwrap();
+        let rendu = messages.iter().rfind(|message| message["role"] == "tool").unwrap();
+        rendu["content"].as_str().unwrap().to_string()
+    }
+}
+
+fn lu(dossier: &Path, fichier: &str) -> String {
+    fs::read_to_string(dossier.join(fichier)).unwrap_or_else(|cause| format!("{fichier} : {cause}"))
+}
+
+fn dossier() -> axolithe_essais::Dossier {
+    axolithe_essais::dossier().unwrap()
+}
+
+/// Le dossier choisi pendant qu'Axolithe écrit sa réponse : ses gestes suivants s'y font, sans rien demander, et aucun dossier ne se
+/// fait dans ses données.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_choisi_pendant_la_reponse_est_aussitot_celui_ou_elle_travaille() {
+    let banc = Banc::new(vec![
+        ecrire("compteur/compter.py", "print(1)").derriere("choisi"),
+        ecrire("compteur/AGENTS.md", "# Compteur"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Compte les mots.").await;
+    banc.attendre_le_modele(1).await;
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.modele.ouvrir("choisi");
+    banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "compteur/compter.py"), "print(1)");
+    assert_eq!(lu(choisi.path(), "compteur/AGENTS.md"), "# Compteur");
+    assert_eq!(banc.travaux(), [""; 0]);
+    // Le modèle le lit dès sa réponse suivante, avec les mots d'un message neuf.
+    let ligne = format!("- Working directory: {}\n", choisi.path().display());
+    assert!(!banc.consignes(0).contains(&ligne));
+    assert!(banc.consignes(1).contains(&ligne), "{}", banc.consignes(1));
+    assert!(!banc.consignes(1).contains("one folder per piece of work"));
+}
+
+/// La fenêtre où choisir le dossier d'un projet s'ouvre aussi pendant qu'Axolithe répond. (Un départ illisible l'arrête juste avant :
+/// aucune fenêtre ne s'ouvre ici.) Celle d'un modèle attend toujours la fin.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_dossier_d_un_projet_se_choisit_pendant_une_reponse() {
+    let banc = Banc::new(vec![mots("Voilà.").derriere("fin")]).await;
+    let tour = banc.envoyer(UNE, "inbox", "Bonjour.").await;
+    banc.attendre_le_modele(1).await;
+    let choisir = async |genre: &str| {
+        let demande = json!({"kind": genre, "initialPath": 3});
+        banc.demander("POST /api/files/choose", demande).await.1["code"].clone()
+    };
+    assert_eq!(choisir("project").await, "chemin-initial-invalide");
+    assert_eq!(choisir("directory").await, "arretez-le-modele");
+    banc.modele.ouvrir("fin");
+    banc.finir(&tour).await;
+}
+
+/// Choisi pendant qu'une question est à l'écran, par la puce : la question s'en va, et ce qui l'attendait se fait dans ce dossier.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_choisi_pendant_une_question_la_regle() {
+    let banc = Banc::new(vec![
+        ecrire("compteur/compter.py", "print(1)"),
+        ecrire("compteur/AGENTS.md", "# Compteur"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Compte les mots.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["raison"], "sans-workspace");
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let fini = banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "compteur/compter.py"), "print(1)");
+    assert_eq!(lu(choisi.path(), "compteur/AGENTS.md"), "# Compteur");
+    assert_eq!(banc.travaux(), [""; 0]);
+    let genres: Vec<&Value> = fini["etapes"].as_array().unwrap().iter().map(|e| &e["genre"]).collect();
+    assert_eq!(genres, ["attend", "ecrit", "ecrit"]);
+}
+
+/// « Tout autoriser », réglé pendant qu'une question est à l'écran : elle s'en va d'elle-même, dans chaque conversation. Celles d'un
+/// autre fournisseur ne sont pas réglées pour autant.
+#[tokio::test(flavor = "multi_thread")]
+async fn tout_autoriser_regle_aussi_la_question_deja_posee() {
+    let banc = Banc::new(vec![
+        appels(&[("shell", json!({"command": "echo 1 > un.txt"}))]),
+        appels(&[("shell", json!({"command": "echo 2 > deux.txt"}))]),
+        appels(&[("shell", json!({"command": "echo 3 > trois.txt"}))]),
+        mots("C'est fait."),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let une = banc.envoyer(UNE, "inbox", "Lance.").await;
+    let question = banc.question(&une, None).await;
+    let autre = banc.envoyer(AUTRE, "inbox", "Lance aussi.").await;
+    banc.question(&autre, None).await;
+    // Un autre fournisseur : rien ne change ici, et la même question garde son identifiant.
+    banc.poster(
+        "/api/agent/settings",
+        json!({"fournisseur": "claude", "niveau": "tout-autoriser"}),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let vue = banc.lire(&format!("/api/tours/{une}")).await;
+    assert_eq!(vue["attente"], question);
+    assert!(!choisi.path().join("un.txt").exists());
+    banc.regler("tout-autoriser").await;
+    banc.finir(&une).await;
+    banc.finir(&autre).await;
+    for fichier in ["un.txt", "deux.txt", "trois.txt"] {
+        assert!(choisi.path().join(fichier).exists(), "{fichier}");
+    }
+}
+
+/// Deux réglages gardés au même instant : aucun ne se perd.
+#[tokio::test(flavor = "multi_thread")]
+async fn des_niveaux_regles_ensemble_sont_tous_gardes() {
+    let banc = Banc::new(Vec::new()).await;
+    let regler = |rang: usize| {
+        let reglage = json!({"fournisseur": format!("service:s{rang}"), "niveau": "tout-autoriser"});
+        let annonce = json!({"service": format!("s{rang}"), "path": "F:\\phare"});
+        let banc = &banc;
+        async move {
+            futures_util::future::join(
+                banc.poster("/api/agent/settings", reglage),
+                banc.poster("/api/agent/averti", annonce),
+            )
+            .await
+        }
+    };
+    futures_util::future::join_all((0..12).map(regler)).await;
+    let vue = banc.lire("/api/agent").await;
+    assert_eq!(vue["niveaux"].as_object().unwrap().len(), 12, "{vue}");
+    assert_eq!(vue["avertis"].as_array().unwrap().len(), 12, "{vue}");
+}
+
+/// Le dossier retiré pendant la réponse : elle repart des dossiers de travail d'Axolithe, et demande de nouveau avant d'écrire.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_retire_pendant_la_reponse_ne_laisse_aucun_droit() {
+    let banc = Banc::new(vec![
+        ecrire("un.txt", "1"),
+        ecrire("site/deux.txt", "2").derriere("retiré"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
+    banc.attendre_le_modele(2).await;
+    assert_eq!(lu(choisi.path(), "un.txt"), "1");
+    banc.choisir("inbox", None).await;
+    banc.modele.ouvrir("retiré");
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["raison"], "sans-workspace");
+    assert!(!choisi.path().join("site").exists());
+    banc.repondre(&tour, &question, "allow").await;
+    banc.finir(&tour).await;
+    assert!(!choisi.path().join("site").exists());
+    assert_eq!(lu(&banc.donnees.join("travaux"), "site/deux.txt"), "2");
+}
+
+/// Un autre dossier que le premier, dans un projet nommé : les réponses en cours de ses conversations y passent toutes, celles d'un
+/// autre projet restent chez elles.
+#[tokio::test(flavor = "multi_thread")]
+async fn changer_de_dossier_vaut_pour_les_conversations_du_projet_seulement() {
+    let banc = Banc::new(vec![
+        ecrire("note.txt", "une").derriere("choisi"),
+        ecrire("note.txt", "autre").derriere("choisi"),
+    ])
+    .await;
+    let creer =
+        async |nom: &str| banc.poster("/api/projects/save", json!({"name": nom})).await["project"]["id"].clone();
+    let (projet, voisin) = (creer("Site").await, creer("Voisin").await);
+    let (projet, voisin) = (projet.as_str().unwrap(), voisin.as_str().unwrap());
+    let [avant, apres, sien] = [0; 3].map(|_| dossier());
+    banc.choisir(projet, Some(avant.path())).await;
+    banc.choisir(voisin, Some(sien.path())).await;
+    let une = banc.envoyer(UNE, projet, "Note.").await;
+    banc.attendre_le_modele(1).await;
+    let autre = banc.envoyer(AUTRE, voisin, "Note.").await;
+    banc.attendre_le_modele(2).await;
+    banc.choisir(projet, Some(apres.path())).await;
+    banc.modele.ouvrir("choisi");
+    banc.finir(&une).await;
+    banc.finir(&autre).await;
+    assert_eq!(lu(apres.path(), "note.txt"), "une");
+    assert_eq!(lu(sien.path(), "note.txt"), "autre");
+    assert!(!avant.path().join("note.txt").exists());
+}
+
+/// Ce que le dossier choisi en route n'ouvre pas, à « Dans le Workspace » : ce qui se lance tout seul, un chemin entier hors de lui
+/// (celui d'où la réponse travaillait compris), une commande.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_dossier_choisi_en_route_garde_ses_protections() {
+    let banc = Banc::new(Vec::new()).await;
+    let ancien = banc.donnees.join("travaux/site/page.html");
+    banc.modele.reponses.lock().unwrap().extend([
+        ecrire(".git/hooks/pre-commit", "echo").derriere("choisi"),
+        ecrire(&ancien, "<p>"),
+        appels(&[("shell", json!({"command": "echo 1 > commande.txt"}))]),
+        ecrire("libre.txt", "oui"),
+        mots("C'est fait."),
+    ]);
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
+    banc.attendre_le_modele(1).await;
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.modele.ouvrir("choisi");
+    let mut avant = None;
+    for raison in ["se-lance", "dehors", "commande"] {
+        let question = banc.question(&tour, avant.as_ref()).await;
+        assert_eq!(question["raison"], raison, "{question}");
+        banc.repondre(&tour, &question, "deny").await;
+        avant = Some(question);
+    }
+    banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "libre.txt"), "oui");
+    let faits: Vec<_> = fs::read_dir(choisi.path())
+        .unwrap()
+        .map(|entree| entree.unwrap().file_name())
+        .collect();
+    assert_eq!(faits, ["libre.txt"]);
+    assert!(!ancien.exists());
+}
+
+/// À « Toujours demander », choisir un dossier pendant la question la repose, avec sa nouvelle raison : écrire s'y demande encore. Une
+/// réponse à l'ancienne ne vaut plus rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_toujours_demander_le_dossier_choisi_repose_la_question() {
+    let banc = Banc::new(vec![ecrire("site/page.html", "<p>"), mots("C'est fait.")]).await;
+    banc.regler("toujours-demander").await;
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["raison"], "sans-workspace");
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let suivante = banc.question(&tour, Some(&question)).await;
+    assert_eq!(
+        (&suivante["raison"], &suivante["lieu"], &suivante["toujours"]),
+        (&json!("niveau"), &json!("dedans"), &json!("ecriture-dedans"))
+    );
+    let ancienne = json!({"accord": {"id": question["id"], "choix": "allow"}});
+    let route = format!("POST /api/tours/{tour}/reponse");
+    assert_eq!(banc.demander(&route, ancienne).await.0, 409);
+    assert!(!choisi.path().join("site").exists());
+    banc.repondre(&tour, &suivante, "allow").await;
+    let fini = banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "site/page.html"), "<p>");
+    assert_eq!(banc.travaux(), [""; 0]);
+    // Une seule attente, puis l'écriture.
+    let genres: Vec<&Value> = fini["etapes"].as_array().unwrap().iter().map(|e| &e["genre"]).collect();
+    assert_eq!(genres, ["attend", "ecrit"]);
+}
+
+/// Refusée, une écriture le reste : choisir un dossier ensuite ne la refait pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_question_refusee_le_reste_apres_le_choix_d_un_dossier() {
+    let banc = Banc::new(vec![
+        ecrire("site/page.html", "<p>"),
+        ecrire("note.txt", "1").derriere("choisi"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
+    let question = banc.question(&tour, None).await;
+    banc.repondre(&tour, &question, "deny").await;
+    banc.attendre_le_modele(2).await;
+    assert!(
+        banc.dernier_resultat(1)
+            .contains("the user did not allow this write call")
+    );
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.modele.ouvrir("choisi");
+    banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "note.txt"), "1");
+    assert!(!choisi.path().join("site").exists());
+    assert_eq!(banc.travaux(), [""; 0]);
+}
+
+/// La question d'un sous-agent : le dossier choisi la règle aussi, et c'est là que lui, puis la conversation, écrivent.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_sous_agent_qui_demandait_passe_lui_aussi_dans_le_dossier_choisi() {
+    let banc = Banc::new(vec![
+        appels(&[(
+            "task",
+            json!({"description": "Faire le site", "prompt": "Écris.", "subagent_type": "general"}),
+        )]),
+        ecrire("site/fin.txt", "fin"),
+        mots("C'est fait."),
+    ])
+    .await;
+    banc.modele.aux_sous_agents.lock().unwrap().extend([
+        ecrire("site/page.html", "<p>"),
+        ecrire("site/style.css", "p{}"),
+        mots("Fait."),
+    ]);
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Fais un site.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["qui"], "Faire le site");
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.finir(&tour).await;
+    for (fichier, contenu) in [("page.html", "<p>"), ("style.css", "p{}"), ("fin.txt", "fin")] {
+        assert_eq!(lu(choisi.path(), &format!("site/{fichier}")), contenu);
+    }
+    assert_eq!(banc.travaux(), [""; 0]);
+}
+
+/// Passé en fond, un sous-agent pose sa question lui-même : le dossier choisi la règle aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_en_fond_suit_le_dossier_choisi() {
+    let banc = Banc::new(vec![appels(&[(
+        "task",
+        json!({"description": "Faire le site", "prompt": "Écris.", "subagent_type": "general"}),
+    )])])
+    .await;
+    banc.modele.aux_sous_agents.lock().unwrap().extend([
+        ecrire("site/page.html", "<p>").derriere("en fond"),
+        ecrire("site/style.css", "p{}"),
+        mots("Fait."),
+    ]);
+    let choisi = dossier();
+    banc.envoyer(UNE, "inbox", "Fais un site.").await;
+    banc.attendre_le_modele(2).await;
+    banc.envoyer(UNE, "inbox", "Et sinon ?").await;
+    let sien = attendre_que("le sous-agent en fond", async || {
+        let tours = banc.lire("/api/tours").await;
+        let en_fond = tours["tours"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|un| un["fond"].is_object());
+        match en_fond {
+            Some(lui) => Ok(lui["id"].as_str().unwrap().to_string()),
+            None => Err(tours.clone()),
+        }
+    })
+    .await;
+    banc.modele.ouvrir("en fond");
+    let question = banc.question(&sien, None).await;
+    assert_eq!(
+        (&question["qui"], &question["raison"]),
+        (&json!("Faire le site"), &json!("sans-workspace"))
+    );
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.finir(&sien).await;
+    assert_eq!(lu(choisi.path(), "site/page.html"), "<p>");
+    assert_eq!(lu(choisi.path(), "site/style.css"), "p{}");
+    assert_eq!(banc.travaux(), [""; 0]);
+}
+
+/// Un message écrit pendant la réponse part avant sa suite : le dossier choisi avec lui aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_en_attente_part_avec_le_dossier_choisi() {
+    let banc = Banc::new(vec![
+        appels(&[("glob", json!({"pattern": "*.md"}))]).derriere("choisi"),
+        ecrire("note.txt", "1"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    let tour = banc.envoyer(UNE, "inbox", "Note.").await;
+    banc.attendre_le_modele(1).await;
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let attend = banc
+        .poster(
+            "/api/tours",
+            json!({"conversationId": UNE, "project": "inbox", "message": {"role": "user", "content": "Dans ce dossier-là."}}),
+        )
+        .await;
+    assert!(attend["enAttente"].is_object(), "{attend}");
+    banc.modele.ouvrir("choisi");
+    banc.finir(&tour).await;
+    assert_eq!(lu(choisi.path(), "note.txt"), "1");
+    assert_eq!(banc.travaux(), [""; 0]);
+}
+
+/// Des lectures parties ensemble, dont une attend : le dossier choisi, elles s'y font toutes, et la question s'en va.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_lectures_parties_ensemble_se_refont_dans_le_dossier_choisi() {
+    let banc = Banc::new(vec![
+        appels(&[
+            ("read", json!({"path": "un.txt"})),
+            ("read", json!({"path": "deux.txt"})),
+        ]),
+        mots("Lu."),
+    ])
+    .await;
+    banc.regler("toujours-demander").await;
+    let choisi = dossier();
+    fs::write(choisi.path().join("un.txt"), "le premier").unwrap();
+    fs::write(choisi.path().join("deux.txt"), "le second").unwrap();
+    let tour = banc.envoyer(UNE, "inbox", "Lis.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["raison"], "sans-workspace");
+    banc.choisir("inbox", Some(choisi.path())).await;
+    banc.finir(&tour).await;
+    let recus = banc.modele.recus.lock().unwrap();
+    let rendus: Vec<&str> = recus[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert!(
+        rendus[0].contains("le premier") && rendus[1].contains("le second"),
+        "{rendus:?}"
+    );
+}
+
+/// Ce qui était « toujours autorisé » pour ce projet et ne dit rien du dossier (un site, chercher, un autre dossier nommé) ne se
+/// redemande pas après en avoir changé ; ce qui valait pour l'ancien dossier, si.
+#[tokio::test(flavor = "multi_thread")]
+async fn changer_de_dossier_n_oublie_que_ce_qui_valait_pour_lui() {
+    let banc = Banc::new(Vec::new()).await;
+    let [premier, second, ailleurs] = [0; 3].map(|_| dossier());
+    banc.choisir("inbox", Some(premier.path())).await;
+    let du_projet = [
+        Retenu::Site("docs.rs".into()),
+        Retenu::Recherche,
+        Retenu::Conversations,
+        Retenu::EcritureDossier(ailleurs.path().to_string_lossy().into_owned()),
+    ];
+    let du_dossier = [
+        Retenu::Commande("npm test".into()),
+        Retenu::EcritureDedans,
+        Retenu::EcritureDehors,
+        Retenu::LecturePartout,
+    ];
+    let tous = [du_projet.clone().to_vec(), du_dossier.to_vec()].concat();
+    let base = &banc.lance.etat.base;
+    base.faire(move |connexion| {
+        tous.iter()
+            .try_for_each(|retenu| accords::retenir(connexion, "inbox", retenu))
+    })
+    .await
+    .unwrap();
+    let vue = banc.choisir("inbox", Some(second.path())).await;
+    let attendus: Vec<Value> = du_projet.iter().map(Retenu::json).collect();
+    assert_eq!(vue["retenus"], json!(attendus));
+}

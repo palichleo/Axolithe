@@ -518,7 +518,8 @@ fn la_page_dit_trois_reponses_et_rien_d_autre() {
     assert_eq!(Choix::depuis("allow"), Some(Choix::Autoriser));
     assert_eq!(Choix::depuis("deny"), Some(Choix::Refuser));
     assert_eq!(Choix::depuis("always"), Some(Choix::ToujoursAutoriser));
-    assert_eq!(Choix::depuis("revoir"), Some(Choix::Revoir));
+    // La page ne fait rien juger de nouveau : changer le dossier ou le niveau suffit.
+    assert_eq!(Choix::depuis("revoir"), None);
     assert_eq!(Choix::depuis("yes"), None);
 }
 

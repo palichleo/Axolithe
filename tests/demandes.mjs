@@ -256,7 +256,7 @@ test('une réponse que le serveur refuse est dite, et la demande se laisse press
   assert.equal(racine.hidden, true);
 });
 
-test('sans Workspace : choisir un dossier au lieu d’autoriser, puis la demande se juge de nouveau', async t => {
+test('sans Workspace : choisir un dossier au lieu d’autoriser suffit, le serveur juge la demande de nouveau', async t => {
   let choisi = false;
   const { racine, accords, envoyes } = monter(t, { choisirUnDossier: async () => choisi });
   accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true } });
@@ -269,7 +269,9 @@ test('sans Workspace : choisir un dossier au lieu d’autoriser, puis la demande
   choisi = true;
   leBouton(racine, 'Choisir un dossier à la place').click();
   await attendre(0);
-  assert.deepEqual(envoyes, [['t1', 'q2', 'revoir']]);
+  // Rien ne part d'ici ; la demande attend, occupée, que le serveur la retire ou la change.
+  assert.deepEqual(envoyes, []);
+  assert.ok(racine.querySelectorAll('.bouton').every(bouton => bouton.disabled));
 });
 
 test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', async t => {

@@ -67,12 +67,24 @@ impl Vivant {
     }
 
     /// L'attente de l'accord de l'utilisateur commence ; `demande` : ce qui est demandé ; `appel` : l'appel qui
-    /// l'attend.
+    /// l'attend. Il l'attendait déjà (refait dans un autre dossier) : c'est la même attente.
     pub(super) fn etape_attend_l_accord(&self, demande: &str, appel: Option<&str>) {
+        let depuis = self
+            .etape_suspendue()
+            .filter(|avant| avant.accord && avant.appel.as_deref() == appel);
         let mut ouverte = Ouverte::new(Genre::Attend, &premiere_ligne(demande));
         ouverte.accord = true;
         ouverte.appel = appel.map(str::to_string);
+        ouverte.depuis = depuis.map_or(ouverte.depuis, |avant| avant.depuis);
         *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ouverte);
+    }
+
+    /// L'étape en cours est l'attente de l'accord de `appel`.
+    pub(super) fn etape_attend(&self, appel: &str) -> bool {
+        let etape = self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        etape
+            .as_ref()
+            .is_some_and(|ouverte| ouverte.accord && ouverte.appel.as_deref() == Some(appel))
     }
 
     /// L'étape en cours, mise de côté le temps d'une autre (`etape_reprise`).

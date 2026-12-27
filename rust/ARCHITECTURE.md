@@ -223,7 +223,9 @@ Le format 2 (`migrations/0002.sql`, 20/12/2026) : `projets.workspace`, le dossie
 les conversations du projet (NULL : tout l'ordinateur), repris du réglage `agent` (`workspaces`), qui ne le garde plus.
 Le format 3 (`migrations/0003.sql`) : `accords`, ce qui est retenu pour un projet par « Toujours autoriser » (une commande
 exacte, écrire hors du Workspace, écrire sur tout l'ordinateur sans Workspace), oublié quand son Workspace change ou
-qu'il est retiré ; jamais repris d'un autre dossier.
+qu'il est retiré ; jamais repris d'un autre dossier. Depuis le 27/12, seul ce qui valait pour l'ancien dossier s'oublie quand il change
+(`accords::oublier_du_dossier` : une commande, lire ou écrire dedans, hors de lui, partout) ; un site, une recherche, un autre dossier
+nommé restent.
 
 Le format 4 (`migrations/0004.sql`, 21/12/2026) : `arrivees`, la boîte d'arrivée de chaque conversation (ci-dessous,
 § 7) ; jamais reprise d'un autre dossier, vidée avec sa conversation.
@@ -903,14 +905,18 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   pendant que l'appel attend (un canal, l'appel et la demande dans un même `select!`), applique la règle, puis met le
   tour en `Attente::Accord` (`kind: accord`, un identifiant par demande ; l'effet `Agent` toujours noté) et lit
   `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
+  Le dossier du projet ou un niveau changé pendant qu'il travaille (27/12, `conduite/dossier.rs`, `Boucle::revoir`) vaut dès son geste
+  suivant, sous-agents compris : ses outils et ses consignes sont repris, tels qu'un message neuf les recevrait (le modèle relit la
+  conversation une fois, là plutôt qu'au message suivant). Une question à l'écran est jugée de nouveau, sans que la page le demande :
+  dans un autre dossier, son appel se refait depuis le début ; à « Tout autoriser », elle s'en va.
   Une réponse à une autre demande est refusée (409). L'étape en cours devient « attend » (la commande, ou le
   fichier), puis reprend. Arrêté : rien n'est lancé.
 - La demande après un arrêt (24/12, `conduite/reprise.rs`) : au lancement, la même question se remontre, sans limite de
   durée ; rien n'est écrit, lancé ni demandé au modèle avant le clic. La ligne du tour garde pour cela la réponse en cours
   (`EnCours`, dans `Attente::Accord` ; jamais dite à la page ni au modèle). Au clic, l'appel se refait depuis le début et
   sa demande est jugée de nouveau : l'accord ne vaut que si elle est exactement celle qui était montrée (chemin réel,
-  Workspace, projet, texte à écrire) ; sinon elle est reposée, même si les réglages la permettent. Refuser n'appelle pas
-  l'outil. Un fichier lu puis changé entre-temps n'est pas écrasé (les empreintes sont rendues). Ce qui était parti (un
+  Workspace, projet, texte à écrire) ; sinon elle est reposée, même si les réglages la permettent, sauf à « Tout
+  autoriser ». Refuser n'appelle pas l'outil. Un fichier lu puis changé entre-temps n'est pas écrasé (les empreintes sont rendues). Ce qui était parti (un
   sous-agent, une page) n'est jamais refait ; les autres appels de la réponse suivent, dans l'ordre. Au moindre manque
   (une version d'avant, une ligne abîmée, l'historique éteint), le tour finit interrompu.
 - Les deux capacités (réglage `agent` : `allume`, `creation`, au moins une à vrai ; `POST /api/agent/settings`) :

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
-use super::agent::{DemandeALaConduite, Pose, Retour};
+use super::agent::{DemandeALaConduite, Jugee, Pose, Retour};
 use super::{Arret, Conduite, Reponse};
 use crate::accords::Choix;
 use crate::tour::{Attente, Effet, EtatTour};
@@ -138,7 +138,7 @@ impl Conduite {
         };
         self.vivant.etape_finie(None);
         self.ecrire(EtatTour::Contexte, None, false).await?;
-        Ok(continuer)
+        Ok(continuer.map(|jugee| jugee == Jugee::Accordee))
     }
 
     /// « Continuer ? » posé dans cette conversation, le tour en attente jusqu'à la réponse. `effet` et `demandeur` : un
@@ -166,7 +166,7 @@ impl Conduite {
         if let Some(posee) = pose.posee {
             let _ = posee.send(());
         }
-        let choix = self.reponse_a(&pose.id, demandeur).await;
+        let choix = self.reponse_a(&pose.id, demandeur, false).await;
         self.vivant.etape_finie(None);
         self.vivant.etape_reprise(suspendue);
         self.changer(|d| d.attente = None);
@@ -192,8 +192,9 @@ impl Conduite {
     }
 
     /// Ce que l'utilisateur répond à la demande `id`. Rien : le tour s'arrête, ou le sous-agent qui la faisait poser
-    /// (`demandeur`) ne l'attend plus ici. Une réponse déjà là passe avant.
-    pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut Retour>) -> Option<Choix> {
+    /// (`demandeur`) ne l'attend plus ici. Une réponse déjà là passe avant. `accord` : un réglage changé entre-temps la fait
+    /// juger de nouveau (`Choix::Revoir`) ; « Continuer ? » n'a rien à juger.
+    pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut Retour>, accord: bool) -> Option<Choix> {
         let annulation = self.vivant.annulation.clone();
         let parti = async {
             match demandeur {
@@ -208,6 +209,7 @@ impl Conduite {
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
                 () = &mut parti => None,
+                Ok(()) = self.a_revoir.changed(), if accord => return Some(Choix::Revoir),
             };
             match recue {
                 Some(Reponse::Accord { id: dit, choix }) if dit == id => return Some(choix),
