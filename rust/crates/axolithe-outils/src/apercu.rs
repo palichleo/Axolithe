@@ -24,6 +24,7 @@ use crate::workspace::Workspace;
 pub mod balises;
 pub mod integrer;
 pub mod releve;
+pub mod seule;
 pub mod voisins;
 
 use releve::Releve;

@@ -58,6 +58,8 @@ mod manques;
 mod memoire;
 #[path = "agent/memoire_pleine.rs"]
 mod memoire_pleine;
+#[path = "agent/montrer.rs"]
+mod montrer;
 #[path = "agent/programmes.rs"]
 mod programmes;
 #[path = "agent/questions.rs"]
@@ -119,6 +121,8 @@ struct FauxModele {
     demande: std::sync::atomic::AtomicBool,
     /// Les extensions installées.
     extensions: Arc<extensions::Fausses>,
+    /// Qui garde et ouvre ses maquettes ; rien : pas de `preview`.
+    vitrine: Mutex<Option<Arc<dyn axolithe_outils::apercu::Vitrine>>>,
 }
 
 impl FauxModele {
@@ -445,6 +449,15 @@ impl Modeles for ModelesAgent {
             let siennes = self.modele.extensions.clone();
             let installees = siennes.installees.lock().unwrap().clone();
             let boite = boite.avec_les_extensions(installees, siennes, 2_000, limites);
+            let boite = match self.modele.vitrine.lock().unwrap().clone() {
+                Some(vitrine) => {
+                    let workspace = boite.workspace.clone();
+                    boite.avec(Box::new(axolithe_outils::apercu::Montrer::new(
+                        workspace, None, vitrine,
+                    )))
+                }
+                None => boite,
+            };
             Ok(Some(match du_projet {
                 Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
                 None => boite,

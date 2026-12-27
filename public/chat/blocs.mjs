@@ -93,9 +93,12 @@ export function blocsDeReponse({ meme, versionDe, bloc, erreur = () => '', reten
       derniere = { etapes, vivante };
       dessiner();
     },
-    /** Une conversation relue : ce que cet appel a montré va ici, au bout de ce qui est déjà dessiné. */
-    placer(appel) {
-      for (const { bloc: sien, ligne, appel: autre } of sujets) if (autre === appel && (sien ?? ligne)) poser((sien ?? ligne).element);
+    /**
+     * Une conversation relue : ce que cet appel a montré va ici, au bout de ce qui est déjà dessiné. Sans appel : ce qu'Axolithe a
+     * montré de lui-même, à la fin de la réponse.
+     */
+    placer(appel = '') {
+      for (const { bloc: sien, ligne, appel: autre = '' } of sujets) if (autre === appel && (sien ?? ligne)) poser((sien ?? ligne).element);
     },
   };
 }

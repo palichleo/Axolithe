@@ -938,6 +938,11 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
   sans être vérifiée, et le modèle le lit. Il n'en reçoit l'image qu'avec `look`. Le relevé vient d'une page où tourne le script de la
   maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
+- La page écrite et pas montrée (27/12, `conduite::montrer`) : un petit modèle s'arrête souvent là (14 fois sur 24 avec un 9B). À la fin
+  de la réponse, Axolithe montre la dernière page qu'elle a changée, une seule, par le même chemin que `preview` ; l'étape n'a pas
+  d'appel, et le modèle n'en lit rien. Seulement si elle s'ouvre telle quelle (`apercu::seule`) : rien ne la construit (un manifeste
+  à côté ou au-dessus), rien ne la sert (un script ou une feuille de style absents, ou à la racine d'un site ; un autre fichier de la
+  réponse qu'elle ne nomme pas), elle ne mène à aucune autre page et aucune ne mène à elle.
 - À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
   maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
   n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive, ou

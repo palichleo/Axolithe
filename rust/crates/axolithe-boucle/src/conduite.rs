@@ -22,6 +22,7 @@ mod film;
 mod fin;
 mod manque;
 mod memoire;
+mod montrer;
 mod muet;
 mod passages;
 mod pause;

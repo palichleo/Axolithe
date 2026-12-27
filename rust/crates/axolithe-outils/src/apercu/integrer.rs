@@ -51,6 +51,11 @@ fn genre(nom: &str) -> Option<&'static str> {
     })
 }
 
+/// Une image, une police, un son ou une vidéo, d'après son nom.
+pub(super) fn est_un_media(nom: &str) -> bool {
+    genre(nom).is_some()
+}
+
 /// Une autre page HTML, d'après son nom.
 pub fn est_une_page(nom: &str) -> bool {
     nom.rsplit_once('.')

@@ -171,6 +171,11 @@ impl Version {
         self.est_pareille(&empreinte(octets), &empreintes(voisins))
     }
 
+    /// Le fichier est comme elle, quoi que soient devenus ses voisins.
+    pub fn a_ce_contenu(&self, octets: &[u8]) -> bool {
+        self.empreinte == empreinte(octets)
+    }
+
     /// Elle vient de ce fichier.
     pub fn est_de(&self, chemin: &str) -> bool {
         if cfg!(windows) {

@@ -124,6 +124,7 @@ export function relecture(axolithe) {
           }
           // Ses maquettes et ses feuilles, après les mots du message qui les a montrées, comme pendant la réponse.
           for (const appel of message.tool_calls ?? []) for (const siens of [view.maquettes, view.feuilles]) siens.placer(appel.id);
+          view.maquettes.placer();
           // Ce que vous avez répondu à ses questions. (Répondu par un message : c'est lui qui le dit.)
           for (const appel of message.tool_calls ?? []) {
             const resultat = resultatDe(messages, appel),

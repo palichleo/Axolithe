@@ -157,6 +157,24 @@ test('la trace d’une réponse donne ses maquettes, et elles se remettent à le
   assert.equal(a.blocs().length, 1);
 });
 
+test('la page qu’Axolithe montre lui-même est sous les derniers mots, pendant la réponse comme à la relecture', async t => {
+  const a = reponse(t, [version(1, 1), version(2, 2)]),
+    trace = traceDeReponse({ outils: { maquettes: a.maquettes.dire } }),
+    { appel: _, ...seule } = montree('', 2, 2);
+  // Montrée une fois par le modèle, puis changée sans l'être : son étape n'a pas d'appel.
+  trace.relire({ bilan: null, pensees: [], etapes: [montree('un', 1, 1), { genre: 'ecrit', resume: 'accueil.html', ms: 1, appel: 'deux' }, seule] });
+  await attendre();
+  for (const [mots, appel] of [['La voici.', 'un'], ['Je change.', 'deux'], ['C’est fait.', '']]) {
+    a.ecrire(mots);
+    if (appel) a.maquettes.placer(appel);
+    a.maquettes.placer();
+  }
+  assert.equal(a.blocs().length, 1);
+  assert.equal(a.corps.children.at(-2), a.blocs()[0]);
+  assert.equal(a.corps.children.at(-3).textContent, 'C’est fait.');
+  assert.match(nomDe(a.blocs()[0]), /accueil\.html.*2/);
+});
+
 test('les versions : une lecture pour tous, celles du même fichier, la plus récente d’abord', async t => {
   const autre = version(3, 1, { nom: 'b.html', chemin: 'C:\\travaux\\b.html' }),
     a = reponse(t, [version(1, 1), version(2, 2, { chemin: 'c:\\Travaux\\accueil.html' }), autre]),

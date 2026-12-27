@@ -70,6 +70,18 @@ const REGARD: Reste = Reste {
 /// Un acte dans le journal : son annonce, et son rang dans elle.
 type Cle = (String, usize);
 
+/// Les fichiers que la réponse `reponse` a changés et laissés là, ses sous-agents compris, le dernier changé à la fin.
+pub(crate) fn fichiers_laisses(historique: &Path, conversation: &str, reponse: &str) -> Result<Vec<PathBuf>, Probleme> {
+    let journal = Carnet::de(historique, conversation)?.lire_ou(reponse)?;
+    let mut fichiers: Vec<Fichier> = Reponse::toutes(&journal.fiches)
+        .into_iter()
+        .find(|la| la.id == reponse)
+        .map(|la| la.fichiers().filter(|fichier| !fichier.dossier).cloned().collect())
+        .unwrap_or_default();
+    fichiers.sort_by_key(|fichier| fichier.actes.last().copied());
+    Ok(fichiers.into_iter().map(|fichier| fichier.actuel).collect())
+}
+
 /// Garde ce qu'un appel change dans le dossier de la conversation.
 #[derive(Clone)]
 pub struct TemoinDuTour {

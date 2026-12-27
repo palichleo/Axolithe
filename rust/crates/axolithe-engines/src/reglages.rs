@@ -7,6 +7,7 @@ use axolithe_models::reglages::Options;
 use axolithe_models::sortie::Sortie;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +62,16 @@ fn chemin(objet: &Map<String, Value>, cle: &'static str) -> Result<String, Probl
     })
 }
 
+/// Celui d'un modèle, écrit comme la bibliothèque écrit les siens : « D:/a.gguf » et « D:\a.gguf » étaient deux modèles,
+/// et celui en usage devenait introuvable.
+fn chemin_de_modele(objet: &Map<String, Value>, cle: &'static str) -> Result<String, Probleme> {
+    let donne = chemin(objet, cle)?;
+    if !Path::new(&donne).is_absolute() {
+        return Ok(donne);
+    }
+    Ok(std::path::absolute(&donne).map_or(donne, |complet| complet.to_string_lossy().into_owned()))
+}
+
 /// Les réglages reçus, vérifiés (`normalizeConfig`) ; ce qui n'en est pas est laissé.
 pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     normaliser_depuis(entree, &ConfigLlm::default())
@@ -93,8 +104,8 @@ pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm,
         return Err(Probleme::new(Code::MoteurConfigurationInvalide));
     };
     let engine_path = chemin(objet, "enginePath")?;
-    let model_path = chemin(objet, "modelPath")?;
-    let projector_path = chemin(objet, "projectorPath")?;
+    let model_path = chemin_de_modele(objet, "modelPath")?;
+    let projector_path = chemin_de_modele(objet, "projectorPath")?;
     let contexte = entier(objet.get("contextSize"))
         .filter(contexte_permis)
         .ok_or_else(|| contexte::hors_bornes(Code::MoteurContexteInvalide))?;
@@ -141,8 +152,8 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
         .unwrap_or(defaut.context_size);
     ConfigLlm {
         engine_path: chemin(objet, "enginePath").unwrap_or_default(),
-        model_path: chemin(objet, "modelPath").unwrap_or_default(),
-        projector_path: chemin(objet, "projectorPath").unwrap_or_default(),
+        model_path: chemin_de_modele(objet, "modelPath").unwrap_or_default(),
+        projector_path: chemin_de_modele(objet, "projectorPath").unwrap_or_default(),
         context_size,
         max_output_tokens: Sortie::relue(objet.get("maxOutputTokens"), u64::from(context_size)),
         gpu_layers: nombre("gpuLayers", 0..=999).unwrap_or(defaut.gpu_layers),
@@ -192,6 +203,25 @@ mod essais {
             normaliser(&base()).unwrap().en_json().to_string(),
             r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":null,"gpuLayers":0}"#
         );
+    }
+
+    /// (27/12) Un modèle choisi par « D:/… » n'était pas celui de la liste : « Modèle enregistré introuvable ».
+    #[test]
+    fn un_chemin_s_ecrit_comme_dans_la_bibliotheque_a_la_demande_et_a_la_relecture() {
+        let (ecrit, attendu) = if cfg!(windows) {
+            ("D:/Modeles\\LLMs/a.gguf", "D:\\Modeles\\LLMs\\a.gguf")
+        } else {
+            ("/modeles//LLMs/./a\\b.gguf", "/modeles/LLMs/a\\b.gguf")
+        };
+        let mut demande = base();
+        demande["modelPath"] = json!(ecrit);
+        demande["projectorPath"] = json!(format!("\"{ecrit}\""));
+        for lu in [normaliser(&demande).unwrap(), relire(Some(&demande))] {
+            assert_eq!((lu.model_path.as_str(), lu.projector_path.as_str()), (attendu, attendu));
+        }
+        // Ce qui n'est pas complet reste tel qu'il est écrit.
+        demande["modelPath"] = json!("a/b.gguf");
+        assert_eq!(normaliser(&demande).unwrap().model_path, "a/b.gguf");
     }
 
     /// La règle de tous les LLM : rien sous 32 K. Demandé, un contexte plus petit est refusé ; gardé par une version
