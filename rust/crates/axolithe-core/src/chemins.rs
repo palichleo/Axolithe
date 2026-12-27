@@ -6,6 +6,7 @@
 //! `dossiers.json` du dossier de configuration du système (commun à la machine, gardé pour les installations d'avant
 //! et pour l'installeur), puis le dossier par défaut du système.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,35 +71,48 @@ impl Dossiers {
         [self.donnees.join(crate::coffre::FICHIER), self.secret_medias()]
     }
 
-    /// Ce que les outils du modèle n'écrivent jamais sans demander : le programme d'Axolithe, s'il est installé, ses moteurs,
-    /// et la base, qui tient les accords donnés. (Les travaux du modèle sont dans les données, eux aussi.)
-    pub fn d_axolithe(&self) -> Vec<PathBuf> {
+    /// Ce qu'Axolithe garde dans ses données, que les outils du modèle n'écrivent jamais sans demander : vos conversations, la
+    /// base et ses copies, ses journaux. Vos créations et vos workflows n'en sont pas, ni les travaux du modèle, qui sont là eux
+    /// aussi ; ce qu'il lance est dans `lances`.
+    pub fn gardees(&self) -> Vec<PathBuf> {
+        let siennes = ENTREES_DES_DONNEES
+            .iter()
+            .filter(|nom| !A_L_UTILISATEUR.contains(nom) && !LANCEES.contains(nom));
+        let siennes: BTreeSet<PathBuf> = siennes
+            .flat_map(|nom| ancien_nom::des_deux(&self.donnees, nom))
+            .chain(self.copies_de_la_base())
+            .collect();
+        siennes.into_iter().collect()
+    }
+
+    /// Ce qu'Axolithe lance de lui-même, qui se demande toujours aussi : son programme, s'il est installé, et ses moteurs.
+    pub fn lances(&self) -> Vec<PathBuf> {
         let programme = env::current_exe().ok();
-        self.d_axolithe_avec(programme.as_deref().and_then(installation_du_programme).as_deref())
+        self.lances_avec(programme.as_deref().and_then(installation_du_programme).as_deref())
     }
 
     /// `installation` : `installation.json` de ce programme.
-    fn d_axolithe_avec(&self, installation: Option<&Path>) -> Vec<PathBuf> {
-        let siens = [
-            "runtime",
-            "engines",
-            "runner-config.json",
-            "mises-a-jour",
-            "axolithe.sqlite",
-            "axolithe.sqlite-wal",
-        ];
-        let siens = siens.iter().map(|nom| ancien_nom::dans(&self.donnees, nom));
+    fn lances_avec(&self, installation: Option<&Path>) -> Vec<PathBuf> {
         let du_programme = ["versions", "actuelle.json", "installation.json"];
-        let racine = installation.and_then(Path::parent);
-        siens
-            .chain(
-                racine
-                    .into_iter()
-                    .flat_map(|racine| du_programme.map(|nom| racine.join(nom))),
-            )
-            .collect()
+        let racine = installation.and_then(Path::parent).into_iter();
+        let siens = racine.flat_map(|racine| du_programme.map(|nom| racine.join(nom)));
+        siens.chain(LANCEES.iter().map(|nom| self.donnees.join(nom))).collect()
+    }
+
+    /// Les copies de la base posées à côté d'elle (`axolithe.sqlite.format-16.sauvegarde`).
+    fn copies_de_la_base(&self) -> impl Iterator<Item = PathBuf> {
+        let entrees = fs::read_dir(&self.donnees).into_iter().flatten().flatten();
+        entrees
+            .filter(|entree| ancien_nom::commence_par(&entree.file_name().to_string_lossy(), "axolithe.sqlite."))
+            .map(|entree| entree.path())
     }
 }
+
+/// De `ENTREES_DES_DONNEES`, ce qui est à l'utilisateur : ses créations et ses workflows. Le modèle les range comme ses autres
+/// fichiers ; tout le reste, une entrée neuve comprise, se demande.
+const A_L_UTILISATEUR: &[&str] = &["output", "workflow"];
+/// … et ce qu'Axolithe lance lui-même.
+const LANCEES: &[&str] = &["runtime", "engines", "mises-a-jour", "runner-config.json"];
 
 /// Ce que l'installeur écrit du choix de l'utilisateur (`installation.json`, `dossiers.json` : les mêmes champs).
 #[derive(Debug, Default, Deserialize)]
@@ -316,23 +330,49 @@ mod essais {
     }
 
     #[test]
-    fn ce_qui_est_d_axolithe_tient_ses_moteurs_sa_base_et_son_programme_jamais_les_travaux() {
-        let dossiers = Dossiers::depuis(PathBuf::from("/m/Conversations"), None, PathBuf::from("/p"));
-        let siens = dossiers.d_axolithe_avec(Some(Path::new("/m/installation.json")));
-        let tient = |chemin: &str| siens.iter().any(|sien| Path::new(chemin).starts_with(sien));
-        for sien in [
-            "/m/versions/1/runner/a.py",
-            "/m/actuelle.json",
-            "/m/Conversations/runtime/a.py",
-            "/m/Conversations/engines/llama.cpp",
-            "/m/Conversations/axolithe.sqlite",
+    fn ce_qui_est_d_axolithe_tient_tout_ce_qu_il_garde_sauf_vos_creations_et_les_travaux() {
+        let ici = tempfile::tempdir().unwrap();
+        let donnees = ici.path().join("Conversations");
+        fs::create_dir_all(&donnees).unwrap();
+        let d_avant = |nom: &str| format!("Conversations/{}", ancien_nom::avant(nom));
+        let copie = d_avant("axolithe.sqlite.format-15.sauvegarde");
+        fs::write(ici.path().join(&copie), "").unwrap();
+        let dossiers = Dossiers::depuis(donnees, None, PathBuf::from("/p"));
+        let gardees = dossiers.gardees();
+        let lances = dossiers.lances_avec(Some(&ici.path().join("installation.json")));
+        let parmi =
+            |siens: &[PathBuf], chemin: &str| siens.iter().any(|sien| ici.path().join(chemin).starts_with(sien));
+        for garde in [
+            "Conversations/axolithe.sqlite",
+            &d_avant("axolithe.sqlite-wal"),
+            &copie,
+            "Conversations/history/a/fichiers/b.png",
+            "Conversations/journaux/axolithe.log",
         ] {
-            assert!(tient(sien), "{sien}");
+            assert!(parmi(&gardees, garde) && !parmi(&lances, garde), "{garde}");
         }
-        for libre in ["/m/Conversations/travaux/a.py", "/m/Conversations/output/a.png"] {
+        for lance in [
+            "versions/1/runner/a.py",
+            "actuelle.json",
+            "Conversations/runtime/a.py",
+            "Conversations/engines/llama.cpp",
+        ] {
+            assert!(parmi(&lances, lance) && !parmi(&gardees, lance), "{lance}");
+        }
+        let tient = |chemin: &str| parmi(&gardees, chemin) || parmi(&lances, chemin);
+        for nom in ENTREES_DES_DONNEES {
+            let a_l_utilisateur = ["output", "workflow"].contains(nom);
+            assert_eq!(tient(&format!("Conversations/{nom}")), !a_l_utilisateur, "{nom}");
+        }
+        for libre in [
+            "Conversations/travaux/a.py",
+            "Conversations/a-vous.txt",
+            "Conversations",
+        ] {
             assert!(!tient(libre), "{libre}");
         }
-        assert_eq!(dossiers.d_axolithe_avec(None).len(), 6);
+        // Un programme de travail, sans installation : ses moteurs sont protégés pareil.
+        assert_eq!(dossiers.lances_avec(None).len(), lances.len() - 3);
     }
 
     #[test]

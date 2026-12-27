@@ -78,11 +78,33 @@
   padding: 10px 14px 10px 0;
   border-bottom: 1px solid rgba(238, 232, 222, 0.08);
   vertical-align: top;
+  overflow-wrap: break-word;
+  white-space: nowrap;
+}
+.markdown :is(th, td):last-child {
+  padding-right: 0;
 }
 .markdown th {
   border-bottom-color: rgba(238, 232, 222, 0.2);
   color: var(--gris-1);
   font-weight: 500;
+}
+/* Une colonne courte tient sur sa ligne ; les longues se partagent ce qui reste, plus nombreuses dans le petit chat (markdown.mjs). Rien ne
+   tient plus : le tableau défile. */
+.markdown .longue,
+body > #chat-panel .markdown .longue-ailleurs {
+  white-space: normal;
+}
+.markdown .sans-fin {
+  min-width: 12ch;
+  overflow-wrap: anywhere;
+}
+.markdown .a-droite {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.markdown .au-centre {
+  text-align: center;
 }
 
 /* Un bloc de code, une citation : se copient d'un clic. */

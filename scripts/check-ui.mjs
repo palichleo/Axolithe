@@ -9798,7 +9798,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     // (21/12, Léo : « l'icône paramètres, on a l'impression qu'il est compressé […] Peut-être un peu pixelisé aussi »)
     // The icons of the bar and of the panel of the projects, measured on the picture of the page at 100, 125 and 150 %:
-    // those of the mock-up (index.html, « k-… »), 18 px, or 14 beside a word and for the buttons of the window; each keeps
+    // those of the mock-up (index.html, « k-… »), 18 px, or 14 beside a word, 10 for the buttons of the window (as Windows draws them); each keeps
     // its proportions, in a box that is a whole number of pixels of the screen (at 125 % it cannot be: 22.5), its drawing
     // whole in it, and as sharp as the same drawing made clean (blurred: 10 % of it apart at most).
     let iconsKept = null,
@@ -9920,9 +9920,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             [18, 'dossier', '#thread-pill svg'],
             [18, 'Archives', '#library-open svg'],
             [18, '« + » des onglets', '#tab-new svg'],
-            [14, 'Réduire', '#window-minimize svg'],
-            [14, 'Agrandir', '#window-maximize svg'],
-            [14, 'Fermer', '#window-close svg'],
+            [10, 'Réduire', '#window-minimize svg'],
+            [10, 'Agrandir', '#window-maximize svg'],
+            [10, 'Fermer', '#window-close svg'],
           ],
           PANEL = [
             [18, 'loupe', '.projets .champ svg'],
@@ -9967,10 +9967,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               wrong.push(`${name}, ${at} : introuvable`);
               continue;
             }
-            const { w, h, view, ink, far } = icon;
+            const { w, h, view, ink, far } = icon,
+              drawn = size === 10 ? 10 : 24;
             if (process.env.AXOLITHE_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, `${Math.round(far * 100)} % loin du dessin net`);
             if (far > 0.1) wrong.push(`${name}, ${at} : floue ou décalée, ${Math.round(far * 100)} % loin du même dessin net`);
-            if (Math.abs(w - h) > 0.02 || view[2] !== 24 || view[3] !== 24) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
+            if (Math.abs(w - h) > 0.02 || view[2] !== drawn || view[3] !== drawn) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
             if (Math.abs(w - size) > 0.02) wrong.push(`${name}, ${at} : ${w} px au lieu de ${size}`);
             if (Math.abs(w * scale - Math.round(w * scale)) > 0.03 && scale !== 1.25) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
             if (ink.w > Math.ceil(size * scale) + 1 || ink.h > Math.ceil(size * scale) + 1 || Math.max(ink.w, ink.h) < size * scale * 0.45) wrong.push(`${name}, ${at} : ${ink.w} × ${ink.h} pixels d’encre`);
@@ -10582,7 +10583,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         if (seen && (await js(`document.body.dataset.chat === 'open'`))) await key('Escape', 'Escape', 27);
       },
       () =>
-        js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
+        js(`document.body.dataset.chat !== 'open' && !document.getElementById('conv-head').checkVisibility() &&
           document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder === 'Écrivez à Axolithe…'`),
       { within: 1500 },
     );
@@ -10659,6 +10660,26 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
       { within: 1500 },
     );
+    // (27/12, Léo) « Ouvrir en grand » : la tête du petit chat restait dans le Chat, avec ses deux boutons sans effet et la main. Les noms y
+    // sont voulus ; eux seuls.
+    await run(
+      'Conversation : « Ouvrir en grand » mène au Chat, qui dit « Projet / Conversation », sans les boutons du petit',
+      async () => {
+        if (!(await click('#agent-open')) || !(await until(() => js(`document.body.dataset.chat === 'open'`), 2000))) return false;
+        await wait(450);
+        return (await click('#conv-large')) && arrived('chat');
+      },
+      () =>
+        js(`(() => {
+          const tete = document.getElementById('conv-head'), nom = id => document.getElementById(id).textContent;
+          return document.body.dataset.chat !== 'open' && tete.checkVisibility() && Boolean(tete.closest('.workspace')) &&
+            ![...tete.querySelectorAll('button')].some(bouton => bouton.checkVisibility()) && getComputedStyle(tete).cursor !== 'grab' &&
+            nom('conv-head-title') === nom('thread-project-name') + '/' + nom('conversation-title');
+        })()`),
+      { within: 3000 },
+    );
+    await click('#library-open');
+    await until(view('library'), 3000);
     // (0.6.811) What was looked at follows in the Chat too: in the microphone of its input, under its veil (the Chat
     // has no pill), the foot of the input whole; back in the Studio, whose screen still shows it, in colours again.
     // Then the Archives, as the steps after this one find them.

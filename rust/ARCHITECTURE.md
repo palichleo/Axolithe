@@ -545,6 +545,8 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   saisie (« Modifier ») retient ce rappel : l'avis part avec lui.
   Après une création du tour, faite ou ratée (23/12), un message qui attend ouvre la réponse suivante : le tour finit sur
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
+  Ces mots-là ne partent pas à la page et n'entrent pas dans le tour (27/12, `RelaisDuFil::tus`) : il n'a pas vu ce qu'il a créé, et
+  l'apprend dans le résultat (« ton texte ne serait pas affiché »). Ceux qui annoncent un appel viennent d'un coup, avec lui.
   Ce qui devait suivre cette création (« une image, puis sa vidéo ») n'est pas perdu (23/12, `conduite/suite.rs`) : le tour
   coupé note `suiteDue` ; la création finie et le message répondu, un tour sans message demande au modèle si la suite tient
   encore, et la fait. Caché tant qu'il n'appelle rien : il n'en reste rien s'il n'y a pas de suite, ou si l'utilisateur y a
@@ -802,7 +804,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   liste lue par une conversation ne change plus : le modèle relirait tout. Un dossier venu ou parti sans elle se dit avec le message
   suivant (`DuTour::depuis`) ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
-  `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
+  `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place, et les
+  conversations sans projet qui y ont écrit le rejoignent, d'après leur journal de changements : `changements::travaux` ; refusé tant que l'une répond).
 - Axolithe reste ouvert des jours (25/12) : le résultat d'outil trop long pour le modèle est gardé entier dans
   `history/<conversation>/resultats/`, parti avec elle ; ceux d'avant (`tmp/agent`) partent 30 jours après leur écriture, au passage des corbeilles. Les copies réduites des prises que le
   modèle regarde tiennent en mémoire dans 32 Mo ; au-delà, les plus anciennes se refont d'après leur fichier.
@@ -878,7 +881,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   la commande acceptée ensuite partirait dans le dossier du projet d'avant.
 - Écrire là où un autre programme lance de lui-même ce qu'il trouve (`axolithe_outils::lances`, `Lieu::SeLance` : `.git`,
   `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session, les dossiers de ses commandes), ou dans le
-  programme d'Axolithe, ses moteurs et sa base (`Dossiers::d_axolithe`, 25/12), se demande, dans le Workspace compris,
+  programme d'Axolithe et ses moteurs (`Dossiers::lances`), ou dans ce qu'il garde (`Dossiers::gardees` : tout `ENTREES_DES_DONNEES`,
+  vos conversations et les copies de la base comprises, sauf vos créations et vos workflows ; `travaux` reste libre), se demande, dans le Workspace compris,
   quel que soit le dossier déjà accordé ; « Toujours autoriser » ne vaut que pour ce fichier. La liste ne tient que ce qu'un
   travail ordinaire ne touche presque jamais ; les commandes git gardent la règle des commandes.
 - Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, 22/12) : la ligne est lue comme l'interprète la
@@ -896,7 +900,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   commande qui ne fait que lire sont libres),
   « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
   sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
-  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`) ; « Toujours autoriser » retient une commande exacte,
+  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`, `d-axolithe`) ; « Toujours autoriser » retient une commande exacte,
   lire ou écrire hors du Workspace, ou écrire dans le Workspace ; sans Workspace, lire ou écrire se demande une fois par
   projet. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
   retient un accord. Le format 6 de la base (`migrations/0006.sql`) a repris l'ancien réglage général une fois :

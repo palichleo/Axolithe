@@ -27,7 +27,8 @@ pub use effacement::{Partie, effacer_conversation, effacer_entree, sources_citee
 pub use jetees::{corbeille, entree, mettre_a_la_corbeille, rendre};
 pub use lecture::lire;
 pub use numeros::{
-    Numeros, dernier_numero, donner_numeros, numeros_effaces, numeros_suivants, numerotees, projet_pour, renumeroter,
+    Numeros, dernier_numero, donner_numeros, nombre, numeros_effaces, numeros_suivants, numerotees, projet_pour,
+    renumeroter,
 };
 pub use session::{Session, retirer_de_la_session};
 pub use verification::{AVIS, Copies, place_en_bobine, verifier, verifier_id, verifier_rang};

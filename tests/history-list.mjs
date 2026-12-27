@@ -46,6 +46,11 @@ function fixture(t, patch = {}) {
       // La recherche dans ce qui a été dit (fenetre/recherche-dite.mjs).
       if (route.startsWith('history/search')) return Response.json({ trouvees: state.trouvees?.(decodeURIComponent(route.split('?q=')[1])) ?? [] });
       calls.push([route, body]);
+      if (route.startsWith('agent/travaux/conversations')) return Response.json({ name: 'Compteur', conversations: ['current', 'past'], count: state.takesThere ?? 0 });
+      if (route === 'agent/travaux/projet') {
+        state.projects = state.projects.concat({ id: 'created', name: 'Compteur', workspace: 'D:\\travaux\\compteur' });
+        return Response.json({ project: { id: 'created', name: 'Compteur' }, moved: ['current', 'past'].map(id => ({ ...state.historyItems.find(entry => entry.id === id), projectId: 'created' })) });
+      }
       // What a move would give the takes of a conversation (lib/takes.mjs).
       if (route.startsWith('takes/preview')) return Response.json(state.preview ?? { count: 4, first: 33, last: 36 });
       const item = state.historyItems.find(entry => entry.id === body?.id) ?? state.historyItems[0];
@@ -433,6 +438,38 @@ test('the folders where the agent worked in no project: under the default one, �
   assert.deepEqual(calls.filter(([route]) => route === 'agent/travaux/projet'), [['agent/travaux/projet', { folder: 'compteur' }]]);
 });
 
+test('« En faire un projet » takes along the conversations that worked there: in the panel, their tabs, the page; the new numbers of their takes said first', async t => {
+  const travaux = [{ folder: 'compteur', path: 'D:\\travaux\\compteur', about: '', project: null }],
+    { open, shown, calls, press, talks, asking, state } = fixture(t, { works: { path: 'D:\\travaux', travaux }, projectId: 'inbox', takesThere: 3, historyItems: [
+      { id: 'past', title: 'Past', projectId: 'inbox', updatedAt: '2026-11-07' },
+      { id: 'current', title: 'Current', projectId: 'inbox', updatedAt: '2026-11-08' },
+      { id: 'alone', title: 'Alone', projectId: 'inbox', updatedAt: '2026-11-06' },
+    ] }),
+    made = () => calls.filter(([route]) => route === 'agent/travaux/projet').length;
+  open();
+  await attendre();
+  await press(shown().querySelectorAll('.projets-ligne.autres button').at(-1));
+  await press(leBouton(shown().querySelector('.projets-ligne.travail'), 'En faire un projet'));
+  assert.equal(asking().querySelector('span').textContent, 'Leurs 3 prises prendront les numéros 1 à 3 dans « Compteur ».');
+  assert.equal(made(), 0);
+  await press(leBouton(asking(), 'En faire un projet'));
+  assert.equal(made(), 1);
+  assert.deepEqual([talks('Compteur').map(line => line.name), talks('Default project').map(line => line.name)], [['Current', 'Past'], ['Alone']]);
+  assert.deepEqual([state.projectId, state.onglets], ['created', { current: 'created', past: 'created' }]);
+});
+
+test('« En faire un projet » waits for the end of an answer, as a move does, and says why', async t => {
+  const { open, shown, calls, press, state } = fixture(t, { works: { path: 'D:\\travaux', travaux: [{ folder: 'compteur', path: 'D:\\travaux\\compteur', about: '', project: null }] } });
+  state.generating = true;
+  open();
+  await attendre();
+  await press(shown().querySelectorAll('.projets-ligne.autres button').at(-1));
+  const button = leBouton(shown().querySelector('.projets-ligne.travail'), 'En faire un projet');
+  assert.match(button.dataset.tip, /ne peut être ni déplacé ni supprimé : attendez sa fin/);
+  await press(button);
+  assert.ok(!calls.some(([route]) => route.startsWith('agent/travaux')));
+});
+
 test('the folder chosen for the default project is the one the panel says, not the one where Axolithe worked before', async t => {
   const works = { path: 'D:\\travaux', travaux: [{ folder: 'compteur', path: 'D:\\travaux\\compteur', about: '', project: null }] },
     beside = ui => ui.projects().find(line => line.name === 'Default project').row.querySelector('.projets-chemin')?.textContent;
@@ -478,6 +515,9 @@ test('the Pellicule keeps the current messages and draft', async t => {
     renders = 0;
   const context = {
     requestSettingsClose: action => context.settingsGuard.requestClose(action),
+    closeChat() {
+      delete document.body.dataset.chat;
+    },
     updateControls() {},
     notice() {},
     state,
@@ -550,6 +590,9 @@ test('the library locks navigation while pending descriptions and saves complete
     }),
     context = {
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
+      closeChat() {
+        delete document.body.dataset.chat;
+      },
       state,
       $: () => ({ setAttribute() {} }),
       updateControls() {},
@@ -611,6 +654,9 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     }),
     context = {
       requestSettingsClose: action => action(),
+      closeChat() {
+        delete document.body.dataset.chat;
+      },
       state,
       $: id => ({ id, setAttribute() {}, focus() {}, replaceChildren: (...nodes) => drawn.push([id, ...nodes]) }),
       updateControls: () => synced++,
@@ -666,6 +712,9 @@ test('a deferred library action opens the Pellicule though an answer began meanw
       shown = 0;
     const context = {
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
+      closeChat() {
+        delete document.body.dataset.chat;
+      },
       state,
       $: () => ({ setAttribute() {} }),
       updateControls() {},
@@ -705,6 +754,9 @@ test('failed library preparation keeps the chat visible and releases navigation 
       notices = [];
     const context = {
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
+      closeChat() {
+        delete document.body.dataset.chat;
+      },
       state,
       $: () => ({ setAttribute() {} }),
       updateControls() {},

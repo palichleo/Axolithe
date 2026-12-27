@@ -3247,6 +3247,9 @@ test('une bobine des Archives s’ouvre où l’on est, même quand une créatio
     $: () => ({}),
     studioUI: { heldProject: () => 'p1', bobine: () => ({ wanted: id => done.push(['wanted', id]), bring: records => done.push(['bring', records.length]) }), lookAtBobine: () => done.push(['shown']) },
     requestSettingsClose() {},
+    closeChat() {
+      delete document.body.dataset.chat;
+    },
     notice: text => done.push(['notice', text]),
     newConversation: async project => void done.push(['new', project]),
   };

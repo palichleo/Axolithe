@@ -162,11 +162,13 @@ test('la boule dit ce qu’Axolithe fait, sans un mot à l’écran : son nom po
   assert.deepEqual([faits, boule.getAttribute('aria-label')], [['basculer'], 'Refermer le petit chat']);
   petit.titre('Le phare', 'Le phare, de nuit');
   const tete = document.getElementById('conv-head');
-  assert.deepEqual([tete.hidden, document.getElementById('conv-head-title').textContent], [false, 'Le phare/Le phare, de nuit']);
+  assert.equal(document.getElementById('conv-head-title').textContent, 'Le phare/Le phare, de nuit');
   assert.deepEqual(tete.querySelectorAll('button').map(un => un.getAttribute('aria-label')), ['Ouvrir en grand', 'Refermer']);
   document.getElementById('conv-large').dire('click');
   document.getElementById('conv-fold').dire('click');
-  assert.deepEqual([faits.slice(1), tete.hidden], [['agrandir', 'fermer'], true]);
+  assert.deepEqual(faits.slice(1), ['agrandir', 'fermer']);
+  // Refermé, sa tête dit toujours où l'on est : c'est celle du Chat.
+  assert.deepEqual([tete.parentElement === document.getElementById('chat-panel'), Boolean(tete.hidden)], [true, false]);
 });
 
 test('on tire la boule, ou le petit chat par toute sa barre : l’autre suit, leurs places sont gardées ; un glisser n’ouvre rien', t => {
@@ -188,6 +190,10 @@ test('on tire la boule, ou le petit chat par toute sa barre : l’autre suit, le
   // Ses deux boutons ne le tirent pas.
   const tenue = place();
   tirer(tete, 200, 0, $('conv-large'));
+  assert.deepEqual(place(), tenue);
+  // Dans le Chat, elle ne tire rien.
+  $('conv-fold').dire('click');
+  tirer(tete, 200, 0);
   assert.deepEqual(place(), tenue);
   // Au clavier aussi ; retrouvées à l'ouverture suivante.
   boule.dire('keydown', { key: 'ArrowLeft' });

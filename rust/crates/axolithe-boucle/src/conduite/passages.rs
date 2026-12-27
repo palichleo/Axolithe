@@ -142,6 +142,7 @@ impl Conduite {
                 en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
                 sans_fin: (en_rond::EnRond::default(), passage_seul.arret.clone()),
                 parametres: Default::default(),
+                tus: self.silencieux.then(String::new),
             };
             self.vitesses
                 .lock()
@@ -363,12 +364,22 @@ impl Conduite {
                     self.vivant.conversation
                 );
             }
+            // Après une création, ses mots ne paraissent qu'avec l'appel qu'ils annoncent, même raté.
+            let pas_lu = matches!(&sortie.manque, Some(manque) if manque.raison != Raison::EnTexte);
+            let tus = self.silencieux && sortie.demande.is_none() && !pas_lu;
             self.changer(|d| {
                 d.compteurs.lectures_comptees = lectures;
                 d.compteurs.repete = repete;
-                d.texte = sortie.texte.clone();
+                if !tus {
+                    d.texte = sortie.texte.clone();
+                }
                 d.raisonnement = sortie.raisonnement.clone();
             });
+            if self.silencieux && !tus && !sortie.texte.is_empty() {
+                self.publier(EvenementTour::Texte {
+                    texte: sortie.texte.clone(),
+                });
+            }
             if !sortie.retirees.is_empty() {
                 self.publier(EvenementTour::ReferencesRetirees {
                     references: sortie.retirees.clone(),
@@ -432,6 +443,10 @@ impl Conduite {
             } else {
                 self.manques.lisible();
             }
+            if tus {
+                self.se_taire();
+                return Ok(());
+            }
             if sortie.coupe && !briefing {
                 if sortie.demande.is_none() && (perdu || sortie.texte.is_empty()) {
                     let dit = if compteurs.outils && compteurs.creations {
@@ -445,10 +460,6 @@ impl Conduite {
                 self.publier(EvenementTour::Texte {
                     texte: sortie.texte.clone(),
                 });
-            }
-            if self.silencieux && sortie.demande.is_none() {
-                self.se_taire();
-                return Ok(());
             }
             // Une annonce vide sous un budget nul : ce modèle s'arrête là au lieu de répondre.
             if retenue && !self.silencieux && sortie.demande.is_none() && sortie.texte.trim().is_empty() {

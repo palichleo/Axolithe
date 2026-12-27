@@ -33,6 +33,7 @@ body > #chat-panel.tenu {
     transform: scale(0.3);
   }
 }
+/* Dans le Chat aussi : où l'on est. Ses boutons et la main ne sont qu'au petit chat. */
 .petit-tete {
   display: flex;
   flex: none;
@@ -40,15 +41,23 @@ body > #chat-panel.tenu {
   gap: 2px;
   height: 50px;
   padding: 0 10px 0 20px;
-  cursor: grab;
-  touch-action: none;
   user-select: none;
 }
-.petit-tete[hidden] {
+body > #chat-panel > .petit-tete {
+  cursor: grab;
+  touch-action: none;
+}
+body > #chat-panel.tenu > .petit-tete {
+  cursor: grabbing;
+}
+.workspace > #chat-panel > .petit-tete > .bouton-icone {
   display: none;
 }
-#chat-panel.tenu .petit-tete {
-  cursor: grabbing;
+/* L'accueil garde sa hauteur : elle est posée dessus. */
+body[data-fil-vide] .workspace > #chat-panel > .petit-tete {
+  position: absolute;
+  z-index: 1;
+  max-width: 100%;
 }
 .petit-tete > .coupe {
   flex: 1;

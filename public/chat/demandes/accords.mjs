@@ -78,6 +78,9 @@ export function ecritDe({ ecrit, outil, rangement }) {
   return { lignes: ecrit.texte ? ecrit.texte.split('\n').map(visible) : [vide], reste: Number(ecrit.reste) || 0, change: outil === 'edit' };
 }
 
+/** Demandé où que ce soit, pour ce fichier seulement : il se lancerait tout seul, ou il est à Axolithe. */
+const surCeFichier = ({ raison }) => raison === 'se-lance' || raison === 'd-axolithe';
+
 /** Pourquoi il le demande. */
 function raisonDite(demande) {
   // (Une commande lancée pour durer : ce qu'elle a de plus, après le reste.)
@@ -100,6 +103,8 @@ function raisonDite(demande) {
     case 'se-lance':
       // `.git`, `.vscode`, `.bashrc`… : git, l'éditeur ou le terminal s'en sert de lui-même.
       return 'Ce qui est écrit là peut se lancer tout seul, plus tard.';
+    case 'd-axolithe':
+      return 'Ce sont les données d’Axolithe.';
     default:
       return '';
   }
@@ -112,7 +117,7 @@ export function phraseDe(demande) {
   if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Axolithe s’est fermé.`;
   // (D'un rangement, seulement ce qui compte pour répondre : ce qui se lance tout seul, un accord qui vaut plus que lui.)
   const range = estUnRangement(demande);
-  return [qui && `Demandé par « ${qui} ».`, (!range || demande.raison === 'se-lance' || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]
+  return [qui && `Demandé par « ${qui} ».`, (!range || surCeFichier(demande) || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]
     .filter(Boolean)
     .join(' ');
 }
@@ -135,7 +140,7 @@ export function toujoursDit(demande) {
       return 'Toujours autoriser dans le Workspace';
     case 'ecriture-dossier':
     case 'lecture-dossier':
-      if (demande.raison === 'se-lance') return 'Toujours autoriser ce fichier';
+      if (surCeFichier(demande)) return 'Toujours autoriser ce fichier';
       // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
       return demande.dossier ? `Toujours autoriser dans « ${visible(demande.dossier.split(/[\\/]/).filter(Boolean).at(-1))} »` : '';
     default:

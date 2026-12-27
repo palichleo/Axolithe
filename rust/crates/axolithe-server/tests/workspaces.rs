@@ -526,6 +526,45 @@ async fn le_dossier_choisi_en_route_garde_ses_protections() {
     assert!(!ancien.exists());
 }
 
+/// Le dossier choisi tient les données d'Axolithe : ses conversations, leurs copies et ses journaux ne se changent pas sans vous, comme
+/// sa base. Vos créations, ses travaux et vos fichiers restent libres.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_conversations_d_axolithe_se_demandent_dans_le_dossier_choisi() {
+    let a_lui = [
+        "history/a/piece.txt",
+        "history/a/neuf.txt",
+        "journaux/axolithe.log",
+        "sauvegardes/avant-1/axolithe.sqlite",
+        "axolithe.sqlite.format-16.sauvegarde",
+    ];
+    let libres = ["travaux/site/page.html", "output/legende.txt", "a-vous.txt"];
+    let ecrits = a_lui.iter().chain(&libres).map(|chemin| ecrire(chemin, "changé"));
+    let deplace = json!({"moves": [{"from": "history/a", "to": "ailleurs"}]});
+    let banc = Banc::new([appels(&[("move", deplace)])].into_iter().chain(ecrits).collect()).await;
+    for garde in ["history/a/piece.txt", "axolithe.sqlite.format-16.sauvegarde"] {
+        let garde = banc.donnees.join(garde);
+        fs::create_dir_all(garde.parent().unwrap()).unwrap();
+        fs::write(garde, "à vous").unwrap();
+    }
+    banc.choisir("inbox", Some(&banc.donnees)).await;
+    let tour = banc.envoyer(UNE, "inbox", "Range.").await;
+    let mut avant = None;
+    for refuse in ["ailleurs"].iter().chain(&a_lui) {
+        let question = banc.question(&tour, avant.as_ref()).await;
+        assert!(question["detail"].as_str().unwrap().contains(refuse), "{question}");
+        assert_eq!(question["raison"], "d-axolithe", "{question}");
+        banc.repondre(&tour, &question, "deny").await;
+        avant = Some(question);
+    }
+    banc.finir(&tour).await;
+    assert_eq!(lu(&banc.donnees, "history/a/piece.txt"), "à vous");
+    assert_eq!(lu(&banc.donnees, "axolithe.sqlite.format-16.sauvegarde"), "à vous");
+    assert!(!banc.donnees.join("history/a/neuf.txt").exists());
+    for libre in libres {
+        assert_eq!(lu(&banc.donnees, libre), "changé");
+    }
+}
+
 /// À « Toujours demander », choisir un dossier pendant la question la repose, avec sa nouvelle raison : écrire s'y demande encore. Une
 /// réponse à l'ancienne ne vaut plus rien.
 #[tokio::test(flavor = "multi_thread")]
@@ -743,4 +782,82 @@ async fn changer_de_dossier_n_oublie_que_ce_qui_valait_pour_lui() {
     let vue = banc.choisir("inbox", Some(second.path())).await;
     let attendus: Vec<Value> = du_projet.iter().map(Retenu::json).collect();
     assert_eq!(vue["retenus"], json!(attendus));
+}
+
+/// « En faire un projet » emmène les conversations qui ont travaillé dans ce dossier, celle qui en a rempli deux comprise ; les autres
+/// restent où elles sont. La suite se fait dans le dossier du projet.
+#[tokio::test(flavor = "multi_thread")]
+async fn en_faire_un_projet_emmene_les_conversations_qui_y_ont_travaille() {
+    const VOISINE: &str = "aaaaaaaa-0000-4000-8000-000000000003";
+    let banc = Banc::new(vec![
+        ecrire("compteur/compter.py", "print(1)"),
+        mots("Fait."),
+        ecrire("compteur/AGENTS.md", "# Compteur"),
+        ecrire("site/index.html", "<p>"),
+        mots("Fait."),
+        ecrire("site/AGENTS.md", "# Site"),
+        mots("Fait."),
+        ecrire("suite.py", "print(2)").derriere("suite"),
+        mots("Fait."),
+    ])
+    .await;
+    banc.regler("tout-autoriser").await;
+    for (conversation, dit) in [
+        (UNE, "Compte."),
+        (AUTRE, "Compte, puis un site."),
+        (VOISINE, "Un site."),
+    ] {
+        let tour = banc.envoyer(conversation, "inbox", dit).await;
+        banc.finir(&tour).await;
+    }
+    let ou = async |id: &str| {
+        let liste = banc.lire("/api/history").await;
+        let une = |une: &&Value| une["id"] == id;
+        liste["conversations"].as_array().unwrap().iter().find(une).unwrap()["projectId"].clone()
+    };
+    let avant = banc.lire("/api/agent/travaux/conversations?folder=compteur").await;
+    assert_eq!(
+        avant,
+        json!({"name": "Compteur", "conversations": [UNE, AUTRE], "count": 0})
+    );
+
+    let fait = banc
+        .poster("/api/agent/travaux/projet", json!({"folder": "compteur"}))
+        .await;
+    let projet = fait["project"]["id"].as_str().unwrap();
+    let emmenees: Vec<&Value> = fait["moved"].as_array().unwrap().iter().map(|une| &une["id"]).collect();
+    assert_eq!(emmenees, [UNE, AUTRE]);
+    assert_eq!(
+        [ou(UNE).await, ou(AUTRE).await, ou(VOISINE).await],
+        [projet, projet, "inbox"]
+    );
+
+    let tour = banc.envoyer(UNE, projet, "Continue.").await;
+    banc.modele.ouvrir("suite");
+    banc.finir(&tour).await;
+    assert_eq!(lu(&banc.donnees, "travaux/compteur/suite.py"), "print(2)");
+}
+
+/// Tant qu'une conversation qu'il emmènerait n'a pas fini, rien ne se fait : ni projet, ni déplacement.
+#[tokio::test(flavor = "multi_thread")]
+async fn en_faire_un_projet_attend_la_fin_de_la_conversation_qui_y_travaille() {
+    let banc = Banc::new(vec![
+        ecrire("compteur/compter.py", "print(1)"),
+        mots("Fait.").derriere("fin"),
+    ])
+    .await;
+    banc.regler("tout-autoriser").await;
+    let tour = banc.envoyer(UNE, "inbox", "Compte.").await;
+    banc.attendre_le_modele(2).await;
+    let demande = json!({"folder": "compteur"});
+    let (statut, dit) = banc.demander("POST /api/agent/travaux/projet", demande.clone()).await;
+    assert_eq!((statut, &dit["code"]), (409, &json!("operation-en-cours")), "{dit}");
+    assert_eq!(
+        banc.lire("/api/projects").await["projects"].as_array().unwrap().len(),
+        1
+    );
+    banc.modele.ouvrir("fin");
+    banc.finir(&tour).await;
+    let fait = banc.poster("/api/agent/travaux/projet", demande).await;
+    assert_eq!(fait["moved"][0]["id"], UNE);
 }

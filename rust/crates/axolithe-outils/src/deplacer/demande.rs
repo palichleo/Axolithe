@@ -213,10 +213,9 @@ impl<'a> Endroits<'a> {
             } else {
                 entier.clone()
             };
-            if workspace.se_lance(chemin) || workspace.se_lance(&entier) {
-                self.un(entier, Lieu::SeLance);
-            } else {
-                self.un(reel, lieu);
+            match workspace.a_part(chemin).or_else(|| workspace.a_part(&entier)) {
+                Some(a_part) => self.un(entier, a_part),
+                None => self.un(reel, lieu),
             }
             mene
         });
@@ -226,8 +225,8 @@ impl<'a> Endroits<'a> {
                 Ok(Some(liste)) => {
                     for (relatif, _) in liste {
                         let (avant, apres) = (voulu.de.join(&relatif), voulu.vers.join(&relatif));
-                        if workspace.se_lance(&apres) && !workspace.se_lance(&avant) {
-                            self.un(apres, Lieu::SeLance);
+                        if let (Some(a_part), None) = (workspace.a_part(&apres), workspace.a_part(&avant)) {
+                            self.un(apres, a_part);
                         }
                     }
                 }

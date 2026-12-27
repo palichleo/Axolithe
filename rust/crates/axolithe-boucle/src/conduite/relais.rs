@@ -34,6 +34,8 @@ pub(super) struct RelaisDuFil {
     pub(super) sans_fin: (en_rond::EnRond, Annulation),
     /// De même pour ce qu'il écrit dans ses appels d'outils.
     pub(super) parametres: (en_rond::EnRond, String),
+    /// Après une création : les mots qu'il écrit sans qu'ils paraissent (`Conduite::silencieux`). Rien : ils se montrent.
+    pub(super) tus: Option<String>,
 }
 
 impl RelaisDuFil {
@@ -103,16 +105,17 @@ impl Relais for RelaisDuFil {
                 .etat
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            etat.1.texte.push_str(mots);
+            let ecrits = self.tus.as_mut().unwrap_or(&mut etat.1.texte);
+            ecrits.push_str(mots);
+            let (sans_fin, arret) = &mut self.sans_fin;
+            if !mots.is_empty() && sans_fin.lire_la_reponse(ecrits) {
+                arret.annuler();
+            }
             etat.1.raisonnement.push_str(raison);
             if let Some((en_rond, arret)) = &mut self.en_rond
                 && !raison.is_empty()
                 && en_rond.lire(&etat.1.raisonnement)
             {
-                arret.annuler();
-            }
-            let (sans_fin, arret) = &mut self.sans_fin;
-            if !mots.is_empty() && sans_fin.lire_la_reponse(&etat.1.texte) {
                 arret.annuler();
             }
         }
@@ -131,7 +134,10 @@ impl Relais for RelaisDuFil {
             &self.id,
             &self.conversation,
             &EvenementTour::Morceau {
-                morceau: valeur.clone(),
+                morceau: match &self.tus {
+                    Some(_) => sans_ses_mots(valeur),
+                    None => valeur.clone(),
+                },
             },
         );
         if ecrit.is_some() {
@@ -139,6 +145,19 @@ impl Relais for RelaisDuFil {
             crate::evenement::publier(&self.fil, &self.id, &self.conversation, &EvenementTour::Etape { tour });
         }
     }
+}
+
+/// Ce morceau tel que la page le reçoit quand ses mots ne paraissent pas : ni eux, ni la vitesse où il les écrit, qui dirait
+/// qu'il répond. Où il en est de sa lecture et ce qu'il a compté y restent.
+fn sans_ses_mots(morceau: &Value) -> Value {
+    let mut morceau = morceau.clone();
+    if let Some(champs) = morceau.as_object_mut() {
+        champs.remove("timings");
+    }
+    if let Some(delta) = morceau.pointer_mut("/choices/0/delta").and_then(Value::as_object_mut) {
+        delta.remove("content");
+    }
+    morceau
 }
 
 /// Pendant qu'un passage répond : la ligne du tour réécrite toutes les deux secondes avec ce qui est reçu.

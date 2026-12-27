@@ -146,9 +146,46 @@ function tableStart(lines, i) {
   return (
     lines[i]?.includes('|') &&
     lines[i + 1]?.includes('|') &&
-    cells(lines[i + 1]).every(cell => /^:?-{3,}:?$/.test(cell)) &&
+    cells(lines[i + 1]).every(cell => /^:?-+:?$/.test(cell)) &&
     cells(lines[i]).length === cells(lines[i + 1]).length
   );
+}
+
+/** Ce qu'une rangée tient de lettres dans le fil, et dans le petit chat (texte.css). Un nombre, une date, un prix : jamais coupés. */
+const LARGE = 92,
+  ETROITE = 40,
+  COURT = 14,
+  MOT = 28;
+/**
+ * Les colonnes qui tiennent sur une ligne : `longueurs`, la plus longue de leurs cases, en lettres. Les plus courtes se servent d'abord, tant
+ * que chacune prend moins que sa part de ce qui reste ; les autres passent à la ligne. (Laissées au navigateur, elles rétrécissent toutes
+ * à la fois : « Prix TTC » ou « 15 000 € » se coupait à côté d'une colonne de phrases.)
+ */
+function surUneLigne(longueurs, largeur) {
+  const tiennent = new Set(),
+    rangs = longueurs.map((_, rang) => rang).sort((une, autre) => longueurs[une] - longueurs[autre]);
+  let reste = largeur;
+  for (const [deja, rang] of rangs.entries()) {
+    if (longueurs[rang] > COURT && longueurs[rang] > reste / (rangs.length - deja)) break;
+    tiennent.add(rang);
+    reste -= longueurs[rang];
+  }
+  return tiennent;
+}
+/** Les lettres d'une case telles qu'elles se lisent, de sa plus longue ligne ; `entre` : de son plus long mot. */
+const lettres = (html, entre = /<br\s*\/?>/) => Math.max(...html.split(entre).map(part => part.replace(/<[^>]*>/g, '').replace(/&[^;\s]+;/g, '-').length));
+
+function tableau(entetes, traits, rangees) {
+  const cases = [entetes, ...rangees].map(rangee => entetes.map((_, rang) => inline(rangee[rang] || ''))),
+    longueurs = entetes.map((_, rang) => Math.max(...cases.map(rangee => lettres(rangee[rang])))),
+    // (Une adresse, une clé : elle seule se coupe n'importe où.)
+    sansFin = entetes.map((_, rang) => cases.some(rangee => lettres(rangee[rang].replace(/<[^>]*>/g, ' '), /\s+/) > MOT)),
+    [large, etroite] = [LARGE, ETROITE].map(largeur => surUneLigne(longueurs, largeur)),
+    classes = traits.map((trait, rang) =>
+      [!large.has(rang) ? 'longue' : !etroite.has(rang) && 'longue-ailleurs', sansFin[rang] && 'sans-fin', trait.endsWith(':') && (trait.startsWith(':') ? 'au-centre' : 'a-droite')].filter(Boolean).join(' '),
+    ),
+    ligne = (nom, rangee) => `<tr>${rangee.map((dedans, rang) => `<${nom}${classes[rang] && ` class="${classes[rang]}"`}>${dedans}</${nom}>`).join('')}</tr>`;
+  return `<div class="markdown-table"><table><thead>${ligne('th', cases[0])}</thead><tbody>${cases.slice(1).map(rangee => ligne('td', rangee)).join('')}</tbody></table></div>`;
 }
 
 /** `departs` reçoit la première ligne de chaque bloc. */
@@ -234,14 +271,11 @@ function blocks(lines, depth = 0, departs = []) {
       continue;
     }
     if (tableStart(lines, i)) {
-      const headers = cells(line);
-      html += `<div class="markdown-table"><table><thead><tr>${headers.map(cell => `<th>${inline(cell)}</th>`).join('')}</tr></thead><tbody>`;
+      const rangees = [],
+        traits = cells(lines[i + 1]);
       i += 2;
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-        const row = cells(lines[i++]);
-        html += `<tr>${headers.map((_, column) => `<td>${inline(row[column] || '')}</td>`).join('')}</tr>`;
-      }
-      html += '</tbody></table></div>';
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rangees.push(cells(lines[i++]));
+      html += tableau(cells(line), traits, rangees);
       continue;
     }
     const paragraph = [line];

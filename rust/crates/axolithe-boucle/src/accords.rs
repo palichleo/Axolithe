@@ -13,7 +13,7 @@
 //!
 //! Écrire là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `Lieu::SeLance`) se demande à ces
 //! deux premiers niveaux, dans le Workspace compris ; « Toujours » n'y vaut que pour ce fichier, et aucun dossier accordé ne
-//! le couvre.
+//! le couvre. Écrire dans ce qu'Axolithe garde pour vous (vos conversations, sa base, `Lieu::DAxolithe`) aussi.
 //!
 //! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
 //! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
@@ -136,6 +136,8 @@ pub enum Raison {
     Adresse,
     /// Un autre programme peut lancer de lui-même ce qui est écrit là (`.git`, `.vscode`…).
     SeLance,
+    /// Ce qu'Axolithe garde pour vous : vos conversations, sa base.
+    DAxolithe,
     /// Ces fichiers partent chez le service en ligne qui répond.
     Envoi,
     /// Des passages d'autres conversations partent chez lui.
@@ -151,6 +153,7 @@ impl Raison {
             Raison::Niveau => "niveau",
             Raison::Adresse => "adresse",
             Raison::SeLance => "se-lance",
+            Raison::DAxolithe => "d-axolithe",
             Raison::Envoi => "envoi",
             Raison::Conversations => "conversations",
         }
@@ -184,7 +187,7 @@ pub struct Question {
 impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
     /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
-    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent
+    /// il se limiterait, ou le seul fichier (raisons `se-lance`, `d-axolithe`) ; `supprime` : la commande peut effacer des fichiers, absent
     /// sinon ; `continue` : elle continuera après la réponse, absent sinon ; `rangement` : une liste de déplacements, combien ne
     /// bougeront pas, et le dossier où tout se passe.
     pub fn json(&self, id: &str, outil: &str) -> Value {
@@ -203,7 +206,7 @@ impl Question {
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
-                Lieu::Dehors | Lieu::Reseau | Lieu::SeLance => "dehors",
+                Lieu::Dehors | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe => "dehors",
                 Lieu::SansWorkspace => "partout",
             },
             "raison": self.raison.mot(),
@@ -276,6 +279,13 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         ecrit: demande.ecrit.clone(),
         deplacements: None,
     })
+}
+
+/// Écrire ce qui se demande où que ce soit : « Toujours » ne vaut que pour ce fichier.
+fn ce_fichier(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
+    let fichier = workspace::fichier_a_autoriser(&demande.chemin);
+    let retenu = Retenu::EcritureDossier(fichier.to_string_lossy().into_owned());
+    demander(demande, raison, retenu, false, retenus)
 }
 
 /// Lire ou écrire hors du Workspace : accordé partout par une version d'avant (`partout`), ou dans un dossier qui
@@ -355,9 +365,9 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
     for (chemin, lieu) in &liste.endroits {
         un.lieu = *lieu;
         // Un endroit est un dossier, qui n'existe peut-être pas encore : la règle est celle d'un fichier qu'on y écrirait. Ce
-        // qui se lance tout seul est nommé lui-même.
+        // qui se lance tout seul, ou est à Axolithe, est nommé lui-même.
         un.chemin = match lieu {
-            Lieu::SeLance => chemin.clone(),
+            Lieu::SeLance | Lieu::DAxolithe => chemin.clone(),
             Lieu::Dedans | Lieu::Dehors | Lieu::SansWorkspace | Lieu::Reseau => chemin.join("fichier.txt"),
         };
         if let Decision::Demander(question) = decider_un(niveau, &un, retenus, false) {
@@ -380,9 +390,12 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
 }
 
 /// Ce qu'il suffirait de retenir pour que plus aucune de ces questions ne se pose : le dossier qui contient tous les autres.
-/// Jamais quand l'un des endroits se lance tout seul, ni quand l'un d'eux est trop grand pour être retenu.
+/// Jamais quand l'un des endroits se lance tout seul ou est à Axolithe, ni quand l'un d'eux est trop grand pour être retenu.
 fn un_seul_pour_tous(questions: &[Question]) -> Option<Retenu> {
-    if questions.iter().any(|question| question.lieu == Lieu::SeLance) {
+    if questions
+        .iter()
+        .any(|question| matches!(question.lieu, Lieu::SeLance | Lieu::DAxolithe))
+    {
         return None;
     }
     let tous: Vec<&Retenu> = questions
@@ -429,7 +442,7 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,
         (Genre::Lecture, Lieu::Reseau) if vue && !toujours_demander => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau | Lieu::SeLance) => {
+        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe) => {
             dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus)
         }
         (Genre::Lecture, Lieu::SansWorkspace) => {
@@ -450,11 +463,8 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
                 retenus,
             )
         }
-        (Genre::Ecriture, Lieu::SeLance) => {
-            let fichier = workspace::fichier_a_autoriser(&demande.chemin);
-            let retenu = Retenu::EcritureDossier(fichier.to_string_lossy().into_owned());
-            demander(demande, Raison::SeLance, retenu, false, retenus)
-        }
+        (Genre::Ecriture, Lieu::SeLance) => ce_fichier(demande, Raison::SeLance, retenus),
+        (Genre::Ecriture, Lieu::DAxolithe) => ce_fichier(demande, Raison::DAxolithe, retenus),
         (Genre::Ecriture, Lieu::Dedans) if !toujours_demander => Decision::Accorde,
         (Genre::Ecriture, Lieu::Dedans) => demander(demande, Raison::Niveau, Retenu::EcritureDedans, false, retenus),
         (Genre::Ecriture, Lieu::Dehors | Lieu::Reseau) => {

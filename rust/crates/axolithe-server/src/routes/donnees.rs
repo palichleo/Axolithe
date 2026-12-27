@@ -950,7 +950,7 @@ async fn projets_liste(State(etat): State<Etat>) -> Resultat {
 }
 
 /// Les projets, dits aux autres fenêtres : écrire dans un projet supprimé par l'une était refusé à l'autre.
-async fn dire_les_projets(etat: &Etat) -> Result<(), Probleme> {
+pub(crate) async fn dire_les_projets(etat: &Etat) -> Result<(), Probleme> {
     let liste = etat.base.faire(|connexion| projets::liste(connexion)).await?;
     etat.fil.publier(Evenement::Projets, json!({ "projects": liste }));
     Ok(())
@@ -1377,15 +1377,7 @@ async fn apercu_numeros(State(etat): State<Etat>, Query(question): Query<HashMap
     let (nombre, dernier) = etat
         .base
         .faire(move |connexion| {
-            let liste = prises::liste(connexion, &session, &conversation, false, false)?;
-            let nombre: usize = liste
-                .iter()
-                .map(|creation| {
-                    creation["outputs"].as_array().map_or(0, |sorties| {
-                        sorties.iter().filter(|sortie| sortie.get("removed").is_none()).count()
-                    })
-                })
-                .sum();
+            let nombre = prises::nombre(connexion, &session, &[conversation])?;
             Ok((nombre as i64, prises::dernier_numero(connexion, &projet)?))
         })
         .await?;

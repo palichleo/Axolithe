@@ -13,7 +13,7 @@
      avec un cadre de 5 px à gauche, à droite et en bas (main.rs, EDGE ; 10 px avant la 0.6.592), où l'on attrape le bord pour redimensionner.
      (0.6.592) Son fond est celui de la page, la couleur de la salle (main.rs, tint) : la barre, le cadre et la page ne
      font qu'un. Réduire, Agrandir, Restaurer et Fermer : les icônes de la page (index.html, k-min, k-max, k-rest,
-     k-x), à la même taille. -->
+     k-ferme), à la même taille. -->
 <style>
   :root { --bg: #0c0b0e; --text-1: #eee8de; --text-4: #615e67; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
@@ -27,7 +27,7 @@
   .barre[data-etat='normale'] .barre-boutons { margin-right: 5px; }
   .barre-bouton { display: grid; place-items: center; width: 46px; height: 40px; padding: 0; border: 0;
     border-radius: 0; background: transparent; color: #c2beb6; }
-  .barre-bouton svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5;
+  .barre-bouton svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1;
     stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .barre-bouton:hover { background: rgba(238, 232, 222, 0.09); color: #eee8de; }
   .barre-bouton.is-fermer:hover { background: #eee8de; color: #0b0b0a; }
@@ -53,12 +53,12 @@
 <header class="barre" data-etat="normale" data-active="true" data-tauri-drag-region>
   <div class="barre-zone" data-tauri-drag-region></div>
   <div class="barre-boutons">
-    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg></button>
+    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5 5.5h9"/></svg></button>
     <button type="button" class="barre-bouton" id="agrandir" aria-label="Agrandir" title="Agrandir">
-      <svg class="icone-agrandir" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
-      <svg class="icone-restaurer" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="11" height="11" rx="1.8"/><path d="M8.5 8V6.8A1.8 1.8 0 0 1 10.3 5H17.2A1.8 1.8 0 0 1 19 6.8v6.9a1.8 1.8 0 0 1-1.8 1.8H16"/></svg>
+      <svg class="icone-agrandir" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg>
+      <svg class="icone-restaurer" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg>
     </button>
-    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></svg></button>
+    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="m.75.75 8.5 8.5M.75 9.25l8.5-8.5"/></svg></button>
   </div>
 </header>
 <div class="bord is-gauche" data-sens="West"></div>

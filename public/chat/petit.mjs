@@ -4,6 +4,8 @@
  *
  *   const petit = petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fermer });
  *   petit.dire(pillView(…));  petit.titre('Le phare', 'Le phare, de nuit');  petit.poser();
+ *
+ * Sa tête, « Projet / Conversation », se lit aussi dans le Chat : là, ni ses deux boutons ni la main qui la tire (petit.css).
  */
 import { boutonIcone } from '../composants/bouton.mjs';
 import { noeud } from '../composants/noeud.mjs';
@@ -23,7 +25,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     nom = noeud('span', { classe: 'coupe', id: 'conv-head-title' }),
     tete = noeud(
       'header',
-      { classe: 'petit-tete', id: 'conv-head', hidden: true },
+      { classe: 'petit-tete', id: 'conv-head' },
       nom,
       boutonIcone({ icone: 'plein', nom: 'Ouvrir en grand', taille: 'petite', action: agrandir }),
       boutonIcone({ icone: 'chev', nom: 'Refermer', taille: 'petite', action: fermer }),
@@ -103,7 +105,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
   /** On prend `element` et on le pose ; `mettre(place)` garde la sienne, l'autre suit. */
   function saisir(element, de, mettre, tenu) {
     element.addEventListener('pointerdown', prise => {
-      if (prise.button || (element === tete && prise.target.closest('button'))) return;
+      if (prise.button || (element === tete && (!ouvert() || prise.target.closest('button')))) return;
       const depart = de(),
         sienne = tenu();
       let bouge = false;
@@ -166,7 +168,6 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     poser,
     /** Le petit chat s'ouvre ou se referme. */
     ouvrir(oui) {
-      tete.hidden = !oui;
       if (oui) poser();
       dire();
     },

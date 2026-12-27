@@ -682,7 +682,7 @@ async fn ecrire_dans_le_programme_d_axolithe_se_demande_dans_le_workspace_aussi(
     let siens = ["Axolithe/versions", "Axolithe/actuelle.json"].map(|sien| d.travail().join(sien));
     let b = outils_d_agent(Options {
         creation: true,
-        workspace: Workspace::dossier(&d.travail()).unwrap().avec_axolithe(&siens),
+        workspace: Workspace::dossier(&d.travail()).unwrap().avec_axolithe(&siens, &[]),
         limites: Limites {
             octets: 64 * 1024,
             dossier: None,

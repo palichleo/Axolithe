@@ -23,6 +23,7 @@ use axolithe_store::instants;
 mod fichiers;
 pub mod note;
 mod reponse;
+pub mod travaux;
 
 use fichiers::Connu;
 pub use fichiers::Fichier;

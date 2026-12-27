@@ -313,32 +313,66 @@ pub fn deplacer(
     let transaction = connexion.transaction().sql()?;
     projets::exiger(&transaction, &projet)?;
     let id = conversations::verifier_id(Some(conversation))?;
-    let Some(avant) = conversations::projet_de(&transaction, &id)? else {
-        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
-    };
-    let renumerotees = if avant == projet {
-        0
-    } else {
-        prises::renumeroter(&transaction, session, std::slice::from_ref(&id), &projet)?
-    };
-    conversations::changer_de_projet(&transaction, &id, &projet)?;
-    let resume = conversations::resume_de(&transaction, &id)?.unwrap_or(Value::Null);
-    if avant != projet {
-        journal::noter(
-            &transaction,
-            "déplacée",
-            crate::entree! {
-                "id": id, "title": resume["title"].as_str().unwrap_or_default(), "from": avant, "to": projet,
-                "takes": renumerotees, "tab": onglet,
-            },
-        )
-        .sql()?;
-    }
-    if avant != projet {
-        souvenirs::suivre::conversation_deplacee(&transaction, &id)?;
-    }
+    let resume = deplacer_dans(&transaction, session, &id, &projet, onglet)?;
     transaction.commit().sql()?;
     Ok(resume)
+}
+
+fn deplacer_dans(
+    connexion: &Connection,
+    session: &Session,
+    id: &str,
+    projet: &str,
+    onglet: &str,
+) -> Result<Value, Probleme> {
+    let Some(avant) = conversations::projet_de(connexion, id)? else {
+        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
+    };
+    if avant == projet {
+        return Ok(conversations::resume_de(connexion, id)?.unwrap_or(Value::Null));
+    }
+    let renumerotees = prises::renumeroter(connexion, session, &[id.to_string()], projet)?;
+    conversations::changer_de_projet(connexion, id, projet)?;
+    let resume = conversations::resume_de(connexion, id)?.unwrap_or(Value::Null);
+    journal::noter(
+        connexion,
+        "déplacée",
+        crate::entree! {
+            "id": id, "title": resume["title"].as_str().unwrap_or_default(), "from": avant, "to": projet,
+            "takes": renumerotees, "tab": onglet,
+        },
+    )
+    .sql()?;
+    souvenirs::suivre::conversation_deplacee(connexion, id)?;
+    Ok(resume)
+}
+
+/// Un projet dont `dossier` est le Workspace, avec les conversations qui y ont travaillé : tout est fait, ou rien. Le dossier a
+/// déjà son projet : elles vont dans le sien, jamais dans un second. Le projet, et le résumé de chacune.
+pub fn en_faire_un_projet(
+    connexion: &mut Connection,
+    session: &Session,
+    nom: Value,
+    dossier: &str,
+    conversations: &[String],
+    onglet: &str,
+) -> Result<(Value, Vec<Value>), Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    let projet = match projets::par_workspace(&transaction, dossier)? {
+        Some(id) => projets::exiger(&transaction, &id)?,
+        None => {
+            let projet = projets::enregistrer(&transaction, &crate::entree! { "name": nom })?;
+            projets::choisir_workspace(&transaction, projet["id"].as_str().unwrap_or_default(), Some(dossier))?;
+            projet
+        }
+    };
+    let id = projet["id"].as_str().unwrap_or_default();
+    let deplacees = conversations
+        .iter()
+        .map(|une| deplacer_dans(&transaction, session, une, id, onglet))
+        .collect::<Result<Vec<_>, _>>()?;
+    transaction.commit().sql()?;
+    Ok((projet, deplacees))
 }
 
 /// Ce qu'une suppression que la page demande d'elle-même trouve : refusée si la conversation a quelque chose à

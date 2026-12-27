@@ -15,7 +15,8 @@
  *   travaux()            [{ dossier, dit, chemin }]
  *   dit(id)              { signe, vignette }
  *   ouverte(id), ouvrir(id), commencer(projet), tenu(), refus()   refus : pourquoi rien ne se déplace ni ne se supprime
- *   creer(nom), nommerProjet(id, nom), supprimerProjet(id), enProjet(dossier)
+ *   creer(nom), nommerProjet(id, nom), supprimerProjet(id)
+ *   enProjet(dossier), numerosEnProjet(dossier)     il emmène les conversations qui y ont travaillé ; numeros… : la phrase, ou ''
  *   nommer(id, nom), deplacer(id, projet), supprimer(id), numeros(id, projet)   numeros : la phrase, ou ''
  *   chercher(mots)       [{ conversation, extrait: [[texte, trouvé]] }]     dans ce qui a été dit ; sans lui, les noms seuls
  *   dire(texte), montre()
@@ -30,6 +31,7 @@ import { wholeWhenCut } from '../help-tips.mjs';
 import { rechercheDite } from './recherche-dite.mjs';
 import { surPlace } from './surplace.mjs';
 
+const EN_PROJET = 'En faire un projet';
 /** Les conversations montrées sous un projet, avant « Voir les autres ». */
 const PREMIERES = 3;
 /** Ce qu'une recherche montre en entier, au plus : au-delà, chaque lettre tapée redessinait des milliers de lignes. */
@@ -280,29 +282,38 @@ export function poserProjets(hote) {
       mot = liste.length > 1 ? `Voir ses ${liste.length} dossiers` : 'Voir son dossier';
     return [
       ...(tout
-        ? liste.map(un =>
-            ligne(
-              'd:' + un.dossier,
-              'travail',
-              icone('dossier', 'petite'),
-              noeud('span', { classe: 'projets-tete', data: { tip: un.chemin } }, noeud('span', { classe: 'coupe', texte: un.dossier }), un.dit && noeud('span', { classe: 'projets-chemin coupe', texte: un.dit })),
-              bouton({
-                mot: 'En faire un projet',
-                sorte: 'doux',
-                action: async () => {
-                  try {
-                    const fait = await hote.enProjet(un.dossier);
-                    if (vu) dessiner(fait?.id ? 'p:' + fait.id : null);
-                  } catch (erreur) {
-                    hote.dire(erreur.message);
-                  }
-                },
-              }),
-            ),
-          )
+        ? liste.map(un => {
+            const cle = 'd:' + un.dossier;
+            return (
+              speciale(cle) ??
+              ligne(
+                cle,
+                'travail',
+                icone('dossier', 'petite'),
+                noeud('span', { classe: 'projets-tete', data: { tip: un.chemin } }, noeud('span', { classe: 'coupe', texte: un.dossier }), un.dit && noeud('span', { classe: 'projets-chemin coupe', texte: un.dit })),
+                bouton({ mot: EN_PROJET, sorte: 'doux', eteint: hote.refus(), action: () => void enProjet(un.dossier, cle) }),
+              )
+            );
+          })
         : []),
       autres('t', mot, tout, 'd:' + liste[0].dossier),
     ];
+  }
+
+  /** Les prises des conversations qu'il emmène y prennent d'autres numéros : c'est dit avant, comme pour « Déplacer ». */
+  async function enProjet(dossier, cle) {
+    const faire = async () => {
+        const fait = await hote.enProjet(dossier);
+        if (vu) dessiner(fait?.id ? 'p:' + fait.id : null);
+      },
+      phrase = await hote.numerosEnProjet(dossier);
+    if (!vu) return;
+    if (phrase) return demander(cle, () => question(cle, phrase, EN_PROJET, faire));
+    try {
+      await faire();
+    } catch (erreur) {
+      hote.dire(erreur.message);
+    }
   }
 
   // ------------------------------------------------------------------------------------ le dessin

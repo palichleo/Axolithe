@@ -9,13 +9,14 @@ const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 test('les icônes de la fenêtre sont celles de la barre du démarrage : au relais, rien ne change', async () => {
   const [page, barre] = await Promise.all([read('../public/index.html'), read('../rust/crates/axolithe-app/dist/bar.html')]);
-  for (const nom of ['min', 'max', 'rest', 'x']) {
-    const dessin = page.match(new RegExp(`<symbol id="k-${nom}" viewBox="0 0 24 24">(.*?)</symbol>`))?.[1];
-    assert.ok(dessin && barre.includes(`viewBox="0 0 24 24" aria-hidden="true">${dessin}</svg>`), nom);
+  for (const nom of ['min', 'max', 'rest', 'ferme']) {
+    const dessin = page.match(new RegExp(`<symbol id="k-${nom}" viewBox="0 0 10 10">(.*?)</symbol>`))?.[1];
+    assert.ok(dessin && barre.includes(`viewBox="0 0 10 10" aria-hidden="true">${dessin}</svg>`), nom);
+    assert.match(page, new RegExp(`<div class="barre-fenetre">.*href="#k-${nom}"`));
   }
-  const [base, valeurs] = await Promise.all([read('../public/style/base.css'), read('../public/style/valeurs.css')]);
-  assert.match(base, /\.icone\.petite \{\s+width: 14px;/);
-  assert.match(barre, /\.barre-bouton svg \{ width: 14px; height: 14px;/);
+  const [fenetre, valeurs] = await Promise.all([read('../public/fenetre/fenetre.css'), read('../public/style/valeurs.css')]);
+  assert.match(fenetre, /\.barre-fenetre \.icone \{\s+width: 10px;\s+height: 10px;\s+stroke-width: 1;/);
+  assert.match(barre, /\.barre-bouton svg \{ width: 10px; height: 10px;[^}]*stroke-width: 1;/);
   assert.match(valeurs, /--gris-1: #c2beb6;/);
   assert.match(barre, /\.barre-bouton \{[^}]*width: 46px; height: 40px;[^}]*color: #c2beb6; \}/);
 });

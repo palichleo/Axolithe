@@ -251,10 +251,21 @@ export function setupProjectNavigation({
     creer: name => saveProject({ name }),
     nommerProjet: (id, name) => saveProject({ id, name }),
     supprimerProjet: id => deleteProject(id),
+    // The conversations that worked in the folder go with it.
     enProjet: async folder => {
-      const { project } = await work(async () => (await api('agent/travaux/projet', { folder })).json());
+      if (busy()) throw new Error(HELD);
+      const { project, moved = [] } = await work(async () => (await api('agent/travaux/projet', { folder })).json());
+      moved.forEach(devenue);
       await Promise.all([refresh(), readWorks()]);
       return project;
+    },
+    numerosEnProjet: async folder => {
+      try {
+        const { name, conversations, count } = await (await api(`agent/travaux/conversations?folder=${encodeURIComponent(folder)}`)).json();
+        return numbersSaid({ count, first: 1, last: count }, name, conversations.length > 1);
+      } catch {
+        return '';
+      }
     },
     supprimer: id => {
       if (busy()) throw new Error(HELD);
@@ -318,15 +329,20 @@ export function setupProjectNavigation({
    */
   async function previewTakes(item, project) {
     try {
-      const { count, first, last } = await (
+      const numbers = await (
         await api(`takes/preview?conversation=${encodeURIComponent(item.id)}&project=${encodeURIComponent(project)}`)
       ).json();
-      if (!count) return '';
-      const name = `« ${projectLabel(projects().find(entry => entry.id === project))} »`;
-      return count === 1 ? `Sa prise prendra le numéro ${first} dans ${name}.` : `Ses ${count} prises prendront les numéros ${first} à ${last} dans ${name}.`;
+      return numbersSaid(numbers, projectLabel(projects().find(entry => entry.id === project)));
     } catch {
       return '';
     }
+  }
+  /** `several`: the takes of several conversations, that go together. */
+  function numbersSaid({ count, first, last }, name, several = false) {
+    if (!count) return '';
+    return count === 1
+      ? `${several ? 'Leur' : 'Sa'} prise prendra le numéro ${first} dans « ${name} ».`
+      : `${several ? 'Leurs' : 'Ses'} ${count} prises prendront les numéros ${first} à ${last} dans « ${name} ».`;
   }
   /** Its new name, its new project. */
   function saveConversation(item, { title = item.title, projectId = item.projectId || 'inbox' }) {

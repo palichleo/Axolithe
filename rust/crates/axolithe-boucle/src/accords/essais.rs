@@ -100,6 +100,7 @@ fn chaque_niveau_fait_ce_que_dit_sa_ligne_grise() {
         (ecriture(Lieu::Dehors), [true, true, false]),
         (ecriture(Lieu::SansWorkspace), [true, true, false]),
         (ecriture(Lieu::SeLance), [true, true, false]),
+        (ecriture(Lieu::DAxolithe), [true, true, false]),
         (lecture_seule("ls -la"), [true, false, false]),
         (commande("npm test", Lieu::Dedans), [true, true, false]),
         (commande("rm -rf /", Lieu::Dehors), [true, true, false]),

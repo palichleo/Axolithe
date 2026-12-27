@@ -117,7 +117,7 @@ async fn boite_avec(
         workspace: workspace
             .avec_empreintes(etat.empreintes.de(conversation))
             .avec_secrets(&etat.dossiers.secrets())
-            .avec_axolithe(&etat.dossiers.d_axolithe()),
+            .avec_axolithe(&etat.dossiers.lances(), &etat.dossiers.gardees()),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),

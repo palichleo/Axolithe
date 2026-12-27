@@ -230,6 +230,12 @@ html[data-fenetre] .barre-fenetre {
   color: var(--gris-1);
   transition: color var(--d-couleur);
 }
+/* À la taille de celles de Windows, un trait d'un pixel. */
+.barre-fenetre .icone {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1;
+}
 .barre-fenetre > button:hover {
   background: rgba(238, 232, 222, 0.09);
   color: var(--ivoire);

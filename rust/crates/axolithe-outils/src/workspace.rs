@@ -9,6 +9,7 @@
 //! Où mène un chemin et ce qu'on a le droit d'y faire ne se décide qu'ici (`situer`) ; `accord::Contexte::obtenir_a` le demande,
 //! puis regarde de nouveau, juste avant le geste (`detourne`). Aucun outil ne garde sa propre façon de faire.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -36,6 +37,8 @@ pub enum Lieu {
     /// Où que ce soit, là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `lances`), ou dans ce
     /// qu'Axolithe lance lui-même. D'une écriture seulement.
     SeLance,
+    /// Où que ce soit, dans ce qu'Axolithe garde pour vous : vos conversations, sa base. D'une écriture seulement.
+    DAxolithe,
 }
 
 /// Ce qu'on veut faire d'un chemin. Écrire compte aussi ce qui se lancerait tout seul.
@@ -69,8 +72,9 @@ pub struct Workspace {
     pub(crate) empreintes: Arc<Empreintes>,
     /// Les fichiers qu'aucun outil n'ouvre, quel que soit l'accord : les clés d'Axolithe.
     secrets: Vec<PathBuf>,
-    /// Ce qu'Axolithe lance lui-même, ou lit pour savoir ce qui est permis : écrire là se demande toujours (`SeLance`).
-    d_axolithe: Vec<PathBuf>,
+    /// Ce qu'Axolithe lance lui-même (`SeLance`) ou garde pour vous (`DAxolithe`) : écrire là se demande toujours. Leurs
+    /// `parties`, faites une fois : chaque chemin écrit leur est comparé.
+    d_axolithe: Vec<(String, Lieu)>,
 }
 
 /// Sous Windows, un chemin réel commence par `\\?\`, que ni le modèle ni une commande n'attendent.
@@ -230,7 +234,8 @@ impl Lieu {
             Lieu::SansWorkspace => 1,
             Lieu::Dehors => 2,
             Lieu::Reseau => 3,
-            Lieu::SeLance => 4,
+            Lieu::SeLance => 5,
+            Lieu::DAxolithe => 4,
         }
     }
 }
@@ -291,11 +296,17 @@ impl Workspace {
         self
     }
 
-    /// Avec les fichiers et les dossiers du programme d'Axolithe.
-    pub fn avec_axolithe(mut self, siens: &[PathBuf]) -> Self {
-        self.d_axolithe = siens
-            .iter()
-            .flat_map(|sien| [sien.clone(), plus_proche_reel(sien)])
+    /// Avec les fichiers et les dossiers d'Axolithe : ce qu'il lance (`Dossiers::lances`), ce qu'il garde (`Dossiers::gardees`).
+    pub fn avec_axolithe(mut self, lances: &[PathBuf], gardees: &[PathBuf]) -> Self {
+        let noms = |siens: &[PathBuf]| -> BTreeSet<String> {
+            let reels = siens
+                .iter()
+                .flat_map(|sien| [parties(sien), parties(&plus_proche_reel(sien))]);
+            reels.collect()
+        };
+        self.d_axolithe = [(lances, Lieu::SeLance), (gardees, Lieu::DAxolithe)]
+            .into_iter()
+            .flat_map(|(siens, lieu)| noms(siens).into_iter().map(move |nom| (nom, lieu)))
             .collect();
         self
     }
@@ -360,12 +371,15 @@ impl Workspace {
         } else {
             absolu.clone()
         };
-        let lieu = match &self.racine {
-            _ if usage == Usage::Ecrire && (self.se_lance(&absolu) || self.se_lance(&reel)) => Lieu::SeLance,
+        let a_part = (usage == Usage::Ecrire)
+            .then(|| self.a_part(&absolu).or_else(|| self.a_part(&reel)))
+            .flatten();
+        let lieu = match (a_part, &self.racine) {
+            (Some(a_part), _) => a_part,
             _ if !proche => Lieu::Reseau,
-            None => Lieu::SansWorkspace,
-            Some(racine) if reel.starts_with(racine) => Lieu::Dedans,
-            Some(_) => Lieu::Dehors,
+            (None, None) => Lieu::SansWorkspace,
+            (None, Some(racine)) if reel.starts_with(racine) => Lieu::Dedans,
+            (None, Some(_)) => Lieu::Dehors,
         };
         Chemin {
             absolu,
@@ -393,10 +407,15 @@ impl Workspace {
         self.a_ecrire(absolu.to_owned()).lieu
     }
 
-    /// Un autre programme, ou Axolithe, lancerait-il de lui-même ce qui serait écrit là ?
-    pub(crate) fn se_lance(&self, chemin: &Path) -> bool {
-        let d_axolithe = |sien: &PathBuf| parties(chemin).starts_with(&parties(sien));
-        se_lance(chemin, self.racine.as_deref()) || self.d_axolithe.iter().any(d_axolithe)
+    /// Écrire là se demande où que ce soit : un autre programme, ou Axolithe, lancerait de lui-même ce qui y serait écrit
+    /// (`SeLance`), ou c'est ce qu'il garde pour vous (`DAxolithe`).
+    pub(crate) fn a_part(&self, chemin: &Path) -> Option<Lieu> {
+        if se_lance(chemin, self.racine.as_deref()) {
+            return Some(Lieu::SeLance);
+        }
+        let dite = parties(chemin);
+        let sien = self.d_axolithe.iter().find(|(sien, _)| dite.starts_with(sien));
+        sien.map(|(_, lieu)| *lieu)
     }
 
     /// `chemin`, regardé de nouveau juste avant le geste : rien s'il mène toujours là où il a été jugé, sinon où il mène

@@ -75,6 +75,10 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   const crochet = { ...DEHORS, raison: 'se-lance', detail: '.git/hooks/pre-commit' };
   assert.equal(titreDe(crochet), 'Autoriser l’écriture de ce fichier ?');
   assert.equal(phraseDe(crochet), 'Ce qui est écrit là peut se lancer tout seul, plus tard.');
+  // Vos conversations, sa base.
+  const sienne = { ...DEHORS, raison: 'd-axolithe', detail: 'Conversations/history/a/note.txt', toujours: 'ecriture-dossier', dossier: 'F:\\Conversations\\history\\a\\note.txt' };
+  assert.equal(phraseDe(sienne), 'Ce sont les données d’Axolithe.');
+  assert.equal(toujoursDit(sienne), 'Toujours autoriser ce fichier');
 
   // Sans Workspace : une seule demande, qui vaut pour tout le projet.
   // Une commande que le serveur voit effacer des fichiers.

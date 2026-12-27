@@ -115,6 +115,21 @@ fn rang_de_creation(creation: &Map<String, Value>) -> (String, String) {
     (texte("createdAt"), texte("id"))
 }
 
+/// Les prises qui portent un numéro : celles qui n'ont pas été retirées.
+fn compter(creations: &[Map<String, Value>]) -> usize {
+    let sorties = creations.iter().filter_map(|creation| creation["outputs"].as_array());
+    sorties.flatten().filter(|sortie| !retiree(sortie)).count()
+}
+
+/// Combien de prises ont ces conversations.
+pub fn nombre(connexion: &Connection, session: &Session, conversations: &[String]) -> Result<usize, Probleme> {
+    let mut nombre = 0;
+    for conversation in conversations {
+        nombre += compter(&liste(connexion, session, conversation, false, false)?);
+    }
+    Ok(nombre)
+}
+
 /// Les conversations qui changent de projet : leurs prises prennent les numéros qui suivent dans celui-ci, dans
 /// l'ordre de leur création. Combien.
 pub fn renumeroter(
@@ -128,14 +143,7 @@ pub fn renumeroter(
         creations.extend(liste(connexion, session, conversation, false, false)?);
     }
     creations.sort_by_cached_key(rang_de_creation);
-    let nombre: usize = creations
-        .iter()
-        .map(|creation| {
-            creation["outputs"]
-                .as_array()
-                .map_or(0, |sorties| sorties.iter().filter(|s| !retiree(s)).count())
-        })
-        .sum();
+    let nombre = compter(&creations);
     if nombre == 0 {
         return Ok(0);
     }

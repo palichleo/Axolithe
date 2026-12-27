@@ -30,6 +30,32 @@ test('nested lists, quotations, tables and rules keep their structure', async ()
   assert.match(html, /<hr>/);
 });
 
+test('(27/12) un tableau : une colonne courte ne passe jamais à la ligne, seules les longues ; ses alignements sont suivis', async () => {
+  const { markdownToHtml } = await import(renderer),
+    /** Les classes de chaque colonne, de son titre ; toutes ses cases ont les mêmes. */
+    colonnes = source => {
+      const html = markdownToHtml(source),
+        rangees = html.match(/<tr>.*?<\/tr>/g).map(rangee => [...rangee.matchAll(/<t[hd](?: class="([^"]*)")?>/g)].map(([, classes]) => classes ?? ''));
+      for (const rangee of rangees) assert.deepEqual(rangee, rangees[0], source);
+      return rangees[0];
+    },
+    PHRASE = 'Une remarque assez longue pour passer à la ligne à côté des autres colonnes, quoi qu’il arrive.';
+  // Tout tient : rien ne se coupe, nulle part.
+  assert.deepEqual(colonnes('| Nom | Prix |\n|---|---|\n| Bois | 15 000 € |'), ['', '']);
+  // Une phrase à côté de mots courts : elle seule.
+  assert.deepEqual(colonnes(`| Poste | Prix TTC | Remarque |\n|---|---|---|\n| Charpente | 15 000 € | ${PHRASE} |`), ['', '', 'longue']);
+  // Des noms moyens : tous sur leur ligne dans le Chat ; dans le petit, le plus long passe à la ligne.
+  assert.deepEqual(colonnes('| Matériau conseillé | Fournisseur habituel | Prix |\n|---|---|---|\n| Ardoise naturelle | Établissements Lebrun | 42 € |'), ['', 'longue-ailleurs', '']);
+  // Douze mois de nombres : aucun ne se coupe, le tableau défile.
+  assert.deepEqual(colonnes(`|${' Mois |'.repeat(12)}\n|${'---|'.repeat(12)}\n|${' 1 264,64 € |'.repeat(12)}`), Array(12).fill(''));
+  // Ce qui compte est ce qui se lit : ni les marques, ni une adresse cachée, ni une ligne voulue.
+  assert.deepEqual(colonnes(`| Site | Note |\n|---|---|\n| [Devis](https://exemple.fr/${'a'.repeat(90)}) | **${PHRASE}** |`), ['', 'longue']);
+  // Un mot ne se coupe jamais ; une adresse sans fin, si.
+  assert.deepEqual(colonnes(`| Adresse | Note |\n|---|---|\n| https://exemple.fr/${'a'.repeat(120)} | Oui |`), ['longue sans-fin', '']);
+  // Les deux points du trait, et un trait d'un seul tiret.
+  assert.deepEqual(colonnes('| A | B | C |\n|:-|:-:|-:|\n| 1 | 2 | 3 |'), ['', 'au-centre', 'a-droite']);
+});
+
 test('code fences preserve HTML and Markdown literally, including while streaming', async () => {
   const { markdownToHtml } = await import(renderer);
   const source = '```html\n<div>**gras** & texte</div>\n';

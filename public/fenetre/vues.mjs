@@ -49,7 +49,7 @@ export function vues(axolithe) {
         await switchView('library', () => {
           // (0.6.841, Léo le 05/12) The small window open over the Studio stays open over the Archives, where it was
           // (hostChat): it was folded on the way. From the Chat, there is none.
-          if (!['studio', 'library'].includes(state.view)) delete document.body.dataset.chat;
+          if (!['studio', 'library'].includes(state.view)) void axolithe.closeChat();
           // (21/12) The face left: the word of the button Chat · Studio and the way back follow from it (faceLeft).
           if (state.view !== 'library') state.face = state.view;
           state.view = 'library';
@@ -245,7 +245,7 @@ export function vues(axolithe) {
     requestSettingsClose(() => {
       void switchView('chat', () => {
         state.view = 'chat';
-        delete document.body.dataset.chat;
+        void axolithe.closeChat();
         axolithe.projectUI.render();
         updateControls();
         // Back on its last lines at once: the chat grows back from the last answer, not from its top.
@@ -296,7 +296,7 @@ export function vues(axolithe) {
             : state.projectId || 'inbox';
       await switchView('chat', () => {
         state.view = 'chat';
-        delete document.body.dataset.chat;
+        void axolithe.closeChat();
         axolithe.projectUI.render();
         updateControls();
       });

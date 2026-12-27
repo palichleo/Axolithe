@@ -27,6 +27,9 @@ test('a page of its own: the conversation kept first, then the library on screen
     dejaGardee: () => false,
     persistConversation: async () => true,
     requestSettingsClose: action => action(),
+    closeChat() {
+      delete document.body.dataset.chat;
+    },
     projectUI: { render: () => rendered++ },
   };
   const { body } = poserLaPage(t, { body: { dataset: { chat: 'open' } } });
@@ -87,6 +90,9 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
     dejaGardee: () => false,
     persistConversation: () => new Promise(resolve => (kept = resolve)),
     requestSettingsClose: action => action(),
+    closeChat() {
+      delete document.body.dataset.chat;
+    },
     projectUI: { render: () => views.push(state.view), held: () => Boolean(state.loadingHistory) },
   };
   poserLaPage(t);
@@ -141,6 +147,9 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
     dejaGardee: () => false,
     persistConversation: async () => true,
     requestSettingsClose: action => action(),
+    closeChat() {
+      delete document.body.dataset.chat;
+    },
     projectUI: { render() {}, held: () => false },
     loadConversation: async (id, { behind = false } = {}) => {
       asked.push([id, behind]);
@@ -197,6 +206,9 @@ test('the accueil is a new conversation in the project in hand, from any view (1
       state,
       $: () => ({ setAttribute() {} }),
       requestSettingsClose: run => run(),
+      closeChat() {
+        delete document.body.dataset.chat;
+      },
       // (Le lieu changé : la barre l'apprend.)
       projectUI: { render: () => done.push(['view', state.view]) },
       updateControls() {},
