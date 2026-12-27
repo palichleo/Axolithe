@@ -109,6 +109,15 @@ test('vos conversations, chez un service en ligne : les phrases du serveur, tell
   assert.deepEqual(objetDe(ouvrir), { verbe: 'Lire', lignes: ['Trouver un logo'], mono: false });
 });
 
+test('suivre un skill : son nom, son texte entier, et les phrases du serveur', () => {
+  const lignes = Array.from({ length: 400 }, (_, rang) => `Étape ${rang + 1}.`);
+  const skill = { ...COMMANDE, outil: 'skill', genre: 'skill', lieu: 'dehors', raison: 'skill', detail: 'factures', titre: 'Suivre ce skill ?', pourquoi: 'C’est une consigne.', ecrit: { texte: lignes.join('\n'), reste: 0 } };
+  assert.equal(titreDe(skill), 'Suivre ce skill ?');
+  assert.deepEqual(objetDe(skill), { verbe: 'Suivre', lignes: ['factures'], mono: false });
+  assert.equal(phraseDe(skill), 'C’est une consigne.');
+  assert.deepEqual(ecritDe(skill), { lignes, reste: 0, change: false });
+});
+
 const DOSSIER = 'C:\\Users\\moi\\Documents\\Factures';
 const ranger = (rangement, plus = {}) => ({
   ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)',
@@ -446,7 +455,7 @@ test('laquelle ? Un clic sur une prise répond ; « Aucune des deux » n’en ch
   recues.length = 0;
   const sans = blocDuChoix({ question: '', prises: deux, repondre: reponse => recues.push(reponse) });
   sans.enMots();
-  assert.deepEqual([dit(sans.element, 'interroge-phrase'), recues], ['Laquelle préférez-vous ?', [{}]]);
+  assert.deepEqual([dit(sans.element, 'interroge-phrase'), recues], ['Laquelle préférez-vous ?', [{ mots: true }]]);
 });
 
 test('ce qui est écrit dans une demande reste là quand on change de conversation', t => {

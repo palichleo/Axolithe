@@ -140,7 +140,8 @@ pub enum Attente {
     /// « Annuler ».
     Personnage { appel: String, fiche: Value },
     /// L'accord demandé par un outil d'agent (une commande, une écriture hors du Workspace) : « Autoriser »,
-    /// « Refuser », « Ne plus rien demander ». `demande` : ce que la page montre (`kind: accord`, `crate::accords`).
+    /// « Refuser », « Ne plus rien demander ». `demande` : ce que la page montre (`kind: accord`, `crate::accords`). De même,
+    /// « Continuer ? » (`continuer`) et les questions du modèle (`questions`).
     Accord {
         appel: String,
         demande: Value,

@@ -1149,6 +1149,9 @@
 # La demande d’accord de `recall` avec un modèle en ligne : son titre, ce qui part et où.
 "accord-conversations-titre" = "Autoriser la recherche dans vos autres conversations ?"
 "accord-conversations-pourquoi" = "Des passages de vos autres conversations partiront chez le service en ligne qui répond, jusqu’à la fin de cette réponse."
+"accord-skill-titre" = "Suivre ce skill ?"
+"accord-skill-pourquoi" = "C’est une consigne pour votre modèle, jamais une permission. Vous ne la relirez que si elle change."
+"accord-skill-fichiers" = "Fichiers avec lui : {fichiers}"
 "brouillon-entrees" = "La version finale reprend les entrées du brouillon ; seuls le profil final et l’intention sont à fournir."
 "brouillon-invalide" = "Identifiant de brouillon invalide."
 "brouillon-pas-repris" = "Ce brouillon ne peut pas être repris avec ce workflow."

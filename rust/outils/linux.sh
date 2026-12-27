@@ -7,6 +7,7 @@
 # partagent jamais leur compilation, et rien n'est écrit dans le dépôt. Il est effacé à la fin (5 à 10 Gio, sur le
 # disque de Docker, qui ne les rend pas) ; AXOLITHE_LINUX_GARDER=1 le garde. Le cache des bibliothèques est commun.
 # AXOLITHE_LINUX_IMAGE : une autre image (par défaut rust:1, la dernière version stable).
+# AXOLITHE_LINUX_OPTIONS : ce qu'on ajoute à `docker run`, pour partager l'ordinateur (`--cpus=8 --memory=10g -e CARGO_BUILD_JOBS=6`).
 # Le serveur seul (`axolithe serve`, sans le trait `fenetre`) est d'abord compilé sans aucune bibliothèque graphique ;
 # puis les paquets de la fenêtre sont installés (WebKitGTK 4.1, GTK 3, libsoup 3 par lui ; libxdo pour les menus ;
 # l'icône près de l'horloge charge libayatana-appindicator3 au lancement) et tout le workspace est vérifié.
@@ -22,7 +23,8 @@ fi
 empreinte=$(printf '%s' "$dossier" | sha256sum | cut -c1-12)
 image=${AXOLITHE_LINUX_IMAGE:-rust:1}
 [ "${AXOLITHE_LINUX_GARDER:-}" = 1 ] || trap 'docker volume rm -f "axolithe-cible-$empreinte" >/dev/null 2>&1' EXIT
-docker run --rm \
+# shellcheck disable=SC2086 # (des options, séparées par des espaces)
+docker run --rm ${AXOLITHE_LINUX_OPTIONS:-} \
   -v "$dossier:/depot:ro" \
   -v "axolithe-cible-$empreinte:/cible" \
   -v "axolithe-registre:/usr/local/cargo/registry" \

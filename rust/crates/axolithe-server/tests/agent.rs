@@ -296,7 +296,7 @@ async fn les_tours_se_lisent_tous_ou_pour_une_conversation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
+async fn une_reponse_mal_formee_est_refusee_avant_d_aller_au_tour() {
     let donnees = axolithe_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     let route = "/api/tours/aaaaaaaa-0000-4000-8000-000000000010/reponse";
@@ -305,12 +305,18 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
         json!({"accord": {"id": "", "choix": "allow"}}),
         json!({"accord": {"choix": "always"}}),
         json!({"accord": {"choix": "revoir"}}),
+        json!({"questions": {"id": "", "reponses": [{"choix": [0]}]}}),
+        json!({"questions": {"reponses": [{"choix": [0]}]}}),
     ] {
         assert_eq!(poster(&lance, route, faux).await.statut, 400);
     }
     // Bien formée, elle va au tour : ici, il n'existe pas.
-    let reponse = poster(&lance, route, json!({"accord": {"id": "q", "choix": "allow"}})).await;
-    assert_eq!(reponse.statut, 404);
+    for bonne in [
+        json!({"accord": {"id": "q", "choix": "allow"}}),
+        json!({"questions": {"id": "q", "reponses": [{"choix": [0]}]}}),
+    ] {
+        assert_eq!(poster(&lance, route, bonne).await.statut, 404);
+    }
     arreter(lance).await;
 }
 

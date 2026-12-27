@@ -86,6 +86,7 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "resources",
     "montages",
     "reel-exports.json",
+    "skills",
     // Fait par la fenêtre, le moteur et la mise à jour, hors de cette crate : là où ils s'écrivent.
     "fenetre",
     "conversation-gardee",

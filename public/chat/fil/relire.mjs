@@ -5,9 +5,10 @@ import { splitVideos } from '../../chat-videos.mjs';
 import { noeud } from '../../composants/noeud.mjs';
 import { placeDuFil, remettreLaPlace } from '../../fenetre/reprise.mjs';
 import { rangDe } from '../../memoire/fil.mjs';
+import { bulleDeReponses } from '../demandes/questions.mjs';
 import { textesColles } from '../saisie/colles.mjs';
 import { imageReference } from '../../reference-tokens.mjs';
-import { aboutTakes, callNote, isCreation, ouvreUnTour, spokenText, STUDIO_LINE } from '../../transcript.mjs';
+import { aboutTakes, callNote, isCreation, ouvreUnTour, reponsesDe, spokenText, STUDIO_LINE } from '../../transcript.mjs';
 import { estUneLecture } from '../lectures.mjs';
 import { estUnSousAgent, resultatDe } from '../sous-agents.mjs';
 import { tourGarde } from '../trace/appels.mjs';
@@ -123,6 +124,13 @@ export function relecture(axolithe) {
           }
           // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
           for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
+          // Ce que vous avez répondu à ses questions. (Répondu par un message : c'est lui qui le dit.)
+          for (const appel of message.tool_calls ?? []) {
+            const resultat = resultatDe(messages, appel),
+              dites = reponsesDe(appel, resultat?.content),
+              suivant = messages[messages.indexOf(resultat) + 1];
+            if (dites && !(aboutTakes(appel) && /"not_chosen"/.test(resultat.content) && suivant?.role === 'user' && !suivant.internal)) view.placer(bulleDeReponses(dites));
+          }
           if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
         }
       } catch (error) {

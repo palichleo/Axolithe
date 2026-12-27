@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use axolithe_core::Code;
 use axolithe_outils::anciennes;
 use axolithe_outils::apercu::Aveugle;
+use axolithe_outils::skills;
 use axolithe_outils::{Boite, FinDeCommande, Rendu};
 use axolithe_store::apercus::vue::{Etat, Gardee, Vue};
 use axolithe_store::etapes::{Genre, Issue};
@@ -112,7 +113,7 @@ pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
 /// ni pour un outil que la frise ne connaît pas : elle ne dit jamais « Lit » pour un appel qui ne lit pas.
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
-        "read" | "webfetch" => Some(Genre::Lit),
+        "read" | "webfetch" | skills::NOM => Some(Genre::Lit),
         "glob" | "grep" | "websearch" | "recall" => Some(Genre::Cherche),
         "write" | "edit" | "move" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),

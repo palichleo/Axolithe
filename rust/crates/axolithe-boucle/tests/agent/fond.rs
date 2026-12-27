@@ -547,6 +547,44 @@ async fn apres_une_relance_la_question_d_un_agent_en_fond_se_remontre() {
     }
 }
 
+/// De même pour les questions qu'un agent pose : reprises à son nom quand l'utilisateur écrit, remontrées après une relance, et la
+/// réponse est à lui seul.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_questions_d_un_agent_le_suivent_en_fond_et_apres_une_relance() {
+    for relance in [false, true] {
+        let mut monde = monde_en_fond(&["un"], vec![dit(HT), dit(TABLEAU)]);
+        monde.modele.demande.store(true, Ordering::SeqCst);
+        let demandees = json!({"questions": [{"question": "Lequel ?", "options": ["Le bleu", "Le rouge"]}]});
+        let demande = vec![
+            appels(&[(axolithe_outils::questions::NOM, demandees)]),
+            fin("tool_calls"),
+        ];
+        fera(&monde, "un", vec![demande, dit("Rapport un.")]);
+        let tour = commencer(&monde, PRINCIPALE).await;
+        let (avant, id) = questions::attendre_les_questions(&monde, &tour).await;
+        monde.boucle.commencer(nouveau(AUTRE_CHOSE)).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        let en_attente = |vue: &Value| vue["etat"] == "attente";
+        let mut vue = en_fond_qui(&monde, "un", "sa question reprise", en_attente).await;
+        assert_eq!(vue["attente"], avant["attente"]);
+        let _ancienne;
+        if relance {
+            _ancienne = relancer(&mut monde).await;
+            vue = en_fond_qui(&monde, "un", "sa question remontrée", en_attente).await;
+            assert_eq!(vue["attente"], avant["attente"]);
+        }
+        let sien = vue["id"].as_str().unwrap();
+        questions::dire(&monde, sien, &id, json!([{"choix": [1]}]))
+            .await
+            .unwrap();
+        let gardes = attendre_la_fin(&monde, TABLEAU).await;
+        assert_eq!(rapports(&gardes, "un"), 1);
+        let recus = monde.modele.recus.lock().unwrap();
+        let lues = |recu: &&Value| recu["messages"].to_string().contains("Le rouge\\\"]");
+        assert_eq!(recus.iter().filter(lues).count(), 1);
+    }
+}
+
 /// « Continuer ? » d'un agent en fond : à son nom, dans son tour ; « Arrêter » l'arrête, lui.
 #[tokio::test(flavor = "multi_thread")]
 async fn en_fond_continuer_se_demande_au_nom_de_l_agent() {

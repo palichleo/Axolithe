@@ -53,7 +53,7 @@ pub struct Eveil(Arc<Interieur>);
 
 impl Eveil {
     pub fn du_systeme() -> Eveil {
-        Eveil::avec(systeme::DuSysteme::default(), REPIT)
+        Eveil::avec(systeme::du_systeme(), REPIT)
     }
 
     pub fn avec(veille: impl Veille, repit: Duration) -> Eveil {
@@ -190,6 +190,10 @@ mod systeme {
     #[derive(Default)]
     pub(super) struct DuSysteme(Mutex<Option<Demande>>);
 
+    pub(super) fn du_systeme() -> DuSysteme {
+        DuSysteme::default()
+    }
+
     impl super::Veille for DuSysteme {
         fn retenir(&self) {
             match Demande::faire() {
@@ -209,8 +213,11 @@ mod systeme {
 
 #[cfg(not(windows))]
 mod systeme {
-    #[derive(Default)]
     pub(super) struct DuSysteme;
+
+    pub(super) fn du_systeme() -> DuSysteme {
+        DuSysteme
+    }
 
     impl super::Veille for DuSysteme {
         fn retenir(&self) {}

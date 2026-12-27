@@ -50,6 +50,8 @@ pub enum Cle {
     /// La capacité Agent (agent.json) : allumée ou non (allumée s'il n'est pas écrit). Le Workspace est gardé avec
     /// son projet (`projets::workspace`).
     Agent,
+    /// Les skills : ceux que l'utilisateur a lus et acceptés, ceux qu'il a éteints (`skills`).
+    Skills,
 }
 
 impl Cle {
@@ -73,6 +75,7 @@ impl Cle {
             Cle::Voix => "voix",
             Cle::Distants => "remote-llms",
             Cle::Agent => "agent",
+            Cle::Skills => "skills",
         }
     }
 }

@@ -32,6 +32,9 @@
 //! Chercher dans vos autres conversations (`recall`) : ce qui est trouvé part chez le modèle. Libre pour un modèle de cet
 //! ordinateur ou de la maison, à tous les niveaux (`reste_ici`) ; avec un service en ligne, demandé à « Toujours demander ».
 //!
+//! Suivre un skill (`skill`) : aux deux premiers niveaux, la question montre son texte entier. Ce que l'utilisateur accepte est ce
+//! contenu, où qu'il soit rangé (`axolithe_store::skills`) : il ne se redemande que s'il change.
+//!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. Une question a trois réponses (Léo, 27/12) : Autoriser, Refuser, et « Ne plus rien
 //! demander », qui met ce fournisseur à « Tout autoriser » (`routes::reglage_agent`). « Toujours autoriser » ne se propose plus ; ce
@@ -140,6 +143,8 @@ pub enum Raison {
     Envoi,
     /// Des passages d'autres conversations partent chez lui.
     Conversations,
+    /// Un skill que l'utilisateur n'a pas encore lu, ou qui a changé.
+    Skill,
 }
 
 impl Raison {
@@ -154,6 +159,7 @@ impl Raison {
             Raison::DAxolithe => "d-axolithe",
             Raison::Envoi => "envoi",
             Raison::Conversations => "conversations",
+            Raison::Skill => "skill",
         }
     }
 }
@@ -197,6 +203,7 @@ impl Question {
                 Genre::Recherche => "recherche",
                 Genre::Envoi { .. } => "envoi",
                 Genre::Conversations { .. } => "conversations",
+                Genre::Skill { .. } => "skill",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -217,6 +224,10 @@ impl Question {
             json["ouvre"] = json!(ouvre);
             json["titre"] = json!(texte(Code::AccordConversationsTitre, &[]));
             json["pourquoi"] = json!(texte(Code::AccordConversationsPourquoi, &[]));
+        }
+        if let Genre::Skill { .. } = self.genre {
+            json["titre"] = json!(texte(Code::AccordSkillTitre, &[]));
+            json["pourquoi"] = json!(texte(Code::AccordSkillPourquoi, &[]));
         }
         if self.supprime {
             json["supprime"] = json!(true);
@@ -372,6 +383,22 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
     })
 }
 
+/// La question de `demande`, dont rien n'est retenu pour le projet.
+fn sans_retenir(demande: &Demande, raison: Raison) -> Question {
+    Question {
+        genre: demande.genre,
+        lieu: demande.lieu,
+        detail: demande.detail.clone(),
+        adresse: None,
+        raison,
+        retenu_par_autoriser: None,
+        supprime: false,
+        continue_: false,
+        ecrit: demande.ecrit.clone(),
+        deplacements: None,
+    }
+}
+
 fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     let toujours_demander = niveau == Niveau::ToujoursDemander;
     match (demande.genre, demande.lieu) {
@@ -386,19 +413,12 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
             demander(demande, Raison::Conversations, Retenu::Conversations, false, retenus)
         }
         (Genre::Conversations { .. }, _) => Decision::Accorde,
+        // Déjà lu et accepté tel qu'il est, à tous les niveaux (`skills`).
+        (Genre::Skill { .. }, _) if vue => Decision::Accorde,
+        // Son accord ne vaut pas pour un projet : il est gardé avec son contenu.
+        (Genre::Skill { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Skill)),
         // Des centaines de fichiers d'un coup : demandé chaque fois, même dans le Workspace, et jamais retenu.
-        (Genre::Envoi { .. }, _) => Decision::Demander(Question {
-            genre: demande.genre,
-            lieu: demande.lieu,
-            detail: demande.detail.clone(),
-            adresse: None,
-            raison: Raison::Envoi,
-            retenu_par_autoriser: None,
-            supprime: false,
-            continue_: false,
-            ecrit: None,
-            deplacements: None,
-        }),
+        (Genre::Envoi { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Envoi)),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,

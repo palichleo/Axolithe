@@ -30,7 +30,11 @@ use super::porte::Porte;
 const FICHIER: &str = "conversation.bin";
 /// En dessous, relire ne se sent pas : rien n'est essayé.
 pub(super) const SENSIBLE: f64 = 1.0;
-/// Ce qui reste libre sur le disque, au moins, une fois la conversation gardée : cette part de ce qu'il a en tout.
+/// Ce qui reste libre sur le disque, au moins, une fois un fichier gardé : tant de fois ce qu'il pèse, jamais moins que `RESTE`. Une
+/// part du disque seule demandait 85 Go de libre à un disque de 1,7 To pour en garder 0,8.
+const FOIS: f64 = 10.0;
+const RESTE: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
+/// Ni plus que cette part du disque : un petit n'a pas à en rester vide.
 const PART_LIBRE: f64 = 0.05;
 /// Écrits pour mesurer le disque.
 const ESSAI_DU_DISQUE: usize = 32 * 1024 * 1024;
@@ -86,8 +90,10 @@ fn vaut(relire: f64, octets: f64, debit: f64) -> bool {
     relire > 2.0 * octets / debit
 }
 
+/// Le disque a-t-il la place de `octets` de plus, sans être ensuite presque plein ?
 pub(super) fn a_la_place(octets: f64, place: Place) -> bool {
-    place.libre as f64 - octets > place.totale as f64 * PART_LIBRE
+    let reste = (FOIS * octets).max(RESTE).min(place.totale as f64 * PART_LIBRE);
+    place.libre as f64 - octets > reste
 }
 
 /// Ce que ce disque écrit, en octets par seconde, une fois tout posé dessus.
@@ -319,6 +325,30 @@ mod essais {
         assert!(!a_la_place(1e18, place));
     }
 
+    /// Un gros disque à 5 % de libre garde la conversation ; un petit aussi, tant qu'il lui en reste 5 % ; presque plein, aucun.
+    #[test]
+    fn ce_qui_reste_libre_se_mesure_a_ce_qui_s_ecrit() {
+        let place = |libre: f64, totale: f64| Place {
+            libre: (libre * 1e9) as u64,
+            totale: (totale * 1e9) as u64,
+        };
+        for (octets, libre, totale, tient) in [
+            (0.8, 85.0, 1_700.0, true),
+            (0.8, 9.0, 1_700.0, true),
+            (0.8, 8.0, 1_700.0, false),
+            (0.8, 5.0, 64.0, true),
+            (0.8, 3.5, 64.0, false),
+            (0.0, 3.0, 1_700.0, true),
+            (0.0, 2.0, 1_700.0, false),
+        ] {
+            assert_eq!(
+                a_la_place(octets * 1e9, place(libre, totale)),
+                tient,
+                "{octets} {libre} {totale}"
+            );
+        }
+    }
+
     /// Un moteur qui tient 13 000 jetons, et garde ou reprend sa conversation dans ce dossier. `lent` : il n'écrit pas
     /// dans le temps donné.
     async fn moteur(dossier: PathBuf, lent: Arc<AtomicBool>) -> u16 {
@@ -415,7 +445,7 @@ mod essais {
         assert!(reprise.garder(&porte, elle, &ouvert, lecture).await.is_ok(), "au calme");
         assert!(reprise.rendre(&porte, 1, Some(&ouvert), &arret).await.is_some());
         // Presque plein : il n'y écrit rien.
-        reprise.place = disque(TOTALE / 20);
+        reprise.place = disque(5_000_000_000);
         assert!(
             !reprise.garder(&porte, elle, &ouvert, lecture).await.is_ok(),
             "presque plein"

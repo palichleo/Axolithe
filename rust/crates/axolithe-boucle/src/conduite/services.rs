@@ -159,6 +159,9 @@ pub enum Reponse {
     Personnage { verdict: Verdict, prompt: String },
     /// La réponse à une demande d'accord (`id` : celle de la demande montrée).
     Accord { id: String, choix: crate::accords::Choix },
+    /// Les réponses aux questions du modèle (`id` : celle de la demande montrée), telles que la page les dit
+    /// (`axolithe_outils::questions::reponses`), puis telles que le modèle les lira.
+    Questions { id: String, reponses: Value },
 }
 
 /// Ce que l'utilisateur dit de l'image d'un personnage.

@@ -14,7 +14,8 @@
 //! modèle qui répond, ce qui est retenu pour le projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
 //! cours toujours noté, et lit sa réponse sur `reponses` (Autoriser, Refuser). Un refus est rendu
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
-//! pendant l'attente, la question revient au lancement suivant (`reprise`) ; la page fermée, le tour attend sa réponse.
+//! pendant l'attente, la question revient au lancement suivant (`reprise`) ; la page fermée, le tour attend sa réponse. Ce que le
+//! modèle demande à l'utilisateur (`ask_user`) suit le même chemin (`questions`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
+use super::questions::Interrogation;
 use super::sous_agents::Lance;
 use super::{Arret, Conduite, Vivant};
 use crate::accords::{self, Choix, Decision, Niveau, Question};
@@ -34,6 +36,7 @@ use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EnCours, EtatTour};
 use axolithe_core::{Code, Probleme};
 use axolithe_outils::changements::Temoin;
+use axolithe_outils::questions::Questions;
 use axolithe_outils::sous_agent::Fin;
 use axolithe_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, plan};
 use axolithe_store::etapes::{Genre, Issue};
@@ -66,7 +69,7 @@ struct Partis {
 /// Le sous-agent qui demande un accord : son nom, l'appel `task` qui l'a lancé, et le dossier du projet où il travaille.
 pub(super) struct Demandeur {
     nom: String,
-    appel: String,
+    pub(super) appel: String,
     dossier: Option<String>,
 }
 
@@ -117,20 +120,20 @@ impl From<bool> for Jugee {
 }
 
 /// À qui va la réponse d'une question. Lâché sans être donné : elle n'est pas décidée.
-pub(super) struct Retour {
-    envoi: oneshot::Sender<Jugee>,
+pub(super) struct Retour<T = Jugee> {
+    envoi: oneshot::Sender<T>,
     /// Le sous-agent qui la fait poser.
     sous_agent: Option<Arc<Vivant>>,
 }
 
-impl Retour {
-    pub(super) fn neuf(sous_agent: Option<Arc<Vivant>>) -> (Retour, oneshot::Receiver<Jugee>) {
+impl<T> Retour<T> {
+    pub(super) fn neuf(sous_agent: Option<Arc<Vivant>>) -> (Retour<T>, oneshot::Receiver<T>) {
         let (envoi, recu) = oneshot::channel();
         (Retour { envoi, sous_agent }, recu)
     }
 
     /// Plus personne n'attend la réponse ici : son outil arrêté, ou le sous-agent passé en fond, qui la demande lui-même.
-    fn est_parti(&self) -> bool {
+    pub(super) fn est_parti(&self) -> bool {
         self.envoi.is_closed() || self.sous_agent.as_ref().is_some_and(|lui| lui.en_fond())
     }
 
@@ -145,8 +148,8 @@ impl Retour {
         }
     }
 
-    fn donner(self, jugee: Jugee) {
-        let _ = self.envoi.send(jugee);
+    pub(super) fn donner(self, reponse: T) {
+        let _ = self.envoi.send(reponse);
     }
 }
 
@@ -213,6 +216,8 @@ pub(super) enum DemandeALaConduite {
     Accord(DemandeDAccord),
     /// Un sous-agent passe le bloc de réponses : la question « Continuer ? » de toute la famille.
     Continuer(Pose, Retour),
+    /// Le modèle demande quelque chose à l'utilisateur.
+    Questions(Interrogation),
 }
 
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
@@ -242,6 +247,14 @@ impl Accord for ParLaConduite {
             accorde
         })
     }
+
+    fn interroger<'a>(&'a self, questions: &'a Questions) -> BoxFuture<'a, Option<Value>> {
+        Box::pin(async move {
+            let (demande, recu) = Interrogation::de_l_outil(questions);
+            self.envoi.send(DemandeALaConduite::Questions(demande)).ok()?;
+            recu.await.ok().flatten()
+        })
+    }
 }
 
 /// Le message, interne au tour, qui montre au modèle l'image rendue par l'appel `id`, avec la ligne qui la nomme.
@@ -266,8 +279,17 @@ pub(super) fn adresse_dite(messages: &[Value], demande: &Demande) -> bool {
         | Demandee::Commande
         | Demandee::Recherche
         | Demandee::Envoi { .. }
-        | Demandee::Conversations { .. } => false,
+        | Demandee::Conversations { .. }
+        | Demandee::Skill { .. } => false,
     }
+}
+
+/// L'empreinte du skill que `demande` veut suivre, telle qu'elle est gardée.
+fn empreinte_du_skill(demande: &Demande) -> Option<String> {
+    let Demandee::Skill { empreinte } = demande.genre else {
+        return None;
+    };
+    Some(empreinte.iter().map(|octet| format!("{octet:02x}")).collect())
 }
 
 /// Ce que `demande` touche est quelque part sur le disque : le dossier du projet compte. Le web et les conversations ne sont nulle part.
@@ -612,7 +634,9 @@ impl Conduite {
                             }
                             // La question attend votre réponse : l'outil en cours continue, et ce que sa commande écrit
                             // se voit toujours.
-                            demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(..)) => {
+                            demande @ (DemandeALaConduite::Accord(_)
+                            | DemandeALaConduite::Continuer(..)
+                            | DemandeALaConduite::Questions(_)) => {
                                 let mut repond = std::pin::pin!(self.repondre_a_la_famille(&effet, demande));
                                 let refaire = tokio::select! {
                                     repondu = &mut repond => repondu?,
@@ -727,6 +751,10 @@ impl Conduite {
     /// dans le dossier que l'utilisateur vient de choisir.
     async fn repondre_a_la_famille(&mut self, effet: &Effet, demande: DemandeALaConduite) -> Result<bool, Arret> {
         let (retour, jugee) = match demande {
+            DemandeALaConduite::Questions(demande) => {
+                self.interroger(effet, demande).await?;
+                return Ok(false);
+            }
             DemandeALaConduite::Continuer(pose, mut retour) => {
                 let continuer = self.demander_de_continuer(pose, Some(effet), Some(&mut retour)).await?;
                 (retour, continuer.map(Jugee::from))
@@ -819,7 +847,7 @@ impl Conduite {
     }
 
     /// La conversation principale, tant que l'une de ses réponses attend ce sous-agent, et le nom qu'elle lui donne.
-    fn principale_qui_attend(&self) -> Option<(mpsc::UnboundedSender<DemandeALaConduite>, Demandeur)> {
+    pub(super) fn principale_qui_attend(&self) -> Option<(mpsc::UnboundedSender<DemandeALaConduite>, Demandeur)> {
         let famille = self.famille.as_ref().filter(|_| !self.vivant.en_fond())?;
         let demandeur = Demandeur {
             nom: famille.nom.clone(),
@@ -898,7 +926,7 @@ impl Conduite {
             self.vivant.etape_attend_l_accord(&demande.detail, Some(effet.appel()));
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
-        let jugee = self.vivant.question_decidee(recu).await;
+        let jugee = self.vivant.question_decidee(recu, || Jugee::Refusee).await;
         if attend {
             self.vivant.etape_finie(None);
             if matches!(jugee, Some(Jugee::Accordee | Jugee::ARefaire)) {
@@ -976,6 +1004,9 @@ impl Conduite {
         };
         if let Some(donnee) = la_meme.filter(|donnee| donnee.repond_a(&question, &demande.outil)) {
             let (accorde, retenu) = accords::repondre(&question, donnee.choix);
+            if accorde {
+                self.noter_lu(demande).await;
+            }
             if let Some(retenu) = retenu {
                 self.retenir(retenu).await;
             }
@@ -1013,6 +1044,7 @@ impl Conduite {
             return Some(Decision::Accorde);
         }
         let projet = self.projet.clone();
+        let skill = empreinte_du_skill(demande);
         let lu = self
             .services
             .base
@@ -1020,19 +1052,31 @@ impl Conduite {
                 Ok((
                     reglages::lire_dans(connexion, Cle::Agent)?,
                     axolithe_store::accords::liste(connexion, &projet)?,
+                    skill.map_or(Ok(false), |skill| axolithe_store::skills::est_lu(connexion, &skill))?,
                 ))
             })
             .await;
-        let (reglage, retenus) = match lu {
+        let (reglage, retenus, lu) = match lu {
             Ok(lu) => lu,
             Err(probleme) => {
                 tracing::warn!("Accord refusé, réglage illisible : {probleme}");
                 return None;
             }
         };
-        let vue = vue || self.adresse_vue(demande);
+        let vue = vue || lu || self.adresse_vue(demande);
         let niveau = Niveau::lu(reglage.as_ref(), &fournisseur);
         Some(accords::decider_vu(niveau, demande, &retenus, vue))
+    }
+
+    /// L'utilisateur vient d'accepter `demande` : le skill qu'elle montrait ne lui sera plus montré tant qu'il ne change pas.
+    async fn noter_lu(&self, demande: &Demande) {
+        let Some(empreinte) = empreinte_du_skill(demande) else {
+            return;
+        };
+        let note = move |connexion: &mut _| axolithe_store::skills::noter_lu(connexion, &empreinte);
+        if let Err(probleme) = self.services.base.faire(note).await {
+            tracing::warn!("Skill accepté, mais pas retenu : {probleme}");
+        }
     }
 
     /// Le fournisseur qui répond est à « Tout autoriser ».
@@ -1111,6 +1155,9 @@ impl Conduite {
                     }
                     Some(choix) => {
                         let (accorde, retenu) = accords::repondre(&question, choix);
+                        if accorde {
+                            self.noter_lu(demande).await;
+                        }
                         break 'posee Some((accorde.into(), retenu));
                     }
                     None => break 'posee None,

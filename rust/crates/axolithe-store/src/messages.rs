@@ -71,6 +71,8 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "stop_program",
     "ask_each_file",
     "recall",
+    "skill",
+    "ask_user",
 ];
 
 /// Le plan de travail du modèle (`axolithe_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit

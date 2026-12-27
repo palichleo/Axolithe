@@ -133,7 +133,7 @@ impl Conduite {
         self.vivant.etape_attend_l_accord("", None);
         self.ecrire(EtatTour::Contexte, None, false).await?;
         let continuer = match self.vivant.question_posee(est_posee).await {
-            Some(_) => self.vivant.question_decidee(recu).await,
+            Some(_) => self.vivant.question_decidee(recu, || Jugee::Refusee).await,
             None => None,
         };
         self.vivant.etape_finie(None);
@@ -195,6 +195,27 @@ impl Conduite {
     /// (`demandeur`) ne l'attend plus ici. Une réponse déjà là passe avant. `accord` : un réglage changé entre-temps la fait
     /// juger de nouveau (`Choix::Revoir`) ; « Continuer ? » n'a rien à juger.
     pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut Retour>, accord: bool) -> Option<Choix> {
+        let sienne = |recue| match recue {
+            Reponse::Accord { id: dit, choix } if dit == id => Some(choix),
+            Reponse::SurPrises(_)
+            | Reponse::Decision(_)
+            | Reponse::Revue(_)
+            | Reponse::Personnage { .. }
+            | Reponse::Accord { .. }
+            | Reponse::Questions { .. } => None,
+        };
+        self.reponse_lue(demandeur, accord.then_some(Choix::Revoir), sienne)
+            .await
+    }
+
+    /// La première réponse que `sienne` reconnaît ; les autres sont à une demande d'avant. `revoir` : ce que vaut un réglage changé
+    /// entre-temps ; rien : il ne compte pas.
+    pub(super) async fn reponse_lue<T, R>(
+        &mut self,
+        demandeur: Option<&mut Retour<R>>,
+        revoir: Option<T>,
+        sienne: impl Fn(Reponse) -> Option<T>,
+    ) -> Option<T> {
         let annulation = self.vivant.annulation.clone();
         let parti = async {
             match demandeur {
@@ -209,17 +230,18 @@ impl Conduite {
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
                 () = &mut parti => None,
-                Ok(()) = self.a_revoir.changed(), if accord => return Some(Choix::Revoir),
+                Ok(()) = self.a_revoir.changed(), if revoir.is_some() => return revoir,
             };
             match recue {
-                Some(Reponse::Accord { id: dit, choix }) if dit == id => return Some(choix),
                 // Une décision sur une proposition d'avant restée dans un autre onglet : refusée, la demande attend.
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(
-                    Reponse::Accord { .. } | Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Revue(_),
-                ) => {}
+                Some(autre) => {
+                    if let Some(lue) = sienne(autre) {
+                        return Some(lue);
+                    }
+                }
                 None => return None,
             }
         }

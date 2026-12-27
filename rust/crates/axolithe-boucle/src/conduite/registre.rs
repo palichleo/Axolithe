@@ -12,6 +12,7 @@ use super::{Commence, Nouveau, Reponse, Services, Suivis, Vivant, creation, memo
 use crate::tour::{Attente, Donnees, EtatTour};
 use axolithe_agent::dites::Dites;
 use axolithe_core::{Code, Probleme};
+use axolithe_outils::questions;
 use axolithe_store::{conversations, tours};
 
 /// Le temps qu'un réglage changé sur une carte attend que le tour prenne celui d'avant.
@@ -223,12 +224,22 @@ impl Boucle {
 
     /// La réponse de l'utilisateur à ce que le tour attend.
     pub async fn repondre(&self, id: &str, reponse: Reponse) -> Result<Value, Probleme> {
-        let vivant = if let Reponse::Accord { id: demande, .. } = &reponse {
+        let vivant = if let Reponse::Accord { id: demande, .. } | Reponse::Questions { id: demande, .. } = &reponse {
             self.qui_pose(id, demande).await
         } else {
             self.vivant(id).await
         };
         let vivant = vivant.ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
+        let mut reponse = reponse;
+        // Des réponses qui ne répondent pas à tout ne partent pas : la question attend encore.
+        if let (Reponse::Questions { id, reponses }, Some(Attente::Accord { demande, .. })) =
+            (&mut reponse, vivant.attente())
+            && demande["kind"] == questions::GENRE
+            && demande["id"] == id.as_str()
+        {
+            *reponses =
+                questions::reponses(&demande, reponses).ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
+        }
         // Chaque réponse à ce qu'elle concerne : le verdict d'un personnage à sa vérification, une réponse sur des
         // prises à sa question.
         let attendue = match (&reponse, vivant.attente()) {
@@ -236,7 +247,12 @@ impl Boucle {
             (Reponse::SurPrises(_), Some(attente)) => matches!(attente, Attente::SurPrises { .. }),
             // Un accord, à la demande montrée seulement : une page d'avant ne répond pas à une autre.
             (Reponse::Accord { id, .. }, Some(attente)) => {
-                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str()))
+                matches!(&attente, Attente::Accord { demande, .. }
+                    if demande["id"] == id.as_str() && demande["kind"] != questions::GENRE)
+            }
+            (Reponse::Questions { id, .. }, Some(attente)) => {
+                matches!(&attente, Attente::Accord { demande, .. }
+                    if demande["id"] == id.as_str() && demande["kind"] == questions::GENRE)
             }
             (Reponse::Decision(_), Some(_)) => true,
             (Reponse::Revue(revue), Some(attente)) => {

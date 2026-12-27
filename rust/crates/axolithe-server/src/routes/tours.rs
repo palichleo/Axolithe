@@ -945,6 +945,23 @@ async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Req
                 .await?,
         ));
     }
+    // Les réponses aux questions du modèle : `{questions: {id, reponses: [{choix: [rangs], ecrit}]}}`.
+    if let Some(dit) = entree.get("questions") {
+        let demande = dit
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?
+            .to_string();
+        let reponses = dit.get("reponses").cloned().unwrap_or_default();
+        return Ok(json(
+            StatusCode::OK,
+            &etat
+                .boucle()
+                .repondre(&id, Reponse::Questions { id: demande, reponses })
+                .await?,
+        ));
+    }
     let dit = entree
         .get("said")
         .filter(|dit| dit.is_object())

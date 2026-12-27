@@ -381,6 +381,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "axolithe-calcul"
+version = "0.7.0-dev"
+
+[[package]]
 name = "axolithe-core"
 version = "0.7.0-dev"
 dependencies = [

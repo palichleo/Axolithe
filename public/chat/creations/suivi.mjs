@@ -99,14 +99,16 @@ export async function travailDe(api, request, talkId, signal, { redemandee = asy
 }
 
 /**
- * Suit `travail` ; `dire({ fraction, mot, apercu, texte, temps })` à chaque pas. Rend `{ record, erreur, refaire,
+ * Suit `travail` ; `dire({ fraction, mot, apercu, texte, temps })` à chaque pas ; `prete(record)` dès que sa prise est gardée, la carte
+ * pas encore rendue. Rend `{ record, erreur, refaire,
  * arretee, part }` : sa prise, pourquoi elle a échoué, ce que le serveur propose à la place, arrêtée par vous, et où elle en
  * était alors, d'après le serveur. `finie()` : la réponse qui la conduit est finie ; `CONFIEE` : elle l'a laissée à la file en
  * chemin, pour répondre à un message.
  */
-export async function jusquALaFin(api, travail, { request, talkId, signal, dire, finie = () => false }) {
+export async function jusquALaFin(api, travail, { request, talkId, signal, dire, prete = () => {}, finie = () => false }) {
   while (!FINIS.includes(travail.state)) {
-    dire(avanceeDe(travail));
+    if (travail.record) prete(travail.record);
+    else dire(avanceeDe(travail));
     await pause(PAS, signal);
     const vu = await travailEnCours(api, signal);
     if (vu === undefined) continue;

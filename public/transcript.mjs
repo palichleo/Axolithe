@@ -30,12 +30,8 @@ const takesSaid = takes =>
 // (0.6.943) What Axolithe asked about takes in a block « Compris » (axolithe-agent/remarques.rs), from its answer: no
 // creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (axolithe-agent/avis.rs).
 const ABOUT_TAKES = {
-  confirm_remarks: ({ status, items }) => {
-    const said = status === 'validated' && Array.isArray(items) ? items : [],
-      takes = said.map(item => item?.take).filter(Number.isInteger);
-    return takes.length ? `Remarques validées : ${takesSaid(takes)}.` : 'Remarques laissées sans suite.';
-  },
-  ask_between: ({ take }) => (Number.isInteger(take) ? `Prise ${take} choisie.` : 'Question laissée sans réponse.'),
+  confirm_remarks: () => 'Remarques laissées sans suite.',
+  ask_between: () => 'Question laissée sans réponse.',
   mark_takes: ({ takes = [], mark, removed }) => {
     if (!takes.length) return 'Avis laissé comme il était.';
     const said = takesSaid(takes),
@@ -46,7 +42,31 @@ const ABOUT_TAKES = {
     return `« ${mark === 'like' ? 'J’aime' : 'Je n’aime pas'} » ${removed ? `retiré ${from}` : `posé ${on}`} ${said}.`;
   },
 };
-/** Whether `call` was about takes, not a creation: its line goes under the words written with it. */
+
+/** Ce que vous avez répondu à une question du modèle : ce que vous avez choisi, puis vos mots. */
+export const reponseDite = ({ chosen, written }) => [...(Array.isArray(chosen) ? chosen : []), written].filter(Boolean).join(' · ');
+/** Une question du modèle, et vos réponses : `(ce qu'il a demandé, ce qu'il a lu de vous) → [{question, reponse}]`. */
+const REPONDUES = {
+  ask_user: (_, { answers }) => (Array.isArray(answers) ? answers.map(une => ({ question: String(une?.question ?? ''), reponse: reponseDite(une ?? {}) })) : null),
+  confirm_remarks: (_, { status, items }) =>
+    status === 'validated' && Array.isArray(items)
+      ? items.map(({ take, understood }) => ({ question: `Prise ${take}`, reponse: String(understood ?? '') }))
+      : status === 'not_validated' && [{ question: 'C’est bien ça ?', reponse: 'Non, pas ça' }],
+  ask_between: ({ question }, { status, take }) =>
+    ['chosen', 'not_chosen'].includes(status) && [{ question: String(question || 'Laquelle préférez-vous ?'), reponse: Number.isInteger(take) ? `Prise ${take}` : 'Aucune des deux' }],
+};
+/** Vos réponses à ce que `call` demandait, d'après son résultat (`lu`, déjà lu ou tel qu'il est gardé) ; null : il ne demandait rien, ou rien n'y a répondu. */
+export function reponsesDe(call, lu) {
+  const lire = Object.hasOwn(REPONDUES, call?.function?.name ?? '') && REPONDUES[call.function.name];
+  if (!lire || !lu) return null;
+  try {
+    const dites = lire(JSON.parse(call.function.arguments || '{}'), typeof lu === 'string' ? JSON.parse(lu) : lu);
+    return dites?.length ? dites : null;
+  } catch {
+    // (Une erreur dite au modèle : ce n'est pas une réponse.)
+    return null;
+  }
+}
 /**
  * A creation that failed with nothing made, read back in its conversation: what failed (its card says it, « Relancer »
  * under it). Null for anything else: stopped by the user, declined, sent back to the model before anything ran, made.
@@ -70,6 +90,7 @@ export function mediaOfCall(call) {
   if (/object/.test(name)) return 'object';
   return /video|replace_character|interpolate/.test(name) ? 'video' : undefined;
 }
+/** Whether `call` was about takes, not a creation: its line goes under the words written with it. */
 export const aboutTakes = call => Object.hasOwn(ABOUT_TAKES, call?.function?.name ?? '');
 
 /**
@@ -234,7 +255,7 @@ function codeRanges(text, open) {
 }
 
 /** (20/12) Les outils de l'agent (axolithe-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
-export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'move', 'shell', 'webfetch', 'websearch', 'task', 'send_message', 'preview', 'stop_program', 'ask_each_file', 'recall']);
+export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'move', 'shell', 'webfetch', 'websearch', 'task', 'send_message', 'preview', 'stop_program', 'ask_each_file', 'recall', 'skill', 'ask_user']);
 /** (20/12) Le plan de travail du modèle (axolithe-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
 export const PLAN_TOOL = 'todowrite';
 /**
@@ -260,6 +281,8 @@ export function callNote(call, result) {
   } catch {}
   // Ce qu'il a regardé est dit par la trace (« Regardé · #ref1 »), pas dans la réponse.
   if (name.startsWith('local_')) return '';
+  // Ce que vous avez répondu a sa bulle (reponsesDe).
+  if (reponsesDe(call, data)) return '';
   if (aboutTakes(call) && data?.status !== 'error') return ABOUT_TAKES[name](data ?? {});
   const made = MADE[name] ?? 'Génération';
   if (!data) return `${made} : génération interrompue.`;

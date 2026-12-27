@@ -3,11 +3,13 @@
  * carte graphique restée prise, au bout du fil ; hors de vue, son rappel (rappel.mjs). Il vous pose une question, sur vos prises ou
  * vos fichiers, ou s'il doit continuer : à la place de la saisie (saisie.mjs). Une seule file (file.mjs).
  */
+import { reponsesDe } from '../../transcript.mjs';
 import { demandesDAccord } from './accords.mjs';
 import { blocDeDemande } from './bloc.mjs';
 import { blocDuBlocage } from './blocage.mjs';
 import { fileDesDemandes } from './file.mjs';
 import { blocDesRemarques, blocDuChoix } from './prises.mjs';
+import { blocDesQuestions, bulleDeReponses } from './questions.mjs';
 import { rappelDeDemande } from './rappel.mjs';
 import { saisieDesQuestions } from './saisie.mjs';
 
@@ -31,7 +33,8 @@ function reponseLue(request, reponse) {
 /**
  * `racine` : au bout du fil ; `zone` : ce qui défile ; `ou` : où poser le rappel ; `saisie` : celle qui s'ouvre pour une
  * question, `{cadre, texte, chat, libre}` (saisie.mjs) ; `montree(talkId, demande)` : la conversation est à l'écran ;
- * `repondre(tourId, id, choix)` : la réponse à une autorisation ; `choisirUnDossier()` : pour ce projet, au lieu d'autoriser
+ * `repondre(tourId, id, choix)` : la réponse à une autorisation ; `repondreAuxQuestions(tourId, id, reponses)` : à celles du
+ * modèle ; `choisirUnDossier()` : pour ce projet, au lieu d'autoriser
  * (accords.mjs) ; `tout` : « Ne plus rien demander » (accords.mjs) ; `quandPerdu()` : il est introuvable, ou ne l'est plus ; `prisesDe(talkId)` : `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à
  * l'écran a changé (`bloc` : ce qui s'y montre, ou null ; `tenait` : le clavier était dans celui d'avant) ; `quandBloque(talkId, oui)`.
  */
@@ -42,6 +45,7 @@ export function demandesDuChat({
   saisie,
   montree = () => true,
   repondre,
+  repondreAuxQuestions,
   choisirUnDossier = null,
   tout = null,
   quandPerdu = () => {},
@@ -61,24 +65,63 @@ export function demandesDuChat({
       },
     }),
     accords = demandesDAccord({ file, repondre, choisirUnDossier, tout, quandPerdu, notice }),
-    cleBloquee = talkId => `bloquee-${talkId}`;
+    cleBloquee = talkId => `bloquee-${talkId}`,
+    cleDesQuestions = tourId => `questions-${tourId}`;
+
+  /** Les questions du modèle ; redites, seul change `placer(bulle)` : où vont vos réponses dans la réponse en cours, redessinée peut-être. */
+  function interroger({ tourId, talkId, demande, placer }) {
+    const cle = cleDesQuestions(tourId),
+      deja = file.de(cle);
+    if (deja?.demande.id === demande.id) return void (deja.bloc.placer = placer);
+    const bloc = blocDesQuestions(demande, {
+      texte: saisie.texte,
+      quandChange: () => file.enCours()?.bloc === bloc && quandChange(bloc, false),
+      async partir(rendues, lues) {
+        // (Celles d'un sous-agent sont dans sa conversation.)
+        const bulle = bloc.placer && !demande.qui ? bulleDeReponses(lues) : null;
+        if (bulle) bloc.placer(bulle);
+        try {
+          await repondreAuxQuestions(tourId, demande.id, rendues);
+        } catch (erreur) {
+          bulle?.remove();
+          if (file.de(cle)?.bloc !== bloc) return;
+          notice(erreur?.message ?? String(erreur));
+          return false;
+        }
+      },
+    });
+    bloc.placer = placer;
+    file.poser(cle, { talkId, demande, bloc });
+  }
 
   return {
-    /** Le tour `tourId` attend l'accord `demande` ; sans elle, il n'en attend plus. */
-    accord: ({ tourId, talkId, demande }) => (demande ? accords.montrer({ tourId, talkId, demande }) : accords.retirer(tourId)),
+    /** Le tour `tourId` attend l'accord `demande`, ou vos réponses ; sans elle, il n'attend plus rien. */
+    accord({ tourId, talkId, demande, placer = null }) {
+      if (demande?.kind !== 'questions' && file.de(cleDesQuestions(tourId))) file.retirer(cleDesQuestions(tourId));
+      if (demande?.kind === 'questions') {
+        accords.retirer(tourId);
+        interroger({ tourId, talkId, demande, placer });
+      } else if (demande) accords.montrer({ tourId, talkId, demande });
+      else accords.retirer(tourId);
+    },
 
     /**
      * Une question sur vos prises (`request`, de tours.mjs) : ce que le modèle lira de votre réponse, ou null si elle est
-     * retirée avant (`signal` : le tour ne l'attend plus).
+     * retirée avant (`signal` : le tour ne l'attend plus). `placer(bulle)` : votre réponse dans celle du modèle.
      */
-    async demander({ request, tourId, talkId, signal }) {
+    async demander({ request, tourId, talkId, signal, placer = null }) {
       const images = await prisesDe(talkId).catch(() => new Map());
       if (signal?.aborted) return null;
       const cle = `prises-${tourId}`,
         avecImage = prise => ({ ...prise, ...images.get(prise.take) });
       try {
         return await new Promise(dire => {
-          const repondu = reponse => dire(reponseLue(request, reponse)),
+          const repondu = reponse => {
+              const lue = reponseLue(request, reponse),
+                dites = reponse.mots ? null : reponsesDe(request.call, lue);
+              if (dites) placer?.(bulleDeReponses(dites));
+              dire(lue);
+            },
             bloc =
               request.kind === 'remarks'
                 ? blocDesRemarques({ prises: request.items.map(avecImage), repondre: repondu })

@@ -1128,6 +1128,7 @@ state.demandes = demandesDuChat({
   ou: $('chat-form').parentElement,
   saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
+  repondreAuxQuestions: (tourId, id, reponses) => api(`tours/${tourId}/reponse`, { questions: { id, reponses } }),
   choisirUnDossier: () => state.workspace.choisir(),
   tout: {
     nom: cle => (cle === 'local' ? '' : (fournisseursAgent({ remote: state.remoteUI?.view?.() ?? null, cloud: state.cloudSummary ?? null }).find(un => un.cle === cle)?.nom ?? 'Ce modèle')),

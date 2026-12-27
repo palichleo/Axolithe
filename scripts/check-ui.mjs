@@ -14726,11 +14726,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await development('essai/statut', {});
   await send('Fetch.disable');
   await run(
-    'Demandes : la conversation rouverte dit les remarques validées',
+    'Demandes : la conversation rouverte montre vos réponses, à droite',
     () => newTalk().then(() => wait(700)).then(() => talkInPanel('Relecture')),
     () =>
-      js(`[...document.querySelectorAll('#messages .message.assistant .message-body')].map(body => body.textContent.trim()).join(' | ') ===
-        'Remarques validées : prises 1 et 2. | C’est noté.'`),
+      js(`(() => {
+        const bulle = document.querySelector('#messages .vos-reponses'), fil = bulle?.closest('.message').getBoundingClientRect();
+        return [...document.querySelectorAll('#messages .message.assistant .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' | ') === 'C’est noté.' &&
+          [...(bulle?.children ?? [])].map(une => [...une.children].map(p => p.textContent).join(' : ')).join(' | ') === ${JSON.stringify(remarks.map(({ take, understood }) => `Prise ${take} : ${understood.trim()}`).join(' | '))} &&
+          Math.abs(bulle.getBoundingClientRect().right - fil.right) < 1;
+      })()`),
     { within: 5000 },
   );
   await run('Demandes : nouvelle conversation après elles', () => newTalk(), () =>

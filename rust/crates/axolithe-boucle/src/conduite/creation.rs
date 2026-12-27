@@ -753,7 +753,12 @@ impl Conduite {
                         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
                         continue;
                     }
-                    Some(Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Accord { .. }) => continue,
+                    Some(
+                        Reponse::SurPrises(_)
+                        | Reponse::Personnage { .. }
+                        | Reponse::Accord { .. }
+                        | Reponse::Questions { .. },
+                    ) => continue,
                     None => return Err(Rate::Arretee),
                 },
                 () = annulation.annulee() => {

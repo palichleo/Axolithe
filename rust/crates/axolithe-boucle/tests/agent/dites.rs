@@ -38,7 +38,7 @@ fn lu_en_ligne(corps: &Value) -> [String; 2] {
 }
 
 /// Chaque demande commence par la précédente ; sinon, la partie fautive est nommée.
-fn chacune_commence_par_la_precedente(recus: &[Value]) {
+pub(super) fn chacune_commence_par_la_precedente(recus: &[Value]) {
     for (rang, paire) in recus.windows(2).enumerate() {
         let [avant, apres] = paire else { unreachable!() };
         if !lu(apres).starts_with(&lu(avant)) {

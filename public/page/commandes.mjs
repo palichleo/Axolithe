@@ -213,6 +213,14 @@ export function commandes(axolithe) {
       $('send').hidden = false;
       $('cancel').hidden ||= !question.saisie.arret;
     }
+    // Aux questions du modèle : la suivante, ou tout envoyer. (La flèche d'une dictée la finit d'abord.)
+    const bouton = state.dictation?.busy('chat') ? null : question?.bouton?.();
+    if (bouton) {
+      $('send').disabled = bouton.grise;
+      $('send').setAttribute('aria-label', bouton.nom);
+      $('send').dataset.tip = bouton.bulle;
+    }
+    $('send').toggleAttribute?.('data-suivante', Boolean(bouton?.suivante));
   }
   /** Ce qui se passe si l'on envoie maintenant, et pourquoi le bouton est grisé (chat/envoi.mjs). */
   function lEnvoi() {

@@ -14,6 +14,7 @@ pub mod fichiers;
 pub mod file;
 pub mod formats;
 pub mod json;
+pub mod lisible;
 pub mod textes;
 pub mod verrous;
 

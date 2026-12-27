@@ -2142,7 +2142,7 @@ async fn la_conversation_est_relue_sans_un_mot() {
 /// Un disque presque plein ne reçoit rien : ni la conversation d'une création, ni le début commun. Tout est relu.
 async fn sur_un_disque_presque_plein_rien_ne_se_garde() {
     let gabarit = json!({ "gabarit": { "pense": true }, "decoupe": true });
-    for (libre, attendu) in [(0.01, false), (0.5, true)] {
+    for (libre, attendu) in [(0.001, false), (0.01, true)] {
         let (lieu, moteur, lancement) = modele_sur_ce_disque(libre, "disque", 5_000, gabarit.clone()).await;
         moteur.ceder(Ok(ELLE)).await;
         let (notes, la) = gardees(&lieu);

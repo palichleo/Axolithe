@@ -13,7 +13,7 @@ async function conversation(a, titre, messages, plus) {
 }
 let rang = 0;
 /** Un appel du modèle et ce qu'il a rendu ; `etape` : ce que le serveur en a dit. */
-const fait = (nom, args, resultat, etape) => {
+export const fait = (nom, args, resultat, etape) => {
   const id = `appel-${++rang}`;
   return { appel: { id, type: 'function', function: { name: nom, arguments: JSON.stringify(args) } }, resultat: { role: 'tool', tool_call_id: id, content: resultat }, etape: { ms: 200, ...etape } };
 };

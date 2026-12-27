@@ -59,6 +59,8 @@ export function envoi(axolithe) {
     if (answer === null && state.dictation?.busy('chat'))
       return event.submitter === $('send') ? sendAfterDictation() : undefined;
     const question = answer === null ? state.demandes.question() : null;
+    // Aux questions du modèle, vos mots et ce qui est coché : la suivante, ou tout part.
+    if (question?.envoyer && question.entend()) return void question.envoyer();
     if (question?.saisie.mots) {
       if (question.entend()) return void repondreEnMots(question);
       // (Arrivée à l'instant, elle n'a pas été lue : ces mots partent comme avant elle, et avec une image ils ne partaient pas.)

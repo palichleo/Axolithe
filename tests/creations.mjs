@@ -414,6 +414,45 @@ test('(22/12) arrêtée : la part dite est celle de la création, pas celle de l
   assert.equal(phrase(view), 'Image arrêtée à 42\u00a0%.');
 });
 
+test('(27/12) faite, elle se montre tout de suite, sans attendre que la carte soit rendue et le chat relancé', async t => {
+  const avance = horloge(t),
+    { s, reponse, tour } = monter(t),
+    view = reponse();
+  s.travail = enCours();
+  let finie = false;
+  const fin = tour(view, demande({ autoAllow: true })).then(dite => {
+    finie = true;
+    return dite;
+  });
+  await avance();
+  assert.deepEqual(etats(view), ['encours']);
+  const { record } = travail();
+  s.travail = enCours({ state: 'releasing', phase: 'fin', record });
+  await avance(1000);
+  await avance(1000);
+  assert.deepEqual([etats(view), finie], [['faite'], false], 'montrée, la création pas encore finie');
+  // Ce qui rate après elle se dit quand même, et elle reste seule dans son cadre.
+  s.travail = travail({ error: 'Le modèle n’a pas redémarré.' });
+  await avance(1000);
+  assert.equal((await fin).record.id, record.id);
+  assert.deepEqual(etats(view), ['faite']);
+  assert.match(view.message.textContent, /Le modèle n’a pas redémarré\./);
+});
+
+test('(27/12) « Interrompre » une fois la prise montrée ne la retire pas', async t => {
+  const avance = horloge(t),
+    { s, reponse, tour } = monter(t),
+    view = reponse(),
+    arret = new AbortController();
+  s.travail = enCours({ state: 'releasing', phase: 'fin', record: travail().record });
+  const fin = tour(view, demande({ autoAllow: true }), { signal: arret.signal });
+  await avance();
+  await avance(1000);
+  arret.abort();
+  assert.ok((await fin).record);
+  assert.deepEqual([etats(view), view.arretDit], [['faite'], undefined]);
+});
+
 /** Une création qui échoue avec `erreur`, et la proposition plus petite du serveur quand il en a une. */
 async function ratee(t, erreur, refaire = null) {
   const monte = monter(t),

@@ -3,7 +3,7 @@
  * questions, à la place de la saisie (notes/deuxieme-front/maquettes/a-redessiner/A-amelioree).
  */
 import { recharger } from './chat.mjs';
-import { ACCORD, auPetitChat, avecSousAgents, enCours, finie, passage, pensee, PLONG, rendu, SUIVI, taches, TOUR } from './fil.mjs';
+import { ACCORD, auPetitChat, avecSousAgents, enCours, fait, finie, passage, pensee, PLONG, rendu, SUIVI, taches, TOUR } from './fil.mjs';
 
 const POUR = { commande: 'commande', ecriture: 'ecrit', lecture: 'lit', web: 'lit', recherche: 'cherche' };
 /** Le tour attend votre accord pour `demande`, après `messages`. */
@@ -57,6 +57,53 @@ const suite = (a, plus = {}) =>
     etape: { genre: 'attend', resume: '', accord: true, ms: 1000 },
     attente: { kind: 'continuer', id: 'suite', reponses: 400, ...plus },
   }).then(() => a.pause(700));
+/** Trois questions du modèle, celles de la maquette : un choix, plusieurs, puis sept réponses dont une longue. */
+const un = (mot, precision = '') => ({ mot, precision }),
+  QUESTIONS = [
+    { phrase: 'Que faire des 11 doublons ?', plusieurs: false, choix: [un('Garder le plus récent', 'L’autre va dans « Doublons »'), un('Garder les deux', 'Le second prend la fin « bis »'), un('Ne pas y toucher')] },
+    { phrase: 'Que ranger en même temps ?', plusieurs: true, choix: [un('Les relevés de banque', '64 fichiers'), un('Les contrats', '18 fichiers'), un('Les garanties', '7 fichiers')] },
+    {
+      phrase: 'Douze factures n’ont pas de date lisible, ni dans leur nom ni dans le document. Où les mettre ?',
+      plusieurs: false,
+      choix: [
+        un('Dans « À trier »', 'Vous les classerez plus tard'),
+        un('À la date où le fichier est arrivé sur l’ordinateur', 'Juste pour neuf d’entre elles : les trois autres ont été copiées le même jour'),
+        un('Dans l’année de la facture la plus proche du même fournisseur'),
+        un('Dans un dossier « Sans date », chez chaque fournisseur'),
+        un('Les ouvrir une par une avec vous'),
+        un('Les laisser où elles sont'),
+        un('Les mettre à la corbeille', 'Vous pourrez les reprendre'),
+      ],
+    },
+  ],
+  RANGE = demande('Range mes factures par année et par fournisseur.'),
+  REPONDU = [
+    ...RANGE,
+    ...passage('J’ai lu vos 212 factures. J’ai trois questions avant de commencer.', [
+      fait('ask_user', { questions: QUESTIONS.map(({ phrase, choix, plusieurs }) => ({ question: phrase, options: choix.map(({ mot }) => ({ label: mot })), multiple: plusieurs })) }, JSON.stringify({ answers: [{ question: QUESTIONS[0].phrase, chosen: ['Garder le plus récent'] }, { question: QUESTIONS[1].phrase, chosen: ['Les relevés de banque', 'Les garanties'] }, { question: QUESTIONS[2].phrase, written: 'Dans « À trier », avec une liste de leurs noms.' }] }), { genre: 'attend', resume: '' }),
+    ]),
+    ...passage('C’est rangé, selon vos trois réponses.'),
+  ];
+/** Le modèle les pose ; `a.clic` répond aux premières jusqu'à la question `jusque`. */
+async function duModele(a, jusque = 1, plus = {}) {
+  await enCours(a, [...RANGE, ...passage('J’ai lu vos 212 factures. J’ai trois questions avant de commencer.')], {
+    ms: 68_000,
+    etat: 'attente',
+    etape: { genre: 'attend', resume: '', ms: 1000 },
+    attente: { kind: 'questions', id: 'questions-1', questions: QUESTIONS, ...plus },
+  });
+  await a.attendre(`document.querySelector('#chat-form .interroge')`, 8000);
+  await a.pause(1000);
+  if (jusque > 1) await a.clic('.interroge-reponse:nth-of-type(1)');
+  if (jusque > 1) await a.pause(900);
+  if (jusque > 2) {
+    await a.clic('.interroge-reponse:nth-of-type(1)');
+    await a.clic('.interroge-reponse:nth-of-type(3)');
+    await a.pause(300);
+    await a.clic('#send');
+    await a.pause(900);
+  }
+}
 /** Tapé dans la case, lettre à lettre. */
 async function ecrire(a, texte) {
   await a.clic('#prompt');
@@ -117,6 +164,36 @@ export default {
     },
     { seule: true },
   ),
+  // Le modèle demande : « 1 sur 3 », plusieurs choix cochés, puis sept réponses.
+  'q-modele': Object.assign(a => duModele(a), { seule: true }),
+  'q-modele-cochees': Object.assign(
+    async a => {
+      await duModele(a, 2);
+      await a.clic('.interroge-reponse:nth-of-type(1)');
+      await a.clic('.interroge-reponse:nth-of-type(3)');
+      await a.souris(8, 300);
+      await a.pause(500);
+    },
+    { seule: true },
+  ),
+  'q-modele-longue': Object.assign(
+    async a => {
+      await duModele(a, 3);
+      await a.souris(8, 300);
+      await a.pause(500);
+    },
+    { seule: true },
+  ),
+  'q-modele-mots': Object.assign(
+    async a => {
+      await duModele(a, 3);
+      await ecrire(a, 'Avec une liste de leurs noms.');
+    },
+    { seule: true },
+  ),
+  'q-modele-agent': Object.assign(a => duModele(a, 1, { qui: 'Trier les factures' }), { seule: true }),
+  // Répondues, puis la conversation rouverte.
+  'q-modele-repondues': Object.assign(a => finie(a, REPONDU, 'Les factures'), { seule: true }),
   // Un sous-agent demande, la conversation principale le montre.
   agentsfin: a =>
     avecSousAgents(
@@ -159,7 +236,7 @@ export default {
     { seule: true },
   ),
   ...Object.fromEntries(
-    [['petit-suite', suite], ['petit-compris', compris], ['petit-choix', laquelle]].map(([nom, scene]) => [
+    [['petit-suite', suite], ['petit-compris', compris], ['petit-choix', laquelle], ['petit-modele', a => duModele(a)], ['petit-modele-cochees', a => duModele(a, 2)], ['petit-modele-longue', a => duModele(a, 3)], ['petit-modele-repondues', a => finie(a, REPONDU, 'Les factures')]].map(([nom, scene]) => [
       nom,
       Object.assign(
         async a => {

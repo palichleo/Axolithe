@@ -5,7 +5,7 @@
  * Rien ne répond à votre place : au départ aucune réponse n'est visée, et une question qui arrive d'elle-même n'entend ni touche
  * ni clic le temps d'être vue (`SOURDE`) : ils étaient pour la saisie.
  */
-import { eteint, noeud } from '../../composants/noeud.mjs';
+import { eteint, icone, noeud } from '../../composants/noeud.mjs';
 
 const SOURDE = 700;
 /** Une réponse d'une ligne ; trop nombreuses, la dernière visible est coupée au milieu de ses lettres. */
@@ -15,11 +15,12 @@ const LIGNE = 40,
 /**
  * `nom` : la question, lue à voix haute. `phrase` : du texte et, s'il le faut, `{mot, ouvre}`, un mot qui ouvre au-dessus d'elle ce
  * que `ouvre()` dessine. `precision` : en gris, après elle. `corps` : ce qu'elle montre encore. `images` : des réponses à voir,
- * `{nom, vue, action}`. `reponses` : `{mot, suite, action, sortie, eteint}` (`sortie` : celle d'Échap ; `eteint` : pourquoi elle ne
- * peut pas servir, dit à la place de `suite`). `enMots()` : on peut aussi écrire, et voici ce que la question reçoit alors. `arret` :
+ * `{nom, vue, action}`. `reponses` : `{mot, suite, action, sortie, eteint, coche, mise}` (`sortie` : celle d'Échap ; `eteint` : pourquoi
+ * elle ne peut pas servir, dit à la place de `suite` ; `coche` : elle reste choisie, `une` seule ou `plusieurs`, et l'est déjà si `mise`).
+ * `pas` : les questions de la même demande, `{dit, ici, faite, action}`, un trait chacune. `valider()` : Entrée quand rien n'est visé. `enMots()` : on peut aussi écrire, et voici ce que la question reçoit alors. `arret` :
  * « Arrêter » reste à portée ; faux, une réponse arrête déjà. `duClic` : elle vient de votre geste.
  */
-export function blocDeQuestion({ nom, phrase, precision = '', corps = null, images = [], reponses, enMots = null, arret = true, duClic = false }) {
+export function blocDeQuestion({ nom, phrase, precision = '', corps = null, images = [], reponses, pas = null, enMots = null, valider = null, arret = true, duClic = false }) {
   let visee = null,
     liste = null,
     occupe = false,
@@ -31,7 +32,14 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
     touches = [...images, ...reponses].map((un, rang) => (un.sortie ? 'Échap' : rang < 9 ? String(rang + 1) : '')),
     choix = [...images.map(dessinerLImage), ...reponses.map((une, rang) => dessinerLaReponse(une, images.length + rang))],
     sortie = choix.findIndex(un => un.sortie),
-    compte = noeud('span', { classe: 'interroge-compte', hidden: true }),
+    compte = noeud('span', { classe: 'interroge-compte', hidden: !pas, texte: pas ? `${pas.findIndex(un => un.ici) + 1} sur ${pas.length}` : null }),
+    traits =
+      pas &&
+      noeud(
+        'span',
+        { classe: 'interroge-pas' },
+        ...pas.map(({ dit, ici, faite, action }) => noeud('button', { type: 'button', 'aria-label': dit, 'aria-current': ici ? 'step' : null, 'data-tip': dit, 'data-faite': faite, onclick: action })),
+      ),
     fond = noeud('span', { classe: 'interroge-fond', 'aria-hidden': 'true' }),
     // Sous un filet, ce qui ne fait rien ; quand on peut écrire, le filet est au-dessus de la case.
     filet = () => noeud('hr', { classe: 'interroge-filet' }),
@@ -46,6 +54,7 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
         { classe: 'interroge-tete' },
         noeud('p', { classe: 'interroge-phrase' }, ...phrase.map(morceau => (morceau === lien ? ouvrir : morceau)), precision ? noeud('span', { classe: 'interroge-precision', texte: precision }) : null),
         compte,
+        traits,
       ),
       corps,
       images.length > 0 && noeud('div', { classe: 'interroge-images' }, ...choix.slice(0, images.length).map(un => un.element)),
@@ -57,17 +66,19 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
     const marque = noeud('span', { classe: 'etiquette interroge-touche mono', 'aria-hidden': 'true', texte: touches[rang] });
     return { action, element: noeud('button', { classe: 'interroge-image', type: 'button', 'aria-label': dit, onclick: () => repondre(rang) }, ...vue, marque) };
   }
-  function dessinerLaReponse({ mot, suite = '', action, sortie: derniere = false, eteint: raison = '' }, rang) {
+  function dessinerLaReponse({ mot, suite = '', action, sortie: derniere = false, eteint: raison = '', coche = '', mise = false }, rang) {
     const dite = raison || suite;
     return {
       action,
       sortie: derniere,
+      coche,
       ligne: true,
       element: noeud(
         'button',
-        { classe: derniere && !enMots ? 'interroge-reponse discrete' : 'interroge-reponse', type: 'button', 'aria-disabled': raison ? 'true' : null, onclick: () => repondre(rang) },
+        { classe: derniere && !enMots ? 'interroge-reponse discrete' : 'interroge-reponse', type: 'button', 'aria-disabled': raison ? 'true' : null, 'aria-pressed': coche ? String(mise) : null, onclick: () => repondre(rang) },
         noeud('span', { classe: 'interroge-dit' }, noeud('span', { classe: 'interroge-mot', texte: mot }), dite ? noeud('span', { classe: 'interroge-suite', texte: dite }) : null),
-        noeud('span', { classe: 'interroge-touche mono', 'aria-hidden': 'true', texte: touches[rang] }),
+        coche !== 'plusieurs' && noeud('span', { classe: 'interroge-touche mono', 'aria-hidden': 'true', texte: touches[rang] }),
+        coche && noeud('span', { classe: coche === 'une' ? 'interroge-coche' : 'interroge-case', 'aria-hidden': 'true' }, icone('coche')),
       ),
     };
   }
@@ -131,10 +142,13 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
     if (pas) return dansLaListe || texte?.value ? null : () => avancer(pas);
     // Un texte à relire : Entrée l'accepte, avec Maj elle va à la ligne. (Dans la saisie, elle envoie : app.js.)
     if (key === 'Enter' && texte) return !shiftKey && element.contains(texte) ? () => repondre(images.length) : null;
+    if (key === 'Enter' && target === element && visee === null && valider) return valider;
     if (key === 'Enter' || key === ' ') return rangDe(target) !== null || (key === 'Enter' && target === element) ? () => repondre(visee) : null;
     if (texte || ctrlKey || metaKey || altKey) return null;
     // (Le « 1 » d'un clavier français se tape sans Maj, sauf là où l'on peut écrire : son signe y reste un signe.)
     const rang = Number(/^[1-9]$/.test(key) ? key : !enMots && /^Digit([1-9])$/.exec(code)?.[1]) - 1;
+    // (À plusieurs choix, la ligne n'est pas visée : Entrée envoie ce qui est coché.)
+    if (choix[rang]?.coche === 'plusieurs') return () => !occupe && choix[rang].action();
     return choix[rang] && !choix[rang].sortie ? () => repondre(rang) : null;
   }
   /** Une touche dans le cadre ; `ecrire()` : le clavier va à la saisie, où la lettre s'écrit. */
@@ -205,6 +219,8 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
       viser(null);
       delete element.dataset.clavier;
     },
+    /** La réponse de ce rang est choisie, ou ne l'est plus. */
+    cocher: (rang, oui) => choix[rang].element.setAttribute('aria-pressed', String(oui)),
     /** « 1 sur 2 » : d'autres demandes attendent après elle. */
     compter(rang, total) {
       compte.hidden = total < 2;

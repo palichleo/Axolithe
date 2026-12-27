@@ -17,7 +17,7 @@ use axolithe_outils::image::Images;
 use axolithe_outils::taille::taille_pour;
 use axolithe_outils::web::{Lecture, Toile};
 use axolithe_outils::workspace::maison;
-use axolithe_outils::{Boite, Limites, Options, Workspace, dossiers, outils_d_agent};
+use axolithe_outils::{Boite, Limites, Options, Workspace, dossiers, outils_d_agent, skills};
 use axolithe_store::projets::INBOX;
 use axolithe_store::reglages::{self, Cle};
 
@@ -90,7 +90,8 @@ async fn boite_avec(
             .await?
     };
     // Les consignes du projet, relues à chaque message ; le projet par défaut n'en a pas.
-    let du_projet = match workspace_du_projet(projet, dossier.as_deref()) {
+    let racine_du_projet = workspace_du_projet(projet, dossier.as_deref());
+    let du_projet = match racine_du_projet.clone() {
         Some(racine) => tokio::task::spawn_blocking(move || axolithe_outils::projet::consignes(&racine))
             .await
             .map_err(Probleme::interne)?,
@@ -112,6 +113,10 @@ async fn boite_avec(
     let images: Option<Arc<dyn Images>> = vue
         .vision
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
+    let limites = Limites {
+        octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),
+        dossier: axolithe_store::conversations::resultats(&etat.dossiers.historique, conversation),
+    };
     let boite = outils_d_agent(Options {
         // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
         workspace: workspace
@@ -119,10 +124,7 @@ async fn boite_avec(
             .avec_secrets(&etat.dossiers.secrets())
             .avec_axolithe(&etat.dossiers.lances(), &etat.dossiers.gardees()),
         creation: creation_allumee(reglage.as_ref()),
-        limites: Limites {
-            octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),
-            dossier: axolithe_store::conversations::resultats(&etat.dossiers.historique, conversation),
-        },
+        limites: limites.clone(),
         images: images.clone(),
         interprete: Some(Interprete::detecter()),
         web: toile.map(|toile| Lecture {
@@ -147,6 +149,11 @@ async fn boite_avec(
     } else {
         boite
     };
+    let boite = if axolithe_outils::questions::OFFERTES {
+        boite.avec(Box::new(axolithe_outils::questions::Demander::new()))
+    } else {
+        boite
+    };
     let lecteur = Arc::new(LecteurDuServeur::new(etat, conversation));
     let workspace = boite.workspace.clone();
     let boite = boite.avec(Box::new(ChaqueFichier::new(workspace, lecteur)));
@@ -154,10 +161,40 @@ async fn boite_avec(
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,
     };
+    let place = place_des_skills(vue.fenetre);
+    // Illisibles, le tour se fait sans eux.
+    let trouves = les_skills(etat, racine_du_projet).await.unwrap_or_else(|probleme| {
+        tracing::warn!("Skills non donnés : {probleme}");
+        skills::Trouves::default()
+    });
+    let boite = boite.avec_les_skills(trouves.skills, place, limites);
     Ok(Some(match du_projet {
         Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
         None => boite,
     }))
+}
+
+/// Les skills de l'utilisateur et ceux du projet de `racine`, relus à chaque message : en poser un dans son dossier suffit.
+pub(crate) async fn les_skills(etat: &Etat, racine: Option<PathBuf>) -> Result<skills::Trouves, Probleme> {
+    let eteints = etat
+        .base
+        .faire(|connexion| axolithe_store::skills::eteints(connexion))
+        .await?;
+    let endroits = skills::Endroits {
+        utilisateur: Some(etat.dossiers.donnees.join(skills::DOSSIER)),
+        projet: racine,
+        eteints: eteints.into_iter().map(PathBuf::from).collect(),
+    };
+    tokio::task::spawn_blocking(move || skills::lister(&endroits))
+        .await
+        .map_err(Probleme::interne)
+}
+
+/// Ce que la liste des skills peut prendre, en octets : 2 % de la fenêtre du modèle, comme les souvenirs.
+fn place_des_skills(fenetre: Option<u64>) -> usize {
+    let jetons = fenetre.unwrap_or(u64::from(axolithe_models::contexte::MIN)) / 50;
+    let octets = jetons.saturating_mul(axolithe_agent::compaction::estimation::OCTETS_PAR_JETON);
+    usize::try_from(octets).unwrap_or(usize::MAX)
 }
 
 /// Le dossier où chercher les consignes du projet : son Workspace, sauf pour le projet par défaut.

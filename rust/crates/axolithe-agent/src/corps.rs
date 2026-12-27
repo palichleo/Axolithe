@@ -38,6 +38,8 @@ pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
 /// travail qui ont changé depuis leur liste (`dossiers_depuis`).
 pub const MONTRE: &str = "shown";
 pub const DOSSIERS: &str = "folders";
+/// La liste des skills que l'agent peut lire (`axolithe_outils::skills::liste`), dite une fois, puis seulement si elle change.
+pub const SKILLS: &str = "skills";
 
 /// La clé de la demande qui porte la conversation entière, quand `messages` n'en a plus que le résumé et la suite.
 pub const ENTIERE: &str = "entiere";
@@ -473,6 +475,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let avant = champ(Some(demande), "lookedBefore");
     let maquette = maquette_a_l_ecran(montre, capable);
     let dossiers = dossiers_depuis(champ(Some(demande), DOSSIERS), capable);
+    let skills = texte(Some(demande), SKILLS).unwrap_or_default().to_owned();
     let lignes = if capable {
         let ajoute = |dit: String| match dit.as_str() {
             "" => dit,
@@ -487,6 +490,12 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
                 "\n\n[Added by Axolithe. No mockup on the user’s screen.]",
             ),
             Ligne::qui_dure(ajoute(dossiers), "\n\n[Added by Axolithe. Folders: as in the list.]"),
+            Ligne::liste(
+                ajoute(skills),
+                "\n\n[Added by Axolithe. No skill any more.]",
+                "\n[This list of skills replaces the earlier one.]",
+                false,
+            ),
             Ligne::de_ce_message(avis),
         ]
     } else {
@@ -505,6 +514,12 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         ));
         lignes.push(Ligne::qui_dure(maquette, "Maquette à l’écran : aucune."));
         lignes.push(Ligne::qui_dure(dossiers, "Dossiers de travail : ceux de la liste."));
+        lignes.push(Ligne::liste(
+            skills,
+            "No skill any more.",
+            "\nThis list of skills replaces the earlier one.",
+            false,
+        ));
         let mut du_message: Vec<String> = images_demandees_dites(messages_page).into_iter().collect();
         if !contexte.prises.is_empty() {
             du_message.extend(crate::remarques::plusieurs_nommees(messages_page));

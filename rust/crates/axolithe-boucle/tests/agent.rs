@@ -58,8 +58,12 @@ mod memoire;
 mod memoire_pleine;
 #[path = "agent/programmes.rs"]
 mod programmes;
+#[path = "agent/questions.rs"]
+mod questions;
 #[path = "agent/repartir.rs"]
 mod repartir;
+#[path = "agent/skills.rs"]
+mod skills;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 /// Les réponses d'un tour, au plus, dans ces essais (`PASSAGES_MAX` ailleurs) : la limite se voit vite.
@@ -105,6 +109,10 @@ struct FauxModele {
     /// Sa mémoire est pleine jusqu'à ce que ceci soit ouvert (`Modeles::accueillir`), et les sous-agents qui l'ont rendue.
     plein: Mutex<Option<Annulation>>,
     congedies: Mutex<Vec<String>>,
+    /// Le dossier des skills de l'utilisateur.
+    skills: Mutex<Option<std::path::PathBuf>>,
+    /// Il peut poser des questions à l'utilisateur (`axolithe_outils::questions`).
+    demande: std::sync::atomic::AtomicBool,
 }
 
 impl FauxModele {
@@ -407,6 +415,22 @@ impl Modeles for ModelesAgent {
             let boite = match &*self.modele.programmes.lock().unwrap() {
                 Some(programmes) => boite.avec_programmes(&programmes.pour(conversation)),
                 None => boite,
+            };
+            // Comme le serveur : relus à chaque tour.
+            let trouves = axolithe_outils::skills::lister(&axolithe_outils::skills::Endroits {
+                utilisateur: self.modele.skills.lock().unwrap().clone(),
+                projet: Some(self.workspace.clone()),
+                eteints: Vec::new(),
+            });
+            let limites = Limites {
+                octets: 8 * 1024,
+                dossier: None,
+            };
+            let boite = boite.avec_les_skills(trouves.skills, 2_000, limites);
+            let boite = if self.modele.demande.load(std::sync::atomic::Ordering::SeqCst) {
+                boite.avec(Box::new(axolithe_outils::questions::Demander::new()))
+            } else {
+                boite
             };
             Ok(Some(match du_projet {
                 Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
@@ -996,6 +1020,16 @@ fn resultats_relus(monde: &Monde, rang: usize) -> Vec<String> {
 async fn attendre_l_accord(monde: &Monde, tour: &str) -> (Value, String) {
     let vue = attendre_l_etat(&monde.boucle, tour, "attente").await;
     assert_eq!(vue["attente"]["kind"], "accord", "{vue}");
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
+    (vue, id)
+}
+
+/// … un autre que `id`, auquel il vient d'être répondu.
+async fn attendre_un_autre_accord(monde: &Monde, tour: &str, id: &str) -> (Value, String) {
+    let vue = attendre_la_vue(&monde.boucle, tour, "une autre question", |vue| {
+        vue["attente"]["id"].as_str().is_some_and(|autre| autre != id)
+    })
+    .await;
     let id = vue["attente"]["id"].as_str().unwrap().to_string();
     (vue, id)
 }

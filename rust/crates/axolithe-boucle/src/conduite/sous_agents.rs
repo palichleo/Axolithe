@@ -88,6 +88,10 @@ pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
             boite.consignes_d_un_sous_agent(),
             sous_agent::CONSIGNES_EXPLORE
         ),
+        // Il n'a pas de message où la liste se dirait à part : sa conversation commence par là.
+        Genre::General if !boite.skills().is_empty() => {
+            format!("{}\n\n{}", boite.consignes_d_un_sous_agent(), boite.skills())
+        }
         Genre::General => boite.consignes_d_un_sous_agent().to_string(),
     };
     boite

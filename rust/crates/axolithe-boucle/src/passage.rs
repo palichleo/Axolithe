@@ -651,7 +651,8 @@ pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u6
 /// est pas un. Un nom d'un autre outil prend celui de l'outil visé ; des arguments qui ne sont pas du JSON sont
 /// gardés vides dans la conversation (l'outil rend au modèle l'erreur exacte sur ceux qu'il a écrits). Un identifiant
 /// déjà pris dans la réponse, ou que l'historique refuse, est remplacé : un résultat répond à un seul appel.
-/// `en_trop` : les noms des appels au-delà du plafond.
+/// `en_trop` : les noms des appels au-delà du plafond. Rien ne suit une question du modèle : ce qu'il a écrit après elle ne
+/// connaît pas la réponse.
 fn appels_d_agent(
     boite: &Boite,
     appels: &[Appel],
@@ -667,10 +668,12 @@ fn appels_d_agent(
     };
     vise(appels.first()?)?;
     let mut pris = std::collections::HashSet::new();
+    let mut interroge = false;
     let (gardes, ecrits): (Vec<Value>, Vec<String>) = appels
         .iter()
         .map_while(|appel| {
-            let outil = vise(appel)?;
+            let outil = vise(appel).filter(|_| !interroge)?;
+            interroge = outil == axolithe_outils::questions::NOM;
             let lisibles = axolithe_core::json::lire(appel.arguments.as_bytes()).is_ok()
                 && axolithe_store::js::longueur(&appel.arguments) <= messages::ARGUMENTS_MAX;
             let id = if axolithe_store::texte::motifs::appel_id().is_match(&appel.id) && pris.insert(appel.id.clone()) {

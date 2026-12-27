@@ -15,6 +15,7 @@ import {
   mediaOfCall,
   conversationTitle,
   lastExchange,
+  reponsesDe,
   settledNotes,
   spokenText,
 } from '../public/transcript.mjs';
@@ -552,15 +553,33 @@ test('(0.6.943) what Axolithe asked about takes is said by its answer, never as 
     const made = { id: 'c1', type: 'function', function: { name, arguments: '{}' } };
     return callNote(made, data && { role: 'tool', tool_call_id: 'c1', content: JSON.stringify(data) });
   };
-  const items = takes => takes.map(take => ({ take, understood: 'x' }));
-  assert.equal(asked('confirm_remarks', { status: 'validated', items: items([7]) }), 'Remarques validées : prise 7.');
-  assert.equal(asked('confirm_remarks', { status: 'validated', items: items([7, 9, 12]) }), 'Remarques validées : prises 7, 9 et 12.');
-  assert.equal(asked('ask_between', { status: 'chosen', take: 9 }), 'Prise 9 choisie.');
-  // Declined, left by a page that closed (closedCalls), or without any result.
-  for (const left of [{ status: 'not_validated' }, { status: 'cancelled', unanswered: true }, null])
+  // (27/12) Répondue, elle a sa bulle à droite, la question et la réponse : plus de ligne en plus.
+  const bubble = (name, args, data) => reponsesDe({ id: 'c1', type: 'function', function: { name, arguments: JSON.stringify(args) } }, JSON.stringify(data));
+  const items = takes => takes.map(take => ({ take, understood: `x${take}` }));
+  const answered = [
+    ['confirm_remarks', {}, { status: 'validated', items: items([7]) }, [['Prise 7', 'x7']]],
+    ['confirm_remarks', {}, { status: 'validated', items: items([7, 9, 12]) }, [['Prise 7', 'x7'], ['Prise 9', 'x9'], ['Prise 12', 'x12']]],
+    ['confirm_remarks', {}, { status: 'not_validated' }, [['C’est bien ça ?', 'Non, pas ça']]],
+    ['ask_between', { question: 'Laquelle ?' }, { status: 'chosen', take: 9 }, [['Laquelle ?', 'Prise 9']]],
+    ['ask_between', {}, { status: 'not_chosen' }, [['Laquelle préférez-vous ?', 'Aucune des deux']]],
+    ['ask_user', {}, { answers: [{ question: 'Où ?', chosen: ['Ici'] }, { question: 'Quoi ?', chosen: ['Un', 'Deux'], written: 'Et trois.' }] }, [['Où ?', 'Ici'], ['Quoi ?', 'Un · Deux · Et trois.']]],
+  ];
+  for (const [name, args, data, said] of answered) {
+    assert.deepEqual(bubble(name, args, data).map(({ question, reponse }) => [question, reponse]), said);
+    assert.equal(asked(name, data), '');
+  }
+  // Left by a page that closed (closedCalls), or without any result: no answer, no bubble.
+  for (const left of [{ status: 'cancelled', unanswered: true }, null]) {
+    for (const name of ['confirm_remarks', 'ask_between', 'ask_user']) assert.equal(bubble(name, {}, left), null);
     assert.equal(asked('confirm_remarks', left), 'Remarques laissées sans suite.');
-  for (const left of [{ status: 'not_chosen' }, { status: 'cancelled', unanswered: true }, null])
     assert.equal(asked('ask_between', left), 'Question laissée sans réponse.');
+    assert.equal(asked('ask_user', left), '');
+  }
+  // Une erreur dite au modèle n'est pas votre réponse ; une création non plus.
+  const call = { id: 'c1', function: { name: 'ask_user', arguments: '{}' } };
+  assert.equal(reponsesDe(call, 'Error: ask one to 4 questions at once, got 0'), null);
+  assert.equal(reponsesDe({ ...call, function: { name: 'create_image', arguments: '{}' } }, '{"answers":[{"question":"Où ?"}]}'), null);
+  assert.equal(isCreation(call), false);
   // (0.6.944) A mark it set, or took off.
   const marked = (takes, mark, more) => asked('mark_takes', { status: 'marked', takes, mark, ...more });
   assert.equal(marked([2], 'favorite'), 'Prise 2 ajoutée aux favoris.');

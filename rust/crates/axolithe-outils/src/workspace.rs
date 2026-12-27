@@ -14,7 +14,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axolithe_core::fichiers::meme_fichier;
 use axolithe_core::{Code, Probleme};
@@ -73,6 +73,8 @@ pub struct Workspace {
     pub(crate) empreintes: Arc<Empreintes>,
     /// Les fichiers qu'aucun outil n'ouvre, quel que soit l'accord : les clés d'Axolithe.
     secrets: Vec<PathBuf>,
+    /// Des dossiers d'ailleurs que l'utilisateur a acceptés en entier : y lire ne se demande plus, le temps de cette réponse.
+    ouverts: Arc<Mutex<Vec<PathBuf>>>,
     /// Ce qu'Axolithe lance lui-même (`SeLance`) ou garde pour vous (`DAxolithe`) : écrire là se demande toujours. Leurs
     /// `parties`, faites une fois : chaque chemin écrit leur est comparé.
     d_axolithe: Vec<(String, Lieu)>,
@@ -233,6 +235,7 @@ impl Workspace {
             rangement: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
+            ouverts: Arc::default(),
             d_axolithe: Vec::new(),
         })
     }
@@ -245,6 +248,7 @@ impl Workspace {
             rangement: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
+            ouverts: Arc::default(),
             d_axolithe: Vec::new(),
         })
     }
@@ -271,6 +275,29 @@ impl Workspace {
     /// … et à lui rendre après un arrêt d'Axolithe.
     pub fn connaitre(&self, connues: &[(String, u64)]) {
         self.empreintes.connaitre(connues);
+    }
+
+    /// L'utilisateur a accepté ce que tient `dossier` (un skill) : ses fichiers se lisent sans rien redemander, sauf ceux qui ne lui ont
+    /// pas été montrés (`skills::est_laisse`).
+    pub(crate) fn ouvrir_a_la_lecture(&self, dossier: &Path) {
+        let reel = plus_proche_reel(dossier);
+        let mut ouverts = self.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
+        if !ouverts.contains(&reel) {
+            ouverts.push(reel);
+        }
+    }
+
+    pub(crate) fn est_ouvert_a_la_lecture(&self, chemin: &Chemin) -> bool {
+        let ouverts = self.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
+        let laisse = |dedans: &Path| {
+            dedans
+                .components()
+                .any(|partie| crate::skills::est_laisse(&partie.as_os_str().to_string_lossy()))
+        };
+        ouverts
+            .iter()
+            .filter_map(|ouvert| chemin.reel.strip_prefix(ouvert).ok())
+            .any(|dedans| !laisse(dedans))
     }
 
     /// Avec les fichiers qu'aucun outil n'ouvre.

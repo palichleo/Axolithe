@@ -38,7 +38,9 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::Personnage { .. } | Reponse::Accord { .. } | Reponse::Revue(_)) => {}
+                Some(
+                    Reponse::Personnage { .. } | Reponse::Accord { .. } | Reponse::Questions { .. } | Reponse::Revue(_),
+                ) => {}
                 None => return Err(Arret::Arrete),
             }
         }

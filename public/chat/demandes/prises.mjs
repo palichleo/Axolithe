@@ -63,22 +63,22 @@ export function blocDesRemarques({ prises, repondre }) {
 
 /**
  * Laquelle ? Un clic sur une prise répond. Vos mots aussi : aucune n'est alors choisie, et le modèle les lit juste après.
- * `prises` : `{take, mots, thumb, media}` (`mots` : ce qu'elle montre) ; `repondre({take})`, une fois, `{}` pour aucune.
+ * `prises` : `{take, mots, thumb, media}` (`mots` : ce qu'elle montre) ; `repondre({take})`, une fois, `{}` pour aucune, `{mots: true}`
+ * quand vos mots répondent.
  */
 export function blocDuChoix({ question, prises, repondre }) {
   const titre = question || 'Laquelle préférez-vous ?',
-    dire = uneFois(() => bloc, take => repondre(Number.isInteger(take) ? { take } : {})),
-    aucune = () => dire(null);
+    dire = uneFois(() => bloc, repondre);
   const bloc = blocDeQuestion({
     nom: titre,
     phrase: [titre],
     images: prises.map(prise => ({
       nom: [`Prise ${prise.take}`, prise.mots].filter(Boolean).join(' : '),
       vue: [vue(prise), noeud('span', { classe: 'etiquette' }, `Prise ${prise.take}`, prise.mots ? noeud('span', { classe: 'coupe', texte: prise.mots }) : null)],
-      action: () => dire(prise.take),
+      action: () => dire({ take: prise.take }),
     })),
-    reponses: [{ mot: prises.length === 2 ? 'Aucune des deux' : 'Aucune', sortie: true, action: aucune }],
-    enMots: aucune,
+    reponses: [{ mot: prises.length === 2 ? 'Aucune des deux' : 'Aucune', sortie: true, action: () => dire({}) }],
+    enMots: () => dire({ mots: true }),
   });
   // Coupé, ce qu'elle montre se lit en entier dans sa bulle.
   for (const image of bloc.element.querySelectorAll('.interroge-image')) if (image.querySelector('.coupe')) wholeWhenCut(image, image.querySelector('.coupe'));

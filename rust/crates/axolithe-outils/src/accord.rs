@@ -5,7 +5,7 @@
 //! Ce que les outils demandent (21/12, les Autorisations) : une lecture hors du Workspace (ou sans Workspace) ; toute
 //! écriture, dans le Workspace compris ; toute commande ; toute page du web lue ; toute recherche sur le web, ou dans les autres
 //! conversations. Lire dans le Workspace ne se demande
-//! jamais : le choisir, c'est l'autoriser.
+//! jamais : le choisir, c'est l'autoriser. Les questions du modèle (`questions`) passent par la même pièce.
 
 use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard};
@@ -18,6 +18,7 @@ use crate::deplacer::Deplacements;
 use crate::ecrit::Ecrit;
 use crate::empreintes::seul_a_ecrire;
 use crate::outil::Echec;
+use crate::questions::Questions;
 use crate::workspace::{Chemin, Lieu, Workspace};
 
 /// Ce qu'un outil demande la permission de faire.
@@ -39,6 +40,9 @@ pub enum Genre {
     /// Chercher dans les autres conversations de l'utilisateur (`recall`), ou en ouvrir une : ce qu'elles disent part chez le
     /// modèle qui répond. `detail` : les mots cherchés, ou le nom de la conversation.
     Conversations { ouvre: bool },
+    /// Suivre un skill (`skill`) : `detail` est son nom, `chemin` son dossier, `ecrit` son texte entier. `empreinte` : celle de tout le
+    /// dossier, que l'utilisateur accepte une fois.
+    Skill { empreinte: [u8; 32] },
 }
 
 impl Genre {
@@ -50,7 +54,7 @@ impl Genre {
             Genre::Commande => "execute",
             Genre::Web => "fetch",
             Genre::Recherche => "search",
-            Genre::Envoi { .. } | Genre::Conversations { ouvre: true } => "read",
+            Genre::Envoi { .. } | Genre::Conversations { ouvre: true } | Genre::Skill { .. } => "read",
             Genre::Conversations { ouvre: false } => "search",
         }
     }
@@ -113,6 +117,10 @@ impl Demande {
 /// À qui un outil demande son accord. Vrai : accordé.
 pub trait Accord: Send + Sync {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool>;
+    /// Pose les questions du modèle et attend ce que l'utilisateur répond (`questions::reponses`) ; rien : personne ne le peut ici.
+    fn interroger<'a>(&'a self, _: &'a Questions) -> BoxFuture<'a, Option<serde_json::Value>> {
+        Box::pin(async { None })
+    }
 }
 
 /// Sans rien pour demander : refusé.
@@ -190,7 +198,7 @@ impl Contexte<'_> {
         outil: &str,
         detail: &str,
     ) -> Result<(), Echec> {
-        if !lecture_demandee(chemin.lieu) {
+        if !lecture_demandee(chemin.lieu) || workspace.est_ouvert_a_la_lecture(chemin) {
             return Ok(());
         }
         let demande = |chemin: &Chemin| {

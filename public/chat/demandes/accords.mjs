@@ -31,8 +31,9 @@ export function titreDe(demande) {
       return 'Autoriser la lecture de cette page ?';
     case 'recherche':
       return 'Autoriser cette recherche ?';
-    // Chercher dans vos conversations, ou en ouvrir une : le serveur dit ses phrases (titre, pourquoi).
+    // Chercher dans vos conversations, ou en ouvrir une ; suivre un skill : le serveur dit ses phrases (titre, pourquoi).
     case 'conversations':
+    case 'skill':
       return String(demande.titre ?? '');
     case 'envoi':
       return 'Autoriser l’envoi de ces fichiers ?';
@@ -43,9 +44,9 @@ export function titreDe(demande) {
   }
 }
 
-const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'Chercher' };
+const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'Chercher', skill: 'Suivre' };
 /** Les icônes de la trace (trace/etapes.mjs), pour un sous-agent : sa ligne porte déjà le signe « À vous ». */
-const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web' };
+const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web', skill: 'lit' };
 
 /** Des fichiers à lire un par un par le modèle en ligne : combien partent, et d'où (la bulle : tout le chemin). */
 function envoiDit({ fichiers, detail = '' }) {
@@ -66,7 +67,7 @@ export function objetDe(demande) {
   const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
   const conversations = demande.genre === 'conversations',
     verbe = conversations ? (demande.ouvre ? 'Lire' : 'Chercher') : (VERBES[demande.genre] ?? 'Écrire');
-  return { verbe, lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: !conversations && demande.genre !== 'recherche' };
+  return { verbe, lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: !conversations && !['recherche', 'skill'].includes(demande.genre) };
 }
 
 /**
@@ -88,7 +89,7 @@ function raisonDite(demande) {
   if (demande.continue === true) return [raisonDite({ ...demande, continue: false }), 'Continuera après la réponse, jusqu’à ce que vous l’arrêtiez.'].filter(Boolean).join(' ');
   if (demande.kind === 'continuer') return `Axolithe a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
-  if (demande.genre === 'conversations') return String(demande.pourquoi ?? '');
+  if (demande.genre === 'conversations' || demande.genre === 'skill') return String(demande.pourquoi ?? '');
   switch (demande.raison) {
     case 'commande':
       // (Quand le serveur ne voit pas d'effacement, il peut y en avoir un : rien ne dit le contraire.)

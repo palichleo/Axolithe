@@ -12,6 +12,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 |---|---|---|---|
 | `axolithe-core` | erreurs et textes, dossiers, écritures sûres, signal d'arrêt, fil d'événements, file de travail | — | 1 |
 | `axolithe-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
+| `axolithe-calcul` | la feuille de calcul, sans disque ni réseau : les lignes du modèle lues, comprises (unités, conversions faites deux fois), calculées deux fois par deux chemins, et rendues en textes prêts à montrer. La page ne calcule rien : elle montre ces textes, les mêmes partout | — | feuille |
 | `axolithe-essais` | ce que les bancs d'essai partagent (le dossier temporaire effacé à la fin du fil, l'attente d'un état, des ports à eux) ; dépendance d'essai seulement, rien dans le programme | — | — |
 | `axolithe-net` | le client HTTP partagé (reqwest, rustls avec ring, racines du système ; https seulement, http vers 127.0.0.1 pour les essais), les téléchargements qui reprennent (`.partie`, `Range` + `If-Range`) et se vérifient (SHA-256) | core | 3, 4 |
 | `axolithe-machine` | cartes, mémoire, disque, processus liés à Axolithe, fichiers et dossiers du système, renommer sans jamais écraser (`renommer`), où mène un chemin écrit dans une réponse (`chemins` ; `POST /api/chemins/dossier` n’ouvre que des dossiers) | core | 3, 4 |
@@ -805,6 +806,17 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - Un fichier changé depuis que la conversation l'a lu ou écrit ne s'écrase pas (`axolithe_outils::empreintes`) : `write` et
   `edit` le refusent, le modèle relit puis refait. Le contenu est comparé, jamais la date, sans les fins de ligne ; chaque
   conversation et chaque sous-agent a ses lectures, en mémoire seulement : Axolithe relancé, rien n'est refusé.
+- Les skills (27/12, `axolithe_outils::skills`) : des consignes gardées pour un genre de travail, au format ouvert (agentskills.io : un
+  dossier, un `SKILL.md`). Ceux de l'utilisateur dans `<données>/skills`, ceux d'un projet dans `.agents/skills` puis `.claude/skills`
+  de son dossier ; du même nom, celui du projet l'emporte. Relus à chaque message.
+  - Le modèle en lit les noms et les descriptions, tenus dans 2 % de sa fenêtre, une fois avec un message (`dites`), puis seulement
+    quand la liste change ; l'outil `skill` rend le reste. Son résultat ne s'allège jamais. Sans skill, la demande ne change pas d'un
+    octet. Un sous-agent `general` les a, dans ses consignes ; `explore`, non.
+  - Un skill est une consigne, jamais une permission (`allowed-tools` n'est pas lu). La première fois, la question montre son texte
+    entier ; ce qui est accepté est l'empreinte de tout son dossier (`axolithe_store::skills`, réglage `skills`), pas un nom ni un
+    projet : un fichier changé se redemande, même pendant la question. À « Tout autoriser », rien ne se demande, et rien n'est retenu.
+  - Écrire dans `<données>/skills` se demande comme pour ce qu'Axolithe garde. L'en-tête est lu sans bibliothèque YAML
+    (`skills/entete.rs`) : seules `name`, `description` et `disable-model-invocation` servent.
 - Les consignes d'un projet (`axolithe_outils::projet`, 23/12) : l'`AGENTS.md` à la racine de son Workspace (`CLAUDE.md` sans lui,
   32 Kio au plus) suit celles de l'agent, sous-agents compris ; ceux des sous-dossiers sont nommés. Relu à chaque message, en
   consignes système : inchangé, le modèle ne relit rien. Jamais dans le projet par défaut ; aucun accord n'en dépend.
@@ -959,7 +971,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   30 s qu'en « Tout autoriser ». Une création cloud demande toujours, avec son prix.
 - La page (`public/chat/demandes/`, `public/workspace.mjs`, `tours.mjs`) : une seule file (`file.mjs`), une demande à la fois. Ce 
   qu'Axolithe veut faire (une autorisation, une création) s'ouvre au bout du fil ; ce qu'il vous demande (« Continuer ? », vos prises,
-  remettre les fichiers) prend la place de la saisie, qui garde ce que vous écriviez (`question.mjs`, `saisie.mjs`). Celle d'un
+  remettre les fichiers, les questions du modèle) prend la place de la saisie, qui garde ce que vous écriviez (`question.mjs`, `saisie.mjs`). Celle d'un
   tour suit son attente (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
 - Un modèle distant (`remote.leaves`) : avant le premier message pour un dossier et un service, la page dit que ce que
@@ -968,6 +980,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   l'annonce dans sa bulle. Tant que les copies n'ont pas été dites pour ce service, le serveur ne lui en joint aucune
   (`reglage_agent::copies_dites`) : il n'a que les mots. S'il refuse les images de la conversation et que le dernier
   message n'en a pas, la requête repart une fois sans elles (`passage.rs`).
+- Les questions du modèle (27/12, `axolithe-outils/src/questions.rs`, `conduite/questions.rs`, `demandes/questions.mjs`) : l'outil `ask_user`,
+  une à quatre questions, deux à huit réponses chacune, donné seulement si `questions::OFFERTES`. Même chemin qu'un accord
+  (`Accord::interroger`, `Attente::Accord` avec `kind: questions`) : un sous-agent passe par la conversation principale, et après un arrêt la
+  même question se remontre. Ce que vous répondez (`POST /api/tours/{id}/reponse`, `{questions: {id, reponses: [{choix, ecrit}]}}`,
+  refusé s'il en manque une) est le résultat de l'appel, et votre bulle dans le fil se redessine de lui. Rien de ce que le modèle a
+  écrit après sa question, dans la même réponse, ne se fait : il ne connaissait pas la vôtre.
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`axolithe-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 

@@ -101,8 +101,16 @@ impl Conduite {
                 .outils()
                 .iter()
                 .map(|outil| outil.spec().nom.clone())
-                // Ni le plan, ni le rapport d'un sous-agent : le relire voudrait relancer tout son travail.
-                .filter(|nom| nom != axolithe_outils::plan::NOM && nom != axolithe_outils::sous_agent::NOM)
+                // Ni le plan, ni le rapport d'un sous-agent : le relire voudrait relancer tout son travail. Ni un skill : le modèle
+                // le suit encore.
+                .filter(|nom| {
+                    ![
+                        axolithe_outils::plan::NOM,
+                        axolithe_outils::sous_agent::NOM,
+                        axolithe_outils::skills::NOM,
+                    ]
+                    .contains(&nom.as_str())
+                })
                 .collect(),
             // La capacité Agent éteinte pour ce tour, la conversation garde peut-être leurs appels.
             None => axolithe_outils::NOMS

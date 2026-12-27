@@ -5,7 +5,7 @@ import { noeud } from '../composants/noeud.mjs';
 import { memoryOf } from '../parametres/llm/modele.mjs';
 import { removedNotice } from '../reference-picker.mjs';
 import { vueDuTourEnCours } from '../tours.mjs';
-import { callNote, closedCalls, conversationTitle, settledNotes } from '../transcript.mjs';
+import { closedCalls, conversationTitle, settledNotes } from '../transcript.mjs';
 import { poserLesLivres } from './attente.mjs';
 import { chargementDuModele } from './chargement.mjs';
 import { savedUser } from './fil/relire.mjs';
@@ -156,15 +156,8 @@ export function tourDuServeur(axolithe) {
     node: (...args) => node(...args),
     removedNotice: removed => removedNotice(removed),
     referencesChanged: () => void axolithe.assetsUI.refresh().catch(() => {}),
-    /** Une question sur vos prises ; répondue, sa ligne dit la réponse, comme la conversation relue la dira. */
-    async askTakes({ view, request, ...args }) {
-      const said = await state.demandes.demander({ request, ...args });
-      if (!said || !request.call) return said;
-      const line = callNote(request.call, { role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(said) });
-      if (view.body.textContent.trim()) view.placer(noeud('p', { classe: 'message-note', texte: line }));
-      else view.body.replaceChildren(node('div', 'message-step', line));
-      return said;
-    },
+    /** Une question sur vos prises ; votre réponse a sa bulle, comme dans la conversation relue. */
+    askTakes: ({ view, ...args }) => state.demandes.demander({ ...args, placer: view.placer }),
     get citedTakes() {
       return axolithe.citedTakes;
     },

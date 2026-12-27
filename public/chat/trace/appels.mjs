@@ -17,6 +17,7 @@ const GENRES = {
   move: 'ecrit',
   shell: 'commande',
   preview: 'montre',
+  skill: 'lit',
   // Les noms que des modèles gardent d'autres outils.
   bash: 'commande',
   run: 'commande',

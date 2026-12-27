@@ -140,6 +140,33 @@ body .composer[data-question] {
 .interroge-compte[hidden] {
   display: none;
 }
+/* Un trait par question de la même demande : on y revient d'un clic. */
+.interroge-pas {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  margin-left: -8px;
+}
+.interroge-pas > button {
+  display: grid;
+  width: 18px;
+  height: 25px;
+  place-items: center;
+}
+.interroge-pas > button::before {
+  content: '';
+  width: 100%;
+  height: 3px;
+  background: rgba(238, 232, 222, 0.16);
+  transition: background var(--d-petit);
+}
+.interroge-pas > [data-faite]::before,
+.interroge-pas > button:hover::before {
+  background: rgba(238, 232, 222, 0.5);
+}
+.interroge-pas > [aria-current]::before {
+  background: var(--ivoire);
+}
 .interroge-filet {
   flex: none;
   height: 1px;
@@ -235,12 +262,57 @@ body .composer[data-question] {
 :is([data-visee], .interroge[data-clavier] *) > .interroge-touche {
   opacity: 1;
 }
+/* Choisie : sa coche prend la place de la touche ; à plusieurs choix, une case. */
+.interroge-coche,
+.interroge-case {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.interroge-coche {
+  margin: 3px -4px 0 0;
+}
+.interroge-case {
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 1.5px solid var(--gris-2);
+  border-radius: 4px;
+  color: var(--encre);
+  transition:
+    background var(--d-couleur),
+    border-color var(--d-couleur);
+}
+.interroge-case > .icone {
+  width: 14px;
+  height: 14px;
+}
+[aria-pressed='true'] > .interroge-case {
+  border-color: var(--ivoire);
+  background: var(--ivoire);
+}
+.interroge-reponse[aria-pressed='false'] > .interroge-coche,
+.interroge-reponse[aria-pressed='true'] > .interroge-touche {
+  display: none;
+}
+[aria-pressed='false'] > .interroge-case > .icone {
+  display: none;
+}
+[aria-pressed='true'] > :is(.interroge-coche, .interroge-case) > .icone {
+  animation: interroge-coche var(--d-petit) var(--arrive);
+}
+@keyframes interroge-coche {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
 /* Répondue : les autres s'éteignent. */
 .interroge-reponse,
 .interroge-image {
   transition: opacity var(--d-petit);
 }
-.interroge[aria-busy='true'] :is(.interroge-reponse, .interroge-image):not([data-visee]) {
+.interroge[aria-busy='true'] :is(.interroge-reponse, .interroge-image):not([data-visee], [aria-pressed='true']) {
   opacity: 0.45;
 }
 
@@ -396,6 +468,48 @@ body .composer[data-question] {
   color: var(--ivoire);
 }
 
+/* Il reste une question : Envoyer devient un cercle vide, sa flèche vers la droite. */
+#send[data-suivante] {
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--bord-champ-survol);
+}
+#send[data-suivante]:enabled {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+  color: var(--ivoire);
+}
+#send[data-suivante]:enabled:hover {
+  background: var(--choisi);
+}
+#send[data-suivante] > .icone {
+  rotate: 90deg;
+}
+
+/* Vos réponses dans le fil, à droite comme vos messages. */
+.vos-reponses {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-self: flex-end;
+  max-width: min(600px, 100%);
+  margin: 14px 0;
+  padding: 13px 18px 14px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  font-size: var(--t-lu);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.vos-reponses p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.vos-reponses > div > .vos-reponses-question {
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 19px;
+}
+
 /* Ce qui arrive : la phrase, puis les réponses l'une après l'autre. */
 .interroge > *,
 .interroge-lignes > :not(.interroge-fond) {
@@ -433,6 +547,12 @@ body[data-chat='open'] .interroge-tete {
 }
 body[data-chat='open'] .interroge-compte {
   display: none;
+}
+body[data-chat='open'] .interroge-pas {
+  margin-left: 0;
+}
+body[data-chat='open'] .vos-reponses {
+  font-size: var(--t-base);
 }
 body[data-chat='open'] .interroge-vignette {
   width: 78px;

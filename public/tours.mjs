@@ -30,8 +30,12 @@ const aRedessiner = dessinee => performance.now() - dessinee > (globalThis.docum
 /** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
 
-/** Un accord, « Continuer ? » quand le message a fait un bloc de réponses du modèle, un dossier introuvable (chat/demandes/accords.mjs). */
-const attendVotreAccord = tour => tour?.etat === 'attente' && estUnAccord(tour?.attente);
+/**
+ * Un accord, « Continuer ? » quand le message a fait un bloc de réponses du modèle, un dossier introuvable, ou les questions du modèle
+ * (chat/demandes/).
+ */
+const vousAttend = demande => estUnAccord(demande) || demande?.kind === 'questions';
+const attendVotreAccord = tour => tour?.etat === 'attente' && vousAttend(tour?.attente);
 
 /** Ce que fait le modèle pendant qu'un film s'écrit : aucune étape ne le dit. */
 const PLANS_DU_FILM = ['Écrit', 'les plans du film'];
@@ -49,10 +53,10 @@ export function etapeDite(tour) {
 
 /**
  * La demande d'accord suit chaque état du tour : montrée tant qu'il l'attend, retirée dès qu'il n'attend plus (répondu
- * ici ou dans un autre onglet, arrêté, fini).
+ * ici ou dans un autre onglet, arrêté, fini). `view` : la réponse où se diront vos réponses à ses questions.
  */
-function suivreLAccord(ui, { id, talkId, etat, tour }) {
-  ui.accord({ tourId: id, talkId, demande: attendVotreAccord({ ...tour, etat }) ? tour.attente : null });
+function suivreLAccord(ui, { id, talkId, etat, tour, view }) {
+  ui.accord({ tourId: id, talkId, demande: attendVotreAccord({ ...tour, etat }) ? tour.attente : null, placer: view.placer });
 }
 /** Ce qui distingue une question du tour d'une autre : déjà montrée, elle ne se repose pas. */
 const quelle = demande => demande?.verifier?.id ?? demande?.requestId ?? demande?.call?.id ?? demande?.id;
@@ -272,7 +276,7 @@ export async function tourParLeServeur(t) {
     if (evenement.quoi === 'etape') return blocs.dessiner(view, evenement.tour.etat, evenement.tour);
     if (evenement.quoi !== 'etat') return;
     blocs.dessiner(view, evenement.etat, evenement.tour);
-    suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
+    suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour, view });
     question.suivre(evenement.etat);
     creation.suivre(evenement.etat, evenement.tour);
     suivreLePlan(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
@@ -304,7 +308,7 @@ export async function tourParLeServeur(t) {
     // (Sa fin est arrivée par le fil pendant qu'on le relisait.)
     if (clos || typeof vue?.texte !== 'string') return;
     blocs.dessiner(view, vue.etat, vue);
-    suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
+    suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue, view });
     question.suivre(vue.etat);
     creation.suivre(vue.etat, vue);
     suivreLePlan(ui, { id, talkId, etat: vue.etat, tour: vue });
@@ -671,9 +675,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     creation = laCreationDuTour();
   const demander = async request => {
     demandee = quelle(request);
-    // Un accord qui attend (la page rechargée, le serveur relancé).
-    if (estUnAccord(request)) {
-      ui.accord({ tourId: id, talkId: conversationId, demande: request });
+    // Un accord, ou ses questions, qui attendent (la page rechargée, le serveur relancé).
+    if (vousAttend(request)) {
+      ui.accord({ tourId: id, talkId: conversationId, demande: request, placer: view.placer });
       return;
     }
     // The image of a character to check (the page reloaded, a second tab): checked in this Studio too.
@@ -793,7 +797,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         render({ vivante: evenement.etat === 'modele' });
         finie = evenement.tour;
         blocs.dessiner(view, evenement.etat, evenement.tour);
-        suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
+        suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour, view });
         question.suivre(evenement.etat);
         creation.suivre(evenement.etat, evenement.tour);
         suivreLePlan(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
@@ -823,7 +827,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         if (!reasoning.startsWith(vue.raisonnement ?? '')) reasoning = vue.raisonnement;
         render({ vivante: vue.etat === 'modele' });
         blocs.dessiner(view, vue.etat, vue);
-        suivreLAccord(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });
+        suivreLAccord(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue, view });
         suivreLePlan(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });
         if (questionManquee(vue, demandee)) {
           question.retirer();

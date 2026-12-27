@@ -20,7 +20,8 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
   let travail = null,
     part = 0,
     croix = false,
-    confiee = false;
+    confiee = false,
+    faite = null;
   const attente = setTimeout(async () => {
     const dit = await apresQuoi(api, talkId, titreDe);
     if (!cadre.avancee && cadre.element.dataset.etat === 'vide') cadre.dire(dit, 'derriere');
@@ -41,6 +42,19 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
     if (!travail) return { record: null, erreur: croix ? '' : PAS_PARTIE, arretee: croix, perdue: !croix, part };
     cadre.etat('encours');
     const carres = (cadre.avancee ??= avancee(cadre.cadre, { image: cadre.image, sorte: cadre.media, graine: graineDe(request) }));
+    /** Sa prise prend la place des carrés, une fois. */
+    let montree = null;
+    const montrer = record =>
+      (montree ??= (async () => {
+        faite = record;
+        cadre.arreter();
+        const poser = () => (record.outputs ?? [{}]).forEach((_, rang) => poserLaPrise(rang ? ajouter(place) : cadre, record, rang));
+        // Un son n'a pas d'image : son onde est posée d'abord, et les carrés s'effacent sur elle.
+        const son = record.mediaType === 'audio';
+        if (son) poser();
+        await carres.finir(imageDe(record));
+        if (!son) poser();
+      })());
     const fin = await jusquALaFin(api, travail, {
       request,
       talkId,
@@ -51,19 +65,15 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
         carres.dire(ou);
         dire(ou);
       },
+      prete: record => void montrer(record).catch(() => {}),
     });
     if (fin === CONFIEE) throw CONFIEE;
     cadre.arreter();
-    if (fin.record) {
-      const poser = () => (fin.record.outputs ?? [{}]).forEach((_, rang) => poserLaPrise(rang ? ajouter(place) : cadre, fin.record, rang));
-      // Un son n'a pas d'image : son onde est posée d'abord, et les carrés s'effacent sur elle.
-      const son = fin.record.mediaType === 'audio';
-      if (son) poser();
-      await carres.finir(imageDe(fin.record));
-      if (!son) poser();
-    }
+    if (fin.record) await montrer(fin.record);
     return { ...fin, part: fin.part ?? part, serie: travail.proposal?.series ?? null, depense: fin.arretee && travail.cloud ? await depenseArretee(api, request) : '' };
   } catch (erreur) {
+    // Arrêtée une fois sa prise montrée : la carte se rendait, elle est gardée.
+    if (faite && signal.aborted) return { record: faite, erreur: '' };
     if (signal.aborted || croix) return { record: null, erreur: '', arretee: true, part, depense: await depenseArretee(api, request) };
     confiee = erreur === CONFIEE;
     throw erreur;

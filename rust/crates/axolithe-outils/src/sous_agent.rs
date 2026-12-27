@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::accord::Contexte;
 use crate::outil::{Echec, Outil, Rendu, Spec};
+use crate::questions;
 
 /// Son nom, celui d'OpenCode.
 pub const NOM: &str = "task";
@@ -72,7 +73,16 @@ impl Genre {
     /// lance de sous-agent : une seule profondeur).
     pub fn outils(self) -> &'static [&'static str] {
         match self {
-            Genre::Explore => &["read", "glob", "grep", "shell", "webfetch", "websearch", MESSAGE],
+            Genre::Explore => &[
+                "read",
+                "glob",
+                "grep",
+                "shell",
+                "webfetch",
+                "websearch",
+                questions::NOM,
+                MESSAGE,
+            ],
             Genre::General => &[
                 "read",
                 "glob",
@@ -84,6 +94,8 @@ impl Genre {
                 "webfetch",
                 "websearch",
                 "todowrite",
+                crate::skills::NOM,
+                questions::NOM,
                 MESSAGE,
             ],
         }

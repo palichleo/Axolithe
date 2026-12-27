@@ -26,7 +26,7 @@ export const COUPE = 'Interrupted before it finished. To continue its work, call
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 /** Les questions qu'il pose lui-même, en fond (demandes/accords.mjs). */
-const QUESTIONS = ['accord', 'continuer'];
+const QUESTIONS = ['accord', 'continuer', 'questions'];
 const ARRETER = 'Arrêter cet agent';
 
 /** Chaque état, en mots. */

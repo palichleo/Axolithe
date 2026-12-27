@@ -93,6 +93,9 @@ impl Conduite {
             let dossiers = json!({"new": venus, "gone": partis});
             demande.insert(axolithe_agent::corps::DOSSIERS.into(), dossiers);
         }
+        if let Some(boite) = self.agent.as_ref().filter(|boite| !boite.skills().is_empty()) {
+            demande.insert(axolithe_agent::corps::SKILLS.into(), json!(boite.skills()));
+        }
         demande.insert("conversationId".into(), json!(self.vivant.conversation));
         demande.insert("turnId".into(), json!(self.vivant.id));
         let mut demande = Value::Object(demande);

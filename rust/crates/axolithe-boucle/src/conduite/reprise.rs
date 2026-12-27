@@ -2,7 +2,8 @@
 //! suivant, et rien d'autre ne se fait avant la réponse. L'appel n'avait rien commencé (un outil demande avant d'agir) : à
 //! la réponse, il se refait depuis le début, et sa demande est jugée de nouveau. L'accord ne vaut que si elle est
 //! exactement celle qui était montrée ; sinon, elle est reposée. Ce qui était parti avant l'arrêt (un sous-agent, une
-//! page, l'appel pendant lequel un sous-agent demandait) garde son résultat et n'est jamais refait.
+//! page, l'appel pendant lequel un sous-agent demandait) garde son résultat et n'est jamais refait. Aux questions du modèle,
+//! ce que l'utilisateur répond est le résultat de l'appel : lui non plus ne se refait pas.
 //!
 //! La ligne du tour garde pour cela la réponse en cours (`EnCours`) ; sans elle (une version d'avant), ou si la
 //! conversation ne lui correspond plus, le tour finit interrompu. Un sous-agent que la réponse attendait est coupé : sa demande
@@ -18,7 +19,7 @@ use super::{Arret, Conduite, dossier};
 use crate::accords::{Choix, Question};
 use crate::tour::{Attente, EnCours, EtatTour};
 use axolithe_core::Probleme;
-use axolithe_outils::Demande;
+use axolithe_outils::{Demande, questions};
 use axolithe_store::conversations;
 use axolithe_store::etapes::Genre;
 
@@ -118,6 +119,9 @@ impl Conduite {
         if demande.continue_ {
             exacte["continue"] = json!(true);
         }
+        if let axolithe_outils::Genre::Skill { empreinte } = demande.genre {
+            exacte["empreinte"] = json!(empreinte);
+        }
         if let Some(liste) = &demande.deplacements {
             let mut endroits = Vec::new();
             for (chemin, lieu) in &liste.endroits {
@@ -131,10 +135,7 @@ impl Conduite {
     /// De quoi reprendre la réponse en cours si Axolithe s'arrête pendant l'attente posée à l'appel `appel`. `demande` : ce
     /// que cet appel demande lui-même ; rien : il est parti, un de ses sous-agents demande.
     pub(super) fn a_reprendre(&self, appel: &str, demande: Option<&Demande>) -> Option<Box<EnCours>> {
-        let mut en_cours = self.en_cours.clone()?;
-        let ids = en_cours.appels.iter().map(|appel| id_de(appel, "id"));
-        let faits: Vec<String> = ids.take_while(|id| id != appel).collect();
-        en_cours.partis.extend(faits);
+        let mut en_cours = self.en_cours_avant(appel)?;
         match demande {
             Some(demande) => {
                 en_cours.montree = self.exacte(demande);
@@ -142,6 +143,22 @@ impl Conduite {
             }
             None => en_cours.partis.push(appel.to_string()),
         }
+        Some(en_cours)
+    }
+
+    /// De même, quand l'appel `appel` pose lui-même les questions du modèle.
+    pub(super) fn a_reprendre_aux_questions(&self, appel: &str) -> Option<Box<EnCours>> {
+        let mut en_cours = self.en_cours_avant(appel)?;
+        en_cours.montree = Some(questions::GENRE.into());
+        Some(en_cours)
+    }
+
+    /// La réponse en cours, ses appels faits jusqu'à `appel`.
+    fn en_cours_avant(&self, appel: &str) -> Option<Box<EnCours>> {
+        let mut en_cours = self.en_cours.clone()?;
+        let ids = en_cours.appels.iter().map(|appel| id_de(appel, "id"));
+        let faits: Vec<String> = ids.take_while(|id| id != appel).collect();
+        en_cours.partis.extend(faits);
         if let Some(boite) = &self.agent {
             en_cours.connues = boite.workspace.empreintes_connues();
         }
@@ -157,15 +174,22 @@ impl Conduite {
     ) -> Result<(), Arret> {
         let continuer = question["kind"] == "continuer";
         let du_dossier = question["kind"] == dossier::GENRE;
-        if continuer || du_dossier {
+        let interroge = question["kind"] == questions::GENRE;
+        if continuer || du_dossier || interroge {
             self.vivant.etape_commence(Genre::Attend, "");
         } else {
             self.vivant
                 .etape_attend_l_accord(&id_de(&question, "detail"), Some(&appel));
         }
-        let Some(choix) = self.reponse_a(&id_de(&question, "id"), None, !continuer).await else {
-            return Err(Arret::Arrete);
+        let id = id_de(&question, "id");
+        let mut dites = None;
+        let choix = if interroge {
+            dites = self.reponses_aux_questions(&id, None).await;
+            dites.is_some().then_some(Choix::Autoriser)
+        } else {
+            self.reponse_a(&id, None, !continuer).await
         };
+        let choix = choix.ok_or(Arret::Arrete)?;
         self.vivant.etape_finie(None);
         self.changer(|d| d.attente = None);
         if continuer && choix == Choix::Refuser {
@@ -190,7 +214,11 @@ impl Conduite {
                     self.deja.rendus.insert(id, id_de(&message, "content"));
                 }
             }
-            if let (false, Choix::Autoriser | Choix::Refuser, Some(montree)) = (continuer, choix, en_cours.montree) {
+            if let Some(dites) = dites {
+                self.deja.rendus.insert(appel, questions::rendu(&dites));
+            } else if let (false, Choix::Autoriser | Choix::Refuser, Some(montree)) =
+                (continuer, choix, en_cours.montree)
+            {
                 if let Some(objet) = question.as_object_mut() {
                     for ajoute in AJOUTES {
                         objet.shift_remove(ajoute);

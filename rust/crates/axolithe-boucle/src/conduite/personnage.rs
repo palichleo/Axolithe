@@ -380,7 +380,9 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::SurPrises(_) | Reponse::Accord { .. } | Reponse::Revue(_)) => {}
+                Some(
+                    Reponse::SurPrises(_) | Reponse::Accord { .. } | Reponse::Questions { .. } | Reponse::Revue(_),
+                ) => {}
                 None => {
                     self.changer(|d| d.attente = None);
                     return Err(Rate::Arretee);

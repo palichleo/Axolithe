@@ -18,7 +18,8 @@ use crate::dossiers::DuTour;
 use crate::outil::{Outil, Rendu};
 use crate::programmes::Acces;
 use crate::programmes::arreter::{self, Arreter};
-use crate::taille::coupure_avant;
+use crate::skills::{self, LireUnSkill, Skill};
+use crate::taille::{Limites, coupure_avant};
 use crate::workspace::Workspace;
 
 /// Les noms que les modèles gardent d'autres outils, pris seulement quand aucun outil ne porte ce nom.
@@ -60,6 +61,8 @@ pub struct Boite {
     consignes_d_un_sous_agent: String,
     /// Les dossiers de travail du projet par défaut ; rien ailleurs.
     dossiers: Option<DuTour>,
+    /// Les skills, tels que le modèle en lit la liste ; vide sans skill.
+    skills: String,
     /// Les outils que `avec_programmes` a remplacés, tels qu'un sous-agent les reçoit.
     sans_programmes: Vec<Box<dyn Outil>>,
 }
@@ -72,6 +75,7 @@ impl Boite {
             consignes: String::new(),
             consignes_d_un_sous_agent: String::new(),
             dossiers: None,
+            skills: String::new(),
             sans_programmes: Vec::new(),
         }
     }
@@ -107,6 +111,22 @@ impl Boite {
     pub fn avec(mut self, outil: Box<dyn Outil>) -> Self {
         self.outils.push(outil);
         self
+    }
+
+    /// La même boîte avec ces skills : l'outil qui les lit, et leur liste, tenue dans `place` octets. Sans skill à dire, rien ne
+    /// change.
+    pub fn avec_les_skills(mut self, skills: Vec<Skill>, place: usize, limites: Limites) -> Self {
+        self.skills = skills::liste(&skills, place);
+        if self.skills.is_empty() {
+            return self;
+        }
+        let outil = LireUnSkill::new(skills, self.workspace.clone(), limites);
+        self.avec(Box::new(outil))
+    }
+
+    /// La liste des skills que le modèle lit ; vide sans skill.
+    pub fn skills(&self) -> &str {
+        &self.skills
     }
 
     /// La même boîte réduite aux outils `noms` (ceux d'un genre de sous-agent).

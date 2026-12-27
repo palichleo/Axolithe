@@ -152,7 +152,11 @@ export function axolitheAilleurs(axolithe) {
     return (!demande?.fond && ![undefined, 'carte', 'remise'].includes(demande?.kind)) || Boolean(state.studio?.proposing?.());
   };
   /** Ce qu'elle dit alors ; '' : rien n'attend. */
-  const invite = () => (!asksYou() ? '' : state.demandes.question() ? 'Ou répondez avec vos mots…' : 'Ou dites-lui autre chose…');
+  const invite = () => {
+    const question = state.demandes?.question();
+    // (Aux questions du modèle, même d'un agent en fond, vos mots répondent toujours.)
+    return !asksYou() && !question?.envoyer ? '' : question ? 'Ou répondez avec vos mots…' : 'Ou dites-lui autre chose…';
+  };
   let invited = '';
   /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
   let chatPlaceholder = null,

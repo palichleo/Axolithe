@@ -58,6 +58,7 @@ pub mod refaire;
 pub mod reglages;
 pub mod reprise;
 pub mod session_maj;
+pub mod skills;
 pub mod sous_agents;
 pub mod souvenirs;
 pub mod suite;

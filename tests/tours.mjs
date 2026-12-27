@@ -27,7 +27,7 @@ function page(plus = {}) {
     const ligne = {};
     return { show: () => lignes.add(ligne), stop: () => lignes.delete(ligne), fail() {} };
   };
-  const vue = () => ({ trace, body: { replaceChildren() {} }, note: {}, article: {} });
+  const vue = () => ({ trace, body: { replaceChildren() {} }, note: {}, article: {}, placer() {} });
   const ui = new Proxy(
     { modelLoading, assistantMessage: vue, shownHere: () => true, node: () => ({}), citedTakes: { show() {} }, contextMeter: { observe() {} }, ...plus },
     { get: (moi, nom) => moi[nom] ?? (() => undefined) },
@@ -353,6 +353,26 @@ test('un tour repris continue dans la réponse où ce qu’il a déjà fait est 
   fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
   await fini;
   assert.deepEqual(parents, ['derniere']);
+});
+
+test('la page rechargée pendant qu’il attend : un accord et les questions du modèle se remontrent aussitôt, même si le tour ne se relit pas', async () => {
+  for (const kind of ['accord', 'continuer', 'dossier', 'questions']) {
+    const fil = fauxFil(),
+      montrees = [],
+      autres = [],
+      attente = { kind, id: 'd1' },
+      { ui } = page({ accord: ({ demande, placer }) => montrees.push([demande?.kind ?? null, typeof placer]), askTakes: async ({ request }) => void autres.push(request.kind) }),
+      tour = { id: 't1', etat: 'attente', attente };
+    // (Le serveur vient de repartir : sa première réponse se perd.)
+    const fini = reprendreLeTour({ api: async () => { throw new Error('perdue'); }, fil, ui, conversationId: 'c1', tour, debut() {}, fin() {}, relire: async () => {} });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual([autres, montrees.every(([sorte]) => sorte === kind), montrees.length > 0], [[], true, true], kind);
+    // Votre réponse sait où aller dans le fil, dès la première fois.
+    if (kind === 'questions') assert.ok(montrees.every(([, placer]) => placer === 'function'));
+    fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+    await fini;
+    assert.deepEqual(montrees.at(-1)[0], null, 'fini : plus rien n’attend');
+  }
 });
 
 test('une réponse redemandée pendant qu’on suit son tour repris : la nouvelle seule, pas l’ancienne devant elle', async () => {

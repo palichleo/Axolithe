@@ -10,6 +10,7 @@
 //! - `consignes` : ce que le modèle apprend de l'agent dans ses consignes (le dossier, le système, le shell).
 //! - `dossiers` : où l'agent range ce qu'il fabrique dans le projet par défaut, un dossier par travail.
 //! - `projet` : les consignes qu'un projet donne lui-même (`AGENTS.md`, `CLAUDE.md` à la racine de son Workspace).
+//! - `skills` (`skill`) : les consignes que l'utilisateur garde pour un genre de travail, lues quand il en faut une.
 //! - `changements` : ce qu'un appel change sur le disque, gardé avant de le faire ; `remettre` le défait, ou prévoit
 //!   ce que ce serait, sur un disque imaginé (`couche`).
 //! - `empreintes` : ce que chaque conversation a lu des fichiers ; une écriture sur un fichier changé depuis est refusée.
@@ -28,6 +29,8 @@
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
+//! - `questions` (`ask_user`) : une à quatre questions du modèle, avec des réponses à cliquer ; ajouté par le serveur
+//!   (`questions::OFFERTES`).
 //! - `apercu` (`preview`) : une maquette HTML montrée à l'utilisateur, et ce qui n'y va pas rendu au modèle ; ajouté par le
 //!   serveur, qui garde les versions et les fait ouvrir.
 //! - `web` : le web pour l'agent : lire une page (`webfetch`, `web::lire`), une page devenue texte (`web::page`),
@@ -62,7 +65,9 @@ pub mod outil;
 pub mod plan;
 pub mod programmes;
 pub mod projet;
+pub mod questions;
 pub mod remettre;
+pub mod skills;
 pub mod sous_agent;
 pub mod taille;
 pub mod web;

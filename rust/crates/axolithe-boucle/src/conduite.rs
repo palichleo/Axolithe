@@ -28,6 +28,7 @@ mod pause;
 mod personnage;
 mod prises;
 mod programmes;
+mod questions;
 mod references;
 pub(crate) mod regard;
 mod registre;
