@@ -160,6 +160,45 @@ assert 'sageattention' not in sys.modules
         self.assertGreaterEqual(krea2.RESERVE_GIB, 2)
 
 
+class HeldTests(unittest.TestCase):
+    """(27/12) A card of 8 GiB copied the whole encoder, 4.9 GiB, at every token of the prompt it wrote."""
+
+    def store(self, room):
+        from runner.models.krea2_text import Held
+
+        self.read = []
+        sizes = {'a.weight': 40, 'b.weight': 30, 'c.weight': 50, 'a.weight_scale': 1, 'a.comfy_quant': 9}
+
+        class Tensor(SimpleNamespace):
+            def to(self, device):
+                return Tensor(key=self.key, device=device, numel=self.numel, element_size=self.element_size)
+
+        def get_tensor(key):
+            self.read.append(key)
+            return Tensor(key=key, device='cpu', numel=lambda: sizes[key], element_size=lambda: 1)
+
+        return Held(SimpleNamespace(get_tensor=get_tensor, keys=lambda: list(sizes), metadata=lambda: {}), room, 'cuda')
+
+    def test_what_fits_of_the_file_is_read_once_and_the_rest_at_every_pass(self):
+        held = self.store(100)
+        for _token in range(3):
+            given = {key: held.get_tensor(key).device for key in held.keys()}
+        cards = {'a.weight': 'cuda', 'b.weight': 'cuda', 'c.weight': 'cpu', 'a.weight_scale': 'cuda'}
+        # (What a layer says of itself is read by the processor: it stays there.)
+        self.assertEqual(given, {**cards, 'a.comfy_quant': 'cpu'})
+        self.assertEqual([self.read.count(key) for key in given], [1, 1, 3, 1, 1])
+        # No room at all: as before.
+        self.assertEqual(self.store(-5).get_tensor('a.weight').device, 'cpu')
+
+    def test_the_card_has_nothing_of_it_once_the_prompt_is_read(self):
+        import inspect
+
+        from runner.models import krea2_text
+
+        source = inspect.getsource(krea2_text.encode_prompt)
+        self.assertLess(source.index('store.kept.clear()'), source.index('torch.cuda.empty_cache()'))
+
+
 class KeptPromptTests(unittest.TestCase):
     def setUp(self):
         from runner.models import krea2_text

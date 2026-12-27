@@ -293,7 +293,13 @@ Choisir un dossier dans l'une oublie les accords de « hors projet » donnés po
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
-Un original en 16 ou 32 bits d'une famille qui lit l'INT8 se convertit aussi. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) : fichiers et pourquoi non, prévision pour une carte ou une taille (`axolithe_models::lab`, où s'ajoute une autre méthode sans changer les routes), conversion, « L'utiliser », original supprimé. Le temps annoncé vient de la dernière conversion réussie (`conversion-vitesse.json`).
+Un original en 16 ou 32 bits d'une famille qui lit l'INT8 se convertit aussi. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) :
+fichiers et pourquoi non, prévision (`axolithe_models::lab`, où s'ajoute une autre méthode sans changer les routes), conversion,
+« L'utiliser », dossier ouvert, original supprimé. La page ne compte rien : la prévision dit d'un coup toutes les tailles de la glissière
+(tient, part en mémoire vive, « il tient déjà », qualité de 0 à 3, version déjà faite) et les couches du fichier (`lab/couches.rs`, trouvées
+par leur forme). « Automatique » prend la première carte (port PCI). Ce qu'une création prend à côté de son modèle est dit par sa famille (`memory` :
+`works`, `least`), vérifié contre le compte du moteur (`runner/tests/test_family_memory.py`). Le temps annoncé vient de la dernière
+conversion réussie (`conversion-vitesse.json`).
 
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
@@ -449,7 +455,8 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   le modèle sorti. Le journal du serveur dit pourquoi une création se fait comme toujours.
   - Son propre doute (`runner/speeds.py`) : la première création d'un genre sur une carte apprend, la deuxième vérifie ; à côté du
     chat, pas avant. Un gain plus petit que l'erreur déjà faite sur ce genre ne compte pas. Une erreur s'oublie peu à peu, et une
-    création abandonnée en route compte pour ce qu'elle a coûté.
+    création abandonnée en route compte pour ce qu'elle a coûté. Celle pendant laquelle le modèle de chat a répondu, non : il l'a
+    ralentie, et c'est pour cela qu'il reste ouvert.
 - **Jamais la qualité pour la vitesse** (Léo, 27/12) : mêmes poids, même précision, mêmes étapes, mêmes recouvrements,
   quelle que soit la carte et la place. De petits détails peuvent changer d'une carte à l'autre ; un vrai défaut dans
   l'image, et l'idée part.
@@ -1358,6 +1365,15 @@ routes et les phrases ne changent pas.
   (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La base la refuse (un disque plein) : montrée dans
   cette session, sa ligne reste, et le lancement suivant la range ; payante, sa ligne du registre reste à retrouver (24/12). La page fermée ou la
   conversation supprimée n'y changent rien : le serveur range, pas la page.
+- **Un fichier de modèle est jugé pareil par le serveur et par le moteur** (27/12) : la fiche de sa famille dit les noms qu'elle
+  accepte (`naming`), lue par `axolithe-models::rangement` et par `runner/models/naming.py`. Un `.pth` est examiné sans rien en
+  exécuter (`pickle`). Les en-têtes de `runner/tests/fixtures/modeles` et leurs verdicts sont vérifiés par les deux suites.
+  Le rangement de torchao (Unsloth) est ramené une fois à celui du moteur, des deux côtés (`torchao.rs`, `runner/models/torchao.py`) :
+  un type, un réglage ou une rotation qu'il ne connaît pas est refusé, jamais deviné. Les tailles d'un modèle se lisent dans son
+  fichier ; là où elles ne disent pas tout du calcul (les échelles de RIFE), seules les versions connues sont prises.
+- **Les agrandisseurs autres que Real-ESRGAN** (27/12) : par la bibliothèque spandrel, reconnus des deux côtés à la même liste de noms
+  (`runner/networks.json`, `reseaux.rs`). Le fichier est lu par notre lecteur, jamais par le sien. Avant de servir, le modèle agrandit
+  une petite image connue : si elle ne revient pas, il est refusé.
 - **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, 16 au plus (une commencée part la dernière). Le modèle
   de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou. La série
   reste du modèle de sa dernière image, même si le modèle par défaut change pendant qu'elle avance.

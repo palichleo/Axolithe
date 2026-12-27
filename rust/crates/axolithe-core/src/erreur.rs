@@ -796,6 +796,11 @@ codes! {
     // Le registre des fichiers des modèles (lib/generation-assets.mjs) ; {raison} : la phrase d'origine, en anglais.
     FichierModeleInvalide => "fichier-modele-invalide", 400;
     StructureInattendue => "structure-inattendue", 400;
+    FormatNonLu => "format-non-lu", 400;
+    FichierSansFiche => "fichier-sans-fiche", 400;
+    FichierSansMorceau => "fichier-sans-morceau", 400;
+    PthAvecProgramme => "pth-avec-programme", 400;
+    PthIllisible => "pth-illisible", 400;
     TokenizerChoisir => "tokenizer-choisir", 400;
     TokenizerSansConfig => "tokenizer-sans-config", 400;
     TokenizerSansVocabulaire => "tokenizer-sans-vocabulaire", 400;

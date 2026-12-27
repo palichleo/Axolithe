@@ -1,7 +1,6 @@
 """Krea 2 checkpoint checks: tensor signatures, INT8 scales and LoRA targets (was part of headers.py)."""
 
 from runner.models.headers import header
-from runner.models.krea2_text import stored_as
 from runner.models.lora_keys import validate_lora
 from runner.models.precision import scale_fits
 from runner.said import about
@@ -22,15 +21,18 @@ SIGNATURES = {
 }
 
 
+def validate_signature(role, header):
+    for key, shape in SIGNATURES[role].items():
+        if header.get(key, {}).get('shape') != shape:
+            raise ValueError('Incompatible ' + role + ' checkpoint: ' + key)
+
+
 def validate_krea2_components(job):
     """Checks Krea2 tensor signatures, INT8 scales and LoRA targets before any GPU work."""
     # The tokenizer is a folder, not a checkpoint: it is checked by preflight and the pipeline.
     headers = {role: header(path) for role, path in job['components'].items() if role != 'tokenizer'}
-    for role, signature in SIGNATURES.items():
-        for key, shape in signature.items():
-            held = stored_as(key, headers[role]) if role == 'textEncoder' else key
-            if headers[role].get(held, {}).get('shape') != shape:
-                raise ValueError('Incompatible ' + role + ' checkpoint: ' + key)
+    for role in SIGNATURES:
+        validate_signature(role, headers[role])
     for role in ('model', 'textEncoder'):
         entries = headers[role]
         for key, entry in entries.items():

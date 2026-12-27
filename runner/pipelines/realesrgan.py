@@ -1,4 +1,5 @@
-"""Real-ESRGAN upscaling of an original image, or of a video frame by frame with its audio kept."""
+"""Upscaling of an original image, or of a video frame by frame with its audio kept: Real-ESRGAN, or another network
+of runner.models.enlargers."""
 
 from contextlib import closing
 import time
@@ -36,15 +37,18 @@ def as_bytes(result):
         return values.clamp_(0, 1).mul_(255).round_().to(torch.uint8)
 
 
-def _model_scale(path):
-    from runner.models.rrdbnet import layout, state_dict
-
-    return layout(state_dict(path))[0]
+def _tiles(tile, whole):
+    """The sides of the tiles to try, the one asked first (0: the whole picture), then smaller ones when the video
+    memory lacks: the same picture, slower. A network that must see the whole picture is given it first."""
+    first = 0 if whole else tile
+    return [first, *(side for side in (512, 256, 128) if not first or side < first)]
 
 
 def preflight(job, config):
     """Reads the checkpoint layout and the source size on CPU, before the chat model is unloaded."""
-    scale = _model_scale(job['components']['upscaler'])
+    from runner.models.rrdbnet import scale_of
+
+    scale = scale_of(job['components']['upscaler'])
     # The first check runs before the sources are copied; generation checks again with them.
     if not job['references']:
         return
@@ -71,17 +75,20 @@ def generate(job, config, progress):
     import torch
     from torch.nn import functional as F
 
-    from runner.models import rrdbnet
+    from runner.models import enlargers, rrdbnet
+    from runner.models.ladder import smaller
     from runner.models.precision import in_half
 
     start = time.perf_counter()
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    dtype = torch.float16 if device == 'cuda' else torch.float32
     if device == 'cuda':
         torch.cuda.reset_peak_memory_stats()
     # (0.6.412) Its stage, as SeedVR2 says it: « state » is read by nothing (lib/generation-progress.mjs).
     progress(stage='loading upscaler')
-    model = rrdbnet.load(job['components']['upscaler']).to(device, dtype)
+    model = rrdbnet.load(job['components']['upscaler'])
+    # (A network of the library, which says how it is to be computed; None for our own.)
+    other = model if isinstance(model, enlargers.Enlarger) else None
+    model = model.to(device, torch.float16 if device == 'cuda' and (other is None or other.half) else torch.float32)
     parameters = job['parameters']
     tile, max_side = parameters.get('tile', 512), parameters.get('max_side', 0)
     source = job['references'][0]['path']
@@ -89,9 +96,14 @@ def generate(job, config, progress):
 
     def upscale(pixels):
         tensor = torch.from_numpy(pixels).to(device).permute(2, 0, 1)[None]
-        result = in_half(
-            model, lambda: rrdbnet.upscale(model, tensor.to(next(model.parameters()).dtype) / 255, tile=tile)
-        )
+
+        def made(side):
+            return in_half(
+                model, lambda: rrdbnet.upscale(model, tensor.to(next(model.parameters()).dtype) / 255, tile=side)
+            )
+
+        sides = _tiles(tile, other is not None and other.whole)
+        result = smaller([lambda side=side: made(side) for side in sides], torch)
         width, height = _target(pixels.shape[1], pixels.shape[0], model.scale, max_side, video=video)
         # (0.6.377) Its height too: a clip four times as high as it is wide, brought under a largest side just
         # below its double, keeps its width and loses a few rows. Its width alone was compared: the picture went
@@ -101,6 +113,8 @@ def generate(job, config, progress):
         return as_bytes(result).cpu().numpy()
 
     metadata = dict(job=job, backend='pytorch-rrdbnet', scale=model.scale, tile=tile, device=device)
+    if other is not None:
+        metadata.update(backend='spandrel', architecture=other.name)
     if job['mediaType'] == 'image':
         from runner.media import open_image, save_image
 

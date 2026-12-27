@@ -64,6 +64,8 @@ Aucun modèle n'est fourni. À l'installation, Axolithe propose un modèle de ch
 
 Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pays. MiniMax H3 n'est pas licencié dans l'Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis. Lisez le [tableau des licences](THIRD_PARTY_NOTICES.md#models).
 
+Vous êtes responsable des modèles que vous utilisez, convertissez ou publiez avec Axolithe, et du respect de leur licence.
+
 ## Vos données
 
 **Sur l'ordinateur :** les créations, les conversations, les souvenirs et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur d'Axolithe n'écoute que sur `127.0.0.1`.

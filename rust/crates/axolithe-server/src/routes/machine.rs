@@ -153,7 +153,8 @@ async fn ouvrir_dossier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
 }
 
 /// Choisir un fichier ou un dossier par la fenêtre du système : une à la fois, jamais pendant que le modèle tourne, sauf le dossier
-/// d'un projet, qui ne touche à aucun modèle : c'est souvent en voyant Axolithe travailler ailleurs qu'on le choisit.
+/// d'un projet et un modèle à convertir, qui ne touchent à aucun modèle ouvert : c'est souvent en voyant Axolithe travailler
+/// ailleurs qu'on les choisit.
 async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let genre = corps
@@ -167,7 +168,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
             Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChargementModeleChat
         )
     });
-    if occupe && genre != systeme::Genre::Projet {
+    if occupe && !matches!(genre, systeme::Genre::Projet | systeme::Genre::Original) {
         return Err(Probleme::new(Code::ArretezLeModele).into());
     }
     let _place = etat
@@ -218,7 +219,7 @@ async fn depart(etat: &Etat, genre: systeme::Genre) -> Result<String, Probleme> 
             }
         }
         systeme::Genre::Projecteur => etat.dossiers.modeles.join("vision"),
-        systeme::Genre::Generation | systeme::Genre::Dossier => {
+        systeme::Genre::Generation | systeme::Genre::Original | systeme::Genre::Dossier => {
             let a_part = reglage(etat, Cle::Generation, "modelRoot").await?;
             if a_part.is_empty() {
                 modeles.join("diffusion_models")

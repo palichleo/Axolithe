@@ -18,11 +18,18 @@
       "label": "Modèle",
       "folder": "diffusion_models",
       "required": true,
+      "naming": { "prefixes": ["model.diffusion_model.", "diffusion_model."] },
       "note": "MOSS Image SFT, par exemple mossImage_sft_pruned_int8.safetensors.",
       "signature": [
         {
-          "key": "^(?:model\\.diffusion_model\\.|diffusion_model\\.)?text_embedder\\.proj\\.weight$",
+          "key": "^text_embedder\\.proj\\.weight$",
           "shape": [null, 4096]
+        },
+        {
+          "key": "^shared_block_modulation\\.weight$"
+        },
+        {
+          "key": "^layers\\.0\\.proj\\.ffn_up_gate\\.weight$"
         }
       ]
     },

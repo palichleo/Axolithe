@@ -14,6 +14,7 @@ from safetensors.torch import save_file
 from runner.convert import quantise, rotate
 from runner.models import pool as weights
 from runner.models.residency import open_store
+from runner.tests.model_files import as_read
 
 ROWS, COLUMNS = 16, 256
 
@@ -141,7 +142,7 @@ class LayerTest(Files):
         cases = {
             'W4A8': {'weight': integers, 'weight_scale': scale, 'comfy_quant': note(format='asym_w4a8_int8')},
             'NVFP4': {'weight': four, 'weight_scale': scale, 'comfy_quant': note(format='nvfp4')},
-            'mxfp8': {'weight': integers, 'weight_scale': scale, 'comfy_quant': note(format='mxfp8')},
+            'MXFP8': {'weight': integers, 'weight_scale': scale, 'comfy_quant': note(format='mxfp8')},
             'U8': {'weight': four},
             'sans son échelle': {'weight': integers},
             'échelle d’entrée': {'weight': self.matrix, 'scale_input': torch.tensor(0.5)},
@@ -237,12 +238,10 @@ class EncoderTest(Files):
 
     def test_the_encoder_of_krea_2_is_found_under_both_its_names(self):
         # The INT8 file of Qwen3-VL 4B keeps the names of the whole model, vision tower included.
-        from runner.models.krea2_text import stored_as
-
         name = 'model.layers.0.mlp.up_proj.weight'
         whole = 'model.language_model.layers.0.mlp.up_proj.weight'
-        self.assertEqual(stored_as(name, {name}), name)
-        self.assertEqual(stored_as(name, {whole}), whole)
+        self.assertEqual(as_read('krea2', 'textEncoder', {name: 1}), {name: 1})
+        self.assertEqual(as_read('krea2', 'textEncoder', {whole: 1}), {name: 1})
 
 
 class HalfTest(unittest.TestCase):
@@ -309,6 +308,7 @@ class BesideTest(unittest.TestCase):
             self.assertEqual(list(family.names(held | {'scaled_fp8': None})), ['blocks.0.ffn.net.0.proj.weight'])
         layer = 'model.diffusion_model.transformer_blocks.0.attn.to_q.'
         held = dict.fromkeys((layer + 'weight', layer + 'scale_input', 'model.diffusion_model.scaled_fp8'))
+        held = as_read('qwen_image_edit', 'model', held)
         self.assertEqual(list(qwen_image.names(held)), ['transformer_blocks.0.attn.to_q.weight'])
 
 
@@ -327,10 +327,10 @@ class WholeEncoderTest(unittest.TestCase):
         whole = {name.replace('model.', 'model.language_model.', 1): entry for name, entry in plain.items()}
         whole['model.visual.pos_embed.weight'] = dict(shape=[2304, 1024])
         for held in (plain, whole):
-            validate_shapes({'textEncoder': held})
+            validate_shapes({'textEncoder': as_read('krea2', 'textEncoder', held)})
         del whole['model.language_model.layers.3.mlp.up_proj.weight']
         with self.assertRaisesRegex(ValueError, 'layers.3.mlp.up_proj'):
-            validate_shapes({'textEncoder': whole})
+            validate_shapes({'textEncoder': as_read('krea2', 'textEncoder', whole)})
 
 
 class RefusedLockTest(unittest.TestCase):

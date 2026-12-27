@@ -49,7 +49,8 @@ ROWS = 8192
 KERNELS = ('adaln', 'rms_rope_')
 # The tensor by which Comfy-Org's file of 2511 says its given images read timestep 0.
 ZERO = '__index_timestep_zero__'
-PREFIX = 'model.diffusion_model.'
+# What the user says of a file without it (`edition` of the family), and whether it then reads timestep 0.
+EDITIONS = {'2511': True, '2509': False}
 # The layers a picture reads once, not at every step (see `modulations`): the embedding of the
 # timesteps, the modulation of each block and that of the output.
 ONCE = re.compile(
@@ -86,25 +87,21 @@ def architecture(layers=LAYERS, heads=HEADS, text_width=TEXT_WIDTH, zero=True, e
 def names(header):
     """{parameter of the model: ('model', its key in the file, None)}: every tensor of the file but
     the notes and scales of its INT8 layers (the pool reads them beside their weights) and its
-    mark of timestep 0. With or without ComfyUI's prefix."""
-    prefix = PREFIX if any(key.startswith(PREFIX) for key in header) else ''
-    found = {}
-    for key in header:
-        if key == '__metadata__' or key.removeprefix(prefix) == ZERO or beside(key):
-            continue
-        found[key.removeprefix(prefix)] = ('model', key, None)
-    return found
+    mark of timestep 0."""
+    return {key: ('model', key, None) for key in header if key not in ('__metadata__', ZERO) and not beside(key)}
 
 
-def validate_layout(header):
+def validate_layout(header, edition='file'):
     """(names, whether the given images read timestep 0) of a file of Qwen-Image-Edit, every tensor
-    in its place and of its size; else a ValueError that says what the file is not."""
-    prefix = PREFIX if any(key.startswith(PREFIX) for key in header) else ''
-    entry = header.get(prefix + 'img_in.weight')
-    if entry is None or not any(key.startswith(prefix + 'transformer_blocks.') for key in header):
+    in its place and of its size; else a ValueError that says what the file is not.
+
+    Without its mark, a file of 2511 has the very tensors of 2509, of the first Qwen-Image-Edit and of
+    Qwen-Image, which draws from words alone: nothing in it tells them apart, and one computed as another gives
+    a worse picture, in silence. The user says which it is (`edition`); not said, it is refused."""
+    if 'img_in.weight' not in header or not any(key.startswith('transformer_blocks.') for key in header):
         raise ValueError('Ce fichier n’est pas un modèle Qwen-Image : il n’a pas les couches attendues.')
     found = names(header)
-    model = architecture(zero=(prefix + ZERO) in header)
+    model = architecture()
     wanted = {name: tuple(parameter.shape) for name, parameter in model.named_parameters()}
     missing = sorted(wanted.keys() - found.keys())
     if missing:
@@ -117,7 +114,14 @@ def validate_layout(header):
     for name, shape in wanted.items():
         if tuple(header[found[name][1]]['shape']) != shape:
             raise ValueError('Taille inattendue pour Qwen-Image-Edit : ' + found[name][1])
-    return found, (prefix + ZERO) in header
+    if ZERO in header:
+        return found, True
+    if edition not in EDITIONS:
+        raise ValueError(
+            'Ce fichier ne dit pas quelle version de Qwen-Image-Edit il contient, et chacune se calcule autrement : '
+            'indiquez-la dans les réglages de ce modèle, à la ligne « Version du modèle ».'
+        )
+    return found, EDITIONS[edition]
 
 
 def once(model):

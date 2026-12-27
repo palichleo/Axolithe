@@ -15,6 +15,7 @@
   },
   "tasks": ["create_video", "extend_video"],
   "hardware": { "cuda": true },
+  "memory": { "works": 8.5, "least": 4.1 },
   "requires": [
     "torch",
     "torchvision",

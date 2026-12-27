@@ -4,6 +4,8 @@ from unittest.mock import patch
 import torch
 
 from runner.models import qwen_image
+from runner.tests import model_files
+from runner.tests.model_files import as_read
 
 CUDA = torch.cuda.is_available()
 SIGMAS = [1.0, 0.9545, 0.9, 0.8333, 0.75, 0.6429, 0.5, 0.3]
@@ -57,16 +59,28 @@ class LayoutTests(unittest.TestCase):
         return found
 
     def test_a_file_of_2511_is_named_whole_and_says_it_reads_timestep_zero(self):
-        for prefix in ('', qwen_image.PREFIX):
-            names, zero = qwen_image.validate_layout(self.header(prefix))
+        for prefix in ('', 'model.diffusion_model.', 'diffusion_model.'):
+            held = as_read('qwen_image_edit', 'model', self.header(prefix))
+            names, zero = qwen_image.validate_layout(held)
             self.assertTrue(zero)
             self.assertEqual(
                 names['transformer_blocks.0.attn.to_q.weight'],
-                ('model', prefix + 'transformer_blocks.0.attn.to_q.weight', None),
+                ('model', 'transformer_blocks.0.attn.to_q.weight', None),
             )
             self.assertNotIn('transformer_blocks.0.attn.to_q.weight_scale', names)
             self.assertNotIn(qwen_image.ZERO, names)
-        self.assertFalse(qwen_image.validate_layout(self.header(zero=False))[1])
+
+    def test_a_file_that_does_not_say_its_version_is_computed_as_the_user_says_or_refused(self):
+        # The FP8 file of 2511 that 1038lab published has not its mark, and has the very tensors of 2509 and of
+        # Qwen-Image 2512, which reads no image: it was computed as 2509, in silence.
+        for name in ('qwen_2511_fp8', 'qwen_2512', 'qwen_firered'):
+            held = model_files.header(name)
+            with self.assertRaisesRegex(ValueError, 'ne dit pas quelle version.*« Version du modèle »'):
+                qwen_image.validate_layout(held)
+            self.assertTrue(qwen_image.validate_layout(held, '2511')[1])
+            self.assertFalse(qwen_image.validate_layout(held, '2509')[1])
+        # A file that says it is read as it says.
+        self.assertTrue(qwen_image.validate_layout(model_files.header('qwen_2511_int8'), '2509')[1])
 
     def test_a_missing_tensor_or_another_size_is_refused_in_words(self):
         header = self.header()

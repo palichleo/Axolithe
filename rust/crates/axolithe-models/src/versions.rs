@@ -155,7 +155,7 @@ fn recette<'a>(spec: &'a Value, decrit: &Value, chemin: &str) -> Option<&'a Valu
         let marques = recette
             .get("fingerprint")
             .filter(|f| vrai(Some(f)))
-            .is_none_or(|f| correspond(decrit.get("shapes"), Some(f)));
+            .is_none_or(|f| correspond(spec, decrit.get("shapes"), Some(f)));
         let nomme = recette
             .get("named")
             .and_then(Value::as_str)

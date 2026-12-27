@@ -119,6 +119,11 @@ def step_lora(job):
     return [dict(id='stepLora', path=job['components']['stepLora'], strength=1.0)]
 
 
+def edition(job):
+    """Which Qwen-Image-Edit the model is, as the user says it, for a file that does not say it itself."""
+    return job['parameters'].get('edition', 'file')
+
+
 def check(job, family):
     # (Guidance is refused before, by runner.registry: the family's only choice of cfg is 1.)
     if not job['references']:
@@ -146,10 +151,11 @@ def preflight(job, config):
     loras = step_lora(job) + job['loras']
     stamps = [(role, conditioning.stamp(path)) for role, path in sorted(job['components'].items())]
     stamps += [('lora', conditioning.stamp(item['path'])) for item in loras]
+    stamps.append(('edition', edition(job)))
     if repr(stamps) not in CHECKED:
         with about(job['components']['model']):
             model = header(job['components']['model'])
-            qwen_image.validate_layout(model)
+            qwen_image.validate_layout(model, edition(job))
         with about(job['components']['textEncoder']):
             qwen_image_text.validate_layout(header(job['components']['textEncoder']))
         for item in loras:
@@ -188,7 +194,9 @@ def _build(loaded, job, loras, budget, progress):
     from runner.models.residency import open_store
 
     began = time.perf_counter()
-    loaded.names, loaded.zero = qwen_image.validate_layout(header(job['components']['model']))
+    loaded.names, loaded.zero = qwen_image.validate_layout(
+        header(job['components']['model']), edition(job)
+    )
     # The file is read through its mapping, never whole into RAM: a third of it (the modulations)
     # is read once and kept on the disk as what it gives (see modulations).
     store = loaded.stores['model'] = loaded.stack.enter_context(open_store(job['components']['model'], resident=False))
@@ -201,7 +209,7 @@ def _build(loaded, job, loras, budget, progress):
     loaded.taken = qwen_image.split(model)
     loaded.model = load_streamed(model, loaded.names, pool)
     changed = pool.applied()
-    once = {loaded.names[path + '.weight'][1].removeprefix(qwen_image.PREFIX) for path in loaded.taken}
+    once = {loaded.names[path + '.weight'][1] for path in loaded.taken}
     for index, item in enumerate(loras):
         name = 'lora' + str(index)
         changed[name] = changed.get(name, 0) + len(once.intersection(pool.lora_layers(name)))
@@ -406,6 +414,7 @@ def generate(job, config, progress):
     key = [
         [conditioning.stamp(path) for path in [job['components']['model'], *(item['path'] for item in loras)]],
         [item['strength'] for item in loras],
+        edition(job),
     ]
     holder = [kept.take(NAME, key)]
     try:

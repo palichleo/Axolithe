@@ -539,7 +539,7 @@ class GenerateTests(unittest.TestCase):
             patch.object(pool, 'load_streamed'),
         ):
             qwen_image_edit._build(
-                loaded, {'components': {'model': 'model'}},
+                loaded, {'components': {'model': 'model'}, 'parameters': {}},
                 [{'id': 'modulation', 'path': 'adapter', 'strength': 1.0}], 0, lambda **data: None,
             )
         self.assertEqual(loaded.facts['lora_layers'], {'lora0': 1})

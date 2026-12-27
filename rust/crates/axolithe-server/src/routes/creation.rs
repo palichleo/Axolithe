@@ -334,10 +334,15 @@ impl Moteur for MoteurDuServeur {
         progression: mpsc::UnboundedSender<Value>,
     ) -> Futur<'_, Result<Value, Probleme>> {
         Box::pin(async move {
-            self.etat()?
+            let etat = self.etat()?;
+            let a_cote = travail.get("beside").is_some();
+            let creation = etat
                 .moteur_python
-                .generer(travail, None, Some(arret), Some(progression))
-                .await
+                .generer(travail, None, Some(arret), Some(progression));
+            if !a_cote {
+                return creation.await;
+            }
+            etat.moteurs.cartes.suivre(creation, || chat_occupe(&etat)).await
         })
     }
 

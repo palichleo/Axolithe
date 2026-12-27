@@ -272,6 +272,28 @@ fn la_note_des_poids_dit_comment_ils_sont_quantifies() {
     );
 }
 
+/// Krea 2 en MXFP8 (Comfy-Org) et les fichiers d'autres outils notent leurs couches dans l'en-tête : ils étaient dits
+/// « FP8 », lisibles, et le moteur les refusait en les ouvrant.
+#[test]
+fn une_note_dans_l_entete_dit_aussi_comment_les_poids_sont_quantifies() {
+    let dossier = Dossier::new();
+    let lu = |couches: Value, genre: &str| {
+        let note = json!({ "_quantization_metadata": json!({ "layers": couches }).to_string() });
+        let poids = [
+            ("a.weight", genre, json!([64]), zeros(64)),
+            ("a.weight_scale", "F32", json!([1]), zeros(4)),
+        ];
+        dossier.lire(&safetensors(&poids, Some(note), None)).unwrap()
+    };
+    assert_eq!(lu(json!({ "a": { "format": "mxfp8" } }), "F8_E4M3")["format"], "MXFP8");
+    assert_eq!(lu(json!({ "b": { "format": "mxfp8" } }), "F8_E4M3")["format"], "FP8");
+    let tourne = lu(json!({ "a": { "format": "int8_tensorwise", "convrot": true } }), "I8");
+    assert_eq!([&tourne["format"], &tourne["rotated"]], [&json!("INT8"), &json!(true)]);
+    for abimee in [json!([]), json!("a"), Value::Null] {
+        assert_eq!(lu(abimee, "I8")["format"], "INT8");
+    }
+}
+
 #[test]
 fn un_fichier_qui_n_est_pas_un_modele_est_refuse_avec_ce_qui_ne_va_pas() {
     let dossier = Dossier::new();
@@ -501,7 +523,10 @@ fn familles() -> Map<String, Value> {
     let mut familles = Map::new();
     for nom in noms {
         let manifeste: Value = serde_json::from_str(&fs::read_to_string(dossier.join(&nom)).unwrap()).unwrap();
-        if manifeste.get("hidden").is_some_and(verite_js) {
+        if manifeste
+            .get("hidden")
+            .is_some_and(|cachee| axolithe_core::json::vrai(Some(cachee)))
+        {
             continue;
         }
         familles.insert(nom.trim_end_matches(".json").into(), manifeste);
@@ -725,7 +750,8 @@ fn un_fichier_est_la_version_d_un_seul_modele_par_ce_qu_il_tient() {
 #[test]
 fn ce_qui_decrit_un_modele() {
     let formes = json!({ "a.weight": [4, 8], "b.0.weight": [2], "b.1.weight": [2] });
-    let oui = |entrees: Value| correspond(Some(&formes), Some(&entrees));
+    let sans_regle = json!({});
+    let oui = |entrees: Value| correspond(&sans_regle, Some(&formes), Some(&entrees));
     assert!(oui(json!([{ "key": "^a\\.weight$", "shape": [4, 8] }])));
     assert!(oui(json!([{ "key": "^a\\.weight$" }])));
     assert!(oui(json!([{ "key": "^a\\.weight$", "shape": [null, 8] }])));
@@ -741,9 +767,13 @@ fn ce_qui_decrit_un_modele() {
     ));
     assert!(oui(json!([{ "key": "^a\\.weight$", "shape": [4, 9], "absent": true }])));
     assert!(!oui(json!([])));
-    assert!(!correspond(Some(&formes), None));
-    assert!(!correspond(None, Some(&json!([{ "key": "a" }]))));
-    assert!(!correspond(Some(&json!({})), Some(&json!([{ "key": "a" }]))));
+    assert!(!correspond(&sans_regle, Some(&formes), None));
+    assert!(!correspond(&sans_regle, None, Some(&json!([{ "key": "a" }]))));
+    assert!(!correspond(
+        &sans_regle,
+        Some(&json!({})),
+        Some(&json!([{ "key": "a" }]))
+    ));
 }
 
 #[test]

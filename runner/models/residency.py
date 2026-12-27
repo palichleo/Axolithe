@@ -23,7 +23,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from runner.models import forgotten
+from runner.models import forgotten, naming
 from runner.models.headers import header_size
 
 GiB = 1024**3
@@ -71,10 +71,11 @@ _DTYPES = {
 
 
 def _header(path):
+    """(the header of a file, its weights under the names of the engine; where its data begins)."""
     with open(path, 'rb') as handle:
         length = header_size(handle.read(8))
         header = json.loads(handle.read(length))
-    return header, 8 + length
+    return naming.renamed(naming.rule_of(path), header), 8 + length
 
 
 # What was read of the files, and the time it took: (bytes, seconds), for the speed of the disk (runner.speeds).
@@ -285,8 +286,9 @@ class Residency:
 
     @staticmethod
     def _stamp(path):
+        # (With the rule its weights are named by: an arena holds their names, see runner.models.naming.)
         status = os.stat(path)
-        return status.st_size, status.st_mtime_ns
+        return status.st_size, status.st_mtime_ns, naming.rule_of(path)
 
     def arena(self, path, reserve=None, evict=True, pin=True):
         """The file's arena, loading it if RAM allows; None to fall back to the mapping.

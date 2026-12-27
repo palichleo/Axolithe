@@ -128,7 +128,8 @@ def pieces(job, free_gib):
     a_pass = work(pixels / 256, parameters_of(files['model']), 28, 6144)
     # The encoder, whole on the card in 16-bit floats, or passing layer by layer, its table of the tokens (0.8 GiB)
     # apart (krea2_text.stream_weights): once for a prompt taken as it is, at every token of one it writes itself.
-    # (27/12: 4.9 GiB free beside a chat model, and a picture of 25 s was not begun after four minutes.)
+    # (27/12: 4.9 GiB free beside a chat model, and a picture of 25 s was not begun after four minutes. Counted as if
+    # nothing of it stayed on the card: krea2_text.Held makes it shorter, not as short as whole.)
     whole = 2 * parameters_of(files['textEncoder']) / 1024**3 + TEXT_ROOM_GIB <= free_gib
     written = job['promptExpansion']['maxTokens'] if asked.get('expandPrompt') and not whole else 0
     return [
@@ -289,7 +290,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
             # A LoRA may move a norm's scale too: its product is added here, once.
             # Names of their own: `source`, `scale` and others name the picture further on.
             for lora, lora_strength in adapters:
-                moved = pool.lora_layers(lora).get(rename[key].removeprefix('model.diffusion_model.'))
+                moved = pool.lora_layers(lora).get(rename[key])
                 if moved:
                     lora_down, lora_up, lora_alpha = (
                         stores[lora].get_tensor(name).to(device).float() if name else None for name in moved

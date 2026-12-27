@@ -1,5 +1,7 @@
 """Validate the complete supported architectures on the meta device before GPU handoff."""
 
+from runner.models.precision import beside
+
 
 def validate_shapes(headers):
     import torch
@@ -14,8 +16,6 @@ def validate_shapes(headers):
         convert_wan_vae_to_diffusers,
     )
     from transformers import Qwen3Config, Qwen3ForCausalLM
-
-    from runner.models.krea2_text import stored_as
 
     with init_empty_weights():
         models = {
@@ -42,7 +42,7 @@ def validate_shapes(headers):
         state = {
             key: torch.empty(entry['shape'], device='meta')
             for key, entry in held.items()
-            if key != '__metadata__'
+            if key != '__metadata__' and not beside(key)
         }
         if role == 'model':
             state = convert_krea2_transformer_checkpoint_to_diffusers(state)
@@ -51,9 +51,14 @@ def validate_shapes(headers):
         for key, parameter in model.named_parameters():
             if role == 'textEncoder' and key == 'lm_head.weight':
                 continue
-            stored = state.get(stored_as(key, state) if role == 'textEncoder' else key)
+            stored = state.get(key)
             if stored is None or stored.numel() != parameter.numel():
                 raise ValueError('Incompatible ' + role + ' tensor: ' + key)
             # Krea2 stores modulation tensors flattened; its converter deliberately retains that shape.
             if role != 'model' and stored.shape != parameter.shape:
                 raise ValueError('Incompatible ' + role + ' shape: ' + key)
+        # A weight the model has no place for is another model's: left out, its pictures would be wrong in silence.
+        # (The encoder and the VAE come with parts this engine does not read, a vision tower for one.)
+        extra = role == 'model' and sorted(state.keys() - dict(model.named_parameters()).keys())
+        if extra:
+            raise ValueError('Unsupported model tensor: ' + extra[0])

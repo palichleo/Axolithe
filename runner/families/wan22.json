@@ -15,6 +15,7 @@
   "hardware": {
     "cuda": true
   },
+  "memory": { "works": 5.6, "least": 3.3 },
   "requires": [
     "torch",
     "diffusers",
@@ -75,6 +76,10 @@
           "shape": [64, 5120]
         },
         {
+          "key": "^img_emb\\.",
+          "absent": true
+        },
+        {
           "key": "^control_adapter\\.",
           "absent": true
         }
@@ -93,6 +98,10 @@
         {
           "key": "^head\\.head\\.weight$",
           "shape": [64, 5120]
+        },
+        {
+          "key": "^img_emb\\.",
+          "absent": true
         },
         {
           "key": "^control_adapter\\.",

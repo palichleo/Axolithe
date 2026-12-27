@@ -20,6 +20,8 @@ pub enum Genre {
     Modele,
     Projecteur,
     Generation,
+    /// Un modèle à convertir (le Lab) : un safetensors ou un GGUF.
+    Original,
     Tokenizer,
     /// Le dossier des modèles.
     Dossier,
@@ -38,6 +40,7 @@ impl Genre {
             "model" => Genre::Modele,
             "projector" => Genre::Projecteur,
             "generation" => Genre::Generation,
+            "original" => Genre::Original,
             "tokenizer" => Genre::Tokenizer,
             "directory" => Genre::Dossier,
             "project" => Genre::Projet,
@@ -51,6 +54,7 @@ impl Genre {
             Genre::Modele => "Choisir le modèle GGUF",
             Genre::Projecteur => "Choisir le projecteur de vision",
             Genre::Generation => "Choisir un modèle de génération",
+            Genre::Original => "Choisir un modèle à convertir",
             Genre::Tokenizer => "Choisir tokenizer.json",
             Genre::Dossier => "Choisir le dossier des modèles",
             Genre::Projet => "Choisir un dossier",
@@ -123,6 +127,7 @@ async fn selecteur(
 fn script_windows(genre: Genre) -> String {
     let filtre = match genre {
         Genre::Generation => "Modèles Safetensors (*.safetensors)|*.safetensors",
+        Genre::Original => "Modèles (*.safetensors, *.gguf)|*.safetensors;*.gguf",
         Genre::Tokenizer => "Fichiers JSON (*.json)|*.json",
         Genre::Moteur => "llama-server.exe|llama-server.exe|Exécutables (*.exe)|*.exe",
         Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "Modèles GGUF (*.gguf)|*.gguf",
@@ -196,6 +201,7 @@ pub async fn choisir_fichier(genre: Genre, initial: &str, plateforme: &str) -> R
             };
             let filtre = match genre {
                 Genre::Generation => "*.safetensors",
+                Genre::Original => "*.safetensors *.gguf *.GGUF",
                 Genre::Tokenizer => "*.json",
                 Genre::Moteur => "*",
                 Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "*.gguf *.GGUF",
@@ -287,12 +293,17 @@ pub fn verifier_choix(genre: Genre, choisi: &str, plateforme: &str) -> Result<Op
     match genre {
         Genre::Modele | Genre::Projecteur if !finit(".gguf") => Err(Probleme::new(Code::SelectionnezGguf)),
         Genre::Generation if !finit(".safetensors") => Err(Probleme::new(Code::SelectionnezSafetensors)),
+        Genre::Original if !finit(".safetensors") && !finit(".gguf") => {
+            let nom = choisi.rsplit(['/', '\\']).next().unwrap_or(choisi);
+            Err(Probleme::new(Code::LabInconnu).avec("fichier", nom))
+        }
         Genre::Tokenizer if !finit(".json") => Err(Probleme::new(Code::SelectionnezJson)),
         Genre::Moteur if plateforme == "win32" && !finit(".exe") => Err(Probleme::new(Code::SelectionnezExe)),
         Genre::Moteur
         | Genre::Modele
         | Genre::Projecteur
         | Genre::Generation
+        | Genre::Original
         | Genre::Tokenizer
         | Genre::Dossier
         | Genre::Projet => Ok(Some(choisi.to_string())),

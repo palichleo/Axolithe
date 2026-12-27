@@ -1,0 +1,30 @@
+{
+ "file": "ChrisColeTech/LTX-2.5-uncensored-v1.1-FP8/split/latent_upscale_models/ltx-2.5-latent-temporal-upscaler-x2-bf16-1.0.safetensors",
+ "metadata": {"config": "{\"_class_name\": \"LatentUpsampler\", \"in_channels\": 128, \"mid_channels\": 512, \"num_blocks_per_stage\": 4, \"dims\": 3, \"spatial_upsample\": false, \"temporal_upsample\": true, \"spatial_scale\": 1.0, \"rational_resampler\": true}"},
+ "tensors": {
+  "final_conv.bias": ["BF16", [128]],
+  "final_conv.weight": ["BF16", [128, 512, 3, 3, 3]],
+  "initial_conv.bias": ["BF16", [512]],
+  "initial_conv.weight": ["BF16", [512, 128, 3, 3, 3]],
+  "initial_norm.bias": ["BF16", [512]],
+  "initial_norm.weight": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].conv1.bias": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].conv1.weight": ["BF16", [512, 512, 3, 3, 3]],
+  "post_upsample_res_blocks.[0-3].conv2.bias": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].conv2.weight": ["BF16", [512, 512, 3, 3, 3]],
+  "post_upsample_res_blocks.[0-3].norm1.bias": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].norm1.weight": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].norm2.bias": ["BF16", [512]],
+  "post_upsample_res_blocks.[0-3].norm2.weight": ["BF16", [512]],
+  "res_blocks.[0-3].conv1.bias": ["BF16", [512]],
+  "res_blocks.[0-3].conv1.weight": ["BF16", [512, 512, 3, 3, 3]],
+  "res_blocks.[0-3].conv2.bias": ["BF16", [512]],
+  "res_blocks.[0-3].conv2.weight": ["BF16", [512, 512, 3, 3, 3]],
+  "res_blocks.[0-3].norm1.bias": ["BF16", [512]],
+  "res_blocks.[0-3].norm1.weight": ["BF16", [512]],
+  "res_blocks.[0-3].norm2.bias": ["BF16", [512]],
+  "res_blocks.[0-3].norm2.weight": ["BF16", [512]],
+  "upsampler.0.bias": ["BF16", [1024]],
+  "upsampler.0.weight": ["BF16", [1024, 512, 3, 3, 3]]
+ }
+}

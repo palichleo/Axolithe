@@ -4,7 +4,7 @@ Ce dépôt contient les sources d'Axolithe. Il exclut les réglages d'un ordinat
 
 ## Licence de l'application
 
-Les sources sont publiées sous **PolyForm Noncommercial 1.0.0** (texte complet dans `LICENSE`). Elles peuvent être téléchargées, utilisées, modifiées et redistribuées pour tout usage non commercial, à condition de transmettre la licence et la ligne `Required Notice:`. Tout usage commercial demande une autorisation séparée. Ce n'est pas une licence « open source » au sens de l'OSI.
+Les sources sont publiées sous **PolyForm Noncommercial 1.0.0** (texte complet dans `LICENSE`). Elles peuvent être téléchargées, utilisées, modifiées et redistribuées pour tout usage non commercial, à condition de transmettre la licence et ses lignes `Required Notice:`. L'une dit que chacun est responsable des modèles qu'il utilise, convertit ou publie avec Axolithe, et du respect de leur licence. Tout usage commercial demande une autorisation séparée. Ce n'est pas une licence « open source » au sens de l'OSI.
 
 Conséquence pour le développement : aucun code sous licence GPL ou AGPL (notamment ComfyUI et une partie de ses nœuds) ne peut être intégré, car ces licences interdisent d'ajouter une restriction non commerciale. Du code MIT, BSD ou Apache-2.0 peut l'être en conservant ses mentions ; il est alors listé dans `THIRD_PARTY_NOTICES.md`.
 

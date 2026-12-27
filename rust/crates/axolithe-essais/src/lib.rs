@@ -16,6 +16,7 @@ mod attente;
 mod ensemble;
 pub mod faux_mcp;
 mod port;
+pub mod pth;
 pub use attente::{AU_PLUS, attendre_au_plus, attendre_ici, attendre_que, attendre_vu};
 pub use ensemble::{Essai, jouer_les_essais};
 pub use port::{PortMuet, port_libre, ports_libres};

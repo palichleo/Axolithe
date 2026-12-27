@@ -19,12 +19,12 @@ use std::time::UNIX_EPOCH;
 
 use axolithe_core::json::{self, ENTIER_SUR, longueur, sans_espaces_autour};
 use axolithe_core::{Code, Probleme};
-use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::familles::Familles;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Trouve, chemin_reel};
 use crate::workflows::{Workflow, identifiant_valide};
+use crate::{fichiers, pickle, rangement, reseaux, torchao};
 
 mod regard;
 pub use regard::d_un_regard;
@@ -61,7 +61,7 @@ fn du_systeme(erreur: std::io::Error) -> EchecFichier {
 }
 
 /// La taille de chaque élément d'un tenseur, par son type.
-fn octets_par_element(genre: &str) -> Option<u128> {
+pub(crate) fn octets_par_element(genre: &str) -> Option<u128> {
     Some(match genre {
         "BOOL" | "U8" | "I8" | "F8_E4M3" | "F8_E5M2" | "F8_E4M3FN" | "F8_E4M3FNUZ" | "F8_E5M2FNUZ" => 1,
         "I16" | "U16" | "F16" | "BF16" => 2,
@@ -230,47 +230,54 @@ fn fiche(familles: &Familles, entree: &Value) -> Result<Fichier, Probleme> {
     })
 }
 
-fn motif(cle: &str) -> Option<Regex> {
-    static MOTIFS: std::sync::LazyLock<Mutex<HashMap<String, Option<Regex>>>> =
-        std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
-    let mut motifs = MOTIFS.lock().unwrap_or_else(PoisonError::into_inner);
-    motifs
-        .entry(cle.to_string())
-        .or_insert_with(|| Regex::new(cle).ok())
-        .clone()
+/// Un format de poids que le moteur ne lit pas.
+fn format_non_lu(format: &str) -> Probleme {
+    Probleme::new(Code::FormatNonLu)
+        .avec("format", format)
+        .avec("lus", fichiers::LUS.join(", "))
 }
 
-/// Les noms et formes des tenseurs vont-ils avec une signature de famille (`matches`) : `[{ key, shape?, absent? }]`,
-/// chacune remplie par un tenseur, ou par aucun quand elle est `absent`. Une signature vide va avec tout.
-pub fn correspond(entete: &Map<String, Value>, signature: Option<&Value>) -> bool {
-    let cles: Vec<(&String, &Value)> = entete
-        .iter()
-        .filter(|(cle, _)| cle.as_str() != "__metadata__")
-        .collect();
-    crate::workflows::liste_de(signature).iter().all(|entree| {
-        let cle = entree.get("key").and_then(Value::as_str).unwrap_or("undefined");
-        let forme = entree
-            .get("shape")
-            .filter(|f| json::vrai(Some(f)))
-            .and_then(Value::as_array);
-        let rempli = motif(cle).is_some_and(|motif| {
-            cles.iter().any(|(nom, tenseur)| {
-                motif.is_match(nom)
-                    && forme.is_none_or(|forme| {
-                        let sienne = crate::workflows::liste_de(tenseur.get("shape"));
-                        sienne.len() == forme.len()
-                            && forme
-                                .iter()
-                                .zip(sienne)
-                                .all(|(taille, la_sienne)| taille.is_null() || taille.as_f64() == la_sienne.as_f64())
-                    })
-            })
-        });
-        if json::vrai(entree.get("absent")) {
-            !rempli
-        } else {
-            rempli
-        }
+/// Les tenseurs d'un fichier (`{ nom: { dtype, shape } }`, et ce qu'il dit de lui) vont-ils avec un composant ou les LoRA
+/// d'une famille ? Sinon, pourquoi.
+pub(crate) fn juger(
+    spec: &Map<String, Value>,
+    famille: &str,
+    sorte: &str,
+    tenseurs: &Map<String, Value>,
+) -> Result<(), Probleme> {
+    // Un réseau que le moteur lit par une bibliothèque : reconnu à ses noms, sans la signature du nôtre.
+    if let Some(sorte) = spec.get("networks").and_then(Value::as_str)
+        && reseaux::connu(sorte, tenseurs)
+    {
+        return Ok(());
+    }
+    let quoi = spec.get("label").and_then(Value::as_str).unwrap_or(sorte);
+    let attendu = spec
+        .get("note")
+        .filter(|n| json::vrai(Some(n)))
+        .and_then(Value::as_str)
+        .map(|note| format!(" Attendu : {note}"))
+        .unwrap_or_default();
+    let autre = || {
+        Probleme::new(Code::StructureInattendue)
+            .avec("quoi", quoi)
+            .avec("famille", famille)
+            .avec("attendu", attendu)
+    };
+    let Some(tenseurs) = rangement::renommes(spec, tenseurs) else {
+        return Err(autre());
+    };
+    let Some(manque) = rangement::manque(&tenseurs, spec.get("signature")) else {
+        return Ok(());
+    };
+    let texte = |cle: &str| manque.get(cle).and_then(Value::as_str);
+    let dite = |code: Code| Probleme::new(code).avec("quoi", quoi).avec("famille", famille);
+    Err(if let Some(cle) = texte("metadata") {
+        dite(Code::FichierSansFiche).avec("cle", cle)
+    } else if let Some(part) = texte("part") {
+        dite(Code::FichierSansMorceau).avec("morceau", part)
+    } else {
+        autre()
     })
 }
 
@@ -870,41 +877,41 @@ impl Registre {
         if !infos.is_file() || infos.len() < 10 {
             return Err(refuse(refus("Asset must be a regular model file")));
         }
-        // Les fichiers pickle ne s'examinent pas sans risque ici ; le moteur les charge avec weights_only.
-        if format != "safetensors" {
-            return Ok(Fichier {
-                path: chemin,
-                inspection: Some(json!({ "format": format, "bytes": infos.len() })),
-                ..fichier
-            });
-        }
-        let entete = entete_verifie(&mut ouvert, infos.len())?;
-        if !correspond(&entete, spec.get("signature")) {
-            let quoi = spec.get("label").and_then(Value::as_str).unwrap_or(&fichier.kind);
-            let famille = self
-                .familles
-                .manifestes
-                .get(&fichier.family)
-                .and_then(|m| m.get("label"))
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let attendu = spec
-                .get("note")
-                .filter(|n| json::vrai(Some(n)))
-                .and_then(Value::as_str)
-                .map(|note| format!(" Attendu : {note}"))
-                .unwrap_or_default();
-            return Err(refuse(
-                Probleme::new(Code::StructureInattendue)
-                    .avec("quoi", quoi)
-                    .avec("famille", famille)
-                    .avec("attendu", attendu),
-            ));
+        let entete = if format == "safetensors" {
+            torchao::arranger(entete_verifie(&mut ouvert, infos.len())?)
+                .map_err(|format| refuse(format_non_lu(&format)))?
+        } else {
+            // Un pickle : ce qu'il tient est lu sans rien en exécuter.
+            pickle::lire(&mut ouvert)
+                .map_err(|refus| {
+                    refuse(match refus {
+                        pickle::Refus::Programme(nom) => Probleme::new(Code::PthAvecProgramme).avec("nom", nom),
+                        pickle::Refus::Illisible => Probleme::new(Code::PthIllisible),
+                    })
+                })?
+                .poids(&rangement::dedans(spec))
+        };
+        let famille = self
+            .familles
+            .manifestes
+            .get(&fichier.family)
+            .and_then(|m| m.get("label"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        juger(spec, famille, &fichier.kind, &entete).map_err(refuse)?;
+        // Le modèle lui-même : dans un format que le moteur ne lit pas, il serait refusé à la première création.
+        if format == "safetensors"
+            && spec.contains_key("reads")
+            && let Ok(decrit) = fichiers::decrire(&chemin, false)
+            && let Some(range) = decrit.get("format").and_then(Value::as_str)
+            && !fichiers::LUS.contains(&range)
+        {
+            return Err(refuse(format_non_lu(range)));
         }
         let tenseurs = entete.keys().filter(|cle| cle.as_str() != "__metadata__").count();
         let inspection = verrou(&self.connus).garder(
             cle,
-            json!({ "format": "safetensors", "tensors": tenseurs, "bytes": infos.len() }),
+            json!({ "format": format, "tensors": tenseurs, "bytes": infos.len() }),
         );
         Ok(Fichier {
             path: chemin,
@@ -1013,8 +1020,8 @@ impl Registre {
                 .collect();
             return le_plus_proche(utilisables, voulu);
         }
-        // Un dossier de modèle (diffusers) ou un fichier pickle en dit trop peu pour être distingué d'un autre : ceux-
-        // là ne se trouvent que par leur nom (`trouver`).
+        // Un dossier de modèle (diffusers) en dit trop peu pour être distingué d'un autre ; un fichier pickle n'est pas
+        // cherché. Ceux-là ne se trouvent que par leur nom (`trouver`).
         let signature = crate::workflows::liste_de(spec.get("signature"));
         if spec.get("format").and_then(Value::as_str) == Some("pipeline") || signature.is_empty() {
             return None;
@@ -1055,7 +1062,10 @@ impl Registre {
                     let trouve = self.automatique(&chemin, sorte, famille).ok().filter(|fichier| {
                         let empreinte = spec.get("fingerprint");
                         crate::workflows::liste_de(empreinte).is_empty()
-                            || entete_brut(&fichier.path).is_ok_and(|entete| correspond(&entete, empreinte))
+                            || entete_brut(&fichier.path).is_ok_and(|entete| {
+                                rangement::renommes(spec, &entete)
+                                    .is_some_and(|entete| rangement::manque(&entete, empreinte).is_none())
+                            })
                     });
                     verrou(&self.convient).insert(cle, trouve.clone());
                     trouve
@@ -1228,7 +1238,7 @@ fn entete_brut(chemin: &Path) -> Result<Map<String, Value>, EchecFichier> {
     let mut octets = vec![0_u8; longueur as usize];
     fichier.read_exact(&mut octets).map_err(du_systeme)?;
     match json::lire(&octets).map(json::normaliser) {
-        Ok(Value::Object(objet)) => Ok(objet),
+        Ok(Value::Object(objet)) => torchao::arranger(objet).map_err(|format| refuse(format_non_lu(&format))),
         Ok(_) | Err(_) => Err(refuse(refus("Invalid safetensors header JSON"))),
     }
 }

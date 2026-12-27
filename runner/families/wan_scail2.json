@@ -15,6 +15,7 @@
   "hardware": {
     "cuda": true
   },
+  "memory": { "works": 7.9, "least": 3.7 },
   "requires": [
     "torch",
     "diffusers",

@@ -8,6 +8,7 @@
 //! prend `Carte(0)`.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -47,6 +48,8 @@ pub struct Affectation {
     choisie: RwLock<Option<Choisie>>,
     /// Ce que chaque carte avait de libre quand le modèle de chat s'est ouvert pour la dernière fois.
     libres: RwLock<HashMap<String, f64>>,
+    /// Le modèle de chat a répondu pendant la dernière création faite à côté de lui (a_cote.rs).
+    a_repondu: AtomicBool,
     /// La carte où la dictée en Automatique a sa place, relue à chaque dictée (dictee.rs).
     a_la_dictee: RwLock<Option<dictee::Invitee>>,
     /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
@@ -341,19 +344,11 @@ impl Affectation {
         self.deja_lu()?.dernier()
     }
 
-    /// La carte qui fait les créations (la plus grande tant qu'aucun plan n'en a choisi), son nom et sa mémoire en octets ;
-    /// rien sans carte connue.
-    pub async fn la_carte_des_creations(&self) -> Option<(String, f64)> {
+    /// La mémoire de la première carte, en octets : celle du premier port PCI (l'ordre de nvidia-smi) ; rien sans carte
+    /// connue.
+    pub async fn memoire_de_la_premiere(&self) -> Option<f64> {
         let planificateur = self.planificateur(&self.etat()?).await;
-        let sienne = self
-            .dernier()
-            .and_then(|plan| plan.placement.generation.first().cloned());
-        let cartes = planificateur.cartes();
-        cartes
-            .iter()
-            .find(|carte| Some(&carte.id) == sienne.as_ref())
-            .or_else(|| cartes.iter().max_by(|a, b| a.memory.total_cmp(&b.memory)))
-            .map(|carte| (carte.name.clone(), carte.memory))
+        planificateur.cartes().first().map(|carte| carte.memory)
     }
 
     /// La carte habituelle des créations, pour la file : celle de la voix aussi. Une création peut en prendre une autre

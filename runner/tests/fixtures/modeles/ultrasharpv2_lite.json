@@ -1,0 +1,21 @@
+{
+ "file": "Kim2091/UltraSharpV2/4x-UltraSharpV2_Lite.safetensors",
+ "tensors": {
+  "feats.0.bias": ["F32", [64]],
+  "feats.0.weight": ["F32", [64, 3, 3, 3]],
+  "feats.[1-28].attn.f.0.bias": ["F32", [64]],
+  "feats.[1-28].attn.f.0.weight": ["F32", [64, 64, 3, 3]],
+  "feats.[1-28].channel_mixer.0.bias": ["F32", [128]],
+  "feats.[1-28].channel_mixer.0.weight": ["F32", [128, 64, 3, 3]],
+  "feats.[1-28].channel_mixer.2.bias": ["F32", [64]],
+  "feats.[1-28].channel_mixer.2.weight": ["F32", [64, 128, 3, 3]],
+  "feats.[1-28].layer_norm.bias": ["F32", [64]],
+  "feats.[1-28].layer_norm.weight": ["F32", [64]],
+  "feats.[1-28].lk.conv.bias": ["F32", [16]],
+  "feats.[1-28].lk.conv.weight": ["F32", [16, 16, 17, 17]],
+  "feats.[1-28].refine.bias": ["F32", [64]],
+  "feats.[1-28].refine.weight": ["F32", [64, 64, 1, 1]],
+  "feats.30.bias": ["F32", [48]],
+  "feats.30.weight": ["F32", [48, 64, 3, 3]]
+ }
+}

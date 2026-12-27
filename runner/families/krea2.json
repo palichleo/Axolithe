@@ -13,6 +13,7 @@
   },
   "tasks": ["create_image"],
   "hardware": { "cuda": true },
+  "memory": { "works": 3.4, "least": 3.4 },
   "styles": true,
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors", "PIL", "comfy_kitchen"],
   "components": {
@@ -24,13 +25,14 @@
       "official": [
         { "file": "krea2TurboOfficialComfy_krea2TurboInt8.safetensors", "gguf": "krea[ _.-]?2[ _.-]?turbo" }
       ],
+      "naming": { "prefixes": ["model.diffusion_model.", "diffusion_model."] },
       "signature": [
         {
-          "key": "^(?:model\\.diffusion_model\\.|diffusion_model\\.)?first\\.weight$",
+          "key": "^first\\.weight$",
           "shape": [6144, 64]
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.\\d+\\.attn\\.wq\\.weight$",
+          "key": "^blocks\\.\\d+\\.attn\\.wq\\.weight$",
           "shape": [6144, 6144]
         }
       ]
@@ -39,9 +41,10 @@
       "label": "Encodeur de texte",
       "folder": "text_encoders",
       "required": true,
+      "naming": { "renames": [["model.language_model.", "model."]] },
       "signature": [
         {
-          "key": "^(?:model\\.)?embed_tokens\\.weight$",
+          "key": "^model\\.embed_tokens\\.weight$",
           "shape": [null, 2560]
         }
       ]

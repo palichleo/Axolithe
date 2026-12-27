@@ -28,6 +28,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from runner.models import attention8
+from runner.models.precision import beside
 
 # The width of an attention head: the files do not write the count of heads, they are 128 wide.
 HEAD = 128
@@ -39,7 +40,6 @@ TIME_DIM = 256
 SHIFT = 5.0
 TRAINING_STEPS = 1000
 SKIPPED = (22,)
-PREFIXES = ('', 'model.diffusion_model.', 'diffusion_model.')
 
 
 def situ(hidden, gate):
@@ -108,10 +108,10 @@ def attention(note):
     return 'int8' if asked == 'comfy_kitchen_int8' else 'dense'
 
 
-def file_attention(header, prefix, store):
+def file_attention(header, store):
     """The attention the blocks of a file ask for: read in the note of its first block, dense
     without one (the published weights carry none)."""
-    key = prefix + 'layers.0.comfy_attention.config'
+    key = 'layers.0.comfy_attention.config'
     return attention(store.get_tensor(key).numpy().tobytes()) if key in header else 'dense'
 
 
@@ -347,18 +347,16 @@ def _count(keys, pattern):
 
 
 def config(header):
-    """What a file says of the model it holds: (the arguments of `MossImage`, the prefix of its keys).
-    Read from the shapes of its header (runner.models.headers.header): nothing is loaded."""
-    prefix = next((p for p in PREFIXES if p + 'shared_block_modulation.weight' in header), None)
-    if prefix is None or prefix + 'layers.0.proj.ffn_up_gate.weight' not in header:
+    """What a file says of the model it holds: the arguments of `MossImage`. Read from the shapes of its header
+    (runner.models.headers.header): nothing is loaded."""
+    if 'shared_block_modulation.weight' not in header or 'layers.0.proj.ffn_up_gate.weight' not in header:
         raise ValueError('Ce fichier n’est pas un modèle MOSS Image.')
 
     def shape(key):
-        if prefix + key not in header:
+        if key not in header:
             raise ValueError('Modèle MOSS Image incomplet : ' + key + ' manque.')
-        return list(header[prefix + key]['shape'])
+        return list(header[key]['shape'])
 
-    keys = [key[len(prefix) :] for key in header if key.startswith(prefix)]
     dim = shape('shared_block_modulation.weight')[1]
     ffn_dim = shape('layers.0.proj.ffn_down.weight')[1]
     channels, text_dim = shape('final_linear_video.weight')[0], shape('text_embedder.proj.weight')[1]
@@ -369,27 +367,34 @@ def config(header):
     if shape('video_embedder.weight') != [dim, channels]:
         # An adapter of control (colour, depth) widens the entry of the model: not read here.
         raise ValueError('Ce modèle MOSS Image attend des cartes de contrôle, qu’Axolithe ne lit pas.')
-    return (
-        dict(
-            dim=dim,
-            ffn_dim=ffn_dim,
-            heads=dim // HEAD,
-            layers=_count(keys, r'layers\.(\d+)\.norm1\.weight$'),
-            text_dim=text_dim,
-            channels=channels,
-            fused='layers.0.proj.qkv.weight' in keys,
-            text_blocks=_count(keys, r'text_embedder\.blocks\.(\d+)\.norm1\.weight$'),
-        ),
-        prefix,
+    return dict(
+        dim=dim,
+        ffn_dim=ffn_dim,
+        heads=dim // HEAD,
+        layers=_count(header, r'layers\.(\d+)\.norm1\.weight$'),
+        text_dim=text_dim,
+        channels=channels,
+        fused='layers.0.proj.qkv.weight' in header,
+        text_blocks=_count(header, r'text_embedder\.blocks\.(\d+)\.norm1\.weight$'),
     )
 
 
-def names(model, header, prefix=''):
+# What a file may hold besides: a table computed again, the note of each block on its attention, and the other models
+# of a file that holds them all.
+BESIDE = re.compile(r'rope\.bands$|layers\.\d+\.comfy_attention\.config$|text_encoders\.|vae\.')
+
+
+def names(model, header):
     """Where each weight of the model is in its file, for `load_streamed`: the name of the layer is
-    the name of its key. A weight the file lacks is said by its name."""
+    the name of its key. A weight the file lacks, one of another size or one too many is said by its name."""
     found = {}
-    for name, _ in model.named_parameters():
-        if prefix + name not in header:
+    for name, value in model.named_parameters():
+        if name not in header:
             raise ValueError('Modèle MOSS Image incomplet : ' + name + ' manque.')
-        found[name] = ('model', prefix + name, None)
+        if list(header[name]['shape']) != list(value.shape):
+            raise ValueError('Modèle MOSS Image de forme inattendue : ' + name + '.')
+        found[name] = ('model', name, None)
+    for name in header:
+        if name not in found and name != '__metadata__' and not beside(name) and not BESIDE.match(name):
+            raise ValueError('Ce fichier tient un poids que MOSS Image n’a pas : ' + name + '.')
     return found

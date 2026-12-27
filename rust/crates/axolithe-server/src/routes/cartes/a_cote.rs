@@ -3,6 +3,9 @@
 //! qu'il a mis à laisser sa carte puis à revenir. Aucun seuil : la façon la plus courte, et, dès qu'une chose manque, celle de
 //! toujours, le modèle sorti.
 
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use axolithe_core::Probleme;
 use axolithe_create::monde::Placee;
 use axolithe_engines::etat::EtatModele;
@@ -19,6 +22,8 @@ use crate::etat::Etat;
 const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 /// Les modèles dont les temps sont gardés : les derniers vus.
 const GARDES: usize = 24;
+/// Tous les combien voir s'il répond, pendant une création à côté de lui.
+const REGARD: Duration = Duration::from_millis(250);
 
 /// Ce qu'un modèle de chat a mis, la dernière fois, à laisser sa carte à une création (la conversation gardée comprise) et à
 /// revenir, en secondes.
@@ -71,7 +76,7 @@ fn temps(gardes: Option<&Value>, cle: &str) -> Option<Temps> {
 }
 
 /// Le modèle de chat vient de faire ce trajet pour une création.
-pub async fn retenir(etat: &Etat, pose: Option<Pose>, trajet: Trajet, duree: std::time::Duration) {
+pub async fn retenir(etat: &Etat, pose: Option<Pose>, trajet: Trajet, duree: Duration) {
     let Some(pose) = pose else { return };
     let garde: Result<Value, Probleme> = reglages::changer(&etat.base, Cle::DureesDuChat, move |avant| {
         Ok(garder(avant, &pose.cle, trajet, duree.as_secs_f64()))
@@ -90,7 +95,7 @@ pub async fn voir_revenir(etat: Etat, depart: std::time::Instant) {
             EtatModele::Loading => {}
             EtatModele::Stopped | EtatModele::Stopping | EtatModele::Error => return,
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let pose = etat.moteurs.chat.pose();
     retenir(&etat, pose, Trajet::Retour, depart.elapsed()).await;
@@ -175,6 +180,7 @@ impl Affectation {
                 "mappedGiB": lu / GIO,
                 "leavesSeconds": temps.sortie,
                 "returnsSeconds": temps.retour,
+                "answered": self.a_repondu.swap(false, Ordering::Relaxed),
             },
         });
         let reponse = etat.moteur_python.placer(demande).await;
@@ -203,6 +209,23 @@ impl Affectation {
             deja,
             place,
         })
+    }
+
+    /// Attend cette création, faite à côté du modèle de chat, et retient s'il a répondu à quelqu'un pendant : il l'a
+    /// ralentie, et le temps qu'elle a mis ne dit rien de la suivante.
+    pub async fn suivre<T>(&self, creation: impl Future<Output = T>, repond: impl Fn() -> bool) -> T {
+        self.a_repondu.store(false, Ordering::Relaxed);
+        tokio::pin!(creation);
+        loop {
+            tokio::select! {
+                faite = &mut creation => return faite,
+                () = tokio::time::sleep(REGARD) => {
+                    if repond() {
+                        self.a_repondu.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
     }
 
     /// Le modèle de chat quitte la carte de la création en cours.
@@ -242,6 +265,23 @@ fn eligibles(cartes: &[Carte], habituelle: Option<&String>, choisie: &str) -> Ve
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// (27/12) Une réponse pendant une image, faite en 29 s au lieu de 23 : le modèle de chat sortait aux suivantes.
+    #[tokio::test]
+    async fn une_reponse_pendant_la_creation_se_retient_jusqu_a_la_suivante() {
+        let cartes = Affectation::default();
+        let dure = async |repond: bool| {
+            let creation = async {
+                tokio::time::sleep(REGARD * 2).await;
+                7
+            };
+            assert_eq!(cartes.suivre(creation, || repond).await, 7);
+            cartes.a_repondu.load(Ordering::Relaxed)
+        };
+        assert!(!dure(false).await);
+        assert!(dure(true).await);
+        assert!(!dure(false).await, "celle d'avant ne compte plus");
+    }
 
     fn pose(cartes: Option<Vec<&str>>, entier: bool, reserve: bool) -> Pose {
         Pose {

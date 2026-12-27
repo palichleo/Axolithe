@@ -4,11 +4,14 @@ Architecture after Real-ESRGAN / BasicSR (BSD-3-Clause, Xintao Wang); see THIRD_
 The layout (scale, width, depth) is read from the checkpoint, so x1, x2 and x4 models load alike.
 """
 
+import pickle
 import re
 
 import torch
 from torch import nn
 from torch.nn import functional as F
+
+from runner.models import naming
 
 
 class DenseBlock(nn.Module):
@@ -40,6 +43,9 @@ class RRDB(nn.Module):
 
 
 class RRDBNet(nn.Module):
+    # What a tile is given around it, in pixels (`upscale`).
+    overlap = 16
+
     def __init__(self, scale, features=64, blocks=23, growth=32):
         super().__init__()
         self.scale = scale
@@ -62,38 +68,72 @@ class RRDBNet(nn.Module):
         return self.conv_last(F.leaky_relu(self.conv_hr(feat), 0.2))
 
 
-def state_dict(path):
-    """Loads a .pth or .safetensors Real-ESRGAN checkpoint without executing pickled code."""
+def stored(path):
+    """The weights of a .pth or .safetensors file by their names in it, without executing pickled code."""
     if str(path).endswith('.safetensors'):
         from safetensors.torch import load_file
 
         weights = load_file(str(path))
     else:
-        weights = torch.load(str(path), map_location='cpu', weights_only=True)
-    for key in ('params_ema', 'params'):
-        if isinstance(weights.get(key), dict):
-            weights = weights[key]
-    return weights
+        try:
+            weights = torch.load(str(path), map_location='cpu', weights_only=True)
+        except pickle.UnpicklingError as error:
+            if 'global ' in str(error).lower():
+                raise ValueError(
+                    'Ce fichier .pth contient autre chose que des poids, et pourrait lancer un programme : Axolithe ne '
+                    'l’ouvre pas. Cherchez ce modèle en .safetensors.'
+                ) from error
+            raise ValueError('Not a Real-ESRGAN (RRDBNet) checkpoint') from error
+    return naming.opened(naming.rule_of(path), weights)
+
+
+def state_dict(path):
+    """The weights of a file under the names of this network (runner.models.naming)."""
+    return naming.renamed(naming.rule_of(path), stored(path))
+
+
+def ours(weights):
+    """Whether these weights, by the names of this network, are those of a Real-ESRGAN: the others are left to
+    runner.models.enlargers."""
+    return {'conv_first.weight', 'conv_last.weight', 'body.0.rdb1.conv1.weight'} <= set(weights)
 
 
 def layout(weights):
-    """(scale, features, blocks, growth) of an RRDBNet state dict, or ValueError."""
-    first = weights.get('conv_first.weight')
-    if first is None or 'conv_last.weight' not in weights or 'body.0.rdb1.conv1.weight' not in weights:
+    """(scale, features, blocks, growth) of an RRDBNet state dict, every weight in its place at its size, or
+    ValueError."""
+    if not ours(weights):
         raise ValueError('Not a Real-ESRGAN (RRDBNet) checkpoint')
+    first = weights['conv_first.weight']
     scale = {3: 4, 12: 2, 48: 1}.get(first.shape[1])
     if scale is None:
         raise ValueError('Unsupported Real-ESRGAN input layout')
     blocks = 1 + max(int(match.group(1)) for key in weights if (match := re.match(r'body\.(\d+)\.', key)))
-    return scale, first.shape[0], blocks, weights['body.0.rdb1.conv1.weight'].shape[0]
+    found = scale, first.shape[0], blocks, weights['body.0.rdb1.conv1.weight'].shape[0]
+    with torch.device('meta'):
+        naming.placed(RRDBNet(*found), weights, 'Real-ESRGAN')
+    return found
 
 
 def load(path):
-    weights = state_dict(path)
+    """The upscaler of a file: this network, or one of runner.models.enlargers, tried once."""
+    held = stored(path)
+    weights = naming.renamed(naming.rule_of(path), held)
+    if not ours(weights):
+        from runner.models import enlargers
+
+        model = enlargers.load(held)
+        enlargers.tried(path, model)
+        return model
     scale, features, blocks, growth = layout(weights)
     model = RRDBNet(scale, features, blocks, growth)
     model.load_state_dict(weights, strict=True)
     return model.eval()
+
+
+def scale_of(path):
+    """How many times the upscaler of a file enlarges, every weight checked: refused here, before a creation."""
+    weights = state_dict(path)
+    return layout(weights)[0] if ours(weights) else load(path).scale
 
 
 def _enlarged(model, piece):
@@ -112,9 +152,9 @@ def _enlarged(model, piece):
 
 
 @torch.inference_mode()
-def upscale(model, image, tile=512, overlap=16):
+def upscale(model, image, tile=512):
     """Upscales a (1, 3, H, W) tensor in [0, 1], in overlapping tiles to bound memory."""
-    scale = model.scale
+    scale, overlap = model.scale, model.overlap
     _, _, height, width = image.shape
     if not tile or (height <= tile and width <= tile):
         return _enlarged(model, image).clamp_(0, 1)

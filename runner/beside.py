@@ -20,27 +20,36 @@ class Short(RuntimeError):
 
 class Watch:
     """The choice made before a creation, made again while it is: it goes on beside the chat model for as long as what
-    is left of it is shorter than the usual way (`away`, seconds). A card filled to the last megabyte, whose memory the
-    system lends from the RAM, was seen to take minutes for a pass of one second (27/12)."""
+    is left of it is shorter than the usual way (`away`, seconds), whatever it took so far. A card filled to the last
+    megabyte, whose memory the system lends from the RAM, was seen to take minutes for a pass of one second (27/12).
+
+    What is left: the passes to come, each as long as the last one or as the one that is not over yet; of a stage that
+    does not count its passes, as long again as it has lasted. (27/12: judged by the time it took, a picture was thrown
+    away one second before its end, because the chat model had answered meanwhile.)"""
 
     def __init__(self, away):
-        self.away, self.began, self.last = away, time.perf_counter(), None
+        self.away, self.since = away, time.perf_counter()
+        self.stage, self.step, self.lasted, self.left = None, None, 0.0, 1
 
     def __call__(self):
-        if time.perf_counter() - self.began > self.away:
-            raise Short(f'Beside the chat model for longer than without it ({self.away:.0f} s)')
+        self._judge(self.left * max(self.lasted, time.perf_counter() - self.since))
+
+    def _judge(self, seconds):
+        if seconds > self.away:
+            raise Short(f'{seconds:.0f} s left beside the chat model, {self.away:.0f} s in all without it')
 
     def told(self, data):
-        """A pass is over: the ones left will last as it did."""
-        step, total = data.get('step'), data.get('total')
-        if not isinstance(step, int) or not isinstance(total, int):
+        """A stage begins, or one of its passes is over."""
+        now, stage, step, total = time.perf_counter(), data.get('stage'), data.get('step'), data.get('total')
+        counted = isinstance(step, int) and isinstance(total, int)
+        if not counted and stage == self.stage:
             return
-        now, here = time.perf_counter(), (data.get('stage'), step - 1)
-        if self.last is not None and self.last[0] == here:
-            left = (total - step) * (now - self.last[1])
-            if left > self.away:
-                raise Short(f'{left:.0f} s left beside the chat model, {self.away:.0f} s in all without it')
-        self.last = (data.get('stage'), step), now
+        # (The first pass of a stage lays its weights: it says nothing of the others. What comes after the last one is
+        # a stage of its own.)
+        follows, left = counted and stage == self.stage and self.step == step - 1, total - step if counted else 0
+        self.lasted, self.left = (now - self.since if follows and left else 0.0), max(1, left)
+        self.stage, self.step, self.since = stage, step if counted else None, now
+        self._judge(left * self.lasted)
 
 
 def _ram(module, chat_locked=0.0, chat_mapped=0.0):
@@ -83,13 +92,17 @@ def place(params, config):
         for name in ('freeGiB', 'heldGiB'):
             number(card[name], name, 0, 4096)
     names = ('lockedGiB', 'mappedGiB', 'leavesSeconds', 'returnsSeconds')
-    fields(chat, names, label='chat model')
+    fields(chat, (*names, 'answered'), label='chat model')
+    if type(chat['answered']) is not bool:
+        raise ValueError('Invalid answered')
     for name in names:
         number(chat[name], name, 0, 10**6)
     module, unknown = pipeline(job['pipeline']), dict(way=None)
     if not hasattr(module, 'pieces') or module.pieces(job, 0) is None:
         return unknown
     learnt = speeds.load(config)
+    if chat['answered'] and speeds.unlearn(learnt):
+        speeds.save(config, learnt)
     given, torch = hardware.given_card(), sys.modules.get('torch')
     running = torch is not None and hasattr(torch, 'cuda') and torch.cuda.is_initialized()
     here = next((card['id'] for card in cards if len(cards) == 1 or given == ('uuid', card['id'])), None)

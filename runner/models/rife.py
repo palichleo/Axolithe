@@ -2,14 +2,26 @@
 
 Architecture after Practical-RIFE (MIT License, hzwer); see THIRD_PARTY_NOTICES.md.
 Checkpoints use the ``blocks.N`` / ``encode`` layout; the feature width of the encoder
-(4 channels standard, 16 heavy) is read from the weights.
+(4 channels standard, 16 heavy) and the width of the blocks are read from the weights.
 """
 
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+from runner.models import naming
 from runner.models.precision import in_half
+
+
+# How much smaller each block sees the picture, by the widths of the blocks: a file does not say it, and says only
+# those. RIFE 4.25 and 4.26, « 4.26 heavy » (a wider encoder), then « 4.25 heavy » (blocks twice as wide). Other
+# widths are refused: « 4.25 lite » fits this network weight for weight, but its two public ports do not give it the
+# same scales (32 to 1, 16 to 1), and with the wrong ones it makes blurred frames without an error.
+SCALES = {
+    (192, 128, 96, 64, 32): (16, 8, 4, 2, 1),
+    (384, 256, 192, 128, 64): (16, 8, 4, 2, 1),
+}
+STANDARD = (192, 128, 96, 64, 32)
 
 
 def conv(in_channels, out_channels, stride=1):
@@ -70,13 +82,11 @@ def warp(image, flow):
 
 
 class IFNet(nn.Module):
-    SCALES = (16, 8, 4, 2, 1)
-
-    def __init__(self, features=4):
+    def __init__(self, features=4, widths=STANDARD):
         super().__init__()
+        self.scales = SCALES[widths]
         first = 3 + 3 + 2 * features + 1
         later = first + 1 + 8 + 4  # + mask, block features and the flow so far
-        widths = (192, 128, 96, 64, 32)
         self.blocks = nn.ModuleList(IFBlock(first if i == 0 else later, c) for i, c in enumerate(widths))
         self.encode = Head(features)
 
@@ -85,7 +95,7 @@ class IFNet(nn.Module):
         f0, f1 = self.encode(img0), self.encode(img1)
         flow = mask = feat = None
         warped0, warped1 = img0, img1
-        for block, scale in zip(self.blocks, self.SCALES):
+        for block, scale in zip(self.blocks, self.scales):
             if flow is None:
                 flow, mask, feat = block(torch.cat((img0, img1, f0, f1, t), 1), None, scale)
             else:
@@ -97,13 +107,33 @@ class IFNet(nn.Module):
         return warped0 * mask + warped1 * (1 - mask)
 
 
-def load(path):
+def layout(weights):
+    """(channels of the encoder, widths of the blocks) of a RIFE 4.2x state dict, every weight in its place at its
+    size, or ValueError."""
+    ends = [weights.get(f'blocks.{index}.lastconv.0.weight') for index in range(5)]
+    if 'encode.cnn3.weight' not in weights or any(end is None for end in ends):
+        raise ValueError('Not a RIFE 4.2x checkpoint')
+    found = weights['encode.cnn3.weight'].shape[1], tuple(end.shape[0] for end in ends)
+    if found[1] not in SCALES:
+        raise ValueError(
+            'Ce fichier est une version de RIFE qu’Axolithe ne sait pas calculer (« lite », par exemple) : '
+            'choisissez RIFE 4.25 ou 4.26.'
+        )
+    with torch.device('meta'):
+        naming.placed(IFNet(*found), weights, 'RIFE')
+    return found
+
+
+def state_dict(path):
+    """The weights of a file, under the names of this network (runner.models.naming)."""
     from safetensors.torch import load_file
 
-    weights = load_file(str(path))
-    if 'encode.cnn3.weight' not in weights or 'blocks.4.lastconv.0.weight' not in weights:
-        raise ValueError('Not a RIFE 4.2x checkpoint')
-    model = IFNet(features=weights['encode.cnn3.weight'].shape[1])
+    return naming.renamed(naming.rule_of(path), load_file(str(path)))
+
+
+def load(path):
+    weights = state_dict(path)
+    model = IFNet(*layout(weights))
     model.load_state_dict(weights, strict=True)
     return model.eval()
 
@@ -112,6 +142,7 @@ def load(path):
 def between(model, frame0, frame1, timestep):
     """Frame at ``timestep`` (0..1) between two (1, 3, H, W) frames in [0, 1]."""
     _, _, height, width = frame0.shape
+    # (The first block sees the picture 16 times smaller, and halves it twice.)
     pad_h, pad_w = (-height) % 64, (-width) % 64
     if pad_h or pad_w:
         frame0 = F.pad(frame0, (0, pad_w, 0, pad_h), mode='replicate')

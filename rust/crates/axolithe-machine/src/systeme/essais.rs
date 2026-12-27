@@ -28,6 +28,9 @@ fn le_selecteur_de_windows_ne_met_jamais_le_chemin_dans_le_script() {
     assert_eq!(Genre::depuis("project"), Some(Genre::Projet));
     assert!(script(Genre::Tokenizer).contains("Fichiers JSON (*.json)|*.json"));
     assert!(script(Genre::Moteur).contains("llama-server.exe|llama-server.exe"));
+    // Un modèle à convertir : les deux sortes de fichiers, dans un seul choix.
+    assert!(script(Genre::Original).contains("|*.safetensors;*.gguf'"));
+    assert_eq!(Genre::depuis("original"), Some(Genre::Original));
     assert_eq!(Genre::depuis("workflow"), None);
     assert_eq!(Genre::depuis("directory"), Some(Genre::Dossier));
 }
@@ -51,6 +54,14 @@ fn un_choix_abandonne_ne_rend_rien_un_mauvais_fichier_est_refuse() {
     assert_eq!(
         code(verifier_choix(Genre::Generation, "C:\\a.gguf", "win32")),
         Err(Code::SelectionnezSafetensors)
+    );
+    for (choisi, plateforme) in [("C:\\a.GGUF", "win32"), ("/home/moi/a.safetensors", "linux")] {
+        let dit = code(verifier_choix(Genre::Original, choisi, plateforme));
+        assert_eq!(dit, Ok(Some(choisi.into())), "{choisi}");
+    }
+    assert_eq!(
+        code(verifier_choix(Genre::Original, "C:\\a.zip", "win32")),
+        Err(Code::LabInconnu)
     );
     assert_eq!(
         code(verifier_choix(Genre::Tokenizer, "C:\\a.txt", "win32")),

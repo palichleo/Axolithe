@@ -1533,6 +1533,25 @@ test('a setting is one line: its name, its value, its « ? »; neither « Fixe �
   assert.doesNotThrow(() => validateNativeWorkflow(saved));
 });
 
+test('« Version du modèle » of Qwen-Image-Edit: three choices, shown too in a workflow written before it was a setting', async t => {
+  const { families, familyTemplate } = await import('./fixtures/contrats.mjs'),
+    f = await setup(t),
+    record = familyTemplate(families().qwen_image_edit);
+  delete record.parameters.edition;
+  await f.ui.edit(record);
+  assert.deepEqual(namesOf(f, 'native-workflow-parameters'), ['Étapes', 'Guidage', 'Version du modèle']);
+  const edition = f.$('native-value-edition');
+  assert.deepEqual(
+    [edition.value, edition.children.map(option => option.textContent)],
+    ['file', ['Dite par le fichier', '2511', '2509 ou avant']],
+  );
+  edition.value = '2511';
+  edition.dispatchEvent?.({ type: 'change' });
+  assert.equal(await f.ui.saveEditor(), true, f.$('native-workflow-error').textContent);
+  assert.deepEqual(lastSave(f).parameters.edition, { policy: 'fixed', value: '2511' });
+  assert.doesNotThrow(() => validateNativeWorkflow(lastSave(f)));
+});
+
 test('a setting a workflow of before left to the assistant is shown at its default and saved « Fixe », within the bounds it had', async t => {
   const f = await setup(t),
     record = structuredClone(f.template);

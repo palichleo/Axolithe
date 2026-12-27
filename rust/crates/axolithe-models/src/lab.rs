@@ -1,5 +1,5 @@
-//! Le Lab (Paramètres) : ce qu'un fichier de modèle est, ce que sa conversion écrirait, et ce qu'elle donnerait pour une
-//! carte. La conversion elle-même reste celle de `conversion`.
+//! Le Lab (Paramètres) : ce qu'un fichier de modèle est, ce que sa conversion écrirait (ici), ses couches (`couches`), et ce
+//! qu'elle donnerait pour une carte (`prevision`). La conversion elle-même reste celle de `conversion`.
 
 use std::fs;
 use std::path::Path;
@@ -8,12 +8,18 @@ use axolithe_core::{Code, Probleme};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::conversion::{cible, place_voulue};
-use crate::fichiers::{composant_des_versions, decrire, familles_de, octets_convertis, original_convertible, prise};
+use crate::conversion::cible;
+use crate::fichiers::{
+    Converti, composant_des_versions, convertis, decrire, familles_de, octets_convertis, original_convertible, prise,
+};
 use crate::gguf::nature::{Nature, fiche as fiche_gguf};
-use crate::placement::marge_de_carte;
+use crate::placement::GIO;
 
-const GO: u64 = 1 << 30;
+mod couches;
+mod prevision;
+
+pub use couches::Couches;
+pub use prevision::{Place, Prevision, Travail, prevoir};
 
 /// Comment convertir. Aujourd'hui l'INT8 ConvRot des modèles de création ; une autre méthode (des bits choisis par couche,
 /// un modèle de chat) s'ajoute ici, et ce que les routes disent ne change pas.
@@ -33,6 +39,8 @@ pub struct Fiche {
     pub kind: Option<String>,
     pub family: Option<String>,
     pub bits: Option<String>,
+    /// Les mêmes en mots : « 16 bits ».
+    pub precision: Option<String>,
     /// Son poids sur le disque, avec son second fichier.
     pub bytes: u64,
     /// Rien : il ne se convertit pas, et `why` dit pourquoi.
@@ -43,6 +51,67 @@ pub struct Fiche {
     /// Sa version convertie, déjà là à côté.
     pub converted: Option<String>,
     pub why: Option<String>,
+    /// Ce que l'original charge à la fois (son plus gros fichier), et s'il sert tel quel : un GGUF de création, jamais.
+    #[serde(skip)]
+    pub original: u64,
+    #[serde(skip)]
+    pub sert: bool,
+    /// La mémoire que sa famille prend à côté de lui ; rien : elle ne le dit pas, il doit tenir en entier.
+    #[serde(skip)]
+    pub travail: Option<Travail>,
+}
+
+/// « 16 bits », d'après le format d'un fichier (« BF16 », « GGUF Q4 ») ; rien d'un format qui ne se dit pas ainsi.
+pub fn en_mots(format: &str) -> Option<String> {
+    let bits = match format.trim_start_matches("GGUF ") {
+        "FP32" | "F32" => 32,
+        "BF16" | "FP16" | "F16" => 16,
+        "INT8" | "FP8" => 8,
+        "W4A8" | "NVFP4" => 4,
+        autre => {
+            let chiffres = autre.trim_start_matches('I').strip_prefix('Q')?;
+            chiffres.split('_').next()?.parse().ok()?
+        }
+    };
+    Some(format!("{bits}\u{a0}bits"))
+}
+
+/// Le poids que chaque précision prendra une fois converti : « 0,9 Go en 16 bits, 19,1 en 8 ».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Precision {
+    pub bits: u32,
+    pub bytes: u64,
+}
+
+/// Ce que ses fichiers disent de plus près : les couches du premier, et les précisions de tous.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Detail {
+    pub layers: Option<Couches>,
+    pub precisions: Vec<Precision>,
+}
+
+/// Le détail des fichiers à convertir, le premier d'abord.
+pub fn detail(chemins: &[&Path]) -> Detail {
+    let fichiers: Vec<Vec<Converti>> = chemins.iter().filter_map(|chemin| convertis(chemin)).collect();
+    let mut par_bits = std::collections::BTreeMap::new();
+    for un in fichiers.iter().flatten() {
+        *par_bits.entry(couches::bits_de(un)).or_insert(0u64) += un.apres;
+    }
+    let precisions = par_bits.into_iter().rev();
+    Detail {
+        layers: fichiers.first().and_then(|tenseurs| Couches::trouver(tenseurs)),
+        precisions: precisions.map(|(bits, bytes)| Precision { bits, bytes }).collect(),
+    }
+}
+
+/// La mémoire qu'une famille prend à côté de son modèle (`memory`, en Gio).
+fn travail_de(manifeste: &Value) -> Option<Travail> {
+    let gio = |nom: &str| manifeste.pointer(&format!("/memory/{nom}")).and_then(Value::as_f64);
+    let octets = |gio: f64| (gio * GIO) as u64;
+    Some(Travail {
+        grand: octets(gio("works")?),
+        petit: octets(gio("least")?),
+    })
 }
 
 fn nom_de(chemin: &Path) -> String {
@@ -78,6 +147,7 @@ pub fn fiche(chemin: &Path, manifestes: &Map<String, Value>, famille: Option<&st
         file: nom_de(chemin),
         bytes: infos.len(),
         converted: convertie.is_file().then(|| convertie.to_string_lossy().into_owned()),
+        original: infos.len(),
         ..Fiche::default()
     };
     let decrit = decrire(chemin, true).ok();
@@ -86,6 +156,7 @@ pub fn fiche(chemin: &Path, manifestes: &Map<String, Value>, famille: Option<&st
         .and_then(|d| d.get("format"))
         .and_then(Value::as_str)
         .map(str::to_string);
+    fiche.precision = fiche.bits.as_deref().and_then(en_mots);
     let famille = famille.map(str::to_string).or_else(|| {
         decrit
             .as_ref()
@@ -101,9 +172,12 @@ pub fn fiche(chemin: &Path, manifestes: &Map<String, Value>, famille: Option<&st
         return Ok(fiche);
     };
     fiche.family = famille;
+    fiche.travail = travail_de(manifeste);
     fiche.kind = manifeste.get("mediaType").and_then(Value::as_str).map(str::to_string);
     let comment = prise(spec, decrit);
-    let convertible = match comment.get("how").and_then(Value::as_str) {
+    let comment = comment.get("how").and_then(Value::as_str);
+    fiche.sert = comment == Some("direct");
+    let convertible = match comment {
         Some("convert") => true,
         Some("direct") => original_convertible(spec, decrit),
         _ => false,
@@ -112,12 +186,8 @@ pub fn fiche(chemin: &Path, manifestes: &Map<String, Value>, famille: Option<&st
         fiche.method = Some(Methode::Int8);
         fiche.converted_bytes = Some(octets);
         fiche.loaded_bytes = Some(octets);
-    } else if matches!(fiche.bits.as_deref(), Some("INT8" | "FP8")) {
-        let bits = fiche.bits.clone().unwrap_or_default();
-        let dit = Probleme::new(Code::LabDeja)
-            .avec("fichier", &fiche.file)
-            .avec("bits", bits);
-        fiche.why = Some(dit.texte());
+    } else if let Some(deja) = fiche.deja() {
+        fiche.why = Some(deja.texte());
     } else {
         fiche.why = refus(Code::ConversionPasEncore, chemin);
     }
@@ -125,85 +195,25 @@ pub fn fiche(chemin: &Path, manifestes: &Map<String, Value>, famille: Option<&st
 }
 
 impl Fiche {
+    /// Il est déjà en 8 bits : il n'y a rien à convertir.
+    pub fn deja(&self) -> Option<Probleme> {
+        let bits = self.precision.as_ref()?;
+        matches!(self.bits.as_deref(), Some("INT8" | "FP8")).then(|| {
+            Probleme::new(Code::LabDeja)
+                .avec("fichier", &self.file)
+                .avec("bits", bits)
+        })
+    }
+
     /// Ajoute le second fichier de sa recette, converti avec lui.
     pub fn avec_second(&mut self, second: &Path) {
         let octets = fs::metadata(second).map_or(0, |infos| infos.len());
         self.bytes = self.bytes.saturating_add(octets);
+        self.original = self.original.max(octets);
         if let (Some(premier), Some(sien)) = (self.converted_bytes, octets_convertis(second)) {
             self.converted_bytes = Some(premier.saturating_add(sien));
             self.loaded_bytes = Some(self.loaded_bytes.unwrap_or(premier).max(sien));
         }
-    }
-}
-
-/// La place du disque qu'une conversion demande, et celle qui reste.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Disque {
-    pub needed: u64,
-    pub free: u64,
-    pub enough: bool,
-}
-
-/// Ce que donnerait la conversion pour une mémoire visée.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Prevision {
-    pub method: Option<Methode>,
-    /// Le poids final, et le plus gros fichier à charger.
-    pub bytes: Option<u64>,
-    pub loaded: Option<u64>,
-    /// La mémoire visée, et ce qui y est gardé libre.
-    pub card: Option<u64>,
-    pub keep: u64,
-    pub fits: Option<bool>,
-    /// Quand il ne tient pas : la taille de carte qu'il lui faut, en Go.
-    pub advised: Option<u64>,
-    /// D'après la dernière conversion réussie ici ; rien avant la première.
-    pub seconds: Option<u64>,
-    pub disk: Option<Disque>,
-}
-
-/// La prévision de `fiche` pour `carte` octets de mémoire, `garde` laissés libres (rien : la marge habituelle d'une carte),
-/// à `vitesse` octets par seconde ; `disque` : la place libre, et ce qu'un téléchargement doit encore écrire.
-pub fn prevoir(
-    fiche: &Fiche,
-    carte: Option<u64>,
-    garde: Option<u64>,
-    vitesse: Option<f64>,
-    disque: Option<(u64, u64)>,
-) -> Prevision {
-    let marge = |carte: u64| garde.unwrap_or_else(|| marge_de_carte(carte as f64) as u64);
-    let keep = carte.map_or(garde.unwrap_or_default(), marge);
-    let fits = carte
-        .zip(fiche.loaded_bytes)
-        .map(|(carte, charge)| charge.saturating_add(keep) <= carte);
-    // La plus petite carte, en Go entiers, où il tient avec sa place gardée.
-    let advised = fiche.loaded_bytes.filter(|_| fits == Some(false)).map(|charge| {
-        let mut taille = charge.saturating_add(garde.unwrap_or_default()).div_ceil(GO).max(1);
-        while charge.saturating_add(marge(taille * GO)) > taille * GO {
-            taille += 1;
-        }
-        taille
-    });
-    Prevision {
-        method: fiche.method,
-        bytes: fiche.converted_bytes,
-        loaded: fiche.loaded_bytes,
-        card: carte,
-        keep,
-        fits,
-        advised,
-        seconds: fiche
-            .converted_bytes
-            .zip(vitesse)
-            .map(|(octets, vitesse)| (octets as f64 / vitesse).ceil() as u64),
-        disk: fiche.converted_bytes.zip(disque).map(|(octets, (free, reserve))| {
-            let needed = place_voulue(octets, reserve);
-            Disque {
-                needed,
-                free,
-                enough: free >= needed,
-            }
-        }),
     }
 }
 

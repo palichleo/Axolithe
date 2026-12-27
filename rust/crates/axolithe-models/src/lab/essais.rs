@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use super::prevision::Taille;
 use super::*;
 
 const GO: u64 = 1 << 30;
@@ -78,6 +79,8 @@ fn un_original_en_16_bits_dit_son_genre_ses_bits_et_ce_que_sa_conversion_ecrirai
         (Some("image"), Some("krea2"), Some("BF16"))
     );
     assert_eq!((fiche.method, fiche.bytes), (Some(Methode::Int8), taille));
+    assert_eq!(fiche.precision.as_deref(), Some("16\u{a0}bits"));
+    assert!(fiche.sert && fiche.original == taille && fiche.travail.is_some());
     assert!(fiche.converted_bytes.unwrap() < taille && fiche.converted_bytes == fiche.loaded_bytes);
     assert!(fiche.why.is_none() && fiche.converted.is_none());
 }
@@ -97,7 +100,7 @@ fn ce_qui_ne_se_convertit_pas_dit_pourquoi() {
     fs::write(ici("casse.safetensors"), b"rien").unwrap();
     let manifestes = manifestes();
     for (nom, genre, pourquoi) in [
-        ("deja.safetensors", Some("image"), "déjà en INT8"),
+        ("deja.safetensors", Some("image"), "déjà en 8\u{a0}bits"),
         ("chat.gguf", Some("llm"), "modèles de chat"),
         ("llm.safetensors", Some("llm"), "modèles de chat"),
         ("autre.safetensors", None, "reconnaît"),
@@ -127,37 +130,209 @@ fn ce_qui_ne_se_convertit_pas_dit_pourquoi() {
 }
 
 #[test]
-fn la_prevision_dit_si_ca_tient_la_taille_qu_il_faut_le_temps_et_le_disque() {
-    let fiche = Fiche {
+fn les_bits_se_disent_en_mots() {
+    for (format, mots) in [
+        ("BF16", Some("16")),
+        ("FP32", Some("32")),
+        ("FP8", Some("8")),
+        ("W4A8", Some("4")),
+        ("GGUF F16", Some("16")),
+        ("GGUF Q4", Some("4")),
+        ("GGUF IQ3_XXS", Some("3")),
+        ("GGUF TQ1", None),
+        ("GGUF", None),
+        ("MXFP", None),
+    ] {
+        assert_eq!(
+            en_mots(format),
+            mots.map(|mots| format!("{mots}\u{a0}bits")),
+            "{format}"
+        );
+    }
+}
+
+/// Un modèle de `couches` couches : deux grandes matrices et un biais chacune, une entrée, une seconde suite plus légère.
+fn etage(chemin: &Path, couches: usize) {
+    let mut tenseurs: Vec<(String, [u64; 2])> = vec![("entree.weight".into(), [512, 64])];
+    for couche in 0..couches {
+        tenseurs.push((format!("model.blocs.{couche}.attn.wq.weight"), [512, 512]));
+        tenseurs.push((format!("model.blocs.{couche}.mlp.up.weight"), [1024, 512]));
+        tenseurs.push((format!("model.blocs.{couche}.norme.weight"), [1, 512]));
+    }
+    for couche in 0..3 {
+        tenseurs.push((format!("model.texte.{couche}.mlp.up.weight"), [256, 256]));
+    }
+    let tenseurs: Vec<(&str, [u64; 2])> = tenseurs.iter().map(|(nom, forme)| (nom.as_str(), *forme)).collect();
+    poids(chemin, &tenseurs, "BF16");
+}
+
+#[test]
+fn les_couches_se_trouvent_par_leur_forme_et_se_repartissent_comme_dans_le_moteur() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chemin = dossier.path().join("jamais-vu.safetensors");
+    etage(&chemin, 6);
+    let dit = detail(&[&chemin]);
+    let couches = dit.layers.unwrap();
+    let noms: Vec<(&str, u32)> = couches
+        .parts
+        .iter()
+        .map(|partie| (partie.name.as_str(), partie.bits))
+        .collect();
+    assert_eq!((couches.count, noms), (6, vec![("attn.wq", 8), ("mlp.up", 8)]));
+    assert_eq!(couches.cells, vec![vec![512 * 512 * 2, 1024 * 512 * 2]; 6]);
+    // L'autre suite et l'entrée sont hors des couches ; rien ne se perd.
+    assert_eq!(couches.rest.bytes, 512 * 64 * 2 + 3 * 256 * 256 * 2);
+    let tout: u64 = convertis(&chemin).unwrap().iter().map(|un| un.apres).sum();
+    assert_eq!(couches.rest.converted + couches.converties.iter().sum::<u64>(), tout);
+    assert_eq!(dit.precisions.iter().map(|un| un.bytes).sum::<u64>(), tout);
+    assert_eq!(dit.precisions.iter().map(|un| un.bits).collect::<Vec<_>>(), [16, 8]);
+    // L'ordre de `spread` (runner/models/pool.py) : la place lue à l'envers en binaire.
+    assert_eq!(couches.order, [0, 4, 2, 1, 5, 3]);
+    let une = couches.converties[0];
+    assert_eq!(couches.sur_la_carte(couches.rest.converted + 2 * une), 2);
+    assert_eq!((couches.sur_la_carte(0), couches.sur_la_carte(tout)), (0, 6));
+}
+
+#[test]
+fn un_fichier_sans_couches_ou_aux_numeros_sans_suite_n_en_montre_pas() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chemin = dossier.path().join("plat.safetensors");
+    poids(&chemin, &[("a.weight", [512, 512]), ("b.weight", [512, 512])], "BF16");
+    assert_eq!(detail(&[&chemin]), Detail::default());
+    let loin: Vec<(String, [u64; 2])> = [1, 2, 4_000_000_000_usize]
+        .iter()
+        .map(|numero| (format!("blocs.{numero}.up.weight"), [512, 512]))
+        .collect();
+    let loin: Vec<(&str, [u64; 2])> = loin.iter().map(|(nom, forme)| (nom.as_str(), *forme)).collect();
+    poids(&chemin, &loin, "BF16");
+    assert!(detail(&[&chemin]).layers.is_none());
+}
+
+/// Un modèle de création de 38 Go qui en fait 20 converti, et prend de 3 à 5 Go à côté de lui.
+fn video() -> Fiche {
+    Fiche {
         method: Some(Methode::Int8),
         converted_bytes: Some(20 * GO),
         loaded_bytes: Some(20 * GO),
+        original: 38 * GO,
+        sert: true,
+        travail: Some(Travail {
+            grand: 5 * GO,
+            petit: 3 * GO,
+        }),
         ..Fiche::default()
-    };
-    let disque = |libre| Some((libre, 0));
-    // Une carte de 24 Go : il y tient, la place gardée par défaut.
-    let tient = prevoir(
-        &fiche,
-        Some(24 * GO),
-        None,
-        Some(100.0 * 1024.0 * 1024.0),
-        disque(100 * GO),
-    );
-    assert_eq!((tient.fits, tient.advised), (Some(true), None));
-    assert_eq!(tient.keep, crate::placement::marge_de_carte((24 * GO) as f64) as u64);
+    }
+}
+
+#[test]
+fn la_prevision_dit_si_ca_tient_la_part_en_memoire_vive_et_la_taille_qu_il_faut() {
+    let fiche = video();
+    let sur = |go: u64| prevoir(&fiche, None, Some(go * GO), None, None, None).unwrap();
+    // 32 Go : en entier, avec la place d'une création et sa marge.
+    let entier = sur(32);
+    let place = entier.place.unwrap();
     assert_eq!(
-        (tient.bytes, tient.loaded, tient.card),
-        (Some(20 * GO), Some(20 * GO), Some(24 * GO))
+        (place.fits, place.ram, place.already, place.quality),
+        (true, 0, false, 3)
     );
-    assert_eq!(tient.seconds, Some(205));
-    let place = tient.disk.unwrap();
+    assert_eq!(entier.keep, crate::placement::marge_de_carte((32 * GO) as f64) as u64);
+    assert_eq!(
+        (entier.bytes, entier.loaded, entier.card),
+        (20 * GO, 20 * GO, Some(32 * GO))
+    );
+    // 12 Go : une part attend en mémoire vive, même qualité.
+    let aide = sur(12).place.unwrap();
+    let marge = crate::placement::marge_de_carte((12 * GO) as f64) as u64;
+    assert_eq!((aide.fits, aide.ram, aide.quality), (true, 13 * GO + marge, 3));
+    // 3 Go : le moteur refuserait ; la plus petite carte est dite.
+    let petit = sur(3);
+    let place = petit.place.unwrap();
+    assert_eq!((place.fits, place.quality, petit.advised), (false, 0, Some(4)));
+    // 48 Go : l'original y tient déjà ; pas un GGUF, qui ne sert pas tel quel.
+    assert!(sur(48).place.unwrap().already);
+    let gguf = Fiche {
+        sert: false,
+        ..fiche.clone()
+    };
+    assert!(
+        !prevoir(&gguf, None, Some(48 * GO), None, None, None)
+            .unwrap()
+            .place
+            .unwrap()
+            .already
+    );
+    // Une famille qui ne dit pas ce qu'elle prend : il doit tenir en entier.
+    let muette = Fiche {
+        travail: None,
+        ..fiche.clone()
+    };
+    let refuse = prevoir(&muette, None, Some(12 * GO), Some(2 * GO), None, None).unwrap();
+    assert_eq!(
+        (refuse.place.unwrap().fits, refuse.advised, refuse.keep),
+        (false, Some(22), 2 * GO)
+    );
+    // Un fichier qui ne se convertit pas ne prévoit rien.
+    assert_eq!(prevoir(&Fiche::default(), None, Some(24 * GO), None, None, None), None);
+}
+
+#[test]
+fn chaque_taille_de_la_glissiere_est_dite_d_un_coup() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chemin = dossier.path().join("jamais-vu.safetensors");
+    etage(&chemin, 6);
+    let couches = detail(&[&chemin]).layers;
+    let converti: u64 = convertis(&chemin).unwrap().iter().map(|un| un.apres).sum();
+    let fiche = Fiche {
+        converted_bytes: Some(converti),
+        loaded_bytes: Some(converti),
+        converted: Some("faite.safetensors".into()),
+        travail: Some(Travail {
+            grand: 7 * GO,
+            petit: 6 * GO,
+        }),
+        ..video()
+    };
+    let sizes = prevoir(&fiche, couches.as_ref(), Some(24 * GO), None, None, None)
+        .unwrap()
+        .sizes;
+    assert_eq!(
+        (sizes.first().unwrap().go, sizes.last().unwrap().go, sizes.len()),
+        (6, 48, 43)
+    );
+    let a = |go: u64| -> &Place { &sizes.iter().find(|taille| taille.go == go).unwrap().place };
+    // Trop petite, puis avec la mémoire vive (aucune couche gardée), puis en entier.
+    assert_eq!((a(6).fits, a(6).layers), (false, None));
+    assert_eq!((a(7).ram, a(7).layers), (converti, Some(0)));
+    assert_eq!((a(8).ram, a(8).layers), (0, Some(6)));
+    assert!(
+        sizes
+            .iter()
+            .all(|taille| taille.place.made.as_deref() == Some("faite.safetensors"))
+    );
+    assert!(
+        sizes
+            .windows(2)
+            .all(|deux: &[Taille]| deux[0].place.quality <= deux[1].place.quality)
+    );
+    // Une carte plus grande que la glissière l'allonge jusqu'à elle.
+    let grande = prevoir(&fiche, None, Some(96 * GO), None, None, None).unwrap();
+    assert_eq!(grande.sizes.last().unwrap().go, 96);
+}
+
+#[test]
+fn la_prevision_dit_le_temps_et_le_disque() {
+    let sur = |vitesse, libre| prevoir(&video(), None, Some(24 * GO), None, vitesse, Some((libre, 0))).unwrap();
+    let large = sur(Some(100.0 * 1024.0 * 1024.0), 100 * GO);
+    assert_eq!(large.seconds, Some(205));
+    let place = large.disk.unwrap();
     assert_eq!((place.needed, place.free, place.enough), (22 * GO, 100 * GO, true));
-    // 12 Go : trop petit, la taille conseillée dite en Go de carte ; la vitesse pas encore mesurée.
-    let petit = prevoir(&fiche, Some(12 * GO), Some(2 * GO), None, disque(21 * GO));
-    assert_eq!((petit.fits, petit.advised, petit.keep), (Some(false), Some(22), 2 * GO));
-    assert_eq!(petit.seconds, None);
-    assert!(!petit.disk.unwrap().enough);
-    // Sans carte connue, rien n'est dit de la place.
-    let sans = prevoir(&fiche, None, None, None, None);
-    assert_eq!((sans.fits, sans.card, sans.bytes), (None, None, Some(20 * GO)));
+    // La vitesse pas encore mesurée, et un disque trop plein.
+    let plein = sur(None, 21 * GO);
+    assert!(plein.seconds.is_none() && !plein.disk.unwrap().enough);
+    // Sans carte connue, rien n'est dit de la place ; les tailles le restent.
+    let sans = prevoir(&video(), None, None, None, None, None).unwrap();
+    assert_eq!(
+        (sans.place, sans.card, sans.bytes, sans.sizes.len()),
+        (None, None, 20 * GO, 43)
+    );
 }

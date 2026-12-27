@@ -7,6 +7,7 @@ from pathlib import Path
 import torch
 
 from runner.models import moss_image
+from runner.tests.model_files import as_read
 
 CUDA = torch.cuda.is_available()
 TINY = dict(dim=32, ffn_dim=24, heads=2, layers=3, text_dim=12, channels=8, fused=True)
@@ -313,14 +314,13 @@ class FusedKernelTests(unittest.TestCase):
                 return torch.frombuffer(bytearray(b'{"attention":"comfy_kitchen_int8"}'), dtype=torch.uint8)
 
         store = Store()
-        header = {'p.layers.0.comfy_attention.config': {'shape': [35]}}
-        self.assertEqual(moss_image.file_attention(header, 'p.', store), 'int8')
-        self.assertEqual(store.asked, 'p.layers.0.comfy_attention.config')
+        header = {'layers.0.comfy_attention.config': {'shape': [35]}}
+        self.assertEqual(moss_image.file_attention(header, store), 'int8')
+        self.assertEqual(store.asked, 'layers.0.comfy_attention.config')
         # (The published weights carry no note: nothing is read.)
-        self.assertEqual(moss_image.file_attention({}, 'p.', None), 'dense')
-        self.assertEqual(moss_image.file_attention(header, '', None), 'dense')
+        self.assertEqual(moss_image.file_attention({}, None), 'dense')
         self.assertEqual((tiny(0).attention, tiny(0, attention='int8').attention), ('dense', 'int8'))
-        self.assertNotIn('attention', moss_image.config(header_of(REAL))[0])
+        self.assertNotIn('attention', moss_image.config(header_of(REAL)))
         with self.assertRaises(ValueError):
             moss_image.MossImage(**{**TINY, 'attention': 'sparse'})
         # On the processor the blocks are computed as written, whatever the file asks for.
@@ -399,13 +399,13 @@ class MossImageFileTests(unittest.TestCase):
             'layers.0.proj.ffn_down.weight': {'shape': [3072, 8192]},
             'rope.bands': {'shape': [16]},
         }
-        self.assertEqual(moss_image.config(header), (full, ''))
+        self.assertEqual(moss_image.config(header), full)
         # The published weights keep the three apart; a file may carry a prefix.
         for prefix in ('', 'model.diffusion_model.', 'diffusion_model.'):
             for fused in (True, False):
                 config = {**REAL, 'fused': fused}
-                self.assertEqual(moss_image.config(header_of(config, prefix)), (config, prefix))
-        self.assertEqual(moss_image.config(header_of({**REAL, 'text_blocks': 3}))[0]['text_blocks'], 3)
+                self.assertEqual(moss_image.config(as_read('moss', 'model', header_of(config, prefix))), config)
+        self.assertEqual(moss_image.config(header_of({**REAL, 'text_blocks': 3}))['text_blocks'], 3)
 
     def test_a_file_that_is_not_this_model_is_refused_in_the_users_words(self):
         header = header_of(REAL)
@@ -434,17 +434,27 @@ class MossImageFileTests(unittest.TestCase):
 
     def test_each_weight_is_found_by_the_name_of_its_layer(self):
         for prefix in ('', 'model.diffusion_model.'):
-            header = header_of(REAL, prefix)
-            config, found = moss_image.config(header)
+            header = as_read('moss', 'model', header_of(REAL, prefix))
+            config = moss_image.config(header)
             model = moss_image.MossImage(**config)
-            names = moss_image.names(model, header, found)
+            names = moss_image.names(model, header)
             self.assertEqual(set(names), {name for name, _ in model.named_parameters()})
-            self.assertEqual(names['layers.3.proj.qkv.weight'], ('model', prefix + 'layers.3.proj.qkv.weight', None))
-            self.assertEqual(names['text_embedder.blocks.1.ffn_up.bias'], ('model', prefix + 'text_embedder.blocks.1.ffn_up.bias', None))
+            self.assertEqual(names['layers.3.proj.qkv.weight'], ('model', 'layers.3.proj.qkv.weight', None))
+            self.assertEqual(names['text_embedder.blocks.1.ffn_up.bias'], ('model', 'text_embedder.blocks.1.ffn_up.bias', None))
             self.assertNotIn('rope.bands', names)  # frequencies the model computes: the file's copy is not read
-            del header[prefix + 'layers.2.k_norm.weight']
+            del header['layers.2.k_norm.weight']
             with self.assertRaisesRegex(ValueError, r'incomplet : layers\.2\.k_norm\.weight manque'):
-                moss_image.names(model, header, found)
+                moss_image.names(model, header)
+            header['layers.2.k_norm.weight'] = {'shape': [64]}
+            with self.assertRaisesRegex(ValueError, r'forme inattendue : layers\.2\.k_norm\.weight'):
+                moss_image.names(model, header)
+            # The other models of a file that holds them all are not weights of this one; any other is.
+            header['layers.2.k_norm.weight'] = {'shape': [128]}
+            header['vae.decoder.conv_in.weight'] = {'shape': [1]}
+            self.assertIn('layers.2.k_norm.weight', moss_image.names(model, header))
+            header['layers.2.control.weight'] = {'shape': [1]}
+            with self.assertRaisesRegex(ValueError, r'n’a pas : layers\.2\.control\.weight'):
+                moss_image.names(model, header)
 
 
 @unittest.skipUnless(CUDA, 'the weights of a file are read on the GPU')
@@ -492,7 +502,7 @@ class MossImageWeightsTests(unittest.TestCase):
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
                 path, kept = self.file(plain, folder, int8)
                 plain.load_state_dict(kept)
-                config, prefix = moss_image.config(header(path))
+                config = moss_image.config(header(path))
                 self.assertEqual(config, REAL)
                 with open_store(path, resident=False) as store:
                     # With the dense attention, then with the one on 8-bit integers a file may ask for.
@@ -502,7 +512,7 @@ class MossImageWeightsTests(unittest.TestCase):
                         try:
                             with init_empty_weights():
                                 model = moss_image.MossImage(**config, attention=attention)
-                            model = load_streamed(model, moss_image.names(model, header(path), prefix), pool)
+                            model = load_streamed(model, moss_image.names(model, header(path)), pool)
                             with torch.inference_mode():
                                 for sigma, skip in ((0.9, ()), (0.3, (2,))):
                                     got = model(latents.cuda(), sigma, context.cuda(), skip=skip).float().cpu()

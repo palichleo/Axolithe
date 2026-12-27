@@ -11,16 +11,20 @@ What is not read is refused with its reason: computed as something else, it gave
 
 import json
 
+from runner.models import naming, residency
+
 # The scale of a weight, under its two names: what the file stores is the weight divided by it.
 SCALES = ('.weight_scale', '.scale_weight')
 # What ComfyUI's older « fp8 scaled » files store besides: a factor for what the layer reads.
 INPUT_SCALE = '.scale_input'
-COMPANIONS = (*SCALES, INPUT_SCALE, '.comfy_quant')
+# What torchao takes from its integers before it scales them (runner.models.torchao): zero in the files it writes.
+ZERO_POINT = '.weight_zero_point'
+COMPANIONS = (*SCALES, INPUT_SCALE, ZERO_POINT, '.comfy_quant')
 # The empty tensor by which those files say what they are.
 MARK = 'scaled_fp8'
 INTEGERS = 'int8_tensorwise'
 # The other formats these files come in, as a user meets them.
-NAMES = {'asym_w4a8_int8': 'W4A8 (4 bits)', 'nvfp4': 'NVFP4 (4 bits)'}
+NAMES = {'asym_w4a8_int8': 'W4A8 (4 bits)', 'nvfp4': 'NVFP4 (4 bits)', 'mxfp8': 'MXFP8'}
 READ = 'INT8, FP8, BF16, FP16 ou FP32'
 
 
@@ -71,7 +75,53 @@ def read_file(path):
 
     with safe_open(str(path), framework='pt', device='cpu') as store:
         notes = Notes(store)
-        return {key: notes.stored(key) for key in store.keys() if not beside(key)}
+        held = {key: notes.stored(key) for key in store.keys() if not beside(key)}
+    return naming.renamed(naming.rule_of(path), held)
+
+
+class _Listed:
+    """What `Notes` asks of an open file, from its header alone: its weights are empty, and only the few bytes
+    one stores beside itself are read."""
+
+    def __init__(self, path):
+        self.header, self.base = residency._header(path)
+        self.file = open(path, 'rb')
+
+    def keys(self):
+        return [key for key in self.header if key != '__metadata__']
+
+    def metadata(self):
+        return self.header.get('__metadata__')
+
+    def get_tensor(self, key):
+        import torch
+
+        entry = self.header[key]
+        dtype = getattr(torch, residency._DTYPES[entry['dtype']])
+        if not beside(key):
+            return torch.empty(entry['shape'], dtype=dtype, device='meta')
+        start, end = entry['data_offsets']
+        self.file.seek(self.base + start)
+        return torch.frombuffer(bytearray(self.file.read(end - start)), dtype=dtype).reshape(entry['shape'])
+
+
+_READABLE = {}
+
+
+def check(path):
+    """Refuses a file with a weight in a format this engine does not read, before anything of it is loaded (each
+    file once, as long as it does not change). Met at the first such layer, the refusal came once the chat model
+    was unloaded and the prompt read. Any other fault is left for the loader to say."""
+    stamp = residency.RESIDENCY._stamp(path)
+    if _READABLE.get(str(path)) == stamp:
+        return
+    listed = _Listed(path)
+    with listed.file:
+        notes = Notes(listed)
+        for key, entry in listed.header.items():
+            if key.endswith('.weight') and entry['dtype'] in residency._DTYPES:
+                notes.rotation(key, listed.get_tensor(key))
+    _READABLE[str(path)] = stamp
 
 
 class Notes:
@@ -127,7 +177,11 @@ class Notes:
                     f'Ce fichier met à l’échelle ce que lisent ses couches (échelle d’entrée de {stem}), '
                     'ce qu’Axolithe ne lit pas : choisissez une autre version de ce modèle.'
                 )
+        if stem + ZERO_POINT in self.listed and bool(self.store.get_tensor(stem + ZERO_POINT).any()):
+            raise refused('INT8 décalés', stem)
         if not integers:
+            if note.get('convrot'):
+                raise refused('nombres à virgule tournés (ConvRot)', stem)
             return 0
         if not any(stem + suffix in self.listed for suffix in SCALES):
             raise ValueError(

@@ -13,11 +13,12 @@ from runner.beside import Lesson, Short, room
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
-from runner.models import forgotten
+from runner.models import forgotten, naming, precision
 from runner.models.headers import whole
 from runner.models.ladder import short
 from runner.models.pool import NoRoom
 from runner.registry import capabilities, family, pipeline, validate_job
+from runner.said import about
 
 
 def diagnostics(config):
@@ -68,9 +69,15 @@ def _preflight(job, config):
     # A card the driver lists and PyTorch cannot compute on is said now, not once the chat model
     # is unloaded.
     hardware.confirm(manifest['label'], manifest.get('hardware'))
+    naming.declare(manifest, job['components'])
     for path in [*job['components'].values(), *(item['path'] for item in job['loras'])]:
         if str(path).lower().endswith('.safetensors') and Path(path).is_file():
             whole(path)
+    # The model itself, where its family says the formats it reads: told now, not once the chat model is unloaded.
+    for role, path in job['components'].items():
+        if manifest['components'][role].get('reads') and Path(path).is_file():
+            with about(path):
+                precision.check(path)
     module = pipeline(job['pipeline'])
     if hasattr(module, 'preflight'):
         module.preflight(job, config)

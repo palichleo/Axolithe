@@ -6,6 +6,8 @@ through the manifest's ``module`` field). The module may define ``check(job, fam
 for rules that a manifest cannot express, and must define ``generate(job, config, progress)``.
 A family whose manifest says ``"reach": true`` also defines ``reach(card_gib)``: the most pixels of
 an image a card of that memory makes with it (None when it cannot be said).
+``"memory": {"works", "least"}`` is what a creation takes beside its model, in GiB: the largest and the
+smallest its shipped workflows make, as its module counts them (tests/test_family_memory.py). The Lab reads it.
 Adding a family therefore never requires editing this file, the protocol or the server.
 """
 

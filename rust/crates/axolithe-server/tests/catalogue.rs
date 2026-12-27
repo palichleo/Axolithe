@@ -143,16 +143,26 @@ async fn un_fichier_choisi_est_enregistre_puis_nomme_par_le_workflow_garde() {
     let modeles = essai.racine.path().join("modeles");
     fs::create_dir_all(&modeles).unwrap();
     let fichier = modeles.join("RealESRGAN_x4plus.pth");
+    // Vide, ou plein d'autre chose, il était pris sans examen et refusé à la première création.
     fs::write(&fichier, vec![0_u8; 64]).unwrap();
-    let enregistre = essai
-        .post(
-            "/api/generation/assets",
-            json!({ "path": fichier.to_string_lossy(), "kind": "upscaler", "pipeline": "realesrgan_image" }),
-        )
-        .await;
+    let demande = json!({ "path": fichier.to_string_lossy(), "kind": "upscaler", "pipeline": "realesrgan_image" });
+    let refus = essai.post("/api/generation/assets", demande.clone()).await;
+    assert_eq!(refus.statut, 400);
+    assert!(
+        refus.corps["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Ce fichier .pth est abîmé")
+    );
+    let octets = axolithe_essais::pth::agrandisseur(false);
+    fs::write(&fichier, &octets).unwrap();
+    let enregistre = essai.post("/api/generation/assets", demande).await;
     assert_eq!(enregistre.statut, 200, "{}", enregistre.corps);
     assert_eq!(enregistre.corps["family"], "realesrgan_image");
-    assert_eq!(enregistre.corps["inspection"], json!({ "format": "pth", "bytes": 64 }));
+    assert_eq!(
+        enregistre.corps["inspection"],
+        json!({ "format": "pth", "tensors": 7, "bytes": octets.len() })
+    );
     let id = enregistre.corps["id"].as_str().unwrap().to_string();
     // Un fichier qui n'est pas de la bonne sorte : refusé, dit.
     let faux = modeles.join("faux.safetensors");
@@ -404,55 +414,114 @@ async fn du_lab(essai: &Essai, nom: &str) -> Value {
         .clone()
 }
 
+/// Des cartes de ces tailles, en Go, au lieu de celles de l'ordinateur qui essaie.
+fn cartes(essai: &Essai, tailles: &[u64]) {
+    let lues = tailles
+        .iter()
+        .enumerate()
+        .map(|(rang, go)| axolithe_machine::cartes::CarteLue {
+            id: format!("GPU-{rang}"),
+            name: format!("Carte d'essai {rang}"),
+            memory: (go * GO) as f64,
+            compute_cap: Some(8.6),
+        });
+    essai.lance.etat.moteurs.cartes.poser_un_releve(lues.collect());
+}
+
+const GO: u64 = 1 << 30;
+
 #[tokio::test]
 async fn le_lab_dit_les_fichiers_et_ce_que_donnerait_leur_conversion() {
     let essai = Essai::nouveau().await;
-    essai
-        .lance
-        .etat
-        .moteurs
-        .cartes
-        .poser_un_releve(vec![axolithe_machine::cartes::CarteLue {
-            id: "GPU-essai".into(),
-            name: "Carte d'essai".into(),
-            memory: 2048.0 * 1024.0 * 1024.0,
-            compute_cap: Some(8.6),
-        }]);
+    cartes(&essai, &[8]);
     let modeles = essai.donnees().join("models");
     let original = modeles.join("diffusion_models").join("krea2_turbo_bf16.safetensors");
     krea(&original, "BF16");
     fs::write(modeles.join("casse.gguf"), b"GGUF").unwrap();
     let fiche = du_lab(&essai, "krea2_turbo_bf16.safetensors").await;
     assert_eq!(
-        (&fiche["kind"], &fiche["bits"], &fiche["method"], &fiche["used"]),
-        (&json!("image"), &json!("BF16"), &json!("int8"), &json!(true)),
+        (
+            &fiche["kind"],
+            &fiche["precision"],
+            &fiche["method"],
+            &fiche["used"],
+            &fiche["converted"]
+        ),
+        (
+            &json!("image"),
+            &json!("16\u{a0}bits"),
+            &json!("int8"),
+            &json!(true),
+            &Value::Null
+        ),
         "{fiche}"
     );
     let octets = fs::metadata(&original).unwrap().len();
     assert_eq!(fiche["bytes"], json!(octets), "{fiche}");
-    // Pour la carte : il y tient, dit avec sa mémoire ; une taille trop petite dit celle qu'il faut.
-    let carte = essai
-        .post("/api/lab/preview", json!({ "path": original, "carte": true }))
-        .await;
+    // Pour la carte : il y tient, l'original aussi ; ses couches et leurs précisions sont dites.
+    let prevoir = |demande: Value| {
+        let mut corps = json!({ "path": original });
+        corps
+            .as_object_mut()
+            .unwrap()
+            .extend(demande.as_object().unwrap().clone());
+        essai.post("/api/lab/preview", corps)
+    };
+    let carte = prevoir(json!({})).await;
     assert_eq!(carte.statut, 200, "{}", carte.corps);
     let prevue = &carte.corps["forecast"];
-    assert_eq!(carte.corps["card"]["name"], "Carte d'essai");
-    assert_eq!(prevue["card"], json!(2048u64 * 1024 * 1024), "{prevue}");
-    assert_eq!(prevue["fits"], json!(true), "{prevue}");
+    assert_eq!(prevue["card"], json!(8 * GO), "{prevue}");
+    assert_eq!(
+        (&prevue["fits"], &prevue["ram"], &prevue["already"], &prevue["quality"]),
+        (&json!(true), &json!(0), &json!(true), &json!(3)),
+        "{prevue}"
+    );
     assert_eq!(prevue["disk"]["enough"], json!(true), "{prevue}");
     assert!(prevue["bytes"].as_u64().unwrap() < octets && prevue["seconds"].is_null());
-    let petit = essai
-        .post(
-            "/api/lab/preview",
-            json!({ "path": original, "go": 0.05, "libre": 0.01 }),
-        )
-        .await;
-    assert_eq!(petit.corps["forecast"]["fits"], json!(false), "{}", petit.corps);
-    assert_eq!(petit.corps["forecast"]["advised"], json!(1), "{}", petit.corps);
+    assert_eq!(carte.corps["layers"]["count"], json!(3), "{}", carte.corps);
+    assert_eq!(carte.corps["precisions"][1]["bits"], json!(8), "{}", carte.corps);
+    // La glissière est dite d'un coup.
+    let tailles = prevue["sizes"].as_array().unwrap();
+    assert_eq!((&tailles[0]["go"], tailles.len()), (&json!(6), 43), "{prevue}");
+    // Une taille où le moteur refuserait dit celle qu'il faut.
+    let petit = prevoir(json!({ "go": 3 })).await;
+    let prevue = &petit.corps["forecast"];
+    assert_eq!(
+        (&prevue["fits"], &prevue["quality"], &prevue["advised"]),
+        (&json!(false), &json!(0), &json!(4)),
+        "{prevue}"
+    );
     // Lancer sans moteur installé : dit, et rien d'écrit.
     let lance = essai.post("/api/lab/convert", json!({ "path": original })).await;
     assert_eq!(lance.corps["code"], "conversion-sans-moteur", "{}", lance.corps);
     assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn le_lab_prend_la_premiere_carte_et_n_ouvre_que_le_dossier_d_un_modele() {
+    let essai = Essai::nouveau().await;
+    cartes(&essai, &[12, 24]);
+    let ici = essai.donnees().join("models").join("diffusion_models");
+    let original = ici.join("krea2_turbo_bf16.safetensors");
+    krea(&original, "BF16");
+    let lab = demander(&essai.lance, "GET /api/lab", b"").await.corps;
+    assert_eq!(lab["card"], json!(12 * GO), "{lab}");
+    // « Automatique » : la première, même si l'autre est plus grande ; les deux ensemble sont une taille.
+    for (demande, go) in [(json!({}), 12), (json!({ "go": 36 }), 36)] {
+        let mut corps = json!({ "path": original });
+        corps
+            .as_object_mut()
+            .unwrap()
+            .extend(demande.as_object().unwrap().clone());
+        let dit = essai.post("/api/lab/preview", corps).await;
+        assert_eq!(dit.corps["forecast"]["card"], json!(go * GO), "{}", dit.corps);
+    }
+    // Le dossier d'un fichier qui n'est pas un modèle, ou qui n'est plus là, ne s'ouvre pas.
+    fs::write(ici.join("notes.txt"), b"a").unwrap();
+    for nom in ["notes.txt", "partie.safetensors"] {
+        let dit = essai.post("/api/lab/folder", json!({ "path": ici.join(nom) })).await;
+        assert_eq!(dit.corps["code"], "version-absente", "{nom} : {}", dit.corps);
+    }
 }
 
 #[tokio::test]

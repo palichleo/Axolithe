@@ -109,8 +109,19 @@ def learn_beside(found, card, family, pieces, seconds, free, ram):
     there = placement.Card(free, here['link'], here['plain'], seen['speed'], seen.get('ratio', 1.0))
     told = placement.lasts(pieces, there, ram)
     if told:
+        found['last'] = dict(card=card, family=family, beside=seen.get('beside', 1.0), doubt=seen['doubt'])
         _doubt(seen, seconds / (told * seen.get('beside', 1.0)) - 1)
         seen['beside'] = round(seconds / told, 3)
+
+
+def unlearn(found):
+    """The chat model answered during the last creation made beside it: what that one lasted is not what the next will.
+    Whether there was one to forget."""
+    last = found.pop('last', None)
+    seen = last and found['cards'].get(last['card'], {}).get('families', {}).get(last['family'])
+    if seen:
+        seen.update(beside=last['beside'], doubt=last['doubt'])
+    return last is not None
 
 
 def learn(found, card, family, pieces, marks, seconds, free, ram, links, disk=None, held=()):

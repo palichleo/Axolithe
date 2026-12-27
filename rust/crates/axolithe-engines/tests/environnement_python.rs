@@ -141,7 +141,7 @@ fn une_premiere_preparation_telecharge_les_roues_du_verrou_et_pytorch() {
     for os in [Os::Windows, Os::Linux] {
         let roues = roues_du_verrou(&verrou, os);
         if os == Os::Windows {
-            assert_eq!(roues.len(), 52, "autant qu'uv en vérifie sous Windows");
+            assert_eq!(roues.len(), 54, "autant qu'uv en vérifie sous Windows");
         }
         assert!(
             roues.values().all(|roue| roue.is_some()),

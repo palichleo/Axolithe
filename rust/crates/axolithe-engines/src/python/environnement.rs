@@ -31,7 +31,7 @@ pub const VERSION_UV: &str = "0.13.7";
 pub const VERSION_PYTHON: &str = "3.13.14";
 /// Ce qu'un démarrage vérifie en important tout dans un processus à part : les bibliothèques sont là et
 /// s'ouvrent, PyTorch est celui de CUDA, et les importer ne prend rien à la carte.
-pub const VERIFICATION: &str = "import torch,torchvision,diffusers,transformers,accelerate,safetensors,PIL,numpy,triton,comfy_kitchen,av,imageio,imageio_ffmpeg;from transformers import Gemma4UnifiedTextModel;from diffusers import LTX2Pipeline,LTX2ConditionPipeline;assert torch.version.cuda;assert not torch.cuda.is_initialized()";
+pub const VERIFICATION: &str = "import torch,torchvision,diffusers,transformers,accelerate,safetensors,PIL,numpy,triton,comfy_kitchen,av,imageio,imageio_ffmpeg,spandrel;from transformers import Gemma4UnifiedTextModel;from diffusers import LTX2Pipeline,LTX2ConditionPipeline;assert torch.version.cuda;assert not torch.cuda.is_initialized()";
 /// La vérification passée, gardée à côté de l'environnement : ce sur quoi elle a passé.
 const VERIFIEE: &str = "verified.json";
 /// Le temps donné à toute une préparation.
@@ -124,12 +124,12 @@ const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 pub fn preparation(os: Os) -> Option<Preparation> {
     match os {
         Os::Windows => Some(Preparation {
-            roues: 260_567_004,
+            roues: 260_946_217,
             estimation: 1.9 * GIO,
             place: Some(3.9 * GIO),
         }),
         Os::Linux => Some(Preparation {
-            roues: 2_653_545_830,
+            roues: 2_653_895_782,
             estimation: GIO,
             place: None,
         }),
@@ -1063,7 +1063,7 @@ mod essais {
 
     #[test]
     fn la_premiere_preparation_se_dit_comme_mesuree() {
-        assert_eq!(octets_a_telecharger(Os::Windows), 2_300_676_470);
+        assert_eq!(octets_a_telecharger(Os::Windows), 2_301_055_683);
         assert_eq!(place_prise(Os::Windows), (3.9 * GIO).round() as u64);
         assert_eq!(
             preparation(Os::Linux).map(|preparation| preparation.estimation),

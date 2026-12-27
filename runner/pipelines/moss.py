@@ -46,6 +46,8 @@ def preflight(job, config):
     """File-level checks run on CPU before the chat model is unloaded."""
     import importlib.util
 
+    import torch
+
     from runner.models import moss_image
     from runner.models.moss_image_text import PREFIX, WIDTH
 
@@ -57,7 +59,9 @@ def preflight(job, config):
         )
     if importlib.util.find_spec('comfy_kitchen') is None:
         raise RuntimeError('Missing installed comfy-kitchen INT8 kernels')
-    moss_image.config(header(job['components']['model']))
+    described = header(job['components']['model'])
+    with torch.device('meta'):
+        moss_image.names(moss_image.MossImage(**moss_image.config(described)), described)
     encoder = header(job['components']['textEncoder'])
     table = encoder.get(PREFIX + 'embed_tokens.weight')
     if table is None or table['shape'][1:] != [WIDTH]:
@@ -245,10 +249,10 @@ def _generate(job, config, progress_callback, cleanup):
 
         progress('preparing transformer')
         described = header(files['model'])
-        settings, prefix = moss_image.config(described)
+        settings = moss_image.config(described)
         stores = {'model': cleanup.enter_context(open_store(str(files['model']), reserve=ram_reserve))}
         # The attention the file asks for (ComfyUI's files of INT8 weights ask for INT8 attention).
-        asked = moss_image.file_attention(described, prefix, stores['model'])
+        asked = moss_image.file_attention(described, stores['model'])
         budget = room(reserve + AHEAD_GIB)
         if config.get('cacheGiB') is not None:
             budget = min(budget, config['cacheGiB'])
@@ -256,7 +260,7 @@ def _generate(job, config, progress_callback, cleanup):
         cleanup.callback(pool.clear)
         with init_empty_weights():
             model = moss_image.MossImage(**settings, attention=asked)
-        model = load_streamed(model, moss_image.names(model, described, prefix), pool)
+        model = load_streamed(model, moss_image.names(model, described), pool)
         forgotten.built('moss_image model', files['model'])
         progress('transformer layers prepared', budget_gib=round(budget, 2))
         # The share that stays goes to the GPU now, in layer order, before the first step.

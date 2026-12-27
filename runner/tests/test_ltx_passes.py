@@ -6,6 +6,7 @@ from pathlib import Path
 from runner.journal import Journal
 from runner.models.ltx25 import kept_text, latent_upscaler
 from runner.models.pool import spread
+from runner.tests.model_files import as_read
 from runner.pipelines.ltx25 import TILE, _tile_plans, decode_plan, equal_tiles, first_pass_size, pictures_only, tiling
 
 
@@ -392,7 +393,8 @@ class KeptModelTests(unittest.TestCase):
         )
 
         def names(prefix):
-            headers = dict(model={prefix + name: {} for name in tensors}, textEncoder={}, vae={})
+            held = as_read('ltx25', 'model', {prefix + name: {} for name in tensors})
+            headers = dict(model=held, textEncoder={}, vae={})
             found = mappings(headers)
             # Each name of the model leads to the tensor of the file, whatever the file calls it.
             for role in ('model', 'connectors'):
@@ -400,7 +402,8 @@ class KeptModelTests(unittest.TestCase):
                     self.assertIn(original, headers[source] if source == 'model' else {original: 1})
             return sorted(found['model']), sorted(found['connectors'])
 
-        self.assertEqual(names('model.diffusion_model.'), names(''))
+        for prefix in ('model.diffusion_model.', 'diffusion_model.'):
+            self.assertEqual(names(prefix), names(''))
         self.assertIn('video_connector.transformer_blocks.0.attn1.norm_q.weight', names('')[1])
         self.assertIn('video_connector.learnable_registers', names('')[1])
         self.assertIn('audio_connector.transformer_blocks.3.attn1.norm_k.weight', names('')[1])

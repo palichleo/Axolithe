@@ -7,8 +7,11 @@ MAX_FPS = 240
 
 
 def preflight(job, config):
+    """Reads the layout of the model and the length of the video on CPU, before the chat model is unloaded."""
+    from runner.models import rife
     from runner.video.stream import probe
 
+    rife.layout(rife.state_dict(job['components']['interpolator']))
     # The first check runs before the sources are copied; generation checks again with them.
     if not job['references']:
         return

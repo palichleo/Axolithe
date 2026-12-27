@@ -41,7 +41,9 @@ fn ltx() -> Vec<(&'static str, Vec<u64>)> {
     vec![
         ("adaln_single.linear.weight", vec![36864, 4096]),
         ("transformer_blocks.47.attn1.to_q.weight", vec![4096, 4096]),
+        ("transformer_blocks.47.audio_attn1.to_q.weight", vec![2048, 2048]),
         ("audio_patchify_proj.weight", vec![2048, 128]),
+        ("video_embeddings_connector.learnable_registers", vec![128, 4096]),
     ]
 }
 

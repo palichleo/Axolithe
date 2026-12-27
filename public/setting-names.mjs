@@ -59,9 +59,12 @@ export const SETTING_NAMES = {
   texture: 'Texture',
   // (0.6.577) The grid of TRELLIS.2: 512, or 1024 for more details.
   quality: 'Qualité',
+  // Which Qwen-Image-Edit a file is, when it does not say it.
+  edition: 'Version du modèle',
 };
 export const CHOICE_NAMES = { draft: 'Brouillon', final: 'Vidéo finale', smooth: 'Fluide', slow_motion: 'Ralenti' };
 Object.assign(CHOICE_NAMES, { light: 'Légère', normal: 'Normale', fine: 'Fine', max: 'Maximale' });
+Object.assign(CHOICE_NAMES, { file: 'Dite par le fichier', 2509: '2509 ou avant' });
 /** (0.6.576) The values of a setting said in words where its number alone says too little, by its key. */
 export const VALUE_NAMES = { texture: { 0: 'Sans', 2048: '2048 px', 4096: '4096 px' } };
 /** (0.6.577) What a setting chosen in a list does, in the bubble of its line in the panel of the Studio. */

@@ -400,7 +400,8 @@ def main(argv=None):
     import torch
 
     from runner import engine as worker
-    from runner.models import residency
+    from runner.models import naming, residency
+    from runner.registry import family
 
     if args.ram_reserve_gib is not None:
         residency.RESERVE = int(args.ram_reserve_gib * 1024**3)
@@ -418,6 +419,7 @@ def main(argv=None):
 
     for run in range(1, args.runs + 1):
         job = build(args, run)
+        naming.declare(family(job['pipeline']), job['components'])
         marks = []
         started = time.perf_counter()
 

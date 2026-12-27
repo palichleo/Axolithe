@@ -327,7 +327,8 @@ class PlaceTests(unittest.TestCase):
 
     def ask(self, *cards, **chat):
         cards = [dict(id=name, freeGiB=free, heldGiB=held) for name, free, held in cards]
-        chat = {**dict(lockedGiB=0, mappedGiB=0, leavesSeconds=3, returnsSeconds=30), **chat}
+        usual = dict(lockedGiB=0, mappedGiB=0, leavesSeconds=3, returnsSeconds=30, answered=False)
+        chat = {**usual, **chat}
         return beside.place(dict(job=self.job, cards=cards, chat=chat), self.config)
 
     def test_it_says_which_way_on_which_card_and_within_what(self):
@@ -344,6 +345,22 @@ class PlaceTests(unittest.TestCase):
         self.given = ('uuid', 'GPU-1')
         self.assertEqual(self.ask(('GPU-1', 1.0, 21.0), ('GPU-2', 11.0, 0.0))['card'], 'GPU-2')
 
+    def test_what_a_creation_lasted_while_the_chat_model_answered_is_forgotten(self):
+        """(27/12) It answered during a picture, made in 29 s for 23: the next pictures closed it, for whoever uses it
+        most."""
+        before = speeds.load(self.config)
+        learnt = speeds.load(self.config)
+        speeds.learn_beside(learnt, 'GPU-1', 'krea2', a_picture(), 900, 5.6, Ram(14, 4, 5))
+        speeds.save(self.config, learnt)
+        self.assertEqual(self.ask(('GPU-1', 6.0, 16.0))['way'], 'away')
+        self.assertEqual(self.ask(('GPU-1', 6.0, 16.0), answered=True)['way'], 'beside')
+        seen = speeds.load(self.config)['cards']['GPU-1']['families']['krea2']
+        self.assertEqual((seen['beside'], seen['doubt']), (1.0, 0.0))
+        # Once: the one before it was not disturbed.
+        speeds.save(self.config, {**before, 'last': dict(card='GPU-9', family='krea2', beside=1, doubt=0)})
+        self.assertEqual(self.ask(('GPU-1', 6.0, 16.0), answered=True)['way'], 'beside')
+        self.assertEqual(speeds.load(self.config), before)
+
     def test_it_does_not_answer_what_it_never_saw(self):
         for unknown in (('GPU-3', 6.0, 16.0),):
             self.assertEqual(self.ask(unknown), dict(way=None))
@@ -357,7 +374,7 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(self.ask(('GPU-1', 6.0, 16.0)), dict(way=None))
 
     def test_a_request_that_is_not_one_is_refused(self):
-        for broken in (dict(leavesSeconds=-1), dict(leavesSeconds='3'), dict(other=1)):
+        for broken in (dict(leavesSeconds=-1), dict(leavesSeconds='3'), dict(answered=1), dict(other=1)):
             with self.assertRaises(ValueError):
                 self.ask(('GPU-1', 6.0, 16.0), **broken)
         with self.assertRaises(ValueError):
@@ -520,6 +537,46 @@ class WatchTests(unittest.TestCase):
         self.pass_after(watch, 5, 5.0)
         self.pass_after(watch, 6, 5.2)
 
+    def test_a_picture_made_late_is_not_thrown_away_before_its_end(self):
+        """(27/12) The chat model had answered meanwhile: 26.8 s, one pass of a second left, 26 s without it. All of it
+        was made again, for 14 s."""
+        watch = self.watch(26.0)
+        for stage, moment in (('expanding prompt', 1.0), ('prompt encoded', 16.2), ('denoising ready', 19.3)):
+            self.now = moment
+            watch()
+            watch.told(dict(stage=stage))
+        for step in range(1, 9):
+            self.pass_after(watch, step, 1.05)
+            watch()
+        watch.told(dict(stage='decoding image'))
+        self.now += 1.3
+        watch()
+        self.assertGreater(self.now, 26.0)
+
+    def test_a_pass_slower_and_slower_is_left_before_its_end(self):
+        watch = self.watch(26.0)
+        self.pass_after(watch, 1, 2.0)
+        self.pass_after(watch, 2, 1.0)
+        self.now += 4
+        watch()
+        # (Six passes left, this one lasting more than four seconds already.)
+        self.now += 0.5
+        with self.assertRaises(beside.Short):
+            watch()
+
+    def test_a_stage_that_does_not_count_its_passes_is_left_once_it_is_as_long_as_the_usual_way(self):
+        """(27/12) A prompt written on a card that did not hold the text model: minutes."""
+        watch = self.watch(26.0)
+        self.now = 5.0
+        watch.told(dict(stage='expanding prompt'))
+        self.now = 20.0
+        watch.told(dict(stage='expanding prompt'))
+        self.now = 30.9
+        watch()
+        self.now = 31.1
+        with self.assertRaises(beside.Short):
+            watch()
+
     def test_a_pass_that_never_ends_is_left_at_its_next_layer(self):
         from runner.models import pool
 
@@ -535,14 +592,16 @@ class WatchTests(unittest.TestCase):
     def test_a_text_model_that_passes_layer_by_layer_is_watched_too(self):
         from runner.models import krea2_text, pool
 
-        module, hooks = SimpleNamespace(), []
+        module, hooks = SimpleNamespace(_parameters={}), []
         module.named_parameters = lambda recurse: [('weight', None)]
         module.register_forward_pre_hook = hooks.append
         module.register_forward_hook = lambda *_args, **_named: None
         model = SimpleNamespace(named_modules=lambda: [('layer', module)], named_buffers=lambda: [])
         placed = SimpleNamespace(set_module_tensor_to_device=lambda *_args, **_named: None)
-        with patch.dict(sys.modules, {'accelerate': SimpleNamespace(), 'accelerate.utils': placed}):
-            krea2_text.stream_weights(model, lambda _key: SimpleNamespace(dtype=None), 'cuda')
+        layers = SimpleNamespace(Parameter=lambda value, requires_grad: value)
+        fakes = {'accelerate': SimpleNamespace(), 'accelerate.utils': placed, 'torch': SimpleNamespace(nn=layers)}
+        with patch.dict(sys.modules, {**fakes, 'torch.nn': layers}):
+            krea2_text.stream_weights(model, lambda _key: 'weights', 'cuda')
         hooks[0](module, ())
         with patch.object(pool, 'watch', side_effect=beside.Short('late')), self.assertRaises(beside.Short):
             hooks[0](module, ())

@@ -16,12 +16,33 @@
       "label": "Modèle d’interpolation",
       "folder": "frame_interpolation",
       "required": true,
+      "note": "RIFE 4.25 ou 4.26, ordinaire ou « heavy » (pas « lite »).",
+      "naming": { "prefixes": ["module."], "renames": [["block{}.", "blocks.{}."]] },
       "signature": [
         {
-          "key": "^encode\\.cnn3\\.weight$"
+          "key": "^encode\\.cnn3\\.weight$",
+          "shape": [16, null, 4, 4]
         },
         {
-          "key": "^blocks\\.4\\.lastconv\\.0\\.weight$"
+          "any": [
+            [
+              { "key": "^blocks\\.0\\.lastconv\\.0\\.weight$", "shape": [192, 52, 4, 4] },
+              { "key": "^blocks\\.1\\.lastconv\\.0\\.weight$", "shape": [128, 52, 4, 4] },
+              { "key": "^blocks\\.2\\.lastconv\\.0\\.weight$", "shape": [96, 52, 4, 4] },
+              { "key": "^blocks\\.3\\.lastconv\\.0\\.weight$", "shape": [64, 52, 4, 4] },
+              { "key": "^blocks\\.4\\.lastconv\\.0\\.weight$", "shape": [32, 52, 4, 4] }
+            ],
+            [
+              { "key": "^blocks\\.0\\.lastconv\\.0\\.weight$", "shape": [384, 52, 4, 4] },
+              { "key": "^blocks\\.1\\.lastconv\\.0\\.weight$", "shape": [256, 52, 4, 4] },
+              { "key": "^blocks\\.2\\.lastconv\\.0\\.weight$", "shape": [192, 52, 4, 4] },
+              { "key": "^blocks\\.3\\.lastconv\\.0\\.weight$", "shape": [128, 52, 4, 4] },
+              { "key": "^blocks\\.4\\.lastconv\\.0\\.weight$", "shape": [64, 52, 4, 4] }
+            ]
+          ]
+        },
+        {
+          "only": "^(?:blocks\\.[0-4]\\.(?:conv0\\.[01]\\.0|convblock\\.[0-7]\\.conv|lastconv\\.0)\\.(?:weight|bias)|blocks\\.[0-4]\\.convblock\\.[0-7]\\.beta|encode\\.cnn[0-3]\\.(?:weight|bias))$"
         }
       ]
     }

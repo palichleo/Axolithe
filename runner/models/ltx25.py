@@ -23,6 +23,18 @@ def has_bias(headers, feed):
     return any(ours.search(key) for key in headers.get('model', {}))
 
 
+def text_config(header):
+    """What the text encoder says of its own architecture: its layers alone do not tell how they are to be computed
+    (which of them attend to the whole text, how positions are turned). A file without it is refused."""
+    try:
+        return json.loads(header['__metadata__']['gemma_config'])['text_config']
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(
+            'L’encodeur de texte choisi ne dit pas quel modèle il contient (« gemma_config » y manque) : '
+            'choisissez celui fait pour LTX 2.5.'
+        ) from None
+
+
 def architectures(headers, roles=None):
     """The empty models of the roles asked for (all of them without `roles`): building one takes
     a fraction of a second, and a generation asked for all five three times over."""
@@ -35,7 +47,7 @@ def architectures(headers, roles=None):
     from diffusers.models.autoencoders.ltx2_diffusion_decoder import LTX2VideoDiffusionDecoderModel
     from transformers import Gemma4UnifiedTextConfig, Gemma4UnifiedTextModel
 
-    config = json.loads(headers['textEncoder']['__metadata__']['gemma_config'])['text_config']
+    config = text_config(headers['textEncoder'])
     supported = {
         'hidden_size': 3840,
         'intermediate_size': 15360,
@@ -113,11 +125,8 @@ def mappings(headers):
     for theirs, ours in PROMPT_LEVELS.items():
         for key in [key for key in model if key.startswith(theirs)]:
             model[ours + key.removeprefix(theirs)] = model.pop(key)
-    # (A file names its tensors with ComfyUI's prefix or without it: the INT8 files of the model
-    # have it, the « fp8 scaled » ones do not.)
     connectors = {
-        key.removeprefix('model.diffusion_model.')
-        .replace('video_embeddings_connector.', 'video_connector.')
+        key.replace('video_embeddings_connector.', 'video_connector.')
         .replace('audio_embeddings_connector.', 'audio_connector.')
         .replace('.transformer_1d_blocks.', '.transformer_blocks.')
         .replace('.q_norm.', '.norm_q.')
@@ -171,6 +180,12 @@ def mappings(headers):
 def validate_layout(headers, roles=None):
     models = architectures(headers, roles)
     names = mappings(headers)
+    if 'connectors' in models and not any('embeddings_connector.' in key for key in headers['model']):
+        # (diffusers keeps them in a file of their own, and so do the files made from its folder.)
+        raise ValueError(
+            'Il manque à ce fichier les couches qui relient le texte à la vidéo (« connectors ») : '
+            'choisissez un fichier complet de LTX 2.5.'
+        )
     for role, model in models.items():
         for key, value in model.state_dict().items():
             if key not in names[role]:

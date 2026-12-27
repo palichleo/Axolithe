@@ -1,12 +1,12 @@
 //! Le Lab (Paramètres) : les fichiers de modèle et pourquoi certains ne se convertissent pas (`axolithe_models::lab`), la
-//! prévision pour une mémoire visée, puis la conversion (celle de `/api/generation/conversion`, qui la suit et l'arrête),
-//! « L'utiliser » et la suppression de l'original.
+//! prévision pour sa carte ou une taille, puis la conversion (celle de `/api/generation/conversion`, qui la suit et
+//! l'arrête), « L'utiliser », « Ouvrir le dossier » et la suppression de l'original. La page ne compte rien.
 
 use std::path::{Path, PathBuf};
 
 use axolithe_core::{Code, Probleme};
 use axolithe_models::conversion::{Piece, cible, effacer_originaux};
-use axolithe_models::lab::{Fiche, fiche, prevoir};
+use axolithe_models::lab::{Fiche, detail, fiche, prevoir};
 use axolithe_models::telechargements::EtatTache;
 use axolithe_models::versions::{meme, originaux};
 use axolithe_models::workflows::Workflow;
@@ -30,6 +30,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/lab/preview", route_post(prevision))
         .route("/api/lab/convert", route_post(convertir))
         .route("/api/lab/use", route_post(utiliser))
+        .route("/api/lab/folder", route_post(ouvrir_le_dossier))
         .route("/api/lab/original", route_post(supprimer_original))
 }
 
@@ -102,6 +103,8 @@ fn fiche_de(etat: &Etat, modele: &Modele, version: &Value) -> Result<Fiche, Prob
 /// Un fichier nommé par la page : la version d'un modèle, ou un fichier choisi ailleurs.
 struct Nomme<'a> {
     fiche: Fiche,
+    /// Le second fichier de sa recette, converti avec lui.
+    second: Option<PathBuf>,
     /// Le modèle dont il est une version, ou dont la famille le lit.
     modele: Option<&'a Modele>,
     version: bool,
@@ -123,9 +126,10 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
         .and_then(|v| v.get("companion"))
         .and_then(|c| texte(c, "path"))
         .map(PathBuf::from);
+    let sien = second.clone();
     let dite = hors_du_fil(move || {
         let mut dite = fiche(&chemin, &suivi.catalogue.familles.manifestes, famille.as_deref())?;
-        if let Some(second) = second {
+        if let Some(second) = sien {
             dite.avec_second(&second);
         }
         Ok(dite)
@@ -134,6 +138,7 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
     let modele = modele.or_else(|| modeles.iter().find(|m| Some(&m.famille) == dite.family.as_ref()));
     Ok(Nomme {
         fiche: dite,
+        second,
         modele,
         version: !seule,
     })
@@ -148,17 +153,14 @@ fn dite(fiche: &Fiche, modele: Option<&Modele>, utilisee: bool) -> Result<Value,
     Ok(dite)
 }
 
-/// La carte des créations : son nom et sa mémoire.
-async fn carte(etat: &Etat) -> Option<(String, u64)> {
-    let (nom, memoire) = etat.moteurs.cartes.la_carte_des_creations().await?;
-    Some((nom, memoire as u64))
+/// La mémoire de la carte qu'« Automatique » prend, en octets : la première.
+async fn carte(etat: &Etat) -> Option<u64> {
+    let memoire = etat.moteurs.cartes.memoire_de_la_premiere().await?;
+    Some(memoire as u64)
 }
 
-fn carte_dite(carte: Option<&(String, u64)>) -> Value {
-    carte.map_or(Value::Null, |(nom, memoire)| json!({ "name": nom, "memory": memoire }))
-}
-
-/// `GET /api/lab` : `{ card, files }`, les versions des modèles de création et les modèles de chat.
+/// `GET /api/lab` : `{ card, files }`, la mémoire de sa première carte, les versions des modèles de création et les modèles
+/// de chat.
 async fn fichiers(State(etat): State<Etat>) -> Resultat {
     let modeles = modeles(&etat).await?;
     let donnees = super::modeles::llm_connus(&etat).await;
@@ -195,10 +197,7 @@ async fn fichiers(State(etat): State<Etat>) -> Resultat {
     })
     .await?;
     let carte = carte(&etat).await;
-    Ok(json(
-        StatusCode::OK,
-        &json!({ "card": carte_dite(carte.as_ref()), "files": files }),
-    ))
+    Ok(json(StatusCode::OK, &json!({ "card": carte, "files": files })))
 }
 
 /// Le fichier que la demande nomme, et le reste de la demande.
@@ -218,46 +217,48 @@ fn octets_de(demande: &Map<String, Value>, cle: &str) -> Option<u64> {
     (go > 0.0 && go < 100_000.0).then_some((go * GO) as u64)
 }
 
-/// `POST /api/lab/preview` `{path, carte: true | go, libre?}` (en Go) : `{ file, card, forecast }`. `go` : une taille
-/// choisie ; sinon la carte des créations.
+/// `POST /api/lab/preview` `{path, go?, libre?}` (en Go) : `{ file, forecast, layers, precisions }`. `go` : une taille
+/// choisie ; sinon sa première carte. `forecast.sizes` dit chaque taille d'un coup : la glissière ne redemande rien.
 async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let (chemin, demande) = demande(&entetes, corps).await?;
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
-    let carte = carte(&etat).await;
-    let visee = octets_de(&demande, "go").or_else(|| carte.as_ref().map(|(_, memoire)| *memoire));
+    let visee = match octets_de(&demande, "go") {
+        Some(taille) => Some(taille),
+        None => carte(&etat).await,
+    };
     let garde = octets_de(&demande, "libre");
     let vitesse = etat.conversions.vitesse();
     let reserve = super::conversion::a_telecharger(&etat, &chemin);
-    let dossier = chemin.parent().map(Path::to_path_buf).unwrap_or_default();
-    let disque = hors_du_fil(move || Ok(axolithe_core::disque::place(&dossier).ok())).await?;
-    let prevue = prevoir(
-        &nomme.fiche,
-        visee,
-        garde,
-        vitesse,
-        disque.map(|place| (place.libre, reserve)),
-    );
     let utilisee = nomme
         .modele
         .and_then(|modele| version_de(modele, &chemin))
         .is_some_and(|version| version.get("used") == Some(&Value::Bool(true)));
-    Ok(json(
-        StatusCode::OK,
-        &json!({
-            "file": dite(&nomme.fiche, nomme.modele, utilisee)?,
-            "card": carte_dite(carte.as_ref()),
-            "forecast": nomme.fiche.method.map(|_| prevue),
-        }),
-    ))
+    let file = dite(&nomme.fiche, nomme.modele, utilisee)?;
+    let (fiche, second) = (nomme.fiche, nomme.second);
+    let (forecast, detail) = hors_du_fil(move || {
+        let dossier = chemin.parent().unwrap_or(&chemin);
+        let libre = axolithe_core::disque::place(dossier).ok().map(|place| place.libre);
+        let fichiers: Vec<&Path> = [Some(chemin.as_path()), second.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let detail = fiche.method.map(|_| detail(&fichiers)).unwrap_or_default();
+        let disque = libre.map(|libre| (libre, reserve));
+        let prevue = prevoir(&fiche, detail.layers.as_ref(), visee, garde, vitesse, disque);
+        Ok((prevue, detail))
+    })
+    .await?;
+    let mut dite = serde_json::to_value(detail).map_err(Probleme::interne)?;
+    dite["file"] = file;
+    dite["forecast"] = serde_json::to_value(forecast).map_err(Probleme::interne)?;
+    Ok(json(StatusCode::OK, &dite))
 }
 
 /// Pourquoi ce fichier ne se convertit pas.
 fn refus(fiche: &Fiche) -> Probleme {
-    if let Some(bits @ ("INT8" | "FP8")) = fiche.bits.as_deref() {
-        return Probleme::new(Code::LabDeja)
-            .avec("fichier", &fiche.file)
-            .avec("bits", bits);
+    if let Some(deja) = fiche.deja() {
+        return deja;
     }
     let code = if fiche.kind.as_deref() == Some("llm") {
         Code::LabChat
@@ -325,6 +326,19 @@ async fn utiliser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     }
     super::catalogue::prendre_version(&etat, modele.id.clone(), convertie).await?;
     Ok(json(StatusCode::OK, &json!({ "workflowId": modele.id })))
+}
+
+/// `POST /api/lab/folder` `{path}` : le dossier d'un fichier de modèle qui existe, montré dans l'explorateur du système.
+async fn ouvrir_le_dossier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let (chemin, _) = demande(&entetes, corps).await?;
+    let dossier = hors_du_fil(move || {
+        fiche(&chemin, &etat.catalogue.familles.manifestes, None)?;
+        let dossier = chemin.parent().unwrap_or(&chemin).to_path_buf();
+        axolithe_machine::systeme::montrer_le_dossier(&dossier)?;
+        Ok(dossier)
+    })
+    .await?;
+    Ok(json(StatusCode::OK, &json!({ "opened": dossier.to_string_lossy() })))
 }
 
 /// L'un des workflows de la famille se sert-il de `chemin` ?

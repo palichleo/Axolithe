@@ -1,4 +1,4 @@
-"""SeedVR2 7B image upscaling: Lanczos enlargement, one-step diffusion restoration, colour
+"""SeedVR2 image upscaling: Lanczos enlargement, one-step diffusion restoration, colour
 correction against the enlarged source. Several passes repeat the whole (the model chooses).
 
 One pass: resize the image by `scale` (Lanczos), pad to a multiple of 16, encode with the VAE,
@@ -105,8 +105,7 @@ def preflight(job, config):
     from runner.models import seedvr2, seedvr2_vae
     from runner.models.headers import header
 
-    if not seedvr2.signature(header(job['components']['model'])):
-        raise ValueError('Ce fichier n’est pas un DiT SeedVR2 7B.')
+    seedvr2.layout(header(job['components']['model']))
     if not seedvr2_vae.signature(header(job['components']['vae'])):
         raise ValueError('Ce fichier n’est pas le VAE de SeedVR2 (ema_vae_fp16).')
     # The first check runs before the sources are copied; generation checks again with them.
@@ -123,6 +122,7 @@ def generate(job, config, progress):
     from runner.media import open_image, save_image
     from runner.models.ladder import smaller
     from runner.models import seedvr2, seedvr2_color, seedvr2_vae
+    from runner.models.headers import header
     from runner.models.pool import WeightPool, require
     from runner.models.residency import RESIDENCY, open_store
 
@@ -144,7 +144,9 @@ def generate(job, config, progress):
     require('SeedVR2', largest, 'la taille de l’image', measured=max(0.1, largest - SURE_GIB))
     progress(stage='loading upscaler')
     vae = seedvr2_vae.load(job['components']['vae'])
-    total = len(sizes) * seedvr2.LAYERS * steps
+    layout = seedvr2.layout(header(job['components']['model']))
+    layers = layout['layers']
+    total = len(sizes) * layers * steps
     done = 0
     held = 0
     timeline = []
@@ -152,7 +154,7 @@ def generate(job, config, progress):
         budget = share_gib(hardware.free_bytes(torch) / 1024**3, sizes, config.get('cacheGiB', 6))
         pool = WeightPool({'model': store}, budget)
         try:
-            dit = seedvr2.load(store, pool)
+            dit = seedvr2.load(store, pool, layout)
             forgotten.built('seedvr2 model', job['components']['model'])
             text = seedvr2.positive_text(store)
             for index, (width, height) in enumerate(sizes):
@@ -186,7 +188,7 @@ def generate(job, config, progress):
                     x = torch.randn(latent.shape, generator=generator, device='cuda', dtype=torch.bfloat16)
                     for step, t in enumerate(times):
 
-                        def report(block, blocks, base=first + step * seedvr2.LAYERS):
+                        def report(block, blocks, base=first + step * layers):
                             progress(stage='upscaling', step=base + block, total=total)
 
                         v = dit(torch.cat([x, condition], dim=-1), text, torch.tensor(t, device='cuda'), report)
@@ -202,7 +204,7 @@ def generate(job, config, progress):
                 # (0.6.448) Short of memory in the steps, they are made again with fewer weights on the card
                 # (smaller_shares) instead of failing: the same image, from the same noise, slower.
                 x = smaller([lambda share=share: sample(share) for share in smaller_shares(budget)], torch)
-                done += seedvr2.LAYERS * steps
+                done += layers * steps
                 progress(stage='decoding', step=done, total=total)
                 # The decoder's full-resolution activations need the VRAM the DiT cache holds,
                 # and its RAM copies (8 GB) push Windows into paging. A further pass re-reads
@@ -244,7 +246,7 @@ def generate(job, config, progress):
     output = np.asarray(current)
     metadata = dict(
         job=job,
-        backend='pytorch-seedvr2-7b',
+        backend='pytorch-seedvr2-7b' if layout['shared'] is None else 'pytorch-seedvr2-3b',
         source=list(source_size),
         passes=len(sizes),
         steps=steps,

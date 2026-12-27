@@ -13,6 +13,7 @@
   },
   "tasks": ["create_image"],
   "hardware": { "cuda": true },
+  "memory": { "works": 4, "least": 4 },
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors", "PIL", "comfy_kitchen"],
   "components": {
     "model": {
@@ -23,35 +24,36 @@
       "official": [
         { "file": "qwen_image_edit_2511_int8_convrot.safetensors", "gguf": "qwen[ _.-]?image[ _.-]?edit[ _.-]?2511" }
       ],
+      "naming": { "prefixes": ["model.diffusion_model.", "diffusion_model."] },
       "note": "Qwen-Image-Edit-2511. Un fichier fait pour ComfyUI le dit par un tenseur « __index_timestep_zero__ » : les images données y sont lues au pas 0, comme 2511 a été entraîné.",
       "fingerprint": [
         {
-          "key": "^(?:model\\.diffusion_model\\.)?img_in\\.weight$",
+          "key": "^img_in\\.weight$",
           "shape": [3072, 64]
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.)?txt_in\\.weight$",
+          "key": "^txt_in\\.weight$",
           "shape": [3072, 3584]
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.)?transformer_blocks\\.59\\.attn\\.to_q\\.weight$",
+          "key": "^transformer_blocks\\.59\\.attn\\.to_q\\.weight$",
           "shape": [3072, 3072]
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.)?transformer_blocks\\.60\\.",
+          "key": "^transformer_blocks\\.60\\.",
           "absent": true
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.)?__index_timestep_zero__$"
+          "key": "^__index_timestep_zero__$"
         }
       ],
       "signature": [
         {
-          "key": "^(?:model\\.diffusion_model\\.)?img_in\\.weight$",
+          "key": "^img_in\\.weight$",
           "shape": [3072, 64]
         },
         {
-          "key": "^(?:model\\.diffusion_model\\.)?txt_in\\.weight$",
+          "key": "^txt_in\\.weight$",
           "shape": [3072, 3584]
         }
       ]
@@ -143,6 +145,12 @@
     "cfg": {
       "type": "number",
       "choices": [1]
+    },
+    "edition": {
+      "type": "string",
+      "choices": ["file", "2511", "2509"],
+      "always": true,
+      "note": "À indiquer quand le fichier choisi ne dit pas sa version : elles ont les mêmes couches et ne se calculent pas pareil. 2509 vaut aussi pour la toute première. Un Qwen-Image qui crée avec des mots seuls (2512) ne convient pas."
     }
   },
   "requiredParameters": ["prompt", "seed", "steps"],
@@ -219,6 +227,10 @@
       "cfg": {
         "policy": "fixed",
         "value": 1
+      },
+      "edition": {
+        "policy": "fixed",
+        "value": "file"
       }
     },
     "loras": [],

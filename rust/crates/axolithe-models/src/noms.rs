@@ -50,6 +50,7 @@ pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
         "detail" => "Finesse",
         "texture" => "Texture",
         "quality" => "Qualité",
+        "edition" => "Version du modèle",
         _ => return None,
     })
 }
@@ -70,6 +71,8 @@ pub fn nom_du_choix(valeur: &str) -> Option<&'static str> {
         "normal" => "Normale",
         "fine" => "Fine",
         "max" => "Maximale",
+        "file" => "Dite par le fichier",
+        "2509" => "2509 ou avant",
         _ => return None,
     })
 }

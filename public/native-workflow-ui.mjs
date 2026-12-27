@@ -1635,8 +1635,12 @@ export function setupNativeWorkflows(options) {
         stages.length > 0 && stages.every(stage => Object.hasOwn(draft.profiles[stage]?.parameters ?? {}, name));
     list.replaceChildren();
     const enhanced = renderEnhance(),
-      texts = [];
-    for (const [name, policy] of Object.entries(draft.parameters)) {
+      texts = [],
+      // A setting a file may ask for (`always`), in a workflow written before it was one: at its first value.
+      added = Object.entries(manifest?.parameters ?? {})
+        .filter(([name, spec]) => spec.always && !Object.hasOwn(draft.parameters, name))
+        .map(([name, spec]) => [name, { policy: 'fixed', value: spec.choices[0] }]);
+    for (const [name, policy] of [...Object.entries(draft.parameters), ...added]) {
       const spec = manifest?.parameters?.[name] ?? {},
         kept = () => readParameters.push([name, () => policy]);
       // Written at each creation, by Axolithe or in the Studio: a fixed prompt was refused at each

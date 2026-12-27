@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import struct
 
+from runner.models import naming
 from runner.said import about
 
 DTYPES = {
@@ -93,8 +94,9 @@ def unique_object(pairs):
 
 
 def header(path):
+    """The header of a file, its weights under the names of the engine (runner.models.naming)."""
     with about(path):
-        return _header(path)
+        return naming.renamed(naming.rule_of(path), _header(path))
 
 
 _COUNTED = {}

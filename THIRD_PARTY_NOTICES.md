@@ -120,11 +120,13 @@ These are not distributed with the sources. llama.cpp is provided by the user or
 | triton / triton-windows          | 3.8.0 / 3.9.0.post30 | MIT                                                                                                                              |
 | pillow                           | 12.3.0               | MIT-CMU                                                                                                                          |
 | numpy                            | 2.5.3                | BSD-3-Clause (with bundled 0BSD, MIT, Zlib, CC0-1.0 parts)                                                                       |
-| av (PyAV)                        | 19.0.0               | BSD-3-Clause; its wheel bundles FFmpeg libraries (built as LGPL v3 or later) with libx264 and libx265, which are GPL-2.0-or-later |
+| av (PyAV)                        | 19.0.2               | BSD-3-Clause; its wheel bundles FFmpeg libraries (built as LGPL v3 or later) with libx264 and libx265, which are GPL-2.0-or-later |
 | imageio                          | 2.38.0               | BSD-2-Clause                                                                                                                     |
 | imageio-ffmpeg                   | 0.6.0                | BSD-2-Clause; its wheel bundles an FFmpeg executable built with `--enable-gpl --enable-version3` (GPL v3 or later)               |
 | sentencepiece                    | 0.2.2                | Apache-2.0                                                                                                                       |
 | protobuf                         | 7.36.2               | BSD-3-Clause                                                                                                                     |
+| spandrel                         | 0.4.2                | MIT; it holds upscaling networks under MIT, Apache-2.0 or in the public domain (`spandrel_extra_arches`, for the others, is not used) |
+| einops                           | 0.8.2                | MIT                                                                                                                              |
 | nvidia-\* (CUDA libraries pulled by torch: cuBLAS, cuDNN, cuFFT…) | as locked | NVIDIA proprietary licenses (as declared by the packages)                                                    |
 
 The other packages of `runner/uv.lock` are dependencies of those above. None declares a GPL or AGPL license on PyPI (71 packages checked on 17 November 2026); certifi is under MPL-2.0 and tqdm under MPL-2.0 and MIT.

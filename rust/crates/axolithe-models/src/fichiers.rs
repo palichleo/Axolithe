@@ -20,6 +20,9 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::gguf::lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
+use crate::rangement;
+use crate::torchao;
+use crate::workflows::liste_de;
 
 /// Les types de blocs GGUF que le moteur déplie, par leur numéro dans le fichier.
 pub const GGUF_LUS: [(u32, &str); 13] = [
@@ -92,9 +95,13 @@ fn note_connue(schema: &str) -> Option<&'static str> {
         "float8_e4m3fn" | "float8_e5m2" => "FP8",
         "asym_w4a8_int8" => "W4A8",
         "nvfp4" => "NVFP4",
+        "mxfp8" => "MXFP8",
         _ => return None,
     })
 }
+
+/// Les formats que le moteur lit tels quels (`runner/models/precision.py`), quel que soit le modèle.
+pub const LUS: [&str; 5] = ["INT8", "FP8", "BF16", "FP16", "FP32"];
 
 const PLUS_LONG_ENTETE: u64 = 256 * 1024 * 1024;
 
@@ -144,8 +151,16 @@ fn tenseurs_vers_liste(tenseurs: Vec<(String, Tenseur)>) -> Liste {
     liste
 }
 
-/// L'en-tête d'un safetensors : ses tenseurs, et ce que le fichier dit de lui (`__metadata__`, textes courts).
-fn safetensors(fichier: &mut File) -> Result<(Liste, Map<String, Value>), Refus> {
+/// L'en-tête d'un safetensors.
+struct Entete {
+    tenseurs: Liste,
+    /// Ce que le fichier dit de lui (`__metadata__`), textes courts.
+    metadonnees: Map<String, Value>,
+    /// Ce qu'il y note de ses couches (`couches_de`).
+    couches: Map<String, Value>,
+}
+
+fn safetensors(fichier: &mut File) -> Result<Entete, Refus> {
     let mut prefixe = [0u8; 8];
     fichier.seek(SeekFrom::Start(0)).map_err(|e| refus(e.to_string()))?;
     let lus = lire_tout(fichier, &mut prefixe).map_err(|e| refus(e.to_string()))?;
@@ -162,6 +177,7 @@ fn safetensors(fichier: &mut File) -> Result<(Liste, Map<String, Value>), Refus>
     let Value::Object(entete) = entete else {
         return Err(refus("Invalid safetensors header"));
     };
+    let entete = torchao::arranger(entete).map_err(refus)?;
     let metadonnees: Map<String, Value> = entete
         .get("__metadata__")
         .and_then(Value::as_object)
@@ -173,6 +189,7 @@ fn safetensors(fichier: &mut File) -> Result<(Liste, Map<String, Value>), Refus>
                 .collect()
         })
         .unwrap_or_default();
+    let couches = couches_de(&entete);
     let mut tenseurs = Vec::new();
     for (nom, tenseur) in &entete {
         if nom == "__metadata__" {
@@ -202,7 +219,11 @@ fn safetensors(fichier: &mut File) -> Result<(Liste, Map<String, Value>), Refus>
             },
         ));
     }
-    Ok((tenseurs, metadonnees))
+    Ok(Entete {
+        tenseurs: tenseurs_vers_liste(tenseurs),
+        metadonnees,
+        couches,
+    })
 }
 
 fn lire_tout(fichier: &mut File, tampon: &mut [u8]) -> io::Result<usize> {
@@ -366,6 +387,98 @@ fn parts(tenseurs: &[(String, Tenseur)], ecarte: impl Fn(&str) -> bool) -> Vec<(
     tenues
 }
 
+/// Comment un safetensors range ses poids : la part de chaque type, la note du plus gros, et le format qui s'en déduit.
+struct Quantifie {
+    parts: Vec<(String, u64)>,
+    note: Option<Value>,
+    schema: String,
+    format: String,
+}
+
+/// `couches` : les notes de l'en-tête ; `lire` : celle rangée à côté d'un poids.
+fn quantifie(
+    tenseurs: &[(String, Tenseur)],
+    couches: &Map<String, Value>,
+    mut lire: impl FnMut(&Tenseur) -> Option<Value>,
+) -> Quantifie {
+    // La note d'un poids quantifié n'est pas un poids.
+    let parts = parts(tenseurs, |nom| nom.ends_with(".comfy_quant"));
+    let principal = parts.first().map(|(genre, _)| genre.clone()).unwrap_or_default();
+    let par_nom: HashMap<&str, &Tenseur> = tenseurs.iter().map(|(nom, t)| (nom.as_str(), t)).collect();
+    let a_cote = |couche: &str| par_nom.get(format!("{couche}.comfy_quant").as_str()).copied();
+    // La note du plus gros poids du type qui tient le plus d'octets.
+    let mut notes: Vec<(&str, u64)> = tenseurs
+        .iter()
+        .filter(|(_, tenseur)| tenseur.genre == principal)
+        .filter_map(|(nom, tenseur)| Some((nom.strip_suffix(".weight")?, tenseur.octets)))
+        .filter(|(couche, _)| a_cote(couche).is_some() || couches.contains_key(*couche))
+        .collect();
+    notes.sort_by_key(|(_, octets)| std::cmp::Reverse(*octets));
+    let note = notes.first().and_then(|(couche, _)| match a_cote(couche) {
+        Some(note) => lire(note),
+        None => couches.get(*couche).cloned(),
+    });
+    let schema: String = note
+        .as_ref()
+        .and_then(|note| note.get("format"))
+        .and_then(Value::as_str)
+        .map(|format| tronquer_utf16(format, 64))
+        .unwrap_or_default();
+    let format = if schema.is_empty() {
+        simple(&principal).map_or(principal, str::to_string)
+    } else {
+        note_connue(&schema).map_or_else(|| schema.to_uppercase(), str::to_string)
+    };
+    Quantifie {
+        parts,
+        note,
+        schema,
+        format,
+    }
+}
+
+/// Le format d'un en-tête d'essai, dont chaque note rangée à côté d'un poids est `note`.
+#[cfg(test)]
+pub(crate) fn format_d_un_entete(entete: &Map<String, Value>, note: Option<&Value>) -> String {
+    let tenseurs: Liste = entete
+        .iter()
+        .filter(|(nom, _)| nom.as_str() != "__metadata__")
+        .map(|(nom, tenseur)| {
+            let genre = tenseur["dtype"].as_str().unwrap().to_string();
+            let nombres: u64 = tenseur["shape"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_u64)
+                .product();
+            let octets = nombres * crate::registre::octets_par_element(&genre).unwrap() as u64;
+            let forme = tenseur["shape"].clone();
+            (
+                nom.clone(),
+                Tenseur {
+                    genre,
+                    forme,
+                    octets,
+                    debut: 0,
+                },
+            )
+        })
+        .collect();
+    quantifie(&tenseurs, &couches_de(entete), |_| note.cloned()).format
+}
+
+/// Les notes qu'un en-tête garde sur ses couches (`_quantization_metadata`), quand il n'en range pas une à côté de chaque
+/// poids : le moteur lit les deux (`runner/models/precision.py`).
+fn couches_de(entete: &Map<String, Value>) -> Map<String, Value> {
+    entete
+        .get("__metadata__")
+        .and_then(|dit| dit.get("_quantization_metadata"))
+        .and_then(Value::as_str)
+        .and_then(|note| serde_json::from_str::<Value>(note).ok())
+        .and_then(|note| note.get("layers").and_then(Value::as_object).cloned())
+        .unwrap_or_default()
+}
+
 /// Ce que le fichier à `chemin` est (`describeModelFile`), dans la forme JSON que lisent la page et les familles :
 /// `{ container, format, kinds, tensors }`, et `scheme`, `rotated` (safetensors), `unread` (GGUF), `shapes` et
 /// `metadata` avec `formes`.
@@ -411,38 +524,20 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
         nommes(&tenseurs, Map::new(), &mut objet);
         return Ok(Value::Object(objet));
     }
-    let (tenseurs, metadonnees) = safetensors(&mut fichier)?;
-    let tenseurs = tenseurs_vers_liste(tenseurs);
+    let Entete {
+        tenseurs,
+        metadonnees,
+        couches,
+    } = safetensors(&mut fichier)?;
     if tenseurs.is_empty() {
         return Err(refus("Safetensors header contains no tensors"));
     }
-    // La note d'un poids quantifié n'est pas un poids.
-    let parts = parts(&tenseurs, |nom| nom.ends_with(".comfy_quant"));
-    let principal = parts.first().map(|(genre, _)| genre.clone()).unwrap_or_default();
-    let par_nom: HashMap<&str, &Tenseur> = tenseurs.iter().map(|(nom, t)| (nom.as_str(), t)).collect();
-    let tenseur = |nom: &str| par_nom.get(nom).copied();
-    let nom_note = |poids: &str| format!("{}comfy_quant", &poids[..poids.len() - "weight".len()]);
-    // Comment les poids sont quantifiés : la note du plus gros poids du type qui tient le plus d'octets.
-    let mut notes: Vec<&(String, Tenseur)> = tenseurs
-        .iter()
-        .filter(|(nom, t)| nom.ends_with(".weight") && t.genre == principal && tenseur(&nom_note(nom)).is_some())
-        .collect();
-    notes.sort_by_key(|(_, tenseur)| std::cmp::Reverse(tenseur.octets));
-    let note = match notes.first() {
-        Some((nom, _)) => tenseur(&nom_note(nom)).and_then(|note| lire_note(&mut fichier, note)),
-        None => None,
-    };
-    let schema: String = note
-        .as_ref()
-        .and_then(|note| note.get("format"))
-        .and_then(Value::as_str)
-        .map(|format| tronquer_utf16(format, 64))
-        .unwrap_or_default();
-    let format = if schema.is_empty() {
-        simple(&principal).map_or(principal.clone(), str::to_string)
-    } else {
-        note_connue(&schema).map_or_else(|| schema.to_uppercase(), str::to_string)
-    };
+    let Quantifie {
+        parts,
+        note,
+        schema,
+        format,
+    } = quantifie(&tenseurs, &couches, |note| lire_note(&mut fichier, note));
     let mut objet = Map::new();
     objet.insert("container".into(), json!("safetensors"));
     objet.insert("format".into(), json!(format));
@@ -457,11 +552,21 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
     Ok(Value::Object(objet))
 }
 
-/// Ce qu'écrit la conversion en INT8 (`runner/convert.py`), en octets, comptée dans l'en-tête comme elle le fait : les
-/// matrices réécrites en entiers de 8 bits, avec leur échelle et leur note, les autres tenseurs en blocs d'un GGUF en 16
-/// bits, le reste tel quel. D'un GGUF, les matrices quantifiées ; d'un original en 16 ou 32 bits, celles de ses blocs
+/// Un tenseur avant et après la conversion en INT8 : ses octets, et si elle le réécrit en entiers de 8 bits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Converti {
+    pub nom: String,
+    pub forme: Vec<u64>,
+    pub avant: u64,
+    pub apres: u64,
+    pub en_entiers: bool,
+}
+
+/// Ce que la conversion en INT8 (`runner/convert.py`) fait de chaque tenseur, compté dans l'en-tête comme elle le fait :
+/// les matrices réécrites en entiers de 8 bits, avec leur échelle et leur note, les autres tenseurs en blocs d'un GGUF en
+/// 16 bits, le reste tel quel. D'un GGUF, les matrices quantifiées ; d'un original en 16 ou 32 bits, celles de ses blocs
 /// (`matrices_des_blocs`). Rien pour un fichier illisible, ni pour un safetensors qui n'est pas un tel original.
-pub fn octets_convertis(chemin: &Path) -> Option<u64> {
+pub fn convertis(chemin: &Path) -> Option<Vec<Converti>> {
     const NOTE: u64 = 72;
     let mut fichier = File::open(chemin).ok()?;
     let mut magie = [0u8; 4];
@@ -469,27 +574,43 @@ pub fn octets_convertis(chemin: &Path) -> Option<u64> {
     let tenseurs = tenseurs_vers_liste(if gguf_ {
         gguf(&mut fichier).ok()?
     } else {
-        safetensors(&mut fichier).ok()?.0
+        safetensors(&mut fichier).ok()?.tenseurs
     });
     let blocs = if gguf_ {
         None
     } else {
         Some(matrices_des_blocs(&tenseurs)?)
     };
-    let octets = tenseurs.iter().map(|(nom, tenseur)| {
+    let un = |(nom, tenseur): &(String, Tenseur)| {
         let forme = tailles(tenseur);
         let valeurs = forme.iter().fold(1u64, |total, taille| total.saturating_mul(*taille));
-        let en_entiers = match &blocs {
+        let choisi = match &blocs {
             Some(blocs) => blocs.contains(nom.as_str()),
             None => !plain(&tenseur.genre) && lignes_tournees(nom, &forme),
         };
-        match forme.as_slice() {
-            [lignes, _] if en_entiers => valeurs.saturating_add(lignes.saturating_mul(4)).saturating_add(NOTE),
-            _ if gguf_ && !plain(&tenseur.genre) => valeurs.saturating_mul(2),
-            _ => tenseur.octets,
+        let (apres, en_entiers) = match forme.as_slice() {
+            [lignes, _] if choisi => {
+                let echelle = lignes.saturating_mul(4).saturating_add(NOTE);
+                (valeurs.saturating_add(echelle), true)
+            }
+            _ if gguf_ && !plain(&tenseur.genre) => (valeurs.saturating_mul(2), false),
+            _ => (tenseur.octets, false),
+        };
+        Converti {
+            nom: nom.clone(),
+            avant: tenseur.octets,
+            forme,
+            apres,
+            en_entiers,
         }
-    });
-    Some(octets.fold(0u64, u64::saturating_add))
+    };
+    Some(tenseurs.iter().map(un).collect())
+}
+
+/// Ce qu'écrit la conversion en INT8, en octets (`convertis`).
+pub fn octets_convertis(chemin: &Path) -> Option<u64> {
+    let tenseurs = convertis(chemin)?;
+    Some(tenseurs.iter().fold(0u64, |total, un| total.saturating_add(un.apres)))
 }
 
 /// La largeur d'un groupe de ConvRot (`GROUP` de `runner/convert.py`).
@@ -575,59 +696,14 @@ pub fn composant_des_versions(manifeste: &Value) -> Option<(&str, &Value)> {
         .map(|(role, spec)| (role.as_str(), spec))
 }
 
-/// Les tenseurs (`formes` : leur forme par nom) sont-ils ce que `entrees` décrit ? Chaque `{ key, shape?, absent? }`
-/// est rempli par un tenseur, ou par aucun s'il est `absent`. Rien de décrit ne reconnaît rien.
-pub fn correspond(formes: Option<&Value>, entrees: Option<&Value>) -> bool {
-    let (Some(Value::Object(formes)), Some(Value::Array(entrees))) = (formes, entrees) else {
+/// Les tenseurs (`formes` : leur forme par nom) sont-ils ce que `entrees` décrit, sous les noms que `spec` leur donne
+/// (`rangement`) ? Rien de décrit ne reconnaît rien.
+pub fn correspond(spec: &Value, formes: Option<&Value>, entrees: Option<&Value>) -> bool {
+    let (Some(spec), Some(Value::Object(formes))) = (spec.as_object(), formes) else {
         return false;
     };
-    if entrees.is_empty() {
-        return false;
-    }
-    entrees.iter().all(|entree| {
-        let cle = entree.get("key").and_then(Value::as_str).unwrap_or("undefined");
-        // Un motif illisible ne reconnaît rien (l'ancien code levait une erreur, la page ne l'a jamais vu).
-        let Ok(motif) = regex::Regex::new(cle) else {
-            return false;
-        };
-        let forme_voulue = entree
-            .get("shape")
-            .filter(|forme| !forme.is_null() && *forme != &Value::Bool(false));
-        let trouve = formes.iter().any(|(nom, forme)| {
-            motif.is_match(nom)
-                && match (forme_voulue.and_then(Value::as_array), forme.as_array()) {
-                    (None, _) => true,
-                    (Some(voulue), Some(forme)) => {
-                        forme.len() == voulue.len()
-                            && voulue
-                                .iter()
-                                .zip(forme)
-                                .all(|(taille, sienne)| taille.is_null() || nombres_egaux(sienne, taille))
-                    }
-                    (Some(_), None) => false,
-                }
-        });
-        let absent = entree.get("absent").is_some_and(verite_js);
-        if absent { !trouve } else { trouve }
-    })
-}
-
-fn nombres_egaux(a: &Value, b: &Value) -> bool {
-    match (a.as_f64(), b.as_f64()) {
-        (Some(a), Some(b)) => a == b,
-        _ => a == b,
-    }
-}
-
-/// Une valeur vraie pour JavaScript (`if (absent)`).
-fn verite_js(valeur: &Value) -> bool {
-    match valeur {
-        Value::Null => false,
-        Value::Bool(vrai) => *vrai,
-        Value::Number(nombre) => nombre.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(texte) => !texte.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
+    !liste_de(entrees).is_empty()
+        && rangement::renommes(spec, formes).is_some_and(|formes| rangement::manque(&formes, entrees).is_none())
 }
 
 /// Les familles dont un fichier est une version (leurs noms), par ce qu'il tient : une, ou aucune.
@@ -637,7 +713,7 @@ pub fn familles_de(decrit: &Value, manifestes: &Map<String, Value>) -> Vec<Strin
         .filter(|manifeste| {
             composant_des_versions(manifeste).is_some_and(|(_, spec)| {
                 let reconnait = spec.get("fingerprint").or_else(|| spec.get("signature"));
-                correspond(decrit.get("shapes"), reconnait)
+                correspond(spec, decrit.get("shapes"), reconnait)
             })
         })
         .filter_map(|manifeste| manifeste.get("family").cloned())

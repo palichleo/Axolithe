@@ -645,6 +645,11 @@
 # Le registre des fichiers des modèles (lib/generation-assets.mjs) ; {raison} : la phrase d'origine, en anglais.
 "fichier-modele-invalide" = "{raison}"
 "structure-inattendue" = "La structure de ce fichier n’est pas celle attendue pour « {quoi} » ({famille}).{attendu}"
+"format-non-lu" = "Ce fichier range ses poids en {format}, un format que le moteur ne lit pas : choisissez une version en {lus}."
+"fichier-sans-fiche" = "Ce fichier ne dit pas quel modèle il contient (« {cle} » y manque) : choisissez un autre fichier pour « {quoi} » ({famille})."
+"fichier-sans-morceau" = "Il manque à ce fichier {morceau} : choisissez un fichier complet pour « {quoi} » ({famille})."
+"pth-avec-programme" = "Ce fichier .pth contient autre chose que des poids ({nom}), et pourrait lancer un programme : Axolithe ne l’ouvre pas. Cherchez ce modèle en .safetensors."
+"pth-illisible" = "Ce fichier .pth est abîmé, ou n’est pas un modèle : téléchargez-le à nouveau, ou choisissez-en un autre."
 "tokenizer-choisir" = "Choisissez le dossier du tokenizer ou l’un de ses fichiers (tokenizer.json, tokenizer_config.json)."
 "tokenizer-sans-config" = "Ce dossier n’est pas un tokenizer : tokenizer_config.json est absent."
 "tokenizer-sans-vocabulaire" = "Ce dossier n’est pas un tokenizer : tokenizer.json ou vocab.json + merges.txt est absent."

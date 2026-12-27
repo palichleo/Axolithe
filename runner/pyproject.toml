@@ -14,12 +14,13 @@ dependencies = [
   "comfy-kitchen==0.2.41",
   "triton-windows==3.9.0.post30; sys_platform == 'win32'",
   "triton==3.8.0; sys_platform == 'linux'",
-  "av==19.0.0",
+  "av==19.0.2",
   "imageio==2.38.0",
   "imageio-ffmpeg==0.6.0",
   "sentencepiece==0.2.2",
   "protobuf==7.36.2",
   "tokenizers==0.23.2",
+  "spandrel==0.4.2",
 ]
 
 [tool.uv]

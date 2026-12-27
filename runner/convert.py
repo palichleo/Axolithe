@@ -39,6 +39,7 @@ import sys
 import time
 import traceback
 
+from runner.models import torchao
 from runner.models.headers import header_size
 from runner.said import said
 
@@ -130,6 +131,9 @@ class _Safetensors:
 
     def __init__(self, path):
         self.tensors, self.metadata = _safetensors_header(path)
+        # (A file of torchao is read as the others are: runner.models.torchao.)
+        self.tensors = torchao.arranged(self.tensors | {'__metadata__': self.metadata})
+        self.metadata = self.tensors.pop('__metadata__')
         self.handle = open(path, 'rb')
         self.start = 8 + header_size(self.handle.read(8))
         # Each scale stored beside a matrix, by the matrix: it is not written again as it is.

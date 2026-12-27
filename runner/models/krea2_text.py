@@ -5,6 +5,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from runner import hardware
+from runner.models.precision import SCALES
 
 # The conditioning of the last prompts, kept in RAM between images (the worker outlives a job):
 # the same prompt drawn again with another seed does not bring the 5 GiB encoder back.
@@ -21,10 +22,29 @@ def _identity(path):
     return (str(path), stat.st_size, stat.st_mtime_ns)
 
 
-def stored_as(key, listed):
-    """The name a weight of the encoder has in its file: transformers', or the one of the whole
-    Qwen3-VL (`model.language_model.`), which the files saved with its vision tower keep."""
-    return key if key in listed else key.replace('model.', 'model.language_model.', 1)
+class Held:
+    """A file whose tensors stay on the card as they are stored, as many as `room` bytes hold; the others are read anew
+    each time. For a model that passes over and over (a text it writes, token by token) on a card its weights do not fit
+    on in the working precision: 4.9 GiB for the encoder of Krea 2, 7.5 once turned into 16-bit floats. The weights
+    the layers compute with are the same."""
+
+    def __init__(self, store, room, device):
+        self.store, self.room, self.device, self.kept = store, room, device, {}
+
+    def __getattr__(self, name):
+        return getattr(self.store, name)
+
+    def get_tensor(self, key):
+        found = self.kept.get(key)
+        if found is None:
+            found = self.store.get_tensor(key)
+            size = found.numel() * found.element_size()
+            # (What a layer says of itself beside its weight and its scale is read on the processor.)
+            computed = key.endswith(('.weight', *SCALES))
+            if not computed or size <= self.room:
+                self.room -= size if computed else 0
+                found = self.kept[key] = found.to(self.device) if computed else found
+        return found
 
 
 def stream_weights(model, load, device):
@@ -33,28 +53,29 @@ def stream_weights(model, load, device):
     table of the tokens, 0.8 GiB, while they are looked up). `load(name)` gives a parameter on
     the card, in the working precision. Read once per prompt, the model then costs one copy of
     its file to the card, as when it sits there whole; a text written token by token (the prompt
-    expansion) pays that copy at every token.
+    expansion) pays at every token the copy of what the card does not hold as it is stored (Held).
     """
     from accelerate.utils import set_module_tensor_to_device
+    from torch.nn import Parameter
 
     from runner.models import pool
 
     for prefix, module in model.named_modules():
-        names = [name for name, _ in module.named_parameters(recurse=False)]
-        if not names:
+        empty = dict(module.named_parameters(recurse=False))
+        if not empty:
             continue
 
-        def bring(module, _inputs, names=names, prefix=prefix):
+        # (Set by hand: the function of accelerate empties the cache of the card at each weight, half of the time of a
+        # text written token by token.)
+        def bring(module, _inputs, empty=empty, prefix=prefix):
             if pool.watch is not None:
                 pool.watch()
-            for name in names:
+            for name in empty:
                 value = load(prefix + '.' + name if prefix else name)
-                # In its own precision: without it, the precision of the empty model (float32).
-                set_module_tensor_to_device(module, name, device, value=value, dtype=value.dtype)
+                module._parameters[name] = Parameter(value, requires_grad=False)
 
-        def leave(module, _inputs, _output, names=names):
-            for name in names:
-                set_module_tensor_to_device(module, name, 'meta')
+        def leave(module, _inputs, _output, empty=empty):
+            module._parameters.update(empty)
 
         module.register_forward_pre_hook(bring)
         module.register_forward_hook(leave, always_call=True)
@@ -106,7 +127,8 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
         expected = {key: parameter for key, parameter in text_model.named_parameters() if key != 'lm_head.weight'}
         # In the working precision whatever the precision of its file: 7.5 GiB for Qwen3-VL-4B.
         size = sum(parameter.numel() for parameter in expected.values()) * torch.finfo(dtype).bits // 8
-        whole = size + TEXT_ROOM_GIB * 1024**3 <= hardware.free_bytes(torch)
+        free = hardware.free_bytes(torch) - TEXT_ROOM_GIB * 1024**3
+        whole = size <= free
         # The file stays in RAM between images when it fits beside the model, never in its
         # place: the model is read at every step, the encoder once per prompt. Unlocked, for the
         # same reason: the share of locked RAM goes to the model (4.9 GiB of it held the 12.6 of
@@ -118,22 +140,25 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             def load(key):
                 # The head writes with the table of the tokens: one tensor in the file.
                 key = 'model.embed_tokens.weight' if key == 'lm_head.weight' else key
-                value = tensor(store, stored_as(key, listed))
+                value = tensor(store, key)
                 if tuple(value.shape) != tuple(expected[key].shape):
                     raise ValueError('Text shape mismatch: ' + key)
                 return value
 
             for key in expected:
-                if stored_as(key, listed) not in listed:
+                if key not in listed:
                     raise ValueError('Missing text weight: ' + key)
             if whole:
-                named = {stored_as(key, listed): key for key in expected}
-                for key in map(named.get, store.in_turn(named, PIECE, PIECE_RESERVE)):
+                for key in store.in_turn(expected, PIECE, PIECE_RESERVE):
                     set_module_tensor_to_device(text_model, key, device, value=load(key), dtype=dtype)
                 text_model.lm_head.weight = text_model.model.embed_tokens.weight
                 text_model.eval().to(device)
             else:
-                # A card it does not fit on (8 GiB and less): its layers pass through one at a time.
+                # A card it does not fit on (8 GiB and less): its layers pass through one at a time. For a text it
+                # writes, they pass at every token: what fits of its file stays there, beside the largest of them.
+                if plan['refine_enabled']:
+                    largest = max(parameter.numel() for parameter in expected.values()) * torch.finfo(dtype).bits // 8
+                    store = Held(store, free - largest, device)
                 stream_weights(text_model.eval(), load, device)
             progress('text encoder loaded', whole=whole)
             if plan['refine_enabled']:
@@ -173,6 +198,9 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             prefix_length = len(tokenizer.encode(prefix))
             layers = (2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
             conditioning = torch.stack([outputs.hidden_states[i][:, prefix_length:] for i in layers], dim=2).to(dtype)
+            if isinstance(store, Held):
+                # (The notes on the precision of its weights outlive this reading, and it with them.)
+                store.kept.clear()
             del outputs, tokens, text_model
             gc.collect()
             torch.cuda.empty_cache()

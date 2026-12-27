@@ -50,6 +50,10 @@
     "cfg": {
       "policy": "fixed",
       "value": 1
+    },
+    "edition": {
+      "policy": "fixed",
+      "value": "file"
     }
   },
   "optional": {

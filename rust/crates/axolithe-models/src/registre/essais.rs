@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use axolithe_essais::pth::{self, Pickle};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -219,7 +220,11 @@ fn moss_image_chaque_fichier_seulement_dans_son_role() {
     let modele = dossier.path().join("MOSS-Image-SFT-INT8.safetensors");
     poids(
         &modele,
-        json!({ "text_embedder.proj.weight": large, "layers.0.proj.qkv.weight": { "dtype": "I8", "shape": [4], "data_offsets": [8192, 8196] } }),
+        json!({
+            "text_embedder.proj.weight": large,
+            "shared_block_modulation.weight": { "dtype": "I8", "shape": [4], "data_offsets": [8192, 8196] },
+            "layers.0.proj.ffn_up_gate.weight": { "dtype": "I8", "shape": [4], "data_offsets": [8196, 8200] }
+        }),
     );
     let encodeur_large = dossier.path().join("qwen3.5_9b.safetensors");
     poids(
@@ -453,15 +458,31 @@ fn un_lora_n_est_jamais_remplace_par_un_autre() {
 
 /// Un safetensors en-tête seul, ses tenseurs adossés à un corps creux (`checkpoint` des essais d'avant).
 fn point_de_controle(chemin: &Path, tenseurs: &[(&str, Vec<u64>)]) -> PathBuf {
+    let tenseurs = tenseurs
+        .iter()
+        .map(|(cle, forme)| ((*cle).to_string(), json!({ "dtype": "I8", "shape": forme })))
+        .collect();
+    poids_entiers(chemin, Value::Object(tenseurs))
+}
+
+/// Le même, de tenseurs sans leur place, et de ce que le fichier dit de lui (`__metadata__`).
+fn poids_entiers(chemin: &Path, tenseurs: Value) -> PathBuf {
     let mut entete = Map::new();
     let mut place = 0;
-    for (cle, forme) in tenseurs {
-        let taille: u64 = forme.iter().product();
-        entete.insert(
-            (*cle).into(),
-            json!({ "dtype": "I8", "shape": forme, "data_offsets": [place, place + taille] }),
-        );
-        place += taille;
+    for (cle, tenseur) in tenseurs.as_object().unwrap() {
+        let mut tenseur = tenseur.clone();
+        if cle != "__metadata__" {
+            let nombres: u64 = tenseur["shape"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_u64)
+                .product();
+            let taille = nombres * octets_par_element(tenseur["dtype"].as_str().unwrap()).unwrap() as u64;
+            tenseur["data_offsets"] = json!([place, place + taille]);
+            place += taille;
+        }
+        entete.insert(cle.clone(), tenseur);
     }
     let texte = Value::Object(entete).to_string().into_bytes();
     let mut octets = (texte.len() as u64).to_le_bytes().to_vec();
@@ -770,4 +791,98 @@ fn les_fichiers_livres_ne_sont_jamais_pris_pour_un_autre_composant() {
     assert!(livres["ltx_vae.safetensors"].contains("ltx25|vae"));
     assert!(livres["msr.safetensors"].contains("ltx25|lora"));
     assert!(fichiers_livres(&dossier.path().join("absent"), &catalogue).is_none());
+}
+
+/// Un `.pth` était pris pour un agrandisseur sans être regardé : un modèle d'interpolation (RIFE 4.9), un fichier qui
+/// demande d'exécuter quelque chose.
+#[test]
+fn un_pth_est_examine_sans_rien_executer_et_refuse_avec_la_raison() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (registre, _) = registre_avec(None, sans_lieux());
+    let choisir = |nom: &str, octets: &[u8]| {
+        let chemin = dossier.path().join(nom);
+        fs::write(&chemin, octets).unwrap();
+        registre.enregistrer(&AEnregistrer {
+            path: chemin.to_string_lossy().into(),
+            ..demande("upscaler", "realesrgan_image")
+        })
+    };
+    for anciens in [false, true] {
+        let pris = choisir(&format!("ultrasharp-{anciens}.pth"), &pth::agrandisseur(anciens)).unwrap();
+        assert_eq!(pris.inspection.unwrap()["tensors"], 7);
+    }
+    // Un autre réseau (Compact), que le moteur lit par sa bibliothèque.
+    let compact = Pickle::default()
+        .table(&[
+            ("body.0.weight", &[8, 3, 3, 3]),
+            ("body.1.weight", &[8]),
+            ("body.2.weight", &[12, 8, 3, 3]),
+        ])
+        .fini();
+    assert!(choisir("compact.pth", &pth::d_avant(&compact)).is_ok());
+    let autre = Pickle::default()
+        .table(&[("block0.conv0.0.0.weight", &[96, 15, 3, 3])])
+        .fini();
+    let refus = texte(choisir("rife49.pth", &pth::d_avant(&autre)).unwrap_err());
+    assert!(
+        refus.contains("« Modèle d’agrandissement » (Real-ESRGAN). Attendu : un agrandisseur d’image : Real-ESRGAN"),
+        "{refus}"
+    );
+    let piege = Pickle::default()
+        .mettre(b"cposix\nsystem\n(")
+        .texte("echo")
+        .mettre(b"tR")
+        .fini();
+    let refus = texte(choisir("piege.pth", &pth::d_avant(&piege)).unwrap_err());
+    assert!(refus.contains("autre chose que des poids (posix.system)"), "{refus}");
+    let refus = texte(choisir("page.pth", b"<!doctype html><p>introuvable").unwrap_err());
+    assert!(refus.starts_with("Ce fichier .pth est abîmé"), "{refus}");
+}
+
+/// Ce que le moteur refuserait à la première création est refusé au choix du fichier, avec la même raison.
+#[test]
+fn un_format_que_le_moteur_ne_lit_pas_et_un_encodeur_sans_sa_fiche_sont_dits_au_choix() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (registre, _) = registre_avec(None, sans_lieux());
+    let choisir = |tenseurs: Value, sorte: &str, famille: &str| {
+        let chemin = dossier.path().join("choisi.safetensors");
+        poids_entiers(&chemin, tenseurs);
+        registre.enregistrer(&AEnregistrer {
+            path: chemin.to_string_lossy().into(),
+            ..demande(sorte, famille)
+        })
+    };
+    let poids_de = |genre: &str, forme: [u64; 2]| json!({ "dtype": genre, "shape": forme });
+    let krea = |format: &str| {
+        let note = json!({ "layers": { "model.diffusion_model.blocks.0.attn.wq": { "format": format } } }).to_string();
+        json!({
+            "__metadata__": { "_quantization_metadata": note },
+            "model.diffusion_model.first.weight": poids_de("F8_E4M3", [6144, 64]),
+            "model.diffusion_model.blocks.0.attn.wq.weight": poids_de("F8_E4M3", [6144, 6144]),
+        })
+    };
+    let refus = texte(choisir(krea("mxfp8"), "model", "krea2").unwrap_err());
+    assert_eq!(
+        refus,
+        "Ce fichier range ses poids en MXFP8, un format que le moteur ne lit pas : choisissez une version en INT8, FP8, \
+         BF16, FP16, FP32."
+    );
+    assert!(choisir(krea("float8_e4m3fn"), "model", "krea2").is_ok());
+    // L'encodeur INT8 de Krea 2 garde les noms du modèle entier, avec sa vision.
+    let encodeur = json!({ "model.language_model.embed_tokens.weight": poids_de("I8", [8, 2560]) });
+    assert!(choisir(encodeur, "textEncoder", "krea2").is_ok());
+    let gemma = |dit: Value| {
+        json!({
+            "__metadata__": dit,
+            "model.embed_tokens.weight": poids_de("I8", [262_144, 3840]),
+            "text_embedding_projection.video_aggregate_embed.weight": poids_de("I8", [1, 1]),
+        })
+    };
+    let refus = texte(choisir(gemma(json!({})), "textEncoder", "ltx25").unwrap_err());
+    assert_eq!(
+        refus,
+        "Ce fichier ne dit pas quel modèle il contient (« gemma_config » y manque) : choisissez un autre fichier pour \
+         « Encodeur de texte » (LTX2.5)."
+    );
+    assert!(choisir(gemma(json!({ "gemma_config": "{}" })), "textEncoder", "ltx25").is_ok());
 }
