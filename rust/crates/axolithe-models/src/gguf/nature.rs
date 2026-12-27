@@ -10,7 +10,8 @@ use std::time::SystemTime;
 use serde_json::{Map, Value};
 
 use super::{
-    LIMITE_DISPOSITION, LIMITE_ENTETE, dflash, lire_debut, lire_disposition, lire_entete_entier, lire_metadonnees,
+    LIMITE_DISPOSITION, LIMITE_ENTETE, NOMBRE_DE_JETONS, dflash, lire_debut, lire_disposition, lire_entete_entier,
+    lire_metadonnees,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -35,8 +36,9 @@ pub struct Fiche {
     pub architecture: String,
     /// La largeur des mots qu'un modèle lit, ou de ceux qu'un projecteur ou une tête MTP écrit : égales, ils vont ensemble.
     pub largeur: Option<u64>,
-    /// Son vocabulaire : sa façon (`tokenizer.ggml.model`) et son découpage (`tokenizer.ggml.pre`) ; vides : pas dits.
-    pub vocabulaire: [String; 2],
+    /// Combien de mots a son vocabulaire, quand il le dit. (Le nom de son découpage, `tokenizer.ggml.pre`, change d'un auteur à
+    /// l'autre pour les mêmes mots : le DFLASH de Glimmer dit « llama4 », Glimmer « inkling2 ».)
+    pub vocabulaire: Option<u64>,
     /// Une tête MTP livrée à part : les couches qui devinent, sans celles de son modèle.
     pub tete: bool,
     /// Ses couches (`block_count`), quand il les dit.
@@ -126,7 +128,7 @@ fn decrire(architecture: &str, metadonnees: &Map<String, Value>, tenseurs: Optio
         },
         architecture: architecture.to_string(),
         largeur: rendue.or_else(|| nombre(metadonnees, &sien("embedding_length"))),
-        vocabulaire: ["tokenizer.ggml.model", "tokenizer.ggml.pre"].map(|cle| mot(metadonnees, cle).to_string()),
+        vocabulaire: nombre(metadonnees, NOMBRE_DE_JETONS),
         tete,
         couches: nombre(metadonnees, &sien("block_count")),
         // Une couche qui ne se lit pas : ce fichier ne va à personne.

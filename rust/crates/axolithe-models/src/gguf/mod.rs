@@ -99,6 +99,10 @@ fn valeur_simple(curseur: &mut Curseur<'_>, genre: u32) -> Result<Option<Value>,
 /// La plus longue liste gardée (une valeur par couche) : celles du vocabulaire sont passées.
 const LISTE_GARDEE: u64 = 4096;
 
+/// Les mots du vocabulaire : leur liste est passée comme les autres, leur nombre est gardé à part.
+pub const JETONS: &str = "tokenizer.ggml.tokens";
+pub const NOMBRE_DE_JETONS: &str = "tokenizer.ggml.tokens.nombre";
+
 /// Lit `nombre` paires dans `metadonnees` : mots, nombres, oui ou non, et leurs listes courtes. Une coupure ou un
 /// type inconnu s'arrête là ; ce qui précède est gardé.
 fn lire_paires(curseur: &mut Curseur<'_>, nombre: u64, metadonnees: &mut Map<String, Value>) -> Result<(), Faute> {
@@ -111,6 +115,9 @@ fn lire_paires(curseur: &mut Curseur<'_>, nombre: u64, metadonnees: &mut Map<Str
         } else if genre == TABLEAU {
             let element = curseur.u32()?;
             let longueur = curseur.u64()?;
+            if cle == JETONS {
+                metadonnees.insert(NOMBRE_DE_JETONS.into(), Value::from(longueur));
+            }
             if element == TEXTE {
                 for _ in 0..longueur {
                     curseur.sauter_texte()?;

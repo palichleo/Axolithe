@@ -1,6 +1,6 @@
 //! Les petits modèles que des auteurs livrent à part du leur, et qui en devinent les mots suivants : un fichier DFLASH, ou
 //! une tête MTP. Ils sont posés à côté du modèle, ou dans le dossier des devineurs (`arbre::DEVINEURS`). Leur en-tête dit
-//! pour qui ils sont faits : la même largeur de mots, le même vocabulaire, et des couches lues (`dflash.target_layers`)
+//! pour qui ils sont faits : la même largeur de mots, autant de mots au vocabulaire, et des couches lues (`dflash.target_layers`)
 //! que ce modèle a, ou la même architecture pour une tête. Leur nom ne sert qu'à départager.
 
 use std::cmp::Reverse;
@@ -25,10 +25,13 @@ const CALCUL: f64 = 512.0;
 
 /// Ce fichier devine-t-il les mots de `lui` ?
 fn va_a(lui: &Fiche, fichier: &Fiche) -> bool {
-    let dit_pareil = |(un, autre): (&String, &String)| un.is_empty() || autre.is_empty() || un == autre;
+    let memes_mots = lui
+        .vocabulaire
+        .zip(fichier.vocabulaire)
+        .is_none_or(|(un, autre)| un == autre);
     lui.largeur.is_some()
         && fichier.largeur == lui.largeur
-        && lui.vocabulaire.iter().zip(&fichier.vocabulaire).all(dit_pareil)
+        && memes_mots
         && if fichier.tete {
             fichier.architecture == lui.architecture
                 || fichier.architecture.strip_suffix("-assistant") == Some(&lui.architecture)
@@ -155,6 +158,7 @@ pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
 
 #[cfg(test)]
 mod essais {
+    use super::super::JETONS;
     use super::super::lecteur::fabrique::*;
     use super::super::nature::essais::{assistant, avec, dflash, modele, projecteur, tete_a_part};
     use super::*;
@@ -261,26 +265,32 @@ mod essais {
         assert_eq!(trouve(&qwen), Some(a_cote));
     }
 
-    /// Deux modèles de même largeur, au vocabulaire différent : le devineur de l'un ne va pas à l'autre.
+    /// Deux modèles de même largeur, au vocabulaire différent : le devineur de l'un ne va pas à l'autre. Le nom du découpage, lui,
+    /// change d'un auteur à l'autre pour les mêmes mots : Glimmer et son DFLASH (27/12, cinq fois moins vite sans lui).
     #[test]
     fn un_devineur_d_un_autre_vocabulaire_n_est_pas_pour_lui() {
         let dossier = tempfile::tempdir().unwrap();
         let devineurs = [dossier.path().to_path_buf()];
         let lui = dossier.path().join("llama.gguf");
-        let entete = |vocabulaire: &str| {
-            avec(
+        let mots = |combien: u64| {
+            let mut liste = u32(8);
+            liste.extend(u64(combien));
+            liste.extend((0..combien).flat_map(|numero| texte(&numero.to_string())));
+            (JETONS.to_string(), 9, liste)
+        };
+        let fait_pour = |decoupage: &str, combien: u64| {
+            let entete = avec(
                 &[
                     paire_texte("general.architecture", "llama"),
                     paire_u32("llama.embedding_length", 4096),
                     paire_u32("llama.block_count", 32),
                     paire_texte("tokenizer.ggml.model", "gpt2"),
-                    paire_texte("tokenizer.ggml.pre", vocabulaire),
+                    paire_texte("tokenizer.ggml.pre", decoupage),
+                    mots(combien),
                 ],
                 "token_embd.weight",
-            )
-        };
-        let fait_pour = |vocabulaire: &str| {
-            std::fs::write(&lui, entete(vocabulaire)).unwrap();
+            );
+            std::fs::write(&lui, entete).unwrap();
             trouver(&lui, &devineurs).is_some()
         };
         let devine = avec(
@@ -289,13 +299,15 @@ mod essais {
                 paire_u32("dflash.embedding_length", 4096),
                 liste_de_couches(&[2, 14]),
                 paire_texte("tokenizer.ggml.model", "gpt2"),
-                paire_texte("tokenizer.ggml.pre", "qwen2"),
+                paire_texte("tokenizer.ggml.pre", "llama4"),
+                mots(5000),
             ],
             "fc.weight",
         );
         std::fs::write(dossier.path().join("dflash.gguf"), devine).unwrap();
-        assert!(fait_pour("qwen2"));
-        assert!(!fait_pour("llama-bpe"));
+        assert!(fait_pour("llama4", 5000));
+        assert!(fait_pour("inkling2", 5000));
+        assert!(!fait_pour("llama4", 4000));
     }
 
     fn liste_de_couches(couches: &[u32]) -> Paire {
