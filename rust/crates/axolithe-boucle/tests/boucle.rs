@@ -1951,13 +1951,14 @@ async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_
     let mut regenerer = nouveau("");
     regenerer.regenerer = true;
     assert_eq!(dire(&monde, regenerer).await, vu);
-    // Ni la conversation gardée, ni le message d'après n'en portent rien.
+    // La conversation gardée n'en porte rien ; le message d'après non plus, et le modèle relit chaque chose une fois, à sa place.
     let gardes = messages(&monde).await.0;
     assert_eq!(gardes[2]["content"], "Merci !");
-    let vu = dire(&monde, nouveau("Et ensuite ?")).await;
-    assert_eq!((vu.as_array().unwrap().len(), &vu[1]), (2, &json!("Et ensuite ?")));
+    assert_eq!(dire(&monde, nouveau("Et ensuite ?")).await, json!(["Et ensuite ?"]));
     let recus = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
-    assert!(!recus.contains("Créé depuis") && !recus.contains(COPIE), "{recus}");
+    for une_fois in ["Créé depuis", COPIE, "Prises du projet"] {
+        assert_eq!(recus.matches(une_fois).count(), 1, "{recus}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1989,11 +1990,14 @@ async fn un_modele_en_ligne_recoit_les_copies_une_fois_dit_qu_elles_partent() {
     }
     assert_eq!(vus[0][0][1]["image_url"]["url"], COPIE, "{vus:?}");
     assert_eq!(vus[0], vus[1]);
-    // Au message d'après, rien de neuf : elle ne repart pas.
+    // Au message d'après, rien de neuf : elle reste où elle est, une seule fois.
     monde.modele.distant.store(true, Ordering::SeqCst);
-    dire(&monde, nouveau("Et maintenant ?")).await;
+    assert_eq!(
+        dire(&monde, nouveau("Et maintenant ?")).await,
+        json!(["Et maintenant ?"])
+    );
     let recu = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
-    assert!(!recu.contains("image_url"), "{recu}");
+    assert_eq!(recu.matches(COPIE).count(), 1, "{recu}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2064,6 +2068,45 @@ async fn un_tour_qui_propose(creations: Arc<FaussesCreations>) -> (Monde, String
     let id = vue["id"].as_str().unwrap().to_string();
     attendre_l_etat(&monde.boucle, &id, "attente").await;
     (monde, id)
+}
+
+/// Une création faite par le modèle : son résultat reste au message suivant tel qu'il l'a lu, et la demande commence exactement
+/// par la précédente. Ce qui ne servait qu'à y répondre ne partira qu'avec un allègement.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_resultat_d_une_creation_reste_tel_que_le_modele_l_a_lu() {
+    use axolithe_agent::compaction::rythme::{ajout_seul, cause_d_une_relecture, empreintes};
+    let creations = Arc::new(FaussesCreations::default());
+    creations.finie.store(true, Ordering::SeqCst);
+    let creer = vec![appel("create_image", &json!({"prompt": PROMPT})), fin("tool_calls")];
+    let reponses = vec![
+        Ecrite::Morceaux(vec![texte("Bonjour."), fin("stop")]),
+        Ecrite::Morceaux(creer),
+        Ecrite::Morceaux(vec![texte("Voilà."), fin("stop")]),
+        Ecrite::Morceaux(vec![texte("De rien."), fin("stop")]),
+    ];
+    let monde = monde_avec(axolithe_essais::dossier().unwrap(), reponses, livres(), creations);
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    // Un projet qui a déjà quelque chose : ses outils ne changeront plus.
+    une_image_du_studio(&monde).await;
+    let commencer = async |mots: &str, voulu: &str| {
+        let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
+        let id = vue["id"].as_str().unwrap().to_string();
+        attendre_l_etat(&monde.boucle, &id, voulu).await;
+        id
+    };
+    commencer("Bonjour", "fini").await;
+    let id = commencer("Fais-moi l'image d'un phare.", "attente").await;
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    commencer("Merci", "fini").await;
+    let recus: Vec<Vec<u64>> = monde.modele.recus.lock().unwrap().iter().map(empreintes).collect();
+    assert_eq!(recus.len(), 4);
+    for deux in recus.windows(2) {
+        let cause = cause_d_une_relecture(&deux[0], &deux[1], Some(1), Some(0));
+        assert!(ajout_seul(&deux[0], &deux[1]), "{cause:?}");
+    }
+    let lu = monde.modele.recus.lock().unwrap()[3].to_string();
+    assert!(lu.contains("takes_note") || lu.contains("\\\"note\\\""), "{lu}");
 }
 
 /// Le tour attend « Générer » de cette proposition-là.

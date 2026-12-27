@@ -9,8 +9,9 @@ use serde_json::{Map, Value, json};
 
 use crate::avis::{Avis, avis_a_poser, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
 use crate::catalogue::Catalogue;
+use crate::dites::{Dites, Ligne};
 use crate::formulation::{
-    Formulation, contexte_des_prises, ecran, maquette_a_l_ecran, messages_capables, resultats_locaux,
+    Formulation, contexte_des_prises, dossiers_depuis, ecran, maquette_a_l_ecran, messages_capables, resultats_locaux,
 };
 use crate::images::images_demandees_dites;
 use crate::listees::{LISTEES, a_nommer};
@@ -32,6 +33,11 @@ pub(crate) const NIVEAU: &str = "thinking";
 pub const IMAGES_MAX: usize = 64;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
 pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
+
+/// La clé de la demande qui porte ce que l'interface montre avec le dernier message (`conduite::regard`), et celle des dossiers de
+/// travail qui ont changé depuis leur liste (`dossiers_depuis`).
+pub const MONTRE: &str = "shown";
+pub const DOSSIERS: &str = "folders";
 
 /// La clé de la demande qui porte la conversation entière, quand `messages` n'en a plus que le résumé et la suite.
 pub const ENTIERE: &str = "entiere";
@@ -334,11 +340,14 @@ pub struct Contexte<'a> {
     /// La table des modèles quand l'utilisateur a choisi quelque chose ou qu'un compte crée (`director.adapt`) ;
     /// rien : les outils restent tels quels.
     pub table: Option<&'a crate::directeur::Etat>,
+    /// Ce qui a déjà été dit dans la conversation, à côté des mots de l'utilisateur.
+    pub dites: &'a Dites,
 }
 
-/// Ce que `includeTools` rend : les outils (vides : aucun), et les créations du dernier échange gardées.
+/// Ce que `includeTools` rend : les outils (vides : aucun), et ce qui aura été dit une fois la demande partie.
 pub struct Outils {
     pub definitions: Vec<Value>,
+    pub dites: Dites,
 }
 
 /// Les images que l'utilisateur a jointes, dans l'ordre où `{"image": n}` les désigne (`chatImageUrls`).
@@ -418,20 +427,25 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     if champ(Some(demande), "sousAgent") == Some(&Value::Bool(true)) {
         return Outils {
             definitions: Vec::new(),
+            dites: Dites::default(),
         };
     }
     let messages_page = conversation(demande);
     let citees = axolithe_store::references::cites::numeros_cites(messages_page);
     let mut messages: Vec<Value> = liste(Some(charge), "messages").to_vec();
     dire_que_rien_ne_se_cree(&mut messages, contexte);
+    let demandes_de_la_page = liste(Some(demande), "messages").iter().enumerate();
+    let ecrits: Vec<usize> = demandes_de_la_page
+        .filter(|(rang, message)| *rang < messages.len() && ecrit_par_l_utilisateur(message))
+        .map(|(rang, _)| rang)
+        .collect();
+    let mut dites = contexte.dites.clone();
+    dites.garder(&messages, &ecrits, contexte.vision);
     messages = if capable {
         messages_capables(&messages, contexte.vision)
     } else {
-        resultats_locaux(&messages)
+        resultats_locaux(&messages, dites.debut())
     };
-    let ecrit = liste(Some(demande), "messages")
-        .iter()
-        .rposition(ecrit_par_l_utilisateur);
     let catalogue = texte_du_catalogue(contexte.references, &citees, contexte.formulation);
     let demandes = avis_demandes(messages_page);
     let marquees = prises_marquees(contexte.prises, &demandes, if capable { 12 } else { LISTEES });
@@ -457,50 +471,31 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     // outils, que le gabarit écrit au début (le moteur relirait tout).
     let montre = champ(Some(demande), "screen");
     let avant = champ(Some(demande), "lookedBefore");
-    let dit = if capable {
-        let prises = contexte_des_prises(contexte.creations, messages_page, montre, avant);
-        format!("{catalogue}{prises}")
-    } else {
-        String::new()
-    };
     let maquette = maquette_a_l_ecran(montre, capable);
-    let vue = if capable && !maquette.is_empty() {
-        format!("\n\n[Added by Axolithe. {maquette}]")
+    let dossiers = dossiers_depuis(champ(Some(demande), DOSSIERS), capable);
+    let lignes = if capable {
+        let ajoute = |dit: String| match dit.as_str() {
+            "" => dit,
+            _ => format!("\n\n[Added by Axolithe. {dit}]"),
+        };
+        let prises = contexte_des_prises(contexte.creations, messages_page, montre, avant);
+        vec![
+            Ligne::de_ce_message(catalogue),
+            Ligne::qui_dure(prises, "\n\n[Takes, added by Axolithe. None.]"),
+            Ligne::qui_dure(
+                ajoute(maquette),
+                "\n\n[Added by Axolithe. No mockup on the user’s screen.]",
+            ),
+            Ligne::qui_dure(ajoute(dossiers), "\n\n[Added by Axolithe. Folders: as in the list.]"),
+            Ligne::de_ce_message(avis),
+        ]
     } else {
-        String::new()
-    };
-    let ajout = format!("{dit}{vue}{avis}");
-    if !ajout.is_empty()
-        && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
-    {
-        let message = &messages[rang];
-        let mut nouveau = message.as_object().cloned().unwrap_or_default();
-        match champ(Some(message), "content") {
-            Some(Value::String(t)) => {
-                nouveau.insert("content".into(), json!(format!("{t}{ajout}")));
-            }
-            Some(Value::Array(parties)) => {
-                let mut parties = parties.clone();
-                parties.push(json!({"type": "text", "text": ajout.trim_start_matches(axolithe_store::js::espace)}));
-                nouveau.insert("content".into(), Value::Array(parties));
-            }
-            _ => {}
-        }
-        messages[rang] = Value::Object(nouveau);
-    }
-    // Le modèle local les lit juste avant les mots de l'utilisateur, qui finissent la demande : après eux, il y répond moins
-    // bien (`juge/banc/regard.mjs`).
-    if !capable {
         let numeros_marques: Vec<i64> = marquees
             .iter()
             .flat_map(|section| section.prises.iter().filter_map(|p| entier(champ(Some(p), "take"))))
             .collect();
         let vues = [ecran(montre), ecran(avant)];
-        // Les prises en dernier, au plus près de ses mots : c'est d'elles qu'il parle le plus.
-        let mut lignes: Vec<String> = Some(catalogue)
-            .filter(|catalogue| !catalogue.is_empty())
-            .into_iter()
-            .collect();
+        let mut lignes = vec![Ligne::de_ce_message(catalogue)];
         lignes.extend(a_nommer(
             contexte.creations,
             contexte.prises,
@@ -508,23 +503,26 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             vues,
             &numeros_marques,
         ));
-        lignes.extend(Some(maquette).filter(|dite| !dite.is_empty()));
-        lignes.extend(images_demandees_dites(messages_page));
+        lignes.push(Ligne::qui_dure(maquette, "Maquette à l’écran : aucune."));
+        lignes.push(Ligne::qui_dure(dossiers, "Dossiers de travail : ceux de la liste."));
+        let mut du_message: Vec<String> = images_demandees_dites(messages_page).into_iter().collect();
         if !contexte.prises.is_empty() {
-            lignes.extend(crate::remarques::plusieurs_nommees(messages_page));
-            lignes.extend(avis_a_poser(messages_page));
-            lignes.extend(crate::prises::nommees_absentes(messages_page, contexte.prises));
+            du_message.extend(crate::remarques::plusieurs_nommees(messages_page));
+            du_message.extend(avis_a_poser(messages_page));
+            du_message.extend(crate::prises::nommees_absentes(messages_page, contexte.prises));
         }
-        if !lignes.is_empty()
-            && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
-        {
-            let bloc = format!(
-                "<axolithe_interface>\nAjouté par l’interface, pas par l’utilisateur.\n{}\n</axolithe_interface>",
-                lignes.join("\n")
-            );
-            messages.insert(rang, json!({"role": "user", "content": bloc}));
-        }
-    }
+        lignes.extend(du_message.into_iter().map(Ligne::de_ce_message));
+        lignes
+    };
+    // Le modèle local les lit juste avant les mots de l'utilisateur, qui finissent la demande : après eux, il y répond moins
+    // bien (`juge/banc/regard.mjs`).
+    let bloc = |lignes: &str| {
+        format!("<axolithe_interface>\nAjouté par l’interface, pas par l’utilisateur.\n{lignes}\n</axolithe_interface>")
+    };
+    let bloc: Option<&dyn Fn(&str) -> String> = if capable { None } else { Some(&bloc) };
+    let page = liste(Some(charge), "messages");
+    dites.dire(page, &ecrits, champ(Some(demande), MONTRE).cloned(), lignes, bloc);
+    dites.poser(&mut messages, &ecrits);
     let mut definitions: Vec<Value> = Vec::new();
     let outils_permis = champ(Some(demande), "tools") != Some(&Value::Bool(false));
     if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
@@ -565,8 +563,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         }
         // Un modèle local les a dès que le projet a quelque chose, comme les autres outils qui en parlent.
         let toujours = !capable && !crate::catalogue::rien_encore(&disponibles);
-        definitions.extend(crate::remarques::outils_des_prises(messages_page, capable, toujours));
-        definitions.extend(outil_avis(messages_page, capable, toujours));
+        let mut offre = |nom, maintenant| dites.offre(nom, toujours || maintenant);
+        definitions.extend(crate::remarques::outils_des_prises(messages_page, capable, &mut offre));
+        definitions.extend(outil_avis(messages_page, capable, &mut offre));
     }
     // Au plafond des lectures, l'appel est refusé (`passage::interpreter`) et l'outil reste : retiré, tout ce qui le suit dans la
     // demande, la conversation entière, serait relu, et payé chez un service.
@@ -592,7 +591,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             objet.insert("parallel_tool_calls".into(), json!(false));
         }
     }
-    Outils { definitions }
+    Outils { definitions, dites }
 }
 
 /// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs), avec le

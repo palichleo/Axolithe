@@ -60,14 +60,15 @@ impl Rythme {
     }
 }
 
+pub(crate) fn empreinte(valeur: &Value) -> u64 {
+    let mut hacheur = DefaultHasher::new();
+    valeur.to_string().hash(&mut hacheur);
+    hacheur.finish()
+}
+
 /// L'empreinte de chaque partie d'une demande, dans l'ordre : la réflexion demandée (certains gabarits l'écrivent au
 /// début), ses définitions d'outils, puis chaque message, les consignes en tête (`DEBUT`).
 pub fn empreintes(charge: &Value) -> Vec<u64> {
-    let empreinte = |valeur: &Value| {
-        let mut hacheur = DefaultHasher::new();
-        valeur.to_string().hash(&mut hacheur);
-        hacheur.finish()
-    };
     let reglee = |cle| charge.get(cle).unwrap_or(&Value::Null);
     let reflexion = json!([reglee(NIVEAU), reglee("chat_template_kwargs")]);
     let mut toutes = vec![empreinte(&reflexion), empreinte(reglee("tools"))];

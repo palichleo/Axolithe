@@ -150,6 +150,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         tours: 0,
         tours_max: 5,
         table: None,
+        dites: &axolithe_agent::dites::Dites::default(),
     };
     corps::avec_outils(&mut charge, &contexte);
     let envoye = corps::corps_local(None, Tirage::default(), &charge);

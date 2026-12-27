@@ -105,7 +105,7 @@ impl Conduite {
             let retenue = coupee == Some(Reflexion::Retenue);
             let mut demande = self.demande_au_modele(&compteurs, coupee, distant);
             if let Some(regard) = &self.regard {
-                regard.poser(&mut demande, vue.vision && vue.copies);
+                demande[axolithe_agent::corps::MONTRE] = regard.message(vue.vision && vue.copies);
             }
             // Les images que le modèle peut encore aller chercher dans ce message : autant que la place sous le seuil
             // de l'allègement en laisse.
@@ -168,6 +168,7 @@ impl Conduite {
                 seuil: budget.seuil,
             });
             self.sans_controle = false;
+            let mut dites = self.suivi.dites.clone();
             let resultat = passage::passer(
                 passage::Entree {
                     base: &self.services.base,
@@ -185,11 +186,15 @@ impl Conduite {
                     annulation: passage_seul.arret.clone(),
                     agent: self.agent.as_deref(),
                     repete: &mut repete,
+                    dites: &mut dites,
                     controle,
                 },
                 &mut relais,
             )
             .await;
+            // Arrêtée en route, le modèle l'a lue quand même.
+            self.suivi.dites = dites;
+            self.garder_le_suivi();
             suivi.abort();
             assez.annuler();
             let _ = garde.await;
@@ -281,8 +286,8 @@ impl Conduite {
                     self.reponses_du_tour.rendre();
                     // La même demande repart : sans réflexion si elle lui avait été retirée.
                     self.changer(|d| d.compteurs.sans_reflexion = sans_reflexion);
-                    // Les copies jointes d'office partent les premières : la conversation n'y perd rien.
-                    if self.regard.take().is_some() {
+                    // Ce qu'Axolithe a ajouté part en premier, ses copies surtout : la conversation n'y perd rien.
+                    if self.regard.take().is_some() | self.suivi.dites.oublier() {
                         continue;
                     }
                     if self.force

@@ -10,6 +10,7 @@ use super::debut::commencer;
 use super::vivant::{arreter_et_attendre, ms_du_bilan, vue_du_tour};
 use super::{Commence, Nouveau, Reponse, Services, Suivis, Vivant, creation, memoire};
 use crate::tour::{Attente, Donnees, EtatTour};
+use axolithe_agent::dites::Dites;
 use axolithe_core::{Code, Probleme};
 use axolithe_store::{conversations, tours};
 
@@ -36,6 +37,13 @@ impl Boucle {
 
     pub fn services(&self) -> &Arc<Services> {
         &self.services
+    }
+
+    /// Ce que `modele` relit dans `conversation` à côté des mots de l'utilisateur : la jauge du contexte le compte aussi.
+    pub fn dites(&self, conversation: &str, modele: &str) -> Dites {
+        let mut suivi = self.suivis.lire(conversation);
+        suivi.pour(modele);
+        suivi.dites
     }
 
     /// Un tour neuf, et ce que la page en lit aussitôt : la vue du tour qui commence (régénérée, avec ce que la conversation garde : `conversation: {id, messages}`, son message le

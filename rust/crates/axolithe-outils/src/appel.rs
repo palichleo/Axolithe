@@ -153,6 +153,11 @@ impl Boite {
         self
     }
 
+    /// Les dossiers de travail venus et partis depuis que la conversation en a lu la liste (`dossiers::DuTour::depuis`).
+    pub fn dossiers_depuis(&self) -> Option<(&str, &str)> {
+        self.dossiers.as_ref()?.depuis()
+    }
+
     /// La fin du tour de la conversation principale, qui répondait à `demande` (`dossiers::DuTour::finir`).
     /// `temoin` : qui garde de quoi retirer les fiches écrites.
     pub fn finir_le_tour(&self, demande: &str, temoin: Option<&dyn Temoin>) -> std::io::Result<()> {

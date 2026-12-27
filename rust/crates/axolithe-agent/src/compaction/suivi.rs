@@ -3,6 +3,8 @@
 //! dépend de la machine. Et le rythme de l'allègement (`rythme`), d'après ce que le moteur reprend de son cache. Le suivi vaut pour un modèle : un autre modèle, et il repart de zéro.
 
 use super::budget::Connu;
+use crate::dites::Dites;
+
 use super::rythme::{Rythme, ajout_seul, cause_d_une_relecture};
 
 /// Le suivi d'une conversation.
@@ -14,6 +16,8 @@ pub struct Suivi {
     fixe: Option<u64>,
     /// Le modèle pour lequel ce suivi vaut.
     modele: String,
+    /// Ce qui lui a été dit à côté des mots de l'utilisateur, et qu'il relit à sa place.
+    pub dites: Dites,
     /// Les empreintes de la dernière demande, et le rythme de l'allègement.
     empreintes: Vec<u64>,
     rythme: Rythme,

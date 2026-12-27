@@ -48,15 +48,19 @@ fn a_propos(messages: &[Value], nom: &str) -> bool {
     prises_nommees(&derniers_mots(messages)).len() >= if nom == OUTIL_REMARQUES { 2 } else { 1 }
 }
 
-/// Les outils offerts (`takeToolsFor`) : quand le dernier message s'y prête, ou `toujours`, à un modèle local dont le
-/// projet a des prises. Les outils commencent sa demande : une liste qui suivait le message lui faisait tout relire à
-/// chaque prise citée. Le moment est vérifié à l'appel (`demande_sur_prises`).
-pub fn outils_des_prises(messages: &[Value], capable: bool, toujours: bool) -> Vec<Value> {
+/// Les outils offerts (`takeToolsFor`) : `offre` en décide, d'après son nom et si le dernier message s'y prête. Les outils commencent
+/// la demande : une liste qui suivait le message faisait tout relire à chaque prise citée. Le moment est vérifié à l'appel
+/// (`demande_sur_prises`).
+pub fn outils_des_prises(
+    messages: &[Value],
+    capable: bool,
+    offre: &mut dyn FnMut(&'static str, bool) -> bool,
+) -> Vec<Value> {
     let mut outils = Vec::new();
-    if toujours || a_propos(messages, OUTIL_REMARQUES) {
+    if offre(OUTIL_REMARQUES, a_propos(messages, OUTIL_REMARQUES)) {
         outils.push(outil_remarques(capable));
     }
-    if toujours || a_propos(messages, OUTIL_CHOIX) {
+    if offre(OUTIL_CHOIX, a_propos(messages, OUTIL_CHOIX)) {
         outils.push(outil_choix(capable));
     }
     outils

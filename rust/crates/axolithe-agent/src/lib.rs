@@ -22,6 +22,7 @@ pub mod compaction;
 pub mod corps;
 pub mod creation;
 pub mod directeur;
+pub mod dites;
 pub mod film;
 pub mod formulation;
 pub mod garde;

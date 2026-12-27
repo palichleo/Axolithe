@@ -324,11 +324,19 @@ fn les_outils_des_prises_ne_servent_que_quand_le_message_s_y_prete() {
         ("Mets la prise 5 en favori", 0, true),
     ] {
         let message = message(mots);
-        assert_eq!(outils_des_prises(&message, false, true).len(), 2, "{mots}");
-        assert!(outil_avis(&message, false, true).is_some(), "{mots}");
+        assert_eq!(outils_des_prises(&message, false, &mut |_, _| true).len(), 2, "{mots}");
+        assert!(outil_avis(&message, false, &mut |_, _| true).is_some(), "{mots}");
         for capable in [false, true] {
-            assert_eq!(outils_des_prises(&message, capable, false).len(), nommees, "{mots}");
-            assert_eq!(outil_avis(&message, capable, false).is_some(), avis, "{mots}");
+            assert_eq!(
+                outils_des_prises(&message, capable, &mut |_, maintenant| maintenant).len(),
+                nommees,
+                "{mots}"
+            );
+            assert_eq!(
+                outil_avis(&message, capable, &mut |_, maintenant| maintenant).is_some(),
+                avis,
+                "{mots}"
+            );
         }
         let passe = |nom: &str, arguments: &str| demande_sur_prises(nom, Some(arguments), &message).unwrap().is_ok();
         assert_eq!(passe("confirm_remarks", remarques), nommees >= 2, "{mots}");

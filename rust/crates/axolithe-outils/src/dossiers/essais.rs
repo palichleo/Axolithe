@@ -164,11 +164,14 @@ fn la_liste_ne_bouge_pas_pour_les_dossiers_que_la_conversation_fait() {
             .consignes()
             .ends_with("- compteur: compteur : Compte les mots")
     );
-    // Un dossier venu d'ailleurs, ou retiré : elle la relit.
+    assert_eq!(essai.tour("a").depuis(), None);
+    // Un dossier venu d'ailleurs, ou retiré : la liste ne bouge pas plus, et la différence se dit à part.
     essai.ecrire("horloge/AGENTS.md", "# Horloge\n");
-    assert!(essai.tour("a").consignes().contains("- horloge: Horloge"));
+    assert_eq!(essai.tour("a").depuis(), Some(("- horloge: Horloge", "")));
     fs::remove_dir_all(essai.racine().join("compteur")).expect("retiré");
-    assert!(!essai.tour("a").consignes().contains("compteur"));
+    let tour = essai.tour("a");
+    assert_eq!(tour.depuis(), Some(("- horloge: Horloge", "compteur")));
+    assert_eq!(tour.consignes(), lue);
 }
 
 /// Le 26/12, un modèle a renommé le dossier qu'il venait de faire : la liste a été relue au message suivant, et avec elle toute la
@@ -187,18 +190,19 @@ fn la_liste_ne_bouge_pas_quand_la_conversation_renomme_ou_retire_son_dossier() {
     fs::rename(essai.racine().join("logo-ancien"), essai.racine().join("logo-neuf")).expect("renommé");
     second.finir("Change son nom", None).expect("fiche");
     drop(second);
-    assert_eq!(essai.tour("a").consignes(), lue, "renommé");
     let quatrieme = essai.tour("a");
+    assert_eq!((&quatrieme.consignes(), quatrieme.depuis()), (&lue, None), "renommé");
     fs::remove_dir_all(essai.racine().join("logo-neuf")).expect("retiré");
     quatrieme.finir("Retire-le", None).expect("fiche");
     drop(quatrieme);
-    assert_eq!(essai.tour("a").consignes(), lue, "retiré");
+    let dernier = essai.tour("a");
+    assert_eq!((dernier.consignes(), dernier.depuis()), (lue, None), "retiré");
 }
 
-/// Ce qu'une autre conversation a changé, celle-ci ne le sait pas : elle relit la liste, que l'autre ait travaillé entre
-/// deux de ses tours ou pendant l'un d'eux.
+/// Ce qu'une autre conversation a changé, celle-ci ne le sait pas : cela se dit, que l'autre ait travaillé entre deux de ses
+/// tours ou pendant l'un d'eux.
 #[test]
-fn la_liste_est_relue_quand_une_autre_conversation_a_renomme_ou_retire_un_dossier() {
+fn ce_qu_une_autre_conversation_a_renomme_ou_retire_se_dit() {
     let essai = Essai::new();
     essai.ecrire("horloge/AGENTS.md", "# Horloge\n");
     essai.ecrire("tirage/AGENTS.md", "# Tirage\n");
@@ -208,14 +212,14 @@ fn la_liste_est_relue_quand_une_autre_conversation_a_renomme_ou_retire_un_dossie
     autre.finir("Retire l'horloge", None).expect("rien");
     drop(autre);
     let a = essai.tour("a");
-    assert!(a.consignes().ends_with(":\n- tirage: Tirage"), "{}", a.consignes());
+    assert_eq!(a.depuis(), Some(("", "horloge")));
     // Les deux travaillent ensemble : rien ne dit de qui vient le changement, aucune des deux ne le tient pour le sien.
     let b = essai.tour("b");
     fs::rename(essai.racine().join("tirage"), essai.racine().join("loterie")).expect("renommé");
     a.finir("Autre chose", None).expect("rien");
     drop(a);
     drop(b);
-    assert!(essai.tour("a").consignes().ends_with(":\n- loterie: Tirage"));
+    assert_eq!(essai.tour("a").depuis(), Some(("- loterie: Tirage", "horloge, tirage")));
 }
 
 #[test]

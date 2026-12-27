@@ -5,12 +5,17 @@
 use serde_json::Value;
 
 use crate::citees::{Genre, cites_dans};
+use crate::dites::Ligne;
 use crate::film::mots_du_contenu;
 use crate::formulation::{Ecran, faites_depuis};
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, texte, vaut, vrai};
 
 /// Combien de prises de chaque sorte (`LISTED`).
 pub const LISTEES: usize = 8;
+
+/// Une prise supprimée est encore dans la liste d'avant, plus haut : sans ces mots, Glimmer la comptait toujours (0 réponse
+/// juste sur 3, puis 4 sur 4 ; mesuré le 27/12).
+const REMPLACE: &str = " Cette liste remplace celle d’avant.";
 
 const SORTES: [(&str, &str); 4] = [
     ("image", "images"),
@@ -23,7 +28,7 @@ fn nombres(numeros: &[i64]) -> String {
     numeros.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
 }
 
-/// Une ligne par sorte de source, dans la langue du bloc de l'interface. `creations` : celles de la conversation ;
+/// Une ligne pour les prises, une pour les brouillons de vidéo, dans la langue du bloc de l'interface. `creations` : celles de la conversation ;
 /// `prises` : celles du projet, par numéro croissant ; `vues` : la prise à l'écran, celle d'avant ; `marquees` : celles
 /// que le message dit par leur avis.
 pub fn a_nommer(
@@ -32,15 +37,16 @@ pub fn a_nommer(
     messages: &[Value],
     vues: [Option<Ecran>; 2],
     marquees: &[i64],
-) -> Vec<String> {
+) -> [Ligne; 2] {
     let dernier = messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m));
     let mut nommees: Vec<i64> = cites_dans(&mots_du_contenu(champ(dernier, "content")))
         .into_iter()
         .filter(|cite| cite.genre == Genre::Prise)
         .map(|cite| cite.numero)
-        .chain(vues.into_iter().flatten().map(|vue| vue.take))
+        .chain(marquees.iter().copied())
         .collect();
-    nommees.extend(marquees);
+    let en_parle = !nommees.is_empty();
+    nommees.extend(vues.into_iter().flatten().map(|vue| vue.take));
     let depuis = faites_depuis(messages);
     let avant = |item: &Value| texte(Some(item), "id").is_none_or(|id| !depuis.contains(id));
     let garder = |numeros: &[i64]| -> Vec<i64> {
@@ -85,18 +91,22 @@ pub fn a_nommer(
         .collect();
     brouillons.sort_unstable();
     let brouillons = garder(&brouillons);
-    let mut lignes = Vec::new();
-    if !dites.is_empty() {
-        lignes.push(format!(
+    let dites = match dites.as_slice() {
+        [] => String::new(),
+        dites => format!(
             "Prises du projet, {{\"take\": n}} dans les outils : {}.",
             dites.join(" ; ")
-        ));
-    }
-    if !brouillons.is_empty() {
-        lignes.push(format!(
+        ),
+    };
+    let brouillons = match brouillons.as_slice() {
+        [] => String::new(),
+        brouillons => format!(
             "Brouillons de vidéo : {}. La version finale d’un brouillon : create_video avec \"reuse_output\": n et \"stage\": \"final\", jamais upscale.",
-            nombres(&brouillons)
-        ));
-    }
-    lignes
+            nombres(brouillons)
+        ),
+    };
+    [
+        Ligne::liste(dites, "Prises du projet : aucune.", REMPLACE, en_parle),
+        Ligne::liste(brouillons, "Brouillons de vidéo : aucun.", REMPLACE, en_parle),
+    ]
 }

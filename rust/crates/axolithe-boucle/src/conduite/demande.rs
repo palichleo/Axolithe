@@ -89,6 +89,10 @@ impl Conduite {
         if donnees.demande.in_studio {
             demande.insert("inStudio".into(), json!(true));
         }
+        if let Some((venus, partis)) = self.agent.as_ref().and_then(|boite| boite.dossiers_depuis()) {
+            let dossiers = json!({"new": venus, "gone": partis});
+            demande.insert(axolithe_agent::corps::DOSSIERS.into(), dossiers);
+        }
         demande.insert("conversationId".into(), json!(self.vivant.conversation));
         demande.insert("turnId".into(), json!(self.vivant.id));
         let mut demande = Value::Object(demande);
@@ -113,7 +117,7 @@ impl Conduite {
             return LECTURES_PAR_TOUR;
         };
         let relus = vue(&self.messages);
-        let estimation = axolithe_agent::compaction::estimation::messages(&relus);
+        let estimation = self.suivi.dites.poids() + axolithe_agent::compaction::estimation::messages(&relus);
         let taille = self.suivi.corrige(estimation) + self.suivi.fixe();
         let image = self
             .suivi

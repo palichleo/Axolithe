@@ -306,6 +306,8 @@ pub struct Entree<'a> {
     pub agent: Option<&'a Boite>,
     /// Le dernier appel du tour et combien de fois de suite (`repete`), augmenté ici pour un outil d'Axolithe.
     pub repete: &'a mut crate::repete::Repete,
+    /// Ce qui a été dit dans la conversation, à côté des mots de l'utilisateur ; à jour dès que la demande part.
+    pub dites: &'a mut axolithe_agent::dites::Dites,
     /// Le contrôle de sa taille ; rien : la demande part telle quelle (fenêtre inconnue, ou rien à alléger).
     pub controle: Option<Controle<'a>>,
 }
@@ -338,6 +340,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         entree.tours,
         true,
         false,
+        entree.dites,
     )
     .await?;
     let page = conversation(&entree.demande);
@@ -431,6 +434,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
             return Ok(sortie);
         }
     }
+    *entree.dites = construit.dites;
     // Un service peut dire que ce modèle ne voit pas les images. Celle du message d'aujourd'hui : il est refusé, et le
     // dit. Celles d'avant faisaient refuser chaque message suivant : la demande repart en les disant en mots, comme à un
     // modèle connu pour ne pas les voir.
@@ -615,6 +619,7 @@ pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u6
         entree.tours,
         false,
         false,
+        entree.dites,
     )
     .await?;
     let mut charge = construit.charge;

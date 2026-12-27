@@ -143,6 +143,18 @@ impl Conduite {
                 self.vivant.conversation
             );
         }
+        // Ce qu'Axolithe a ajouté part en premier, ses copies surtout : si cela suffit, la conversation n'y perd rien.
+        let ajoute = self.suivi.corrige(self.suivi.dites.poids());
+        let reste = taille.saturating_sub(ajoute);
+        if ajoute > 0 && reste <= budget.cible {
+            self.suivi.dites.oublier();
+            tracing::info!(
+                "Contexte de la conversation {} : {taille} jetons, au-delà du seuil {} ; les notes et les copies d'Axolithe s'en vont ({ajoute}).",
+                self.vivant.conversation,
+                budget.seuil
+            );
+            return Ok(true);
+        }
         self.vivant.etape_commence(Genre::Allege, "");
         let effacables = self.effacables();
         let suivi = self.suivi.clone();
@@ -152,7 +164,7 @@ impl Conduite {
         let marquer = |travail: bool| {
             let fait = alleger::alleger(&alleger::Entree {
                 messages: &messages,
-                taille,
+                taille: reste,
                 cible: budget.cible,
                 effacables: &effacables,
                 corrige: &corrige,
@@ -184,9 +196,14 @@ impl Conduite {
             fait.apres = apres;
             fait.resume = true;
         }
+        // Le début change : ce qui a été dit repart à neuf avec lui.
+        let oubliees = self.suivi.dites.oublier();
         if fait.vide() && !fait.resume {
-            // Rien à retirer : la demande part telle quelle.
             self.vivant.etape_oubliee();
+            if oubliees {
+                return Ok(true);
+            }
+            // Rien à retirer : la demande part telle quelle.
             self.sans_controle = true;
             tracing::info!(
                 "Contexte de la conversation {} : {taille} jetons, au-delà du seuil {}, et rien à alléger.",
@@ -269,7 +286,7 @@ impl Conduite {
         // le moteur l'a déjà lue), sa consigne à la fin ; seulement si elle, la consigne et la réponse tiennent dans sa
         // fenêtre.
         let avant = axolithe_agent::compaction::groupes::passage_en_cours(&self.messages);
-        let lue = fixe + corrige(estimation::messages(&vue::vue(&self.messages[..avant])));
+        let lue = fixe + corrige(suivi.dites.poids() + estimation::messages(&vue::vue(&self.messages[..avant])));
         let consigne = corrige(resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON);
         if avant == 0 || lue + consigne + budget.resume_max > budget.place {
             return None;
@@ -376,6 +393,7 @@ impl Conduite {
         let demande = self.demande_sur(&self.messages[..avant], &compteurs, Some(coupee), distant);
         let mut lectures = compteurs.lectures_comptees;
         let mut repete = compteurs.repete.clone();
+        let mut dites = self.suivi.dites.clone();
         let charge = passage::charge_du_resume(
             passage::Entree {
                 base: &self.services.base,
@@ -393,6 +411,7 @@ impl Conduite {
                 annulation: annulation.clone(),
                 agent: self.agent.as_deref(),
                 repete: &mut repete,
+                dites: &mut dites,
                 controle: None,
             },
             resume::CONSIGNE,

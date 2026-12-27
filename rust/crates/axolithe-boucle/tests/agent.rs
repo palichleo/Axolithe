@@ -44,6 +44,8 @@ use axolithe_store::prises::Session;
 mod anciennes;
 #[path = "agent/changements.rs"]
 mod changements;
+#[path = "agent/dites.rs"]
+mod dites;
 #[path = "agent/fond.rs"]
 mod fond;
 #[path = "agent/longue.rs"]

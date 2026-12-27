@@ -5,8 +5,8 @@
 //! - Axolithe regarde lui-même ce qui existe : la liste est donnée au modèle dans ses consignes, il n'a rien à chercher.
 //! - Un modèle qui écrit un fichier sans dossier ne casse rien non plus : Axolithe lui en donne un (`rangement`).
 //! - Un modèle qui oublie l'`AGENTS.md` ne casse rien : Axolithe en écrit un petit à la fin du tour (`DuTour::finir`).
-//! - La liste ne change pas au fil d'une conversation pour les dossiers qu'elle fait, renomme ou retire elle-même
-//!   (`Memoire`) : le modèle relirait toute la conversation à chaque fois.
+//! - La liste ne change pas au fil d'une conversation (`Memoire`) : le modèle relirait tout à chaque fois. Un dossier venu ou
+//!   parti sans elle se dit avec le message suivant (`DuTour::depuis`).
 //!
 //! Dans un autre projet, ou avec un Workspace, rien d'ici n'est appelé : le modèle n'en lit pas un mot.
 
@@ -155,9 +155,8 @@ struct Lue {
     connus: HashSet<String>,
 }
 
-/// La liste telle que chaque conversation l'a lue la dernière fois. Elle n'est relue que si un dossier est venu ou parti
-/// sans elle ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà. Oubliée quand Axolithe se
-/// ferme : le modèle relit alors tout de toute façon.
+/// La liste telle que chaque conversation l'a lue la première fois. Ce qu'elle a fait, renommé ou retiré elle-même, ses
+/// messages le disent déjà. Oubliée quand Axolithe se ferme : le modèle relit alors tout de toute façon.
 #[derive(Default)]
 pub struct Memoire {
     lues: Mutex<HashMap<String, Lue>>,
@@ -166,26 +165,29 @@ pub struct Memoire {
 }
 
 impl Memoire {
-    fn liste(&self, conversation: &str, racine: &Path) -> (String, HashSet<String>) {
-        let presents: HashSet<String> = noms(racine, true).into_iter().collect();
+    /// La liste lue par `conversation` dans `racine`, où sont les dossiers `presents`, puis ceux qui sont venus et partis depuis.
+    fn liste(&self, conversation: &str, racine: &Path, presents: &HashSet<String>) -> (String, String, String) {
         let mut lues = self.lues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(lue) = lues.get(conversation)
-            && lue.connus == presents
-        {
-            return (lue.texte.clone(), presents);
-        }
-        let texte = liste(&lister(racine), &noms(racine, false));
-        if lues.len() >= CONVERSATIONS {
+        if !lues.contains_key(conversation) && lues.len() >= CONVERSATIONS {
             lues.clear();
         }
-        lues.insert(
-            conversation.to_owned(),
-            Lue {
-                texte: texte.clone(),
-                connus: presents.clone(),
-            },
-        );
-        (texte, presents)
+        let lue = lues.entry(conversation.to_owned()).or_insert_with(|| Lue {
+            texte: liste(&lister(racine), &noms(racine, false)),
+            connus: presents.clone(),
+        });
+        let mut venus = Vec::new();
+        if !presents.is_subset(&lue.connus) {
+            venus = lister(racine);
+            venus.retain(|travail| !lue.connus.contains(&travail.nom));
+        }
+        let mut partis: Vec<String> = lue.connus.difference(presents).cloned().collect();
+        partis.sort();
+        let venus = if venus.is_empty() {
+            String::new()
+        } else {
+            liste(&venus, &[])
+        };
+        (lue.texte.clone(), venus, enumerer(&partis))
     }
 
     /// Ce que cette conversation a changé pendant son tour, des dossiers d'`avant` à ceux d'`apres` : elle n'a pas à
@@ -233,6 +235,9 @@ pub struct DuTour {
     conversation: String,
     memoire: Arc<Memoire>,
     liste: String,
+    /// Les dossiers venus et partis depuis cette liste.
+    venus: String,
+    partis: String,
     /// Les dossiers qui existaient au début du tour.
     avant: HashSet<String>,
 }
@@ -242,7 +247,8 @@ impl DuTour {
     /// que le modèle doit connaître pour écrire là où l'utilisateur le demande (son Bureau, ses Documents).
     pub fn ouvrir(racine: &Path, maison: Option<&Path>, conversation: &str, memoire: Arc<Memoire>) -> io::Result<Self> {
         fs::create_dir_all(racine)?;
-        let (liste, avant) = memoire.liste(conversation, racine);
+        let avant: HashSet<String> = noms(racine, true).into_iter().collect();
+        let (liste, venus, partis) = memoire.liste(conversation, racine, &avant);
         memoire.ouverts.fetch_add(1, Ordering::SeqCst);
         Ok(Self {
             racine: racine.to_owned(),
@@ -250,8 +256,17 @@ impl DuTour {
             conversation: conversation.to_owned(),
             memoire,
             liste,
+            venus,
+            partis,
             avant,
         })
+    }
+
+    /// Les dossiers venus (comme dans la liste) et partis (leurs noms) depuis que la conversation l'a lue, sans ce qu'elle a
+    /// changé elle-même ; rien quand la liste dit encore vrai.
+    pub fn depuis(&self) -> Option<(&str, &str)> {
+        let dit = !(self.venus.is_empty() && self.partis.is_empty());
+        dit.then_some((&self.venus, &self.partis))
     }
 
     /// Où est le dossier personnel, avec les dossiers connus qui s'y trouvent vraiment ; vide quand il est inconnu.

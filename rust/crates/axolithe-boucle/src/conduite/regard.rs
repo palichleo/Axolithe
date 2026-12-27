@@ -2,8 +2,8 @@
 //! qui le dit et des copies réduites, à part de ses mots et sous des balises qui nomment qui parle. Rien n'est regardé
 //! juste après une création.
 //!
-//! Le bloc n'est que dans la demande envoyée au modèle : ni la conversation gardée ni l'écran ne le portent, et le
-//! message d'après ne le relit pas (la prise se relit toujours par `local_read_output`).
+//! Le bloc n'est que dans la demande envoyée au modèle : ni la conversation gardée ni l'écran ne le portent. Il y reste, à sa
+//! place, jusqu'à un allègement (`axolithe_agent::dites`) ; la prise se relit toujours par `local_read_output`.
 //!
 //! Un modèle en ligne reçoit la même chose (décidé le 23/12), une fois que la page a dit que ces copies partent chez son
 //! service (`VueDuModele::copies`). Avant, ou s'il ne voit pas les images, il n'en a que les mots (numéro, sorte, modèle,
@@ -160,20 +160,11 @@ impl Regard {
         )
     }
 
-    /// Le bloc posé dans la demande envoyée au modèle : un message à part, juste avant celui de l'utilisateur
-    /// (`juge/banc/regard.mjs` : après ses mots, ou dans son message, le modèle agit moins bien) ; le modèle local le
-    /// reçoit dans le résultat de la création (`dans_le_resultat`). Sans `copies` (il ne voit pas les images, ou
-    /// l'utilisateur ne sait pas encore qu'elles partent), il n'en reçoit que le texte.
-    pub fn poser(&self, demande: &mut Value, copies: bool) {
-        let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) else {
-            return;
-        };
-        let Some(rang) = messages
-            .iter()
-            .rposition(axolithe_agent::valeur::ecrit_par_l_utilisateur)
-        else {
-            return;
-        };
+    /// Le bloc : un message à part, que `corps::MONTRE` fait poser juste avant celui de l'utilisateur (`juge/banc/regard.mjs` :
+    /// après ses mots, ou dans son message, le modèle agit moins bien) ; le modèle local le reçoit dans le résultat de la création
+    /// (`dans_le_resultat`). Sans `copies` (il ne voit pas les images, ou l'utilisateur ne sait pas encore qu'elles partent), il
+    /// n'en reçoit que le texte.
+    pub fn message(&self, copies: bool) -> Value {
         let mut parties = vec![json!({"type": "text", "text": self.texte(copies)})];
         if copies {
             parties.extend(
@@ -182,37 +173,46 @@ impl Regard {
                     .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
             );
         }
-        messages.insert(rang, json!({"role": "user", "internal": true, "content": parties}));
+        json!({"role": "user", "content": parties})
     }
 }
 
-/// Le même corps, le bloc rangé dans le résultat d'outil qui le précède, pour le modèle local : c'est là qu'il s'en sert
-/// le mieux et qu'il commente le moins ce qu'on ne lui demande pas (`juge/banc/regard.mjs`). Rien s'il n'y a pas de bloc,
-/// ou pas de résultat d'outil depuis le message d'avant de l'utilisateur : une prise venue du Studio, par exemple.
+/// Le même corps, chaque bloc rangé dans le résultat d'outil qui le précède, pour le modèle local : c'est là qu'il s'en sert
+/// le mieux et qu'il commente le moins ce qu'on ne lui demande pas (`juge/banc/regard.mjs`). Un bloc sans résultat d'outil depuis
+/// le message d'avant de l'utilisateur reste où il est (une prise venue du Studio, par exemple) ; rien si aucun ne se range.
 pub(crate) fn dans_le_resultat(corps: &Value) -> Option<Value> {
-    let messages = corps.get("messages")?.as_array()?;
-    let role = |rang: usize, attendu: &str| messages.get(rang).is_some_and(|m: &Value| m["role"] == attendu);
-    // Le bloc est toujours suivi du message de l'utilisateur : ses propres mots, eux, sont suivis d'une réponse.
-    let bloc = messages.iter().enumerate().rposition(|(rang, message)| {
-        role(rang, "user")
-            && role(rang + 1, "user")
-            && message["content"][0]["text"]
+    let mut messages = corps.get("messages")?.as_array()?.clone();
+    let mut ranges = false;
+    for bloc in (0..messages.len()).rev() {
+        let role = |rang: usize, attendu: &str| messages.get(rang).is_some_and(|m: &Value| m["role"] == attendu);
+        // Un bloc est toujours suivi du message de l'utilisateur : ses propres mots, eux, sont suivis d'une réponse.
+        let en_est_un = role(bloc, "user")
+            && role(bloc + 1, "user")
+            && messages[bloc]["content"][0]["text"]
                 .as_str()
-                .is_some_and(|texte| texte.starts_with(OUVRE))
-    })?;
-    let outil = (0..bloc)
-        .rev()
-        .take_while(|rang| !role(*rang, "user"))
-        .find(|rang| role(*rang, "tool"))?;
-    let dit = messages[outil]["content"].as_str()?;
-    let mut parties = vec![json!({"type": "text", "text": dit})];
-    parties.extend(messages[bloc]["content"].as_array()?.iter().cloned());
-    let mut messages = messages.clone();
-    messages[outil]["content"] = Value::Array(parties);
-    messages.remove(bloc);
-    let mut corps = corps.clone();
-    corps["messages"] = Value::Array(messages);
-    Some(corps)
+                .is_some_and(|texte| texte.starts_with(OUVRE));
+        let mut avant = (0..bloc).rev().take_while(|rang| !role(*rang, "user"));
+        let outil = avant.find(|rang| role(*rang, "tool")).filter(|_| en_est_un);
+        if let Some(outil) = outil
+            && let Some(dit) = messages[outil]["content"].as_str()
+        {
+            let mut parties = vec![json!({"type": "text", "text": dit})];
+            parties.extend(
+                messages.remove(bloc)["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            messages[outil]["content"] = Value::Array(parties);
+            ranges = true;
+        }
+    }
+    ranges.then(|| {
+        let mut corps = corps.clone();
+        corps["messages"] = Value::Array(messages);
+        corps
+    })
 }
 
 impl Conduite {

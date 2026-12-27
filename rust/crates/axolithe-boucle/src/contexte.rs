@@ -12,6 +12,7 @@ use axolithe_agent::avis::{Avis, a_l_avis, avis_demandes};
 use axolithe_agent::catalogue::Catalogue;
 use axolithe_agent::corps::{self, Ailleurs, Contexte};
 use axolithe_agent::directeur::Etat as EtatDirecteur;
+use axolithe_agent::dites::Dites;
 use axolithe_agent::formulation::Formulation;
 use axolithe_core::Probleme;
 use axolithe_models::familles::Familles;
@@ -75,6 +76,8 @@ pub struct Construit {
     pub definitions: Vec<Value>,
     /// Les références retirées du disque pour la liste du modèle (`X-References-Removed`) : `{label, name}`.
     pub retirees: Vec<Value>,
+    /// Ce qui aura été dit au modèle une fois la demande partie.
+    pub dites: Dites,
 }
 
 /// `projectOf` : le projet nommé par la demande, s'il est valide ; sinon « Sans projet ».
@@ -287,6 +290,7 @@ pub async fn construire(
     tours: i64,
     elaguer: bool,
     pour_compter: bool,
+    dites: &Dites,
 ) -> Result<Construit, Probleme> {
     let en_mots = (!modele.local && !modele.vision).then(|| corps::sans_images(demande));
     let mut charge = corps::charge(
@@ -368,11 +372,13 @@ pub async fn construire(
         tours,
         tours_max: catalogue.tours_max,
         table: catalogue.table.as_ref(),
+        dites,
     };
     let outils = corps::avec_outils(&mut charge, &contexte);
     Ok(Construit {
         charge,
         definitions: outils.definitions,
+        dites: outils.dites,
         retirees: retirees
             .into_iter()
             .map(|r| json!({"label": r["label"], "name": r["name"]}))

@@ -92,6 +92,7 @@ fn corps_entier(cas: &Value, familles: &axolithe_models::familles::Familles) -> 
         tours: entier(champ(Some(cas), "turns")).unwrap_or(0),
         tours_max: entier(champ(Some(cas), "maxIterations")).unwrap_or(0),
         table: None,
+        dites: &axolithe_agent::dites::Dites::default(),
     };
     corps::avec_outils(&mut charge, &contexte);
     let envoye = corps::corps_local(None, axolithe_models::reglages::Tirage::default(), &charge);

@@ -59,6 +59,7 @@ fn demande_avec(
         tours: 0,
         tours_max: 5,
         table,
+        dites: &axolithe_agent::dites::Dites::default(),
     };
     let noms = corps::avec_outils(&mut charge, &contexte)
         .definitions

@@ -797,7 +797,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Axolithe : le modèle
   voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un
   fichier écrit hors de tout dossier est posé dans le sien, sans rien remplacer (`dossiers::Rangement`). La
-  liste lue par une conversation ne change pas pour les dossiers qu'elle fait, renomme ou retire elle-même : le modèle relirait tout. Les accords
+  liste lue par une conversation ne change plus : le modèle relirait tout. Un dossier venu ou parti sans elle se dit avec le message
+  suivant (`DuTour::depuis`) ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
 - Axolithe reste ouvert des jours (25/12) : le résultat d'outil trop long pour le modèle est gardé entier dans
@@ -990,6 +991,16 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   On allège quand une demande, pesée juste avant de partir, ne laisserait plus sa place au résumé, jamais plus tôt (25/12 : le seuil
   reculait aussi du plus gros ajout déjà vu, jusque sous la cible ; une seule grosse lecture faisait alléger à moitié plein).
   Essai : `axolithe-boucle/tests/agent/longue.rs`, des conversations au hasard et les règles que tient chaque demande.
+- Ce qui a été dit reste, on ne dit que la différence (26/12, `axolithe_agent::dites`) : ce qu'Axolithe ajoute à côté des mots de
+  l'utilisateur (prises, maquette à l'écran, dossiers, copies de ce qui vient d'être créé) est gardé tel quel avec le message où le
+  modèle l'a lu ; au suivant, seule une ligne qui a changé se dit, et rien si rien n'a changé. La liste des prises dit alors qu'elle
+  remplace celle d'avant (une prise supprimée y était encore, et comptée), et revient près d'un message qui nomme une prise
+  (mesuré le 27/12 avec trois modèles : 41 réponses justes sur 54 avant, 46 après). Chaque demande commence donc
+  exactement par la précédente, pour le cache du moteur comme pour celui d'un service en ligne. En mémoire vive, à côté du suivi de
+  l'allègement ; un allègement, un autre modèle ou une fermeture font tout redire une fois. Quand la place manque, ces ajouts
+  partent les premiers. Font encore relire, exprès : la première prise d'un projet (ses outils apparaissent), une création ratée, le
+  résultat d'une création laissée à la file quand il arrive. Essais : `axolithe-boucle/tests/agent/dites.rs`, qui nomment la partie
+  fautive.
 - La plus longue réponse (23/12, `axolithe_models::sortie`, `maxOutputTokens`) : `null`, « Automatique », est le défaut ; un nombre est
   celui de l'utilisateur, et ne change jamais. Automatique demande au modèle local toute sa fenêtre, 32 000 jetons au plus (le plafond
   d'OpenCode 1.x) : le moteur s'arrête seul quand elle est pleine. La conversation est allégée quand il en reste moins de 15 %

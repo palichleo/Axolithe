@@ -17,6 +17,7 @@ use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value, json};
 
+use axolithe_agent::dites::Dites;
 use axolithe_agent::formulation::Formulation;
 use axolithe_agent::passages::arrangeur::ailleurs;
 use axolithe_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
@@ -1017,6 +1018,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 annulation: Annulation::new(),
                 agent: None,
                 repete: &mut axolithe_boucle::repete::Repete::default(),
+                dites: &mut Dites::default(),
                 controle: None,
             },
             &mut relais,
@@ -1127,6 +1129,7 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
         0,
         false,
         true,
+        &boucle.dites(&ici, &vue.nom),
     )
     .await;
     let Ok(mut construit) = construit else {

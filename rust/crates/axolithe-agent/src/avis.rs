@@ -200,10 +200,14 @@ pub fn avis_a_poser(messages: &[Value]) -> Option<String> {
         .then(|| "Le message demande de poser ou de retirer un avis : seul un appel de mark_takes le fait.".to_string())
 }
 
-/// L'outil qui pose ou retire un avis (`markToolFor`) : quand le dernier message le demande, ou `toujours`, comme les
-/// outils des prises (`remarques::outils_des_prises`).
-pub fn outil_avis(messages: &[Value], capable: bool, toujours: bool) -> Option<Value> {
-    if !toujours && !pose_demandee(messages) {
+/// L'outil qui pose ou retire un avis (`markToolFor`) : `offre` en décide, comme des outils des prises
+/// (`remarques::outils_des_prises`).
+pub fn outil_avis(
+    messages: &[Value],
+    capable: bool,
+    offre: &mut dyn FnMut(&'static str, bool) -> bool,
+) -> Option<Value> {
+    if !offre(OUTIL_AVIS, pose_demandee(messages)) {
         return None;
     }
     let description = if capable {
