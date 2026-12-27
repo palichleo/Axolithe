@@ -3747,6 +3747,13 @@ try {
           8000,
         );
         if (!finie || (await js(`Boolean(document.querySelector('#messages :is(.sous-agent, .sous-agent-message)'))`))) return false;
+        // (Sous ses mots, la ligne descend pendant qu'ils finissent d'arriver : visée une fois qu'elle dit son temps, et ne bouge plus.)
+        let haut = null;
+        await until(async () => {
+          const avant = haut;
+          haut = await js(`(() => { const ligne = document.querySelector('#messages .message.assistant > .reflexion'); return /^12 s/.test(ligne?.textContent.trim() ?? '') ? ligne.getBoundingClientRect().top : null; })()`);
+          return haut !== null && haut === avant;
+        }, 2000);
         return tap('#messages .message.assistant > .reflexion');
       },
       () => voir(ligne({ ou: 'trace', signe: 'Fait', objet: 'Deux exports trouvés.', bout: '/^12 s$/' })),

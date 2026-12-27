@@ -1001,9 +1001,14 @@ def equal_tiles(length, tile, stride, _min_size=0):
 # seam, in cells of 8 pixels and 2 frames: 256 pixels and 64 frames, 32 pixels and 8 frames
 # shared. A wider overlap decodes up to twice the video.
 TILE = dict(frames=32, side=32, overlap_frames=4, overlap_side=4)
-# Video memory a tile holds for each token of the decoder's last stage, at most (1.5 to 3.3 KiB
-# measured, from 0.2 to 1.5 million tokens a tile).
-TILE_TOKEN_BYTES = 3600
+# Video memory a tile holds for each token of the decoder's last stage when it is fullest, in the attention of a
+# block: eight tensors of 256 channels in 16-bit floats (the context, what the block was given, that plus the
+# context, its norm, the queries, the keys, the values and the result), and the noise of the token's 48 values.
+# The context holds the frames repeated after the end of the video too, cut off without giving their memory back.
+# (Taken for 3600 at most, from tiles of 1.5 million tokens, it let a card of 24 GiB begin 1344 x 768 x 145 in
+# two tiles of 4.8 million that did not fit: ten seconds lost, then the smallest tiles, 43 s where four take 21.)
+TILE_CONTEXT_BYTES = 256 * 2
+TILE_TOKEN_BYTES = 8 * TILE_CONTEXT_BYTES + 48 * 2
 
 
 def _tile_plans(frames, height, width, tile, smallest_only=False):
@@ -1032,7 +1037,7 @@ def _tile_plans(frames, height, width, tile, smallest_only=False):
 
 
 def decode_plan(grid, available, weights, cell, feature_plane, pixel_plane, ghost, smallest_only=False,
-                repeated_weights=None):
+                repeated_weights=None, context=0):
     """Rank tile/cache pairs using estimated activation work and repeated weight transfers, all sizes in bytes."""
     from runner.models.pool import RECENT
 
@@ -1051,7 +1056,12 @@ def decode_plan(grid, available, weights, cell, feature_plane, pixel_plane, ghos
         last_planes = 2 * ((frames + ghost + 2) // 2 - (last_start + 1) // 2)
         stretch = max(last_planes, 2 * ((t + 2) // 2)) * feature_plane
         tile_work = t * h * w * cell
-        peak = inner + max(2 * stretch, stretch + tile_work + int(2.5 * t * pixel_plane))
+        # The last tile of a stretch, beside the pixels of those before it; then all of them, joined in rows and in
+        # one piece.
+        side = counts[1] * counts[2]
+        made = t * h * w * pixel_plane // (height * width)
+        filled = tile_work + ghost * h * w * context + (side - 1) * made
+        peak = inner + stretch + max(stretch, filled, side * made + 2 * t * pixel_plane)
         # Attention before tiling holds the residual, normalized input, Q/K/V and their output.
         peak = max(peak, 6 * inner)
         spare = available - peak
@@ -1088,10 +1098,10 @@ def configure_decode(vae, shape, available, weights, repeated_weights, fallback=
     ghost = decoder.trailing_pad_latent_frames * ratio_frames // cell_frames
     feature_plane = height * width * decoder.upsamples[-1].proj.in_features * 2
     pixel_plane = cell_frames * height * width * cell_side**2 * decoder.out_channels * 2
-    cell = TILE_TOKEN_BYTES * cell_frames * (cell_side // decoder.patch_size) ** 2
+    tokens = cell_frames * (cell_side // decoder.patch_size) ** 2
     plan, limit = decode_plan(
-        (frames, height, width), available, weights, cell, feature_plane, pixel_plane, ghost,
-        smallest_only=fallback or not fused, repeated_weights=repeated_weights,
+        (frames, height, width), available, weights, TILE_TOKEN_BYTES * tokens, feature_plane, pixel_plane, ghost,
+        smallest_only=fallback or not fused, repeated_weights=repeated_weights, context=TILE_CONTEXT_BYTES * tokens,
     )
     library._tile_intervals = equal_tiles
     vae.enable_tiling(

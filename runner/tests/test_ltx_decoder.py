@@ -1,8 +1,15 @@
+import math
 import unittest
+import weakref
+from unittest import mock
 
 import torch
+from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_flatten
 
 from runner.models import ltx25_decoder
+from runner.models.pool import RECENT
+from runner.pipelines.ltx25 import configure_decode
 
 CUDA = torch.cuda.is_available()
 
@@ -27,6 +34,82 @@ class FusedMaskTests(unittest.TestCase):
         features = ltx25_decoder.Features(decoder, latents)
         self.assertEqual((features.frames, features.height, features.width), (3, 4, 5))
         self.assertIsNone(block.call_args.args[1])
+
+
+class Held(TorchDispatchMode):
+    """What the tensors made meanwhile hold at once, on no card: they are empty (« meta »), each counted from its
+    making to its end. On an RTX 3090 the decoder held what this says to the hundredth of a GiB (27/12)."""
+
+    def __init__(self):
+        super().__init__()
+        self.sizes, self.now, self.peak = {}, 0, 0
+
+    def __torch_dispatch__(self, function, types, args=(), kwargs=None):
+        result = function(*args, **(kwargs or {}))
+        for value in tree_flatten(result)[0]:
+            if isinstance(value, torch.Tensor) and value.device.type == 'meta':
+                storage = value.untyped_storage()
+                name = storage._cdata
+                if name not in self.sizes:
+                    self.sizes[name] = storage.nbytes()
+                    self.now += storage.nbytes()
+                    self.peak = max(self.peak, self.now)
+                    weakref.finalize(storage, self.ended, name)
+        return result
+
+    def ended(self, name):
+        self.now -= self.sizes.pop(name, 0)
+
+
+class DecodeRoomTests(unittest.TestCase):
+    """(27/12) 1344 x 768, 145 frames, on a card of 24 GiB: two tiles were planned that did not fit. Ten seconds
+    were lost, then the smallest tiles decoded in 43 s what four decode in 21."""
+
+    GIB = 1024**3
+    # The weights of the decoder on the card (bfloat16), and those it reads again at each tile.
+    WEIGHTS, REPEATED = int(0.78 * 1024**3), int(0.7 * 1024**3)
+
+    def planned(self, width, height, frames, free):
+        """(the tiles planned with `free` GiB free, the video memory they hold with the weights kept, in GiB)"""
+        from diffusers.models.autoencoders.ltx2_diffusion_decoder import LTX2VideoDiffusionDecoderModel
+
+        with torch.device('meta'):
+            vae = LTX2VideoDiffusionDecoderModel().to(torch.bfloat16).eval()
+        shape = (1, 128, (frames - 1) // 8 + 1, height // 32, width // 32)
+        # (decode_pixels leaves 1.5 GiB of what is free.)
+        plan, kept, _ = configure_decode(vae, shape, int((free - 1.5) * self.GIB), self.WEIGHTS, self.REPEATED)
+        held = Held()
+        attention = lambda query, key, value, *_: torch.empty_like(value)  # noqa: E731
+        with (
+            mock.patch.object(ltx25_decoder.comfy_kitchen, 'na3d', attention),
+            mock.patch.object(ltx25_decoder.comfy_kitchen, 'rms_rope_', lambda *_: None),
+            torch.inference_mode(),
+            held,
+        ):
+            for group in ltx25_decoder.decode_groups(vae, torch.empty(shape, device='meta', dtype=torch.bfloat16), None):
+                del group
+        return plan, (held.peak + max(kept, min(self.WEIGHTS, RECENT))) / self.GIB
+
+    def test_the_tiles_planned_fit_on_any_card(self):
+        # (width, height, frames, GiB free), from cards of 8 GiB to 48.
+        cases = (
+            (1344, 768, 145, 22.4),
+            (1344, 768, 145, 10.7),
+            (1024, 1024, 121, 46),
+            (448, 768, 121, 14.5),
+            (512, 384, 121, 7),
+            (1344, 768, 241, 30),
+            (1920, 1088, 121, 22),
+        )
+        for width, height, frames, free in cases:
+            with self.subTest(size=f'{width} x {height} x {frames}', free=free):
+                _plan, held = self.planned(width, height, frames, free)
+                # The engine gives the decode what is free but 1 GiB (runner.engine, VRAM_MARGIN).
+                self.assertLessEqual(held, free - 1)
+
+    def test_the_room_of_a_large_card_is_used(self):
+        plan, _held = self.planned(1344, 768, 145, 22.4)
+        self.assertLessEqual(math.prod(axis['tiles'] for axis in plan.values()), 4)
 
 
 @unittest.skipUnless(CUDA, 'the neighborhood kernels run on the GPU')
