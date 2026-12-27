@@ -25,6 +25,7 @@
 @import url('../composants/panneau.css') layer(composants);
 @import url('../composants/menu.css') layer(composants);
 @import url('../composants/bulle.css') layer(composants);
+@import url('../composants/compte.css') layer(composants);
 @import url('../composants/signe.css') layer(composants);
 @import url('../composants/question-prise.css') layer(composants);
 @import url('../composants/dictee.css') layer(composants);

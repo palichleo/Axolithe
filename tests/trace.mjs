@@ -592,3 +592,14 @@ test('pendant que son modèle se charge, sa ligne dit lequel et où il en est, s
   r.trace.charge(null);
   assert.deepEqual([r.dit(), r.logo()[0]], [['Lit', 'votre message'], 'lit']);
 });
+
+test('« +2 −3 » : les lignes ajoutées et les retirées, chacune dans sa couleur, sur la ligne ; le texte ne change pas', t => {
+  const r = reponse(t),
+    ecrit = (resume, plus, moins) => ({ genre: 'ecrit', ms: 10, resume, plus, moins });
+  r.trace.relire({ etapes: [ecrit('a.rs', 2, 3), ecrit('neuf.rs', 12, 0), lit], bilan: { ms: 900 } });
+  r.clic();
+  const bouts = lignesDe(r.trace).map(ligne => ligne.querySelector('.ligne-bout')),
+    morceaux = bout => bout.querySelectorAll('span').map(un => [un.className, un.textContent]);
+  assert.deepEqual(bouts.map(bout => bout.textContent), ['+2 −3', '+12', '< 1 s']);
+  assert.deepEqual(bouts.map(morceaux), [[['compte-ajoute', '+2'], ['compte-retire', '−3']], [['compte-ajoute', '+12']], []]);
+});

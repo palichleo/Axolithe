@@ -9,6 +9,8 @@
   --gris-1: #c2beb6; /* un second texte */
   --gris-2: #a09c94; /* une icône au repos, une unité, une invite */
   --encre: #0b0b0a; /* un texte posé sur l'ivoire */
+  --ajoute: #7dd47a; /* les lignes qu'une modification ajoute : « +2 » */
+  --retire: #ff6a5c; /* celles qu'elle retire : « −3 » */
 
   --noir: rgba(9, 9, 8, 0.76); /* LE noir : barre du haut, saisie, bulles, blocs, Studio */
   --panneau: #0f0f0e; /* ce qui s'ouvre par-dessus : opaque, toujours */

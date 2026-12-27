@@ -59,7 +59,7 @@ test('un fichier lu, sans ses numéros de ligne ; une image regardée ; l’erre
 test('un fichier écrit : ce qui change, ligne à ligne ; neuf, tout est ajouté', () => {
   const edite = lue({ genre: 'ecrit', resume: 'a.css' }, { oldString: 'a {\n  color: red;\n}', newString: 'a {\n  color: blue;\n  margin: 0;\n}' }, 'Edited.');
   assert.deepEqual(lignes(edite), [['', 'a {'], ['moins', '  color: red;'], ['plus', '  color: blue;'], ['plus', '  margin: 0;'], ['', '}']]);
-  assert.deepEqual(lignes(lue({ genre: 'ecrit' }, { file_path: 'a', content: 'un\ndeux\n' }, 'Wrote.')), [['plus', 'un'], ['plus', 'deux']]);
+  assert.deepEqual(lignes(lue({ genre: 'ecrit' }, { file_path: 'a', content: 'un\ndeux\n' }, 'Wrote.')), [['fort', 'un'], ['fort', 'deux']]);
   assert.deepEqual(lignes(lue({ genre: 'ecrit', issue: 'echec' }, { oldString: 'x', newString: 'y' }, 'Error: oldString was not found.')), [['fort', 'oldString was not found.']]);
   // Les lignes communes du milieu sont retrouvées ; rien ne se perd, dans un sens ni dans l'autre.
   const avant = 'un\ndeux\ntrois\nquatre\ncinq',

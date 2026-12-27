@@ -51,11 +51,14 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.journal > :is(.fort, .plus) {
+.journal > .fort {
   color: var(--ivoire);
 }
+.journal > .plus {
+  color: var(--ajoute);
+}
 .journal > .moins {
-  color: #77746d;
+  color: var(--retire);
   text-decoration: line-through;
 }
 

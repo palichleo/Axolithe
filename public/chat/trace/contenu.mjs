@@ -172,8 +172,9 @@ const DEDANS = {
     const lus = argumentsLus(etape.contenu);
     if (typeof lus.oldstring === 'string' || typeof lus.newstring === 'string')
       return [{ sorte: 'journal', lignes: coupees(changements(texteDe(lus, 'oldstring'), texteDe(lus, 'newstring'))) }];
+    // (Un fichier écrit en entier se lit comme un texte : rien n'y est ajouté à autre chose.)
     const texte = texteDe(lus, 'content');
-    return texte ? [{ sorte: 'journal', lignes: coupees(texte.replace(/\n$/, '').split('\n').map(ligne => ['plus', ligne])) }] : [];
+    return texte ? [{ sorte: 'journal', lignes: coupees(texte.replace(/\n$/, '').split('\n').map(ligne => ['fort', ligne])) }] : [];
   },
 };
 

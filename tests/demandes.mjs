@@ -614,4 +614,9 @@ test('(22/12) la demande d’écriture montre ce qui sera écrit, sous le chemin
   // Ce que le serveur n'a pas envoyé est compté, puis dit.
   accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...demande, id: 'e2', ecrit: { texte: '- ancien\n+ neuf', reste: 7 } } });
   assert.deepEqual(ecrit(), ['- ancien', '+ neuf', '(7 lignes de plus, non montrées ici)']);
+  // D'une modification, ce qui part est en rouge et ce qui vient en vert ; d'un fichier écrit en entier, « - » est du texte.
+  const couleurs = () => [...racine.querySelector('.demande-ecrit').children].map(ligne => ligne.className);
+  assert.deepEqual(couleurs(), ['', '', '']);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...demande, id: 'e3', outil: 'edit', ecrit: { texte: '- ancien\n+ neuf\n…', reste: 0 } } });
+  assert.deepEqual(couleurs(), ['compte-retire', 'compte-ajoute', '']);
 });

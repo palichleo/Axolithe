@@ -12,6 +12,8 @@
  * (23/12) Never astride the edge of a rounded panel nor stuck to it: whole inside it, or 12 px clear of it; and rounded
  * as the place it speaks from (`.conversation`, style/valeurs.css).
  */
+import { ecrireAvecSesComptes } from './composants/compte.mjs';
+
 /**
  * (0.6.474, studio.mjs; 0.6.920, shared) A text cut at its end (`cut`, `element` itself or what it holds) is whole in the
  * bubble of `element` as the pointer comes on it, and only then: a bubble saying again what is seen said nothing. Read
@@ -176,7 +178,7 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
           return line;
         }),
       );
-    else bubble.textContent = text;
+    else ecrireAvecSesComptes(bubble, text);
     bubble.dataset.kind = target.dataset.help ? 'help' : 'tip';
     bubble.classList?.toggle('conversation', Boolean(target.closest?.('.conversation')));
     bubble.hidden = false;

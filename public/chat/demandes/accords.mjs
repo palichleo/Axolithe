@@ -75,7 +75,7 @@ export function objetDe(demande) {
 export function ecritDe({ ecrit, outil, rangement }) {
   if (!ecrit || (outil === 'move' && (rangement?.total ?? 1) === 1)) return null;
   const vide = outil === 'edit' ? '(aucune ligne visible ne change)' : '(rien : le fichier sera vide)';
-  return { lignes: ecrit.texte ? ecrit.texte.split('\n').map(visible) : [vide], reste: Number(ecrit.reste) || 0 };
+  return { lignes: ecrit.texte ? ecrit.texte.split('\n').map(visible) : [vide], reste: Number(ecrit.reste) || 0, change: outil === 'edit' };
 }
 
 /** Pourquoi il le demande. */

@@ -2,6 +2,7 @@
  * Une ligne de la trace : ce qu'Axolithe fait, sur quoi, en combien de temps. Un clic l'ouvre quand il y a à lire : son
  * puits se découvre dessous, là où l'on est.
  */
+import { ecrireAvecSesComptes } from '../../composants/compte.mjs';
 import { noeud, icone } from '../../composants/noeud.mjs';
 import { signe } from '../../composants/signe.mjs';
 import { aSesConversations, contenuDit } from './contenu.mjs';
@@ -134,7 +135,8 @@ export function ligneDEtape({ outils }) {
         entier = dite.entier;
         // Son temps à part : le petit chat n'a la place que du mot.
         const [mot, ...temps] = dite.bout.split(' · ');
-        bout.replaceChildren(mot, ...temps.map(un => noeud('span', { classe: 'ligne-temps', texte: ' · ' + un })));
+        ecrireAvecSesComptes(bout, mot);
+        bout.append(...temps.map(un => noeud('span', { classe: 'ligne-temps', texte: ' · ' + un })));
         motif = motifDit(etape);
         sousLaSouris();
         element.className = ['etape', etape.vivante && 'vive', dite.fort && 'forte', dite.barre && 'barree', dite.parti && 'partie'].filter(Boolean).join(' ');

@@ -1,0 +1,7 @@
+/* « +2 −3 » (compte.mjs) : au bout d'une ligne et dans une bulle ; et les lignes d'une demande de modifier. */
+.compte-ajoute {
+  color: var(--ajoute);
+}
+.compte-retire {
+  color: var(--retire);
+}
