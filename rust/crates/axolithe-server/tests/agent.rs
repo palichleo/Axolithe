@@ -106,7 +106,8 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     let maison = axolithe_outils::workspace::maison();
     assert_eq!(
         vue,
-        json!({"agent": true, "creation": true, "workspace": null, "niveaux": {}, "retenus": [], "avertis": [], "personnel": maison})
+        json!({"agent": true, "creation": true, "workspace": null, "niveaux": {}, "retenus": [], "avertis": [], "derniers": [], "personnel": maison,
+            "fournisseur": {"cle": "local", "proche": true}})
     );
     let choisi = poster(
         &lance,

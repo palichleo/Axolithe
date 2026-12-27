@@ -1048,6 +1048,7 @@ fn oublier_une(connexion: &Connection, une: &str, par_l_utilisateur: bool) -> Re
         ("tours", "conversation"),
         ("traces", "conversation"),
         ("file_creations", "conversation"),
+        ("dossiers", "conversation"),
         ("conversations", "id"),
     ] {
         connexion

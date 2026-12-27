@@ -12,7 +12,7 @@
 //! L'accord de l'utilisateur (une lecture hors du Workspace, une écriture, une commande) : l'outil le demande
 //! (`Contexte::obtenir`), la demande arrive ici, qui applique la règle (`crate::accords` : le niveau du fournisseur du
 //! modèle qui répond, ce qui est retenu pour le projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
-//! cours toujours noté, et lit sa réponse sur `reponses` (Autoriser, Refuser, Toujours autoriser). Un refus est rendu
+//! cours toujours noté, et lit sa réponse sur `reponses` (Autoriser, Refuser). Un refus est rendu
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
 //! pendant l'attente, la question revient au lancement suivant (`reprise`) ; la page fermée, le tour attend sa réponse.
 
@@ -42,6 +42,12 @@ use axolithe_store::reglages::{self, Cle};
 
 /// Les lectures d'une réponse qui se font ensemble, au plus.
 const LECTURES_ENSEMBLE: usize = 8;
+/// Dans une question, le fournisseur du modèle qui répond : ce que « Ne plus rien demander » règle (`routes::reglage_agent`).
+const FOURNISSEUR: &str = "fournisseur";
+/// … et le nom du dossier choisi où le tour travaille, s'il en a un.
+const CHOISI: &str = "choisi";
+/// Ce que la conduite ajoute à une question ; le reste est d'`accords::Question`.
+pub(super) const AJOUTES: [&str; 3] = ["qui", FOURNISSEUR, CHOISI];
 
 /// Une lecture partie avec ses voisines : ce qu'elle rend, et si son accord a été refusé. Laissée là, elle s'arrête.
 type Lecture = JoinSet<(Result<Sortie, Probleme>, bool)>;
@@ -1062,6 +1068,14 @@ impl Conduite {
             let mut montree = question.json(&id, &demande.outil);
             if let (Some(nom), Some(objet)) = (self.nom_montre(qui), montree.as_object_mut()) {
                 objet.insert("qui".into(), json!(nom));
+            }
+            // Celui que « Ne plus rien demander » règlerait.
+            if let Ok((_, modele)) = self.services.modeles.actuel().await {
+                montree[FOURNISSEUR] = json!(modele.fournisseur.cle);
+            }
+            let racine = self.agent.as_ref().and_then(|boite| boite.workspace.racine());
+            if let Some(nom) = racine.and_then(std::path::Path::file_name) {
+                montree[CHOISI] = json!(nom.to_string_lossy());
             }
             self.changer(|d| {
                 d.attente = Some(Attente::Accord {

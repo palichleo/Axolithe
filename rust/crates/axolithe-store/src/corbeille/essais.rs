@@ -616,6 +616,7 @@ fn ce_qui_en_reste(raison: &str) -> Vec<souvenirs::Souvenir> {
                     VALUES ('{une}', 'inbox', 'studio', 1, 'image', 'secret', '{{}}', 'x');
                  INSERT INTO file_creations (id, conversation, projet, lieu, etat, media, modele, prompt, demande, cree_le)
                     VALUES ('f{rang}', '{une}', 'inbox', 'studio', 'attend', 'image', 'm', 'secret', '{{}}', 'x');
+                 INSERT INTO dossiers VALUES ('{une}', 'secret', 'x');
                  INSERT INTO programmes (conversation, numero, commande, dossier, automatique, lance_le)
                     VALUES ('{une}', 1, 'secret', 'd', 0, 'x');
                  INSERT INTO lectures (conversation, numero, question, colonnes, dossier, commencee_le)

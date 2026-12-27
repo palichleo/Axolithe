@@ -185,24 +185,6 @@ fn dossier_reel(dossier: &Path) -> Result<PathBuf, Probleme> {
     Ok(simple(reel))
 }
 
-/// Le dossier de `chemin` (lui-même s'il en est un), liens suivis, tel qu'un accord peut s'y limiter. Rien quand ce serait
-/// trop : la racine d'un disque, le dossier personnel `maison`, ou un dossier qui le contient. Sur le réseau, rien n'est
-/// suivi : le dossier est lu dans le chemin.
-pub fn dossier_a_autoriser(chemin: &Path, maison: &Path) -> Option<PathBuf> {
-    if serveur(chemin).is_some() {
-        let dossier = if chemin.extension().is_some() {
-            chemin.parent()?
-        } else {
-            chemin
-        };
-        return dossier.parent().is_some().then(|| dossier.to_owned());
-    }
-    let reel = plus_proche_reel(chemin);
-    let dossier = if reel.is_dir() { reel } else { reel.parent()?.to_owned() };
-    let trop = dossier.parent().is_none() || plus_proche_reel(maison).starts_with(&dossier);
-    (!trop).then_some(dossier)
-}
-
 /// `chemin`, liens suivis, tel qu'un accord peut se limiter à ce fichier. Sur le réseau, rien n'est suivi.
 pub fn fichier_a_autoriser(chemin: &Path) -> PathBuf {
     if serveur(chemin).is_some() {

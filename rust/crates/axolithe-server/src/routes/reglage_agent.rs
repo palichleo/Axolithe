@@ -1,10 +1,10 @@
 //! L'agent vu de la page, hors d'un tour : `GET /api/agent?project=…&conversation=…` (la capacité allumée ou non, le Workspace
 //! du projet ou, sans lui, le dossier d'où l'agent part (dans le projet par défaut `travaux`, et `travail`, le dernier que cette
-//! conversation y a rempli ; ailleurs `personnel`), les niveaux réglés de chaque
+//! conversation y a rempli ; ailleurs `personnel`), les derniers dossiers choisis hors d'un projet (`derniers`), les niveaux réglés de chaque
 //! fournisseur et les accords retenus pour le projet), `POST /api/agent/workspace`
-//! (`{project, path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent,
+//! (`{project, conversation, path}` : le dossier choisi pour le projet ou, hors d'un projet, pour cette conversation ; `null` : aucun), `POST /api/agent/settings` (`{agent,
 //! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
-//! `toujours-demander`, `workspace`, `tout-autoriser`), `POST
+//! `toujours-demander`, `workspace`, `tout-autoriser` ; `{fournisseur, redemander: true}` : celui d'avant « Tout autoriser »), `POST
 //! /api/agent/accords/forget` (`{project, genre, commande}`). `POST /api/agent/averti` (`{service,
 //! path, images}`) retient ce que la page a dit d'un modèle distant (`avertis` dans la vue) : ce qu'il lit part chez ce
 //! service, une fois par dossier et par service ; avec `images`, une copie réduite des créations aussi, une fois par
@@ -13,7 +13,7 @@
 //! accord : seule la réponse de l'utilisateur à une demande le fait (`tours/{id}/reponse`).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use axum::Router;
 use axum::extract::{Query, Request, State};
@@ -22,17 +22,17 @@ use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
 use axolithe_boucle::accords::Niveau;
-use axolithe_boucle::changements::travaux::remplis;
 use axolithe_core::{Code, Probleme};
 use axolithe_outils::Workspace;
 use axolithe_store::accords::{self, Retenu};
 use axolithe_store::reglages::{self, Cle};
-use axolithe_store::{conversations, projets};
+use axolithe_store::{conversations, dossiers, projets};
 
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 use crate::routes::tours::outils_d_agent::{allumee, creation_allumee, depart_de, travaux};
+use crate::routes::travaux::son_travail;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -56,53 +56,82 @@ fn projet_de(valeur: Option<&Value>) -> Result<String, Probleme> {
     }
 }
 
-/// Le dernier dossier de travail que `conversation` a rempli, tel qu'il est sur le disque ; rien : aucun, ou il n'y est plus.
-async fn son_travail(etat: &Etat, conversation: String) -> Option<PathBuf> {
-    let (racine, historique) = (travaux(etat), etat.dossiers.historique.clone());
-    let lu = tokio::task::spawn_blocking(move || {
-        let racine = Workspace::dossier(&racine).ok()?.depart().to_path_buf();
-        let noms = remplis(&historique, &conversation, &racine).ok()?;
-        noms.into_iter()
-            .map(|nom| racine.join(nom))
-            .find(|dossier| dossier.is_dir())
-    });
-    lu.await.ok().flatten()
+/// Les derniers dossiers montrés dans le panneau, au plus.
+const DERNIERS: usize = 3;
+
+/// Un dossier tel que la page le lit : son chemin, son nom.
+fn dit(dossier: &str) -> Value {
+    let nom = Path::new(dossier).file_name();
+    let nom = nom.map_or_else(|| dossier.to_string(), |nom| nom.to_string_lossy().into_owned());
+    json!({ "path": dossier, "name": nom })
+}
+
+/// Les derniers dossiers choisis hors d'un projet et toujours là, sauf celui qui l'est maintenant. (Celui d'un autre ordinateur n'est
+/// pas montré : le joindre pour le savoir ferait attendre.)
+async fn derniers(etat: &Etat, sauf: Option<String>) -> Result<Vec<Value>, Probleme> {
+    let connus = etat
+        .base
+        .faire(|connexion| dossiers::derniers(connexion, 4 * DERNIERS))
+        .await?;
+    let ici = move |dossier: &String| {
+        Some(dossier) != sauf.as_ref() && !dossier.starts_with(r"\\") && Path::new(dossier).is_dir()
+    };
+    tokio::task::spawn_blocking(move || {
+        connus
+            .into_iter()
+            .filter(ici)
+            .take(DERNIERS)
+            .map(|un| dit(&un))
+            .collect()
+    })
+    .await
+    .map_err(Probleme::interne)
 }
 
 /// Ce que la page montre de l'agent pour le projet `projet`, dans `conversation` si elle est dite.
 async fn vue(etat: &Etat, projet: String, conversation: Option<String>) -> Result<Value, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     let par_defaut = projet == projets::INBOX;
+    let ici = conversation.clone().unwrap_or_default();
     let (dossier, retenus) = etat
         .base
         .faire(move |connexion| {
             Ok((
-                projets::workspace(connexion, &projet)?,
+                dossiers::choisi(connexion, &projet, &ici)?,
                 accords::liste(connexion, &projet)?,
             ))
         })
         .await?;
+    let derniers = match par_defaut {
+        true => derniers(etat, dossier.clone()).await?,
+        false => Vec::new(),
+    };
+    let (_, modele) = super::tours::modele_actuel(etat).await?;
+    let fournisseur = json!({ "cle": modele.fournisseur.cle, "proche": modele.fournisseur.proche });
     // Sans Workspace, d'où l'agent part : le dossier de ses travaux, et celui que cette conversation y a rempli ; dans un autre
     // projet, le dossier personnel.
     let sans = dossier.is_none();
     let travaux = (par_defaut && sans).then(|| travaux(etat));
     let personnel = (!par_defaut && sans).then(|| depart_de(etat, "", None));
     let travail = match conversation {
-        Some(conversation) if travaux.is_some() => son_travail(etat, conversation).await,
+        Some(conversation) if travaux.is_some() => {
+            let nom = son_travail(etat, conversation).await;
+            nom.zip(travaux.as_ref()).map(|(nom, racine)| racine.join(nom))
+        }
         Some(_) | None => None,
     };
     let workspace = dossier.map(|dossier| {
-        let chemin = Path::new(&dossier);
-        let nom = chemin
-            .file_name()
-            .map(|nom| nom.to_string_lossy().into_owned())
-            .unwrap_or_else(|| dossier.clone());
-        json!({ "path": dossier, "name": nom, "exists": chemin.is_dir() })
+        let mut vu = dit(&dossier);
+        vu["exists"] = json!(Path::new(&dossier).is_dir());
+        vu
     });
     let mut vue = json!({
         "agent": allumee(reglage.as_ref()),
         "creation": creation_allumee(reglage.as_ref()),
         "workspace": workspace,
+        "derniers": derniers,
+        // Celui du modèle choisi : ce que « Ne plus rien demander » règle.
+        "fournisseur": fournisseur,
         // Les niveaux réglés ; un fournisseur absent est à son défaut (la page le sait : `autorisations.mjs`).
         "niveaux": reglage
             .as_ref()
@@ -152,15 +181,21 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
         }
         Some(_) => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
     };
+    // Hors d'un projet, il est à la conversation : il faut savoir laquelle.
+    let ici = match &conversation {
+        Some(conversation) => conversation.clone(),
+        None if projet == projets::INBOX => return Err(Probleme::new(Code::ConversationIdInvalide).into()),
+        None => String::new(),
+    };
     let change = {
-        let projet = projet.clone();
+        let (projet, ici) = (projet.clone(), ici.clone());
         etat.base
-            .faire(move |connexion| projets::choisir_workspace(connexion, &projet, dossier.as_deref()))
+            .faire(move |connexion| dossiers::choisir(connexion, &projet, &ici, dossier.as_deref()))
             .await?
     };
-    // Les réponses en cours du projet y travaillent tout de suite.
+    // Les réponses en cours qui sont concernées y travaillent tout de suite.
     if change {
-        etat.boucle().revoir(Some(&projet)).await;
+        etat.boucle().revoir(Some((&projet, &ici))).await;
     }
     Ok(json(StatusCode::OK, &vue(&etat, projet, conversation).await?))
 }
@@ -182,6 +217,41 @@ fn garde(reglage: Option<&Value>) -> Map<String, Value> {
     reglage.and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
+/// Le niveau de `fournisseur` ; rien : « Redemander », celui qu'il avait avant « Tout autoriser » (`niveauxAvant`), son défaut s'il n'en
+/// avait pas.
+fn changer_le_niveau(reglage: &mut Map<String, Value>, fournisseur: &str, niveau: Option<Niveau>) {
+    let lus = |cle: &str| reglage.get(cle).and_then(Value::as_object).cloned().unwrap_or_default();
+    let (mut niveaux, mut avant) = (lus("niveaux"), lus("niveauxAvant"));
+    let tout = Niveau::ToutAutoriser.mot();
+    let ici = niveaux.shift_remove(fournisseur);
+    let d_avant = avant.shift_remove(fournisseur);
+    let garde = match niveau {
+        None => d_avant,
+        Some(Niveau::ToutAutoriser) => {
+            // (Réglé deux fois : le premier compte.)
+            let d_avant = if ici.as_ref() == Some(&json!(tout)) {
+                d_avant
+            } else {
+                ici
+            };
+            if let Some(d_avant) = d_avant {
+                avant.insert(fournisseur.to_string(), d_avant);
+            }
+            Some(json!(tout))
+        }
+        Some(niveau) => Some(json!(niveau.mot())),
+    };
+    if let Some(garde) = garde {
+        niveaux.insert(fournisseur.to_string(), garde);
+    }
+    for (cle, valeurs) in [("niveaux", niveaux), ("niveauxAvant", avant)] {
+        match valeurs.is_empty() {
+            true => reglage.shift_remove(cle),
+            false => reglage.insert(cle.into(), Value::Object(valeurs)),
+        };
+    }
+}
+
 /// Le réglage `agent` d'`avant`, avec ce que `entree` y change.
 fn regle(avant: Option<&Value>, entree: &Map<String, Value>) -> Result<Value, Probleme> {
     let mut reglage = garde(avant);
@@ -189,25 +259,25 @@ fn regle(avant: Option<&Value>, entree: &Map<String, Value>) -> Result<Value, Pr
     if entree.contains_key("accords") {
         return Err(Probleme::new(Code::AgentReglageInvalide));
     }
+    let redemander = entree.get("redemander") == Some(&Value::Bool(true));
     match (entree.get("fournisseur"), entree.get("niveau")) {
-        (None, None) => {}
-        (Some(fournisseur), Some(niveau)) => {
+        (None, None) if !redemander => {}
+        (Some(fournisseur), niveau) if niveau.is_some() != redemander => {
             let fournisseur = fournisseur
                 .as_str()
                 .map(str::trim)
                 .filter(|cle| !cle.is_empty() && cle.len() <= 300)
                 .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?;
-            let niveau = niveau
-                .as_str()
-                .and_then(Niveau::depuis)
-                .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?;
-            let mut niveaux = reglage
-                .get("niveaux")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            niveaux.insert(fournisseur.to_string(), json!(niveau.mot()));
-            reglage.insert("niveaux".into(), Value::Object(niveaux));
+            let niveau = match niveau {
+                None => None,
+                Some(niveau) => Some(
+                    niveau
+                        .as_str()
+                        .and_then(Niveau::depuis)
+                        .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?,
+                ),
+            };
+            changer_le_niveau(&mut reglage, fournisseur, niveau);
         }
         _ => return Err(Probleme::new(Code::AgentReglageInvalide)),
     }

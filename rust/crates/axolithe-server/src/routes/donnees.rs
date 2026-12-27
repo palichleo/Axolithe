@@ -181,6 +181,13 @@ pub async fn au_lancement(etat: &Etat) {
         Ok(elaguees) => tracing::info!("au lancement : {elaguees} dossier(s) de pièces jointes effacés"),
         Err(erreur) => tracing::warn!("pièces jointes jamais enregistrées : {erreur}"),
     }
+    if let Err(erreur) = etat
+        .base
+        .faire(|connexion| axolithe_store::dossiers::elaguer(connexion))
+        .await
+    {
+        tracing::warn!("dossiers de conversations jamais enregistrées : {erreur}");
+    }
     passer_les_corbeilles(etat).await;
 }
 

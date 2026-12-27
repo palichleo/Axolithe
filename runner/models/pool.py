@@ -9,6 +9,7 @@ weights as they are.
 """
 
 import math
+import re
 import time
 
 from runner.models import precision
@@ -72,6 +73,8 @@ def require(label, working_gib, smaller, measured=None):
 
 
 RECENT = 384 * 1024**2
+# The name of a block, up to its number.
+NUMBERED = re.compile(r'.*?\.\d+(?=\.)')
 # What a weight stores beside itself, and what the pool calls it: its scale (one a row for INT8
 # and 8-bit floats, `.weight_scale`; one for the whole weight in the older « fp8 scaled » files
 # of ComfyUI, `.scale_weight`) and its bias.
@@ -79,6 +82,36 @@ BESIDE = (('.weight_scale', 'scale'), ('.scale_weight', 'scale'), ('.bias', 'bia
 # A layer's scale and bias are this small at most: beside a weight sent to the GPU at every step
 # they stay there (see WeightPool._hold).
 SMALL = 64 * 1024
+
+
+def spread(order):
+    """The order in which the layers of a model are kept on the GPU, block by block, for a pool that
+    keeps the first ones that fit (WeightPool.order): the blocks spread through the model, not its
+    first ones.
+
+    The weights of the other blocks are copied to the GPU at every step, at the speed of the bus
+    (a block of LTX 2.5, 410 MiB, in 17 ms; it computes in 12). Kept in front, the first blocks
+    ran with nothing to copy, then every block waited for its weights: with 18 of the 48 kept,
+    0.72 s a step. Spread, each copy has the time of the kept block before it. (27/12: LTX 2.5 alone
+    had it. A step of Krea 2, on a card of 12 GiB at the end of a slow link: 1.24 s, then 0.88.)
+
+    Blocks come in the order of their place read in binary backwards (0, 32, 16, 8, 40, ...):
+    whatever the number kept, they are evenly apart, and a smaller share keeps a subset of a
+    larger one's, so that what is page-locked in RAM for one video serves the next (see
+    WeightPool.streamed). Layers outside the blocks come first, in their own order. A block is what
+    its file numbers, whatever the model calls it (transformer_blocks.3., blocks.3., layers.3.); a
+    file read beside the model's (a step adapter) numbers the same ones."""
+    first, blocks = [], {}
+    for location in order:
+        found = NUMBERED.match(location[1].removeprefix('model.').removeprefix('diffusion_model.'))
+        if found:
+            blocks.setdefault(found.group(), []).append(location)
+        else:
+            first.append(location)
+    bits = max(1, (len(blocks) - 1).bit_length())
+    backwards = lambda place: int(format(place, f'0{bits}b')[::-1], 2)  # noqa: E731
+    listed = list(blocks.values())
+    return first + [location for place in sorted(range(len(listed)), key=backwards) for location in listed[place]]
 
 
 class WeightPool:
@@ -574,6 +607,11 @@ class WeightPool:
             piece.setdefault(location[0], set()).update(names)
         return pieces
 
+    def spread(self):
+        """The blocks that will stay on the card are taken through the model, no longer its first ones (see spread).
+        Before anything is laid or named (streamed, staying)."""
+        self.order = spread(self.order)
+
     def lay(self, reserve, margin_gib, source='model'):
         """A model just built is put where its steps read it: the share that stays on the card, then what every
         step copies in page-locked RAM, once (Store.keep; `margin_gib`: see `streamed`), above `reserve` bytes.
@@ -641,6 +679,15 @@ class WeightPool:
         self.lent += freed
         self.torch.cuda.empty_cache()
         return freed
+
+    def shrink(self, limit_gib):
+        """A smaller share: the layers that came last leave for good, as many as it takes, the others stay where
+        they are. Nothing is read."""
+        self.settle()
+        self.limit = int(limit_gib * GiB)
+        self.lend((self.bytes - self.limit) / GiB)
+        self.lent = 0
+        self.torch.cuda.empty_cache()
 
     def resize(self, limit_gib):
         """Start the GPU share over at another size: everything leaves, then it is filled again

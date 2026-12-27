@@ -236,10 +236,22 @@ impl Banc {
         vue["id"].as_str().unwrap_or_default().to_string()
     }
 
+    /// Le dossier du projet ou, hors d'un projet, celui de la conversation `UNE`.
     async fn choisir(&self, projet: &str, dossier: Option<&Path>) -> Value {
+        self.choisir_dans(UNE, projet, dossier).await
+    }
+
+    async fn choisir_dans(&self, conversation: &str, projet: &str, dossier: Option<&Path>) -> Value {
         let chemin = dossier.map(|dossier| dossier.to_string_lossy().into_owned());
-        self.poster("/api/agent/workspace", json!({"project": projet, "path": chemin}))
-            .await
+        let choix = json!({"project": projet, "conversation": conversation, "path": chemin});
+        self.poster("/api/agent/workspace", choix).await
+    }
+
+    /// Le projet où est cette conversation.
+    async fn projet_de(&self, conversation: &str) -> Value {
+        let liste = self.lire("/api/history").await;
+        let une = |une: &&Value| une["id"] == conversation;
+        liste["conversations"].as_array().unwrap().iter().find(une).unwrap()["projectId"].clone()
     }
 
     async fn regler(&self, niveau: &str) {
@@ -481,6 +493,7 @@ async fn tout_autoriser_regle_aussi_la_question_deja_posee() {
     .await;
     let choisi = dossier();
     banc.choisir("inbox", Some(choisi.path())).await;
+    banc.choisir_dans(AUTRE, "inbox", Some(choisi.path())).await;
     let une = banc.envoyer(UNE, "inbox", "Lance.").await;
     let question = banc.question(&une, None).await;
     let autre = banc.envoyer(AUTRE, "inbox", "Lance aussi.").await;
@@ -666,8 +679,8 @@ async fn a_toujours_demander_le_dossier_choisi_repose_la_question() {
     banc.choisir("inbox", Some(choisi.path())).await;
     let suivante = banc.question(&tour, Some(&question)).await;
     assert_eq!(
-        (&suivante["raison"], &suivante["lieu"], &suivante["toujours"]),
-        (&json!("niveau"), &json!("dedans"), &json!("ecriture-dedans"))
+        (&suivante["raison"], &suivante["lieu"], suivante.get("toujours")),
+        (&json!("niveau"), &json!("dedans"), None)
     );
     let ancienne = json!({"accord": {"id": question["id"], "choix": "allow"}});
     let route = format!("POST /api/tours/{tour}/reponse");
@@ -845,8 +858,10 @@ async fn les_lectures_parties_ensemble_se_refont_dans_le_dossier_choisi() {
 #[tokio::test(flavor = "multi_thread")]
 async fn changer_de_dossier_n_oublie_que_ce_qui_valait_pour_lui() {
     let banc = Banc::new(Vec::new()).await;
+    let fait = banc.poster("/api/projects/save", json!({"name": "Site"})).await;
+    let projet = fait["project"]["id"].as_str().unwrap().to_string();
     let [premier, second, ailleurs] = [0; 3].map(|_| dossier());
-    banc.choisir("inbox", Some(premier.path())).await;
+    banc.choisir(&projet, Some(premier.path())).await;
     let du_projet = [
         Retenu::Site("docs.rs".into()),
         Retenu::Recherche,
@@ -860,14 +875,14 @@ async fn changer_de_dossier_n_oublie_que_ce_qui_valait_pour_lui() {
         Retenu::LecturePartout,
     ];
     let tous = [du_projet.clone().to_vec(), du_dossier.to_vec()].concat();
-    let base = &banc.lance.etat.base;
+    let (base, ici) = (&banc.lance.etat.base, projet.clone());
     base.faire(move |connexion| {
         tous.iter()
-            .try_for_each(|retenu| accords::retenir(connexion, "inbox", retenu))
+            .try_for_each(|retenu| accords::retenir(connexion, &ici, retenu))
     })
     .await
     .unwrap();
-    let vue = banc.choisir("inbox", Some(second.path())).await;
+    let vue = banc.choisir(&projet, Some(second.path())).await;
     let attendus: Vec<Value> = du_projet.iter().map(Retenu::json).collect();
     assert_eq!(vue["retenus"], json!(attendus));
 }
@@ -898,11 +913,7 @@ async fn en_faire_un_projet_emmene_les_conversations_qui_y_ont_travaille() {
         let tour = banc.envoyer(conversation, "inbox", dit).await;
         banc.finir(&tour).await;
     }
-    let ou = async |id: &str| {
-        let liste = banc.lire("/api/history").await;
-        let une = |une: &&Value| une["id"] == id;
-        liste["conversations"].as_array().unwrap().iter().find(une).unwrap()["projectId"].clone()
-    };
+
     let avant = banc.lire("/api/agent/travaux/conversations?folder=compteur").await;
     assert_eq!(
         avant,
@@ -916,7 +927,11 @@ async fn en_faire_un_projet_emmene_les_conversations_qui_y_ont_travaille() {
     let emmenees: Vec<&Value> = fait["moved"].as_array().unwrap().iter().map(|une| &une["id"]).collect();
     assert_eq!(emmenees, [UNE, AUTRE]);
     assert_eq!(
-        [ou(UNE).await, ou(AUTRE).await, ou(VOISINE).await],
+        [
+            banc.projet_de(UNE).await,
+            banc.projet_de(AUTRE).await,
+            banc.projet_de(VOISINE).await
+        ],
         [projet, projet, "inbox"]
     );
 
@@ -957,6 +972,158 @@ async fn la_page_dit_le_dossier_de_travail_de_chaque_conversation() {
     // Il l'a perdu : celui d'avant, qui est toujours là.
     fs::remove_dir_all(banc.donnees.join("travaux/site")).unwrap();
     assert_eq!(ou(UNE).await, Some("compteur".into()));
+}
+
+/// Hors d'un projet, choisir un dossier dans une conversation ne change rien aux autres : ni à celle qui attend votre accord, ni à une
+/// neuve, qui part sans dossier. Les derniers choisis sont dits, sauf celui qu'elle a déjà, et sauf ceux qui ne sont plus là.
+#[tokio::test(flavor = "multi_thread")]
+async fn hors_d_un_projet_chaque_conversation_a_son_dossier() {
+    const NEUVE: &str = "aaaaaaaa-0000-4000-8000-000000000003";
+    let banc = Banc::new(vec![
+        ecrire("note.txt", "une"),
+        mots("Fait."),
+        ecrire("note.txt", "autre"),
+        mots("Fait."),
+    ])
+    .await;
+    let [recettes, site, parti] = [0; 3].map(|_| dossier());
+    let parti_la = parti.path().join("parti");
+    fs::create_dir(&parti_la).unwrap();
+    // Une conversation neuve, sans un message encore : son dossier l'attend.
+    banc.choisir_dans(UNE, "inbox", Some(recettes.path())).await;
+    banc.choisir_dans(NEUVE, "inbox", Some(&parti_la)).await;
+    banc.choisir_dans(NEUVE, "inbox", None).await;
+    let tour = banc.envoyer(UNE, "inbox", "Note.").await;
+    banc.finir(&tour).await;
+    assert_eq!(lu(recettes.path(), "note.txt"), "une");
+
+    // L'autre n'a rien choisi : elle demande. Un dossier pris dans la première n'y répond pas ; pris dans elle, si.
+    let tour = banc.envoyer(AUTRE, "inbox", "Note.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["raison"], "sans-workspace");
+    banc.choisir_dans(UNE, "inbox", Some(site.path())).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(banc.question(&tour, None).await["id"], question["id"]);
+    banc.choisir_dans(AUTRE, "inbox", Some(site.path())).await;
+    banc.finir(&tour).await;
+    assert_eq!(lu(site.path(), "note.txt"), "autre");
+
+    banc.choisir_dans(UNE, "inbox", Some(recettes.path())).await;
+    let vue = async |conversation: &str| {
+        banc.lire(&format!("/api/agent?project=inbox&conversation={conversation}"))
+            .await
+    };
+    let neuve = vue(NEUVE).await;
+    assert_eq!(neuve["workspace"], Value::Null);
+    let noms = |vue: &Value| -> Vec<PathBuf> {
+        let derniers = vue["derniers"].as_array().unwrap().iter();
+        derniers.map(|un| PathBuf::from(un["path"].as_str().unwrap())).collect()
+    };
+    let reel = |dossier: &Path| {
+        let dit = dossier.canonicalize().unwrap().to_string_lossy().into_owned();
+        PathBuf::from(dit.strip_prefix(r"\\?\").unwrap_or(&dit))
+    };
+    assert_eq!(noms(&neuve), [reel(recettes.path()), reel(site.path())]);
+    assert_eq!(noms(&vue(UNE).await), [reel(site.path())]);
+    // Sans dire laquelle, rien n'est choisi.
+    let sans = json!({"project": "inbox", "path": site.path().to_string_lossy()});
+    assert_eq!(banc.demander("POST /api/agent/workspace", sans).await.0, 400);
+}
+
+/// Depuis la puce : le dossier choisi devient celui du projet, et n'emmène que cette conversation, même si une autre l'a choisi aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn en_faire_un_projet_depuis_une_conversation_n_emmene_qu_elle() {
+    let banc = Banc::new(vec![mots("Oui."), mots("Oui.")]).await;
+    let ici = dossier();
+    let choisi = ici.path().join("Recettes");
+    fs::create_dir(&choisi).unwrap();
+    for conversation in [UNE, AUTRE] {
+        banc.choisir_dans(conversation, "inbox", Some(&choisi)).await;
+        let tour = banc.envoyer(conversation, "inbox", "Bonjour.").await;
+        banc.finir(&tour).await;
+    }
+    let fait = banc
+        .poster("/api/agent/travaux/projet", json!({"conversation": UNE}))
+        .await;
+    let projet = fait["project"]["id"].as_str().unwrap();
+    assert_eq!(fait["project"]["name"], "Recettes");
+    assert_eq!(
+        [banc.projet_de(UNE).await, banc.projet_de(AUTRE).await],
+        [projet, "inbox"]
+    );
+    let vue = banc
+        .lire(&format!("/api/agent?project={projet}&conversation={UNE}"))
+        .await;
+    assert_eq!(vue["workspace"]["name"], "Recettes");
+    // Revenue hors du projet, elle repart sans dossier ; l'autre a toujours le sien.
+    banc.poster("/api/projects/move", json!({"id": UNE, "projectId": "inbox"}))
+        .await;
+    let ou = async |conversation: &str| {
+        let vue = banc
+            .lire(&format!("/api/agent?project=inbox&conversation={conversation}"))
+            .await;
+        vue["workspace"]["name"].clone()
+    };
+    assert_eq!([ou(UNE).await, ou(AUTRE).await], [Value::Null, json!("Recettes")]);
+    // Sans dossier, ni travail : rien dont faire un projet.
+    let rien = banc
+        .demander("POST /api/agent/travaux/projet", json!({"conversation": UNE}))
+        .await;
+    assert_eq!(rien.0, 404, "{}", rien.1);
+}
+
+/// « Ne plus rien demander », depuis la question : elle dit pour quel fournisseur, le régler y répond, et rien ne se retient. « Redemander »
+/// lui rend le niveau qu'il avait ; sans niveau d'avant, son défaut.
+#[tokio::test(flavor = "multi_thread")]
+async fn ne_plus_rien_demander_regle_la_question_et_redemander_revient_au_niveau_d_avant() {
+    let shell = |commande: &str| appels(&[("shell", json!({"command": commande}))]);
+    let banc = Banc::new(vec![
+        shell("echo 1 > un.txt"),
+        mots("Fait."),
+        shell("echo 2 > deux.txt"),
+        mots("Fait."),
+    ])
+    .await;
+    let choisi = dossier();
+    banc.choisir("inbox", Some(choisi.path())).await;
+    let regler = async |plus: Value| {
+        let mut corps = json!({"project": "inbox", "conversation": UNE, "fournisseur": banc.fournisseur});
+        corps.as_object_mut().unwrap().extend(plus.as_object().unwrap().clone());
+        let vue = banc.poster("/api/agent/settings", corps).await;
+        assert_eq!(vue["fournisseur"]["cle"], json!(banc.fournisseur));
+        vue["niveaux"].get(&banc.fournisseur).cloned()
+    };
+    regler(json!({"niveau": "toujours-demander"})).await;
+    let tour = banc.envoyer(UNE, "inbox", "Lance.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(question["fournisseur"], json!(banc.fournisseur));
+    // … et d'où il travaille, dans cette conversation-là.
+    let nom = choisi.path().file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(question["choisi"], json!(nom));
+    assert_eq!(
+        regler(json!({"niveau": "tout-autoriser"})).await,
+        Some(json!("tout-autoriser"))
+    );
+    let fini = banc.finir(&tour).await;
+    assert!(choisi.path().join("un.txt").exists(), "{fini}");
+    let retenus = banc.lire(&format!("/api/agent?project=inbox&conversation={UNE}")).await["retenus"].clone();
+    assert_eq!(retenus, json!([]));
+    // Réglé une seconde fois, le niveau d'avant est toujours celui d'avant.
+    regler(json!({"niveau": "tout-autoriser"})).await;
+    assert_eq!(
+        regler(json!({"redemander": true})).await,
+        Some(json!("toujours-demander"))
+    );
+    let tour = banc.envoyer(UNE, "inbox", "Encore.").await;
+    let question = banc.question(&tour, None).await;
+    banc.repondre(&tour, &question, "deny").await;
+    banc.finir(&tour).await;
+    assert_eq!(regler(json!({"redemander": true})).await, None);
+    regler(json!({"niveau": "tout-autoriser"})).await;
+    assert_eq!(regler(json!({"redemander": true})).await, None);
+    // Les deux à la fois, ou une page d'avant qui dirait « toujours » : refusés.
+    let deux = json!({"fournisseur": banc.fournisseur, "niveau": "workspace", "redemander": true});
+    assert_eq!(banc.demander("POST /api/agent/settings", deux).await.0, 400);
 }
 
 /// Tant qu'une conversation qu'il emmènerait n'a pas fini, rien ne se fait : ni projet, ni déplacement.

@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { accordDit, annonceDistante, bulleDuDossier, ouIlTravaille, setupWorkspace } from '../public/workspace.mjs';
+import { ligneDuPermis } from '../public/chat/permis.mjs';
+import { idNeuf, montree, reserver } from '../public/conversations/neuve.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 /** La puce dans une page ; `repondre(route, corps)` : le serveur ; `montrer(projet)` : une autre conversation à l'écran. */
-function monter(t, repondre) {
+function monter(t, repondre, plus = {}) {
   const page = poserPage(t),
     pieces = Object.fromEntries(['workspace-choice', 'workspace-choice-text', 'workspace-choice-remote'].map(id => [id, document.createElement(id === 'workspace-choice' ? 'button' : 'span')])),
     demandes = [],
@@ -18,6 +20,7 @@ function monter(t, repondre) {
     getProject: () => projet,
     getConversation: () => conversation,
     onChange: vue => dits.push(vue?.workspace?.name ?? ''),
+    ...plus,
     api: async (route, corps) => {
       demandes.push([route, corps]);
       const dit = await repondre(route, corps);
@@ -30,12 +33,14 @@ const vueDe = nom => ({ agent: true, workspace: nom ? { name: nom, path: 'F:\\' 
 
 test('la puce dit toujours où il travaille : le dossier choisi, le sien, ou le dossier personnel', () => {
   for (const [vue, nom, bulle] of [
-    [{ workspace: { name: 'phare', path: 'F:\\phare', exists: true } }, 'phare', 'Il travaille dans\nF:\\phare'],
+    [{ workspace: { name: 'phare', path: 'F:\\phare', exists: true } }, 'phare', 'Cette conversation travaille dans\nF:\\phare'],
     [{ workspace: { name: 'phare', path: 'F:\\phare', exists: false } }, 'phare', 'Dossier introuvable : F:\\phare\nRenommé, supprimé, ou disque débranché.'],
     [{ workspace: null, travaux: 'F:\\A\\travaux' }, 'Dossier d’Axolithe', 'Aucun dossier choisi. Il range ce travail dans\nF:\\A\\travaux'],
     [{ workspace: null, travaux: 'F:\\A\\travaux', travail: 'F:\\A\\travaux\\recettes' }, 'Dossier d’Axolithe', 'Aucun dossier choisi. Il range ce travail dans\nF:\\A\\travaux\\recettes'],
     [{ workspace: null, personnel: 'C:\\Users\\moi' }, 'Dossier personnel', 'Aucun dossier choisi. Il travaille dans\nC:\\Users\\moi'],
   ]) assert.deepEqual([ouIlTravaille(vue).nom, bulleDuDossier(ouIlTravaille(vue))], [nom, bulle]);
+  // Dans un projet, il est commun.
+  assert.equal(bulleDuDossier(ouIlTravaille({ workspace: { name: 'phare', path: 'F:\\phare', exists: true } }, true)), 'Ce projet travaille dans\nF:\\phare');
 });
 
 test('le menu dit chaque accord retenu', () => {
@@ -137,4 +142,114 @@ test('un modèle distant qui voit les images annonce aussi la copie de vos créa
   assert.equal(annonceDistante({ ...vue, workspace: null, avertis: seule }, claude).faite, false);
   // Ce que le serveur dit n'est pas encore lu : rien n'est annoncé, et il garde les copies.
   assert.equal(annonceDistante(null, claude), null);
+});
+
+/** Le panneau de la puce, ouvert ; ses lignes, et ce qu'elles font. */
+const rangs = menu => menu.querySelectorAll('.rang').map(rang => rang.textContent);
+const leRang = (menu, mot) => menu.querySelectorAll('.rang').find(rang => rang.textContent === mot);
+
+test('hors d’un projet : les derniers dossiers sont à un clic, et celui qu’on prend est à la conversation neuve', async t => {
+  let reserves = 0;
+  const vue = () => ({ ...vueDe(''), derniers: [{ name: 'Recettes', path: 'F:\\Recettes' }, { name: 'Factures', path: 'F:\\Factures' }] }),
+    ui = monter(t, () => vue(), { reserver: () => (reserves++, ui.montrer('inbox', 'neuve'), 'neuve') });
+  ui.montrer('inbox', '');
+  await ui.puce.lire();
+  ui.bouton.onclick();
+  await attendre();
+  assert.deepEqual(rangs(ui.menu()), ['Choisir un dossier', 'Recettes', 'Factures']);
+  leRang(ui.menu(), 'Recettes').click();
+  await attendre();
+  assert.equal(reserves, 1);
+  assert.deepEqual(ui.demandes.find(([route]) => route === 'agent/workspace')[1], { project: 'inbox', conversation: 'neuve', path: 'F:\\Recettes' });
+});
+
+test('« En faire un projet » dans la puce : les numéros sont dits avant, grisé pendant une réponse, absent sans rien de fait ou dans un projet', async t => {
+  let refus = '',
+    phrase = 'Sa prise prendra le numéro 1 dans « Recettes ».',
+    vue = vueDe('Recettes');
+  const faits = [],
+    projets = { refus: () => refus, numeros: async () => phrase, faire: async id => void faits.push(id) },
+    ui = monter(t, () => vue, { projets }),
+    ouvrir = async () => {
+      await ui.puce.lire();
+      ui.puce.fermer();
+      ui.bouton.onclick();
+      await attendre();
+      await attendre();
+      return ui.menu();
+    };
+  leRang(await ouvrir(), 'En faire un projet').click();
+  await attendre();
+  assert.equal(ui.menu().querySelector('.menu-dossier-numeros').textContent, phrase);
+  assert.deepEqual(faits, []);
+  ui.menu().querySelectorAll('.menu-dossier-gestes .bouton').at(-1).click();
+  await attendre();
+  assert.deepEqual(faits, ['c1']);
+  // Rien à dire : c'est fait tout de suite.
+  phrase = '';
+  leRang(await ouvrir(), 'En faire un projet').click();
+  await attendre();
+  await attendre();
+  assert.deepEqual(faits, ['c1', 'c1']);
+  refus = 'Pendant une génération…';
+  const grise = leRang(await ouvrir(), 'En faire un projet');
+  assert.deepEqual([grise.getAttribute('aria-disabled'), grise.dataset.tip], ['true', refus]);
+  grise.click();
+  await attendre();
+  assert.equal(faits.length, 2);
+  vue = vueDe('');
+  assert.equal(leRang(await ouvrir(), 'En faire un projet'), undefined, 'rien de fait encore');
+  vue = { ...vueDe(''), travail: 'F:\\Axolithe\\travaux\\recettes' };
+  assert.ok(leRang(await ouvrir(), 'En faire un projet'));
+  ui.montrer('p1');
+  assert.equal(leRang(await ouvrir(), 'En faire un projet'), undefined, 'il est déjà dans un projet');
+});
+
+test('la conversation neuve prend en commençant l’identifiant réservé par son dossier, une seule fois, et seulement hors d’un projet', () => {
+  const state = { conversationId: null, projectId: 'inbox' };
+  assert.equal(montree(state), '');
+  const id = reserver(state);
+  assert.deepEqual([reserver(state), montree(state)], [id, id]);
+  // Dans un projet, une autre conversation neuve : ce dossier n'est pas le sien.
+  assert.notEqual(idNeuf({ ...state, projectId: 'p1' }), id);
+  assert.equal(idNeuf(state), id);
+  assert.notEqual(idNeuf(state), id);
+  assert.equal(montree({ ...state, conversationId: 'c1', reservee: id }), 'c1');
+});
+
+test('« Il ne demande plus rien » : la puce et son panneau le disent, « Redemander » en revient', async t => {
+  let niveaux = { local: 'tout-autoriser' };
+  const ui = monter(t, (route, corps) => {
+    if (route === 'agent/settings') niveaux = corps.redemander ? {} : { [corps.fournisseur]: corps.niveau };
+    return { ...vueDe('Recettes'), fournisseur: { cle: 'local', proche: true }, niveaux };
+  });
+  await ui.puce.lire();
+  assert.match(ui.bouton.title, /\nIl ne demande plus rien\.$/);
+  ui.bouton.onclick();
+  await attendre();
+  const redemander = () => ui.menu().querySelectorAll('.bouton').find(bouton => bouton.textContent === 'Redemander');
+  assert.equal(redemander().dataset.tip, 'Il demandera de nouveau, comme avant.');
+  redemander().click();
+  await attendre();
+  assert.deepEqual(ui.demandes.at(-1), ['agent/settings', { project: 'inbox', conversation: 'c1', fournisseur: 'local', redemander: true }]);
+  assert.equal(redemander(), undefined);
+  assert.doesNotMatch(ui.bouton.title, /plus rien/);
+  // Depuis la question (chat/demandes/accords.mjs).
+  assert.equal(await ui.puce.niveler('local', { niveau: 'tout-autoriser' }), true);
+  assert.match(ui.bouton.title, /plus rien/);
+});
+
+test('la ligne du fil : « Redemander », puis qu’il demandera de nouveau', async t => {
+  poserPage(t);
+  let garde = false;
+  const ligne = ligneDuPermis({ redemander: async () => garde }),
+    dit = () => [ligne.children[0].className.includes('non-vu'), ligne.textContent];
+  assert.deepEqual(dit(), [true, 'Il ne demande plus rien.Redemander']);
+  ligne.querySelector('.bouton').click();
+  await attendre();
+  assert.deepEqual([dit(), ligne.querySelector('.bouton').disabled], [[true, 'Il ne demande plus rien.Redemander'], false], 'pas gardé : rien ne change');
+  garde = true;
+  ligne.querySelector('.bouton').click();
+  await attendre();
+  assert.deepEqual(dit(), [false, 'Il vous demandera de nouveau.']);
 });

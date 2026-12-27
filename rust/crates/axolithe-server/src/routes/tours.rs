@@ -924,7 +924,7 @@ async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Req
                 .await?,
         ));
     }
-    // La réponse à une demande d'accord d'un outil d'agent : `{accord: {id, choix: allow | deny | always | retry}}`.
+    // La réponse à une demande d'accord d'un outil d'agent : `{accord: {id, choix: allow | deny | retry}}`.
     if let Some(dit) = entree.get("accord") {
         let demande = dit
             .get("id")

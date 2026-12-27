@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
-use crate::{Sql, conversations, journal, projets, souvenirs, tours, vignettes};
+use crate::{Sql, conversations, dossiers, journal, projets, souvenirs, tours, vignettes};
 
 /// Ce qui part avec des prises effacées pour de bon et vit dans un autre domaine : les références tirées de leurs
 /// images (« Première image · PRISE 12 »), dont l'origine commence par ces préfixes (`references::retirer_par_origines`,
@@ -333,6 +333,8 @@ fn deplacer_dans(
     }
     let renumerotees = prises::renumeroter(connexion, session, &[id.to_string()], projet)?;
     conversations::changer_de_projet(connexion, id, projet)?;
+    // Elle travaille maintenant dans le dossier du projet.
+    dossiers::oublier(connexion, id)?;
     let resume = conversations::resume_de(connexion, id)?.unwrap_or(Value::Null);
     journal::noter(
         connexion,

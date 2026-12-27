@@ -4,8 +4,9 @@ import unittest
 from pathlib import Path
 
 from runner.journal import Journal
-from runner.models.ltx25 import kept_text, latent_upscaler, spread
-from runner.pipelines.ltx25 import TILE, _tile_plans, decode_plan, equal_tiles, first_pass_size, tiling
+from runner.models.ltx25 import kept_text, latent_upscaler
+from runner.models.pool import spread
+from runner.pipelines.ltx25 import TILE, _tile_plans, decode_plan, equal_tiles, first_pass_size, pictures_only, tiling
 
 
 class PassTests(unittest.TestCase):
@@ -54,6 +55,13 @@ class PassTests(unittest.TestCase):
         self.assertIsNone(size(384, 256))
         self.assertIsNone(size(448, 768))
         self.assertIsNone(size(896, 1600, {'model': 'm'}))
+
+    def test_a_clip_to_encode_before_the_second_pass_has_the_whole_card_a_picture_does_not(self):
+        roles = lambda *names: [dict(role=name) for name in names]  # noqa: E731
+        for given in ((), ('start_image',), ('start_image', 'end_image')):
+            self.assertTrue(pictures_only(roles(*given)), given)
+        for clip in ('source_video', 'msr_image', 'reference_video'):
+            self.assertFalse(pictures_only(roles('start_image', clip)), clip)
 
     def test_every_plan_of_the_decode_covers_the_video_in_equal_tiles(self):
         final = (61, 200, 112)

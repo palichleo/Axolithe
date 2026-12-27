@@ -102,7 +102,7 @@ export default {
         etape: { genre: 'attend', pour: 'ecrit', resume: 'facture_mars_edf.pdf → 2026\\EDF\\2026-03 EDF.pdf (+213)', accord: true, ms: 2000 },
         attente: {
           ...ACCORD, qui: undefined, outil: 'move', genre: 'ecriture', lieu: 'dehors', raison: 'dehors', detail: 'facture_mars_edf.pdf → 2026\\EDF\\2026-03 EDF.pdf (+213)',
-          toujours: 'ecriture-dossier', dossier: DOSSIER,
+
           rangement: { total: 214, dossiers: 0, pris: 3, absents: 0, refuses: 0, dossier: DOSSIER },
           ecrit: { texte: DEPLACEMENTS.map(([de, vers]) => `${de}  →  ${vers}`).join('\n'), reste: 214 - DEPLACEMENTS.length },
         },

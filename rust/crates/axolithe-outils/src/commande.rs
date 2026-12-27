@@ -119,7 +119,7 @@ impl Lancer {
         }
     }
 
-    /// Ce que la demande montre, et ce que « Toujours autoriser » retient : la commande exacte, avec le dossier où elle se
+    /// Ce que la demande montre, et ce qu'un accord retenu compare : la commande exacte, avec le dossier où elle se
     /// lance quand ce n'est pas celui du projet. « npm test » ici n'est pas « npm test » dans un autre dossier.
     fn dite(&self, commande: &str, chemin: &Chemin) -> String {
         if chemin.reel == self.workspace.depart() {

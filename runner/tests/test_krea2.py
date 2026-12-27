@@ -155,6 +155,8 @@ assert 'sageattention' not in sys.modules
         # copied in advance of the layers that do not stay.
         self.assertIn('budget = room(reserve + AHEAD_GIB)', source)
         self.assertIn('ahead_gib=AHEAD_GIB', source)
+        # The blocks that stay on it are spread through the model before any is laid.
+        self.assertLess(source.index('pool.spread()'), source.index('pool.lay('))
         self.assertGreaterEqual(krea2.RESERVE_GIB, 2)
 
 
@@ -314,6 +316,51 @@ class DenoiseTests(unittest.TestCase):
             self.assertTrue(call in code, 'krea2._generate no longer calls ' + call)
         # No image to modify is no image at all, not one of zeros to mix with the noise.
         self.assertFalse('zeros_like(noise)' in code)
+
+
+class CompiledOnceTests(unittest.TestCase):
+    """(27/12) The fused kernels were compiled for one number of rows: again for every prompt of another length."""
+
+    def constants(self, kernel, call):
+        """What `call` gives `kernel` as constants of its code: other ones, another compilation."""
+        import inspect
+
+        from runner.models import krea2_kernels
+
+        asked = []
+
+        class Launched:
+            def __getitem__(self, _grid):
+                return lambda *values, **options: asked.append((values, options))
+
+        real = getattr(krea2_kernels, kernel)
+        with patch.object(krea2_kernels, kernel, Launched()):
+            call(krea2_kernels)
+        ((values, options),) = asked
+        names = list(inspect.signature(real.fn).parameters)
+        fixed = {parameter.name for parameter in real.params if parameter.is_constexpr}
+        self.assertTrue(fixed)
+        return {name: value for name, value in zip(names, values, strict=True) if name in fixed} | options
+
+    def test_the_kernels_are_the_same_whatever_the_length_of_the_prompt(self):
+        import torch
+
+        def norm(rows, pictures):
+            table = torch.zeros(pictures, 6144)
+            return lambda kernels: kernels.norm(torch.zeros(pictures, rows, 6144), torch.ones(6144), 1e-6, table, table)
+
+        def heads(rows):
+            return lambda kernels: kernels.norm(torch.zeros(1, rows, 48, 128), torch.ones(128), 1e-6)
+
+        def residual(rows, pictures):
+            values = torch.zeros(pictures, rows, 6144)
+            return lambda kernels: kernels.residual(values, values, torch.zeros(pictures, 6144))
+
+        for kernel, call in (('_norm', norm), ('_residual', residual)):
+            first = self.constants(kernel, call(40, 1))
+            for rows, pictures in ((41, 1), (77, 1), (40, 2)):
+                self.assertEqual(self.constants(kernel, call(rows, pictures)), first, (kernel, rows, pictures))
+        self.assertEqual(self.constants('_norm', heads(40)), self.constants('_norm', heads(53)))
 
 
 if __name__ == '__main__':

@@ -17,7 +17,7 @@ use serde_json::json;
 
 use axolithe_core::Probleme;
 use axolithe_store::etapes::Genre;
-use axolithe_store::projets;
+use axolithe_store::{dossiers, projets};
 
 use super::{Arret, Boucle, Conduite};
 use crate::accords::Choix;
@@ -39,10 +39,15 @@ fn nom_de(chemin: &str) -> String {
 }
 
 impl Boucle {
-    /// L'utilisateur vient de choisir le dossier de `projet`, ou (rien) ce qu'un fournisseur fait sans demander.
-    pub async fn revoir(&self, projet: Option<&str>) {
+    /// L'utilisateur vient de choisir un dossier, dans `(projet, conversation)`, ou (rien) ce qu'un fournisseur fait sans demander.
+    pub async fn revoir(&self, ou: Option<(&str, &str)>) {
         for vivant in self.vivants.lock().await.iter() {
-            if projet.is_none_or(|projet| vivant.donnees().projet == projet) {
+            let concerne = match ou {
+                None => true,
+                Some((projets::INBOX, conversation)) => vivant.est_de(Some(conversation)),
+                Some((projet, _)) => vivant.donnees().projet == projet,
+            };
+            if concerne {
                 vivant.a_revoir.send_replace(());
             }
         }
@@ -50,11 +55,13 @@ impl Boucle {
 }
 
 impl Conduite {
-    /// Le dossier du projet, tel qu'il est choisi maintenant.
+    /// Le dossier du projet ou, hors d'un projet, de la conversation, tel qu'il est choisi maintenant.
     pub(super) async fn dossier_choisi(&self) -> Result<Option<String>, Probleme> {
+        let principale = self.famille.as_ref().map(|famille| &famille.parent);
+        let conversation = principale.unwrap_or(&self.vivant.conversation).clone();
         let projet = self.projet.clone();
         let base = &self.services.base;
-        base.faire(move |connexion| projets::workspace(connexion, &projet))
+        base.faire(move |connexion| dossiers::choisi(connexion, &projet, &conversation))
             .await
     }
 

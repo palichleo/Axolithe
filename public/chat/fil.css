@@ -237,6 +237,21 @@ dialog.agrandie > img {
 .note-du-fil {
   padding: 22px 0 6px var(--signes);
 }
+/* « Il ne demande plus rien », et comment en revenir. */
+.tout-permis {
+  display: grid;
+  grid-template-columns: var(--signes) minmax(0, 1fr) auto;
+  align-items: center;
+  height: 38px;
+  margin: 4px 0;
+  color: var(--ivoire);
+}
+.tout-permis > .signe {
+  margin-left: 5px;
+}
+.tout-permis > .bouton {
+  height: 34px;
+}
 /* Les fichiers qu'elle a créés, et leur dossier. */
 .faits {
   display: grid;

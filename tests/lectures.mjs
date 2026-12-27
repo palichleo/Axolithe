@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { objetDe, phraseDe, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
+import { objetDe, phraseDe, titreDe } from '../public/chat/demandes/accords.mjs';
 import { carresDe, estUneLecture, lectureCommencee, lecturesDuChat, motsDeLaLecture, resteDit } from '../public/chat/lectures.mjs';
 import { bilanDuTour, departDuBloc } from '../public/chat/trace/etapes.mjs';
 import { isCreation, ouvreUnTour } from '../public/transcript.mjs';
@@ -265,9 +265,9 @@ test('l’avis arrivé pendant une réponse ne la coupe pas ; un autre message i
 
 // ---------- l'accord d'envoyer
 test('des fichiers qui partent chez un modèle en ligne : une phrase, sans « Toujours »', () => {
-  const demande = { kind: 'accord', outil: 'ask_each_file', genre: 'envoi', raison: 'envoi', lieu: 'dedans', fichiers: 378, detail: 'Factures', toujours: null, unique: false };
+  const demande = { kind: 'accord', outil: 'ask_each_file', genre: 'envoi', raison: 'envoi', lieu: 'dedans', fichiers: 378, detail: 'Factures', unique: false };
   assert.deepEqual(objetDe(demande), { verbe: 'Envoyer', lignes: ['378 fichiers de « Factures » au modèle en ligne'], mono: false });
-  assert.deepEqual([titreDe(demande), phraseDe(demande), toujoursDit(demande)], ['Autoriser l’envoi de ces fichiers ?', '', '']);
+  assert.deepEqual([titreDe(demande), phraseDe(demande)], ['Autoriser l’envoi de ces fichiers ?', '']);
   assert.deepEqual(objetDe({ ...demande, detail: 'F:/Compta/2026/Factures' }), { verbe: 'Envoyer', lignes: ['378 fichiers de « Factures » au modèle en ligne'], mono: false, bulle: 'F:/Compta/2026/Factures' });
   assert.equal(objetDe({ ...demande, detail: '.' }).lignes[0], '378 fichiers au modèle en ligne');
 });

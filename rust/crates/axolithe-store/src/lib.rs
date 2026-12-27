@@ -39,6 +39,7 @@ pub mod compact;
 pub mod conversations;
 pub mod corbeille;
 pub mod couverture;
+pub mod dossiers;
 pub mod effacement;
 pub mod en_cours;
 pub mod etapes;

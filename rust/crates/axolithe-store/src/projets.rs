@@ -142,9 +142,9 @@ pub fn par_workspace(connexion: &Connection, dossier: &str) -> Result<Option<Str
         .sql()
 }
 
-/// Choisit le Workspace du projet `id` (rien : tout l'ordinateur). Le dossier est vérifié avant, par qui sait lire
-/// le disque. Rend vrai s'il a changé ; les accords retenus qui valaient pour l'autre dossier sont alors oubliés.
-pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
+/// Choisit le Workspace du projet `id` (rien : tout l'ordinateur) ; hors d'un projet, chaque conversation a le sien (`dossiers`,
+/// qui appelle ceci). Rend vrai s'il a changé ; les accords retenus qui valaient pour l'autre dossier sont alors oubliés.
+pub(crate) fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
     let dossier = dossier.map(str::trim).filter(|dossier| !dossier.is_empty());
     exiger(connexion, id)?;
     let avant = workspace(connexion, id)?;

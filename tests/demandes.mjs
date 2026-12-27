@@ -1,7 +1,7 @@
 /** Ce qu'Axolithe vous demande, au bout du fil, et ses questions, à la place de la saisie (public/chat/demandes/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demandesDAccord, ecritDe, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
+import { demandesDAccord, ecritDe, objetDe, phraseDe, quiDemande, titreDe } from '../public/chat/demandes/accords.mjs';
 import { blocDeDemande } from '../public/chat/demandes/bloc.mjs';
 import { blocageDit, blocDuBlocage } from '../public/chat/demandes/blocage.mjs';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
@@ -10,8 +10,8 @@ import { blocDesRemarques, blocDuChoix } from '../public/chat/demandes/prises.mj
 import { saisieDesQuestions } from '../public/chat/demandes/saisie.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
-const COMMANDE = { kind: 'accord', id: 'q1', outil: 'shell', genre: 'commande', lieu: 'dedans', raison: 'commande', detail: 'npm test', toujours: 'commande', unique: false };
-const DEHORS = { ...COMMANDE, id: 'q2', outil: 'write', genre: 'ecriture', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Documents\\notes.md', toujours: 'ecriture-dehors' };
+const COMMANDE = { kind: 'accord', id: 'q1', outil: 'shell', genre: 'commande', lieu: 'dedans', raison: 'commande', detail: 'npm test', unique: false, fournisseur: 'local' };
+const DEHORS = { ...COMMANDE, id: 'q2', outil: 'write', genre: 'ecriture', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Documents\\notes.md' };
 
 const mots = zone => [...zone.querySelectorAll('.bouton')].map(bouton => bouton.textContent);
 const lignes = zone => [...zone.querySelector('.demande-objet').children].map(ligne => ligne.textContent);
@@ -29,14 +29,14 @@ function laSaisie(page) {
   return { cadre, texte };
 }
 /** Le bout du fil, la saisie, leur file, et ce qui part au serveur ; `vue()` : une question a eu le temps d'être vue. */
-function monter(t, { repondre, montree, notice, choisirUnDossier } = {}) {
+function monter(t, { repondre, montree, notice, choisirUnDossier, tout = { nom: () => '', regler: async () => true } } = {}) {
   const page = poserPage(t),
     racine = document.createElement('div'),
     { cadre, texte } = laSaisie(page),
     envoyes = [];
   page.corps.append(racine);
   const file = fileDesDemandes({ racine, saisie: saisieDesQuestions({ cadre, texte }), montree }),
-    accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), choisirUnDossier, notice });
+    accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), choisirUnDossier, tout, notice });
   return { racine, cadre, file, accords, envoyes, vue: () => page.passer(800) };
 }
 
@@ -53,7 +53,6 @@ test('un signe caché ou qui retourne les lettres se lit dans la demande', () =>
 
 test('le nom d’un sous-agent et celui d’un dossier se lisent aussi tels quels', () => {
   assert.equal(phraseDe({ ...COMMANDE, qui: 'a\u202eb\u200b' }), 'Demandé par « a‹U+202E›b‹U+200B› ». Peut modifier des fichiers.');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'C:\\a\u202eb' }), 'Toujours autoriser dans « a‹U+202E›b »');
 });
 
 test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le demande', () => {
@@ -68,7 +67,7 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(titreDe(DEHORS), 'Autoriser l’écriture de ce fichier ?');
   assert.equal(phraseDe({ ...DEHORS, choisi: 'Recettes' }), 'C’est hors du dossier «\u00a0Recettes\u00a0».');
   assert.equal(phraseDe(DEHORS), 'C’est hors du dossier choisi.');
-  const lire = { ...DEHORS, outil: 'read', genre: 'lecture', toujours: 'lecture-dehors' };
+  const lire = { ...DEHORS, outil: 'read', genre: 'lecture' };
   assert.equal(objetDe(lire).verbe, 'Lire');
   assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
 
@@ -77,46 +76,42 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(titreDe(crochet), 'Autoriser l’écriture de ce fichier ?');
   assert.equal(phraseDe(crochet), 'Ce qui est écrit là peut se lancer tout seul, plus tard.');
   // Vos conversations, sa base.
-  const sienne = { ...DEHORS, raison: 'd-axolithe', detail: 'Conversations/history/a/note.txt', toujours: 'ecriture-dossier', dossier: 'F:\\Conversations\\history\\a\\note.txt' };
+  const sienne = { ...DEHORS, raison: 'd-axolithe', detail: 'Conversations/history/a/note.txt' };
   assert.equal(phraseDe(sienne), 'Ce sont les données d’Axolithe.');
-  assert.equal(toujoursDit(sienne), 'Toujours autoriser ce fichier');
 
   // Sans Workspace : une seule demande, qui vaut pour tout le projet.
   // Une commande que le serveur voit effacer des fichiers.
   assert.equal(phraseDe({ ...COMMANDE, detail: 'rm -rf dist', supprime: true }), 'Peut effacer des fichiers.');
   assert.equal(phraseDe({ ...COMMANDE, detail: 'npm ci\nrm -rf dist', supprime: true }), 'Peuvent effacer des fichiers.');
-  const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true };
+  const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', unique: true };
   assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
   assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
   assert.equal(phraseDe(partout), 'Aucun dossier choisi. L’accord vaut pour tout le projet.');
 
   // D'une page, l'adresse entière ; d'une recherche, ses mots, et où ils partent.
-  const page = { ...COMMANDE, outil: 'webfetch', genre: 'web', lieu: 'dehors', raison: 'adresse', detail: 'docs.rs', adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue', toujours: 'site' };
+  const page = { ...COMMANDE, outil: 'webfetch', genre: 'web', lieu: 'dehors', raison: 'adresse', detail: 'docs.rs', adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue' };
   assert.deepEqual(objetDe(page), { verbe: 'Lire', lignes: [page.adresse], mono: true });
   assert.equal(titreDe(page), 'Autoriser la lecture de cette page ?');
   assert.equal(phraseDe(page), 'L’adresse a été écrite par le modèle.');
   assert.equal(phraseDe({ ...page, raison: 'niveau' }), 'Vous avez choisi « Toujours demander ».');
-  const recherche = { ...COMMANDE, outil: 'websearch', genre: 'recherche', lieu: 'dehors', raison: 'niveau', detail: 'webview2 avif', toujours: 'recherche' };
+  const recherche = { ...COMMANDE, outil: 'websearch', genre: 'recherche', lieu: 'dehors', raison: 'niveau', detail: 'webview2 avif' };
   assert.deepEqual(objetDe(recherche), { verbe: 'Chercher', lignes: ['webview2 avif'], mono: false });
   assert.equal(titreDe(recherche), 'Autoriser cette recherche ?');
   assert.equal(phraseDe(recherche), 'Ces mots partent chez Exa.');
 });
 
 test('vos conversations, chez un service en ligne : les phrases du serveur, telles quelles', () => {
-  const chercher = { ...COMMANDE, outil: 'recall', genre: 'conversations', raison: 'conversations', ouvre: false, detail: 'logo lampe enseigne', titre: 'Chercher dans vos conversations ?', pourquoi: 'Des passages d’autres conversations partent chez le service.', toujoursDit: 'Toujours chercher ici' };
+  const chercher = { ...COMMANDE, outil: 'recall', genre: 'conversations', raison: 'conversations', ouvre: false, detail: 'logo lampe enseigne', titre: 'Chercher dans vos conversations ?', pourquoi: 'Des passages d’autres conversations partent chez le service.' };
   assert.equal(titreDe(chercher), chercher.titre);
   assert.deepEqual(objetDe(chercher), { verbe: 'Chercher', lignes: ['logo lampe enseigne'], mono: false });
   assert.equal(phraseDe(chercher), chercher.pourquoi);
-  assert.equal(toujoursDit(chercher), 'Toujours chercher ici');
   const ouvrir = { ...chercher, ouvre: true, detail: 'Trouver un logo' };
   assert.deepEqual(objetDe(ouvrir), { verbe: 'Lire', lignes: ['Trouver un logo'], mono: false });
-  // Sans « toujours » à proposer, pas de bouton.
-  assert.equal(toujoursDit({ ...chercher, toujoursDit: '' }), '');
 });
 
 const DOSSIER = 'C:\\Users\\moi\\Documents\\Factures';
 const ranger = (rangement, plus = {}) => ({
-  ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)', toujours: 'ecriture-dossier', dossier: DOSSIER,
+  ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)',
   rangement: { total: 214, dossiers: 0, pris: 0, absents: 0, refuses: 0, dossier: DOSSIER, ...rangement },
   ecrit: { texte: ['a', 'b', 'c', 'd', 'e'].map(nom => `${nom}.pdf  →  2026\\${nom}.pdf`).join('\n'), reste: 209 }, ...plus,
 });
@@ -125,7 +120,6 @@ test('ranger : combien de fichiers, dans quel dossier', () => {
   const objet = rangement => objetDe(ranger(rangement)).lignes[0];
   assert.deepEqual(objetDe(ranger({})), { verbe: 'Ranger', lignes: ['214 fichiers dans « Factures »'], mono: false, bulle: DOSSIER });
   assert.equal(titreDe(ranger({})), 'Autoriser ce rangement ?');
-  assert.equal(toujoursDit(ranger({})), 'Toujours autoriser dans « Factures »');
   assert.equal(objet({ total: 2 }), '2 fichiers dans « Factures »');
   assert.equal(objet({ total: 14, dossiers: 2 }), '12 fichiers et 2 dossiers dans « Factures »');
   assert.equal(objet({ total: 2, dossiers: 1 }), '1 fichier et 1 dossier dans « Factures »');
@@ -170,7 +164,7 @@ test('ranger, dans le fil : la ligne et sa bulle, trois déplacements, le nombre
   assert.equal(racine.querySelector('.demande-objet span').dataset.tip, DOSSIER);
   assert.equal(racine.querySelector('.demande-ecrit').children.length, 3);
   assert.equal(dit(racine, 'demande-encore'), 'Encore 211 lignes');
-  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Toujours autoriser dans « Factures »']);
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Ne plus rien demander']);
   leBouton(racine, 'Autoriser').click();
   await attendre(0);
   assert.deepEqual(envoyes, [['t1', 'q2', 'allow']]);
@@ -183,25 +177,6 @@ test('ce que vous venez d’ouvrir vous-même passe devant ce qui attendait', t 
   assert.deepEqual([dit(racine, 'demande-titre'), dit(racine, 'demande-compte')], ['Remettre ?', '1 sur 2']);
   file.retirer('remise');
   assert.deepEqual(lignes(racine), ['npm test']);
-});
-
-test('« Toujours autoriser » dit ce qu’il retiendra', () => {
-  assert.equal(toujoursDit(COMMANDE), 'Toujours autoriser « npm test »');
-  // Une commande longue, ou de plusieurs lignes, n'est pas répétée dans le bouton.
-  assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm run build && npx vitest run src/archives --reporter=verbose' }), 'Toujours autoriser cette commande');
-  // Plusieurs lignes ne reviennent jamais telles quelles : rien à retenir.
-  assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm ci\nrm -rf x' }), '');
-  assert.equal(toujoursDit({ ...COMMANDE, toujours: 'site', detail: 'docs.rs' }), 'Toujours autoriser ce site');
-  assert.equal(toujoursDit({ ...COMMANDE, toujours: 'recherche' }), 'Toujours autoriser les recherches');
-  assert.equal(toujoursDit({ ...DEHORS, lieu: 'dedans', toujours: 'ecriture-dedans' }), 'Toujours autoriser dans le dossier');
-  assert.equal(toujoursDit(DEHORS), 'Toujours autoriser hors du dossier');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dehors' }), 'Toujours autoriser hors du dossier');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: null }), '');
-  // Hors du Workspace, un dossier seulement ; sans dossier à nommer, rien à retenir.
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }), 'Toujours autoriser dans « Documents »');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/moi/notes/' }), 'Toujours autoriser dans « notes »');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier' }), '');
-  assert.equal(toujoursDit({ ...DEHORS, raison: 'se-lance', toujours: 'ecriture-dossier', dossier: 'F:\\Projet\\.git\\config' }), 'Toujours autoriser ce fichier');
 });
 
 test('un dossier introuvable : le message attend, trois choix ; « Réessayer » le redit s’il manque toujours', async t => {
@@ -226,7 +201,7 @@ test('un dossier introuvable : le message attend, trois choix ; « Réessayer »
   assert.deepEqual(envoyes.at(-1), ['t', 'd2', 'deny']);
 });
 
-test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une fois, et la demande s’en va avec son tour', async t => {
+test('Autoriser, Refuser, « Ne plus rien demander », jamais plus ; la réponse part une fois, et la demande s’en va avec son tour', async t => {
   let ecran = 'c1';
   const { racine, file, accords, envoyes } = monter(t, { montree: talkId => talkId === ecran });
   assert.equal(racine.hidden, true);
@@ -236,13 +211,12 @@ test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une f
   assert.equal(racine.querySelector('.demande-signe .logo').getAttribute('aria-label'), 'À vous');
   assert.equal(dit(racine, 'demande-verbe'), 'Lancer');
   assert.deepEqual(lignes(racine), ['npm test']);
-  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Toujours autoriser « npm test »']);
-  assert.equal(leBouton(racine, 'Toujours autoriser « npm test »').dataset.tip, 'Retenu pour ce projet, dans toutes ses conversations');
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Ne plus rien demander']);
 
-  leBouton(racine, 'Toujours autoriser « npm test »').click();
-  leBouton(racine, 'Autoriser').onclick();
+  leBouton(racine, 'Autoriser').click();
+  leBouton(racine, 'Refuser').onclick();
   await attendre(0);
-  assert.deepEqual(envoyes, [['t1', 'q1', 'always']]);
+  assert.deepEqual(envoyes, [['t1', 'q1', 'allow']]);
   assert.ok(racine.querySelectorAll('.bouton').every(bouton => bouton.disabled));
   // Elle reste jusqu'à ce que son tour n'attende plus.
   accords.retirer('un-autre-tour');
@@ -271,8 +245,8 @@ test('une réponse que le serveur refuse est dite, et la demande se laisse press
     },
     notice: message => dits.push(message),
   });
-  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, toujours: false } });
-  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser']);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, fournisseur: undefined } });
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser'], 'un serveur qui ne dit pas pour qui : rien à régler');
   leBouton(racine, 'Autoriser').click();
   await attendre(0);
   assert.deepEqual(dits, ['Rien n’attend cette réponse.']);
@@ -283,22 +257,36 @@ test('une réponse que le serveur refuse est dite, et la demande se laisse press
   assert.equal(racine.hidden, true);
 });
 
-test('sans Workspace : choisir un dossier au lieu d’autoriser suffit, le serveur juge la demande de nouveau', async t => {
-  let choisi = false;
-  const { racine, accords, envoyes } = monter(t, { choisirUnDossier: async () => choisi });
-  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true } });
-  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Choisir un dossier à la place']);
-  // Le sélecteur refermé sans choix : rien ne part, tout se presse encore.
-  leBouton(racine, 'Choisir un dossier à la place').click();
+test('« Ne plus rien demander » dit d’abord pour qui et ce qui change ; « Retour » revient à la question ; accepté, c’est un réglage', async t => {
+  const regles = [];
+  let garde = false;
+  const tout = { nom: cle => ({ claude: 'Claude' })[cle] ?? '', regler: async cle => (regles.push(cle), garde) },
+    { racine, accords, envoyes } = monter(t, { tout });
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...DEHORS, choisi: 'Recettes' } });
+  leBouton(racine, 'Ne plus rien demander').click();
+  assert.equal(dit(racine, 'demande-titre'), 'Ne plus rien demander ?');
+  assert.equal(dit(racine, 'demande-phrase'), 'Vos LLM locaux pourront écrire, effacer et lancer des commandes sans demander, dans toutes vos conversations. Vos créations gardent leur propre réglage.');
+  assert.deepEqual(mots(racine), ['Retour', 'Ne plus rien demander']);
+  // Redite par le serveur, la même demande ne referme pas la confirmation.
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: DEHORS });
+  assert.deepEqual(mots(racine), ['Retour', 'Ne plus rien demander']);
+  leBouton(racine, 'Retour').click();
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Ne plus rien demander']);
+  leBouton(racine, 'Ne plus rien demander').click();
+  // Pas gardé : tout se presse encore. Gardé : la demande attend, occupée, que le serveur la retire.
+  leBouton(racine, 'Ne plus rien demander').click();
   await attendre(0);
-  assert.deepEqual(envoyes, []);
   assert.ok(racine.querySelectorAll('.bouton').every(bouton => !bouton.disabled));
-  choisi = true;
-  leBouton(racine, 'Choisir un dossier à la place').click();
+  garde = true;
+  leBouton(racine, 'Ne plus rien demander').click();
   await attendre(0);
-  // Rien ne part d'ici ; la demande attend, occupée, que le serveur la retire ou la change.
-  assert.deepEqual(envoyes, []);
   assert.ok(racine.querySelectorAll('.bouton').every(bouton => bouton.disabled));
+  assert.deepEqual([regles, envoyes], [['local', 'local'], []]);
+  accords.retirer('t1');
+  // Un modèle en ligne : lui seul, par son nom.
+  accords.montrer({ tourId: 't2', talkId: 'c1', demande: { ...COMMANDE, id: 'q3', fournisseur: 'claude' } });
+  leBouton(racine, 'Ne plus rien demander').click();
+  assert.match(dit(racine, 'demande-phrase'), /^Claude pourra écrire/);
 });
 
 test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', async t => {

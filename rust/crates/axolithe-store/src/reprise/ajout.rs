@@ -60,6 +60,8 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("file_pause", None),
     // Un accord est une permission donnée sur cet ordinateur : il ne vient jamais d'un autre dossier.
     ("accords", None),
+    // Un dossier choisi sur un autre ordinateur, ou dans une autre installation : à choisir de nouveau, comme celui d'un projet.
+    ("dossiers", None),
     // Un message en attente appartient à une réponse en cours sur cet ordinateur : il ne vient pas d'un ancien dossier.
     ("arrivees", None),
     // Un programme tourne, ou a tourné, sur cet ordinateur.

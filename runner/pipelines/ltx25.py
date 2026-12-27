@@ -157,6 +157,13 @@ def visual_references(job):
     return [ref for ref in job['references'] if ref['role'] != dialogue.ROLE]
 
 
+def pictures_only(references):
+    """Whether what the second pass encodes at the full size before its steps is pictures alone: one frame each, 0.4
+    GiB at 1920 x 1088, within what the steps are given. A clip (a video to continue, a subject, a guide) takes up to
+    5.7 for its 33 frames."""
+    return all(ref['role'] in ('start_image', 'end_image') for ref in references)
+
+
 class Loaded:
     """The video model as one generation leaves it for the next (runner.models.kept): its files
     open, its layers built, and the share of its weights that stays on the GPU."""
@@ -304,7 +311,6 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
         latent_upscaler,
         chunk_feed_forwards,
         kept_text,
-        spread,
     )
     from runner.models.ltx25_block import fuse
     from runner.models.residency import RESIDENCY, open_store, prefetch
@@ -315,7 +321,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
     if not torch.cuda.is_available():
         raise RuntimeError('Native LTX2.5 requires CUDA')
     from runner.models.ladder import short, smaller
-    from runner.models.pool import WeightPool, load_streamed, require, room
+    from runner.models.pool import WeightPool, load_streamed, require, room, spread
 
     # Asked for before anything is loaded: what the model computes with for the first pass of
     # this video. Its weights follow the card (see `share` below).
@@ -471,7 +477,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             else:
                 transformer = loaded.transformer = load_streamed(models.pop('model'), names['model'], hot)
                 forgotten.built('ltx25 model', job['components']['model'])
-                # The blocks kept on the GPU are spread through the model: see spread.
+                # The blocks kept on the GPU are spread through the model: see runner.models.pool.spread.
                 hot.order = spread(hot.order)
                 # Blocks of another kind keep diffusers' own computation, their feed-forwards in slices.
                 if not fuse(transformer):
@@ -785,10 +791,16 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     if attempt == len(budgets) - 1 or not short(error, torch):
                         raise
             if first:
-                # The full size leaves less room for weights: all of them leave the GPU, so that
-                # what is free is in one piece for the upscaler and the larger activations.
+                # The full size leaves less room for weights: those beyond it leave the GPU, the others stay for the
+                # steps to come, the upscaler running in the room of these. (Until 27/12 all of them left, to be
+                # read again from the disk: 16.7 GiB of a video of 6 s at 1344 x 768 on 24 GiB, 4.3 s.) All of them
+                # still leave for a clip to encode first (pictures_only).
                 budget = share(p['width'], p['height'], refined_guides)
-                hot.resize(0)
+                stays = pictures_only(visual)
+                if stays:
+                    hot.shrink(budget)
+                else:
+                    hot.resize(0)
                 progress(stage='upscaling video latents', gpu_cache_limit_gib=round(budget, 3))
                 with open_store(job['components']['upscaler'], False) as source:
                     upscaler = latent_upscaler(headers['upscaler'], source)
@@ -801,7 +813,8 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 torch.cuda.empty_cache()
                 refine = dict(latents=video, audio_latents=_audio.float(), noise_scale=REFINE_SIGMAS[0])
                 del video, _audio
-                due.append(budget)
+                if not stays:
+                    due.append(budget)
                 progress(stage='refining video')
                 # Where the first pass left the noise: the second starts there, and so does its
                 # retry below (0.6.268), not where its failed attempt left it.

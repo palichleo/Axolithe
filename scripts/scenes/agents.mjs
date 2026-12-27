@@ -31,7 +31,7 @@ const FIN = [
 /** Ce que chacun fait. */
 const LIT = nom => ({ etape: { genre: 'lit', ms: 0, resume: nom } }),
   FONT = [LIT('devis-martin.pdf'), { etape: { genre: 'cherche', ms: 0, resume: 'isolation' } }, LIT('devis-lebrun.pdf')],
-  DEMANDE = { etat: 'attente', etape: { genre: 'attend', accord: true, ms: 0, resume: 'node surfaces.mjs' }, attente: { kind: 'accord', id: 'accord-1', outil: 'shell', genre: 'commande', qui: NOMS[1], detail: 'node surfaces.mjs', raison: 'commande', lieu: 'dedans', toujours: null, unique: false } };
+  DEMANDE = { etat: 'attente', etape: { genre: 'attend', accord: true, ms: 0, resume: 'node surfaces.mjs' }, attente: { kind: 'accord', id: 'accord-1', outil: 'shell', genre: 'commande', qui: NOMS[1], detail: 'node surfaces.mjs', raison: 'commande', lieu: 'dedans', unique: false } };
 
 const nommer = a => a.js(`for (const place of document.querySelectorAll('.composer *')) if (!place.children.length && place.textContent.trim() === 'Aucun LLM') place.textContent = 'Qwen 4 35B'`),
   auBout = a => a.js(`(() => { const zone = document.getElementById('chat-area'); zone.scrollTop = zone.scrollHeight; })()`);

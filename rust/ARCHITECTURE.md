@@ -221,7 +221,7 @@ ligne JSON par création, écrite avant l'envoi, réglée après). Dates : texte
 
 Le format 2 (`migrations/0002.sql`, 20/12/2026) : `projets.workspace`, le dossier que l'agent lit et modifie pour toutes
 les conversations du projet (NULL : tout l'ordinateur), repris du réglage `agent` (`workspaces`), qui ne le garde plus.
-Le format 3 (`migrations/0003.sql`) : `accords`, ce qui est retenu pour un projet par « Toujours autoriser » (une commande
+Le format 3 (`migrations/0003.sql`) : `accords`, ce qui est retenu pour un projet (par « Toujours autoriser » jusqu'au 27/12 : une commande
 exacte, écrire hors du Workspace, écrire sur tout l'ordinateur sans Workspace), oublié quand son Workspace change ou
 qu'il est retiré ; jamais repris d'un autre dossier. Depuis le 27/12, seul ce qui valait pour l'ancien dossier s'oublie quand il change
 (`accords::oublier_du_dossier` : une commande, lire ou écrire dedans, hors de lui, partout) ; un site, une recherche, un autre dossier
@@ -281,6 +281,12 @@ où l'on est lui est dite comme avant, octet pour octet.
 
 Le format 17 (`migrations/0017.sql`, 26/12/2026) : `versions_conversation` part, un message modifié n'a jamais existé.
 `programmes.orphelin` : la réponse qui l'avait lancé est partie pendant qu'il tournait, sa ligne part avec sa fin.
+
+Le format 19 (`migrations/0019.sql`, 27/12/2026) : `dossiers`, hors d'un projet le dossier de chaque conversation
+(`axolithe_store::dossiers`). Une table à part : il se choisit avant le premier message, quand la conversation n'a pas de ligne ; celui
+d'une conversation jamais enregistrée part au lancement. Celles d'avant gardent toutes le dossier qu'elles partageaient. Dans un
+projet, il reste commun (`projets.workspace`). Une conversation qui change de projet laisse le sien ; revenue, elle repart sans dossier.
+Choisir un dossier dans l'une oublie les accords de « hors projet » donnés pour un dossier, comme avant : aucun ne vaut dans un autre.
 
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
@@ -713,7 +719,7 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   adresse déjà dans la conversation (`axolithe-boucle/src/vues.rs` : écrite par vous, trouvée sur le web ou dans un de vos
   fichiers) et demande une adresse écrite par le modèle, même répétée ensuite par un outil, confiée à un sous-agent ou
   recomposée de morceaux (une commande, un fichier qu'il a écrit) ;
-  « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
+  un site retenu avant le 27/12 (`accords`, genre `site`, format 7) se lit seul. L'étape « Lit » garde la page lue
   (`axolithe-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
   (`tmp/icones`, dit une fois : `routes::web::dossier_des_icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
   `public/chat/trace/web.mjs` (les sites d'une recherche et le texte d'une page, dans le puits de leur ligne). Essais :
@@ -834,8 +840,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - `move` (24/12, `axolithe_outils::deplacer`) : une liste de déplacements, un seul accord, jamais d'écrasement (le système le garantit).
   L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
   compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas,
-  et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Toujours »
-  y retient le dossier à retenir qui contient tous les autres, s'il y en a un. « Arrêter » agit pendant la copie d'un disque à
+  et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Arrêter » agit pendant la copie d'un disque à
   l'autre (`axolithe_machine::renommer::copier`) : l'original n'a pas bougé.
 - Les maquettes (23/12, `axolithe_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML. Chaque version montrée est
   gardée dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais et se rend à
@@ -888,13 +893,13 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session, les dossiers de ses commandes), ou dans le
   programme d'Axolithe et ses moteurs (`Dossiers::lances`), ou dans ce qu'il garde (`Dossiers::gardees` : tout `ENTREES_DES_DONNEES`,
   vos conversations et les copies de la base comprises, sauf vos créations et vos workflows ; `travaux` reste libre), se demande, dans le Workspace compris,
-  quel que soit le dossier déjà accordé ; « Toujours autoriser » ne vaut que pour ce fichier. La liste ne tient que ce qu'un
+  quel que soit le dossier déjà accordé. La liste ne tient que ce qu'un
   travail ordinaire ne touche presque jamais ; les commandes git gardent la règle des commandes.
 - Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, 22/12) : la ligne est lue comme l'interprète la
   lira (`lecture/jetons`), chaque mot remplacé par tout ce qu'il peut devenir (`mots`, `boucles`), puis jugé (`options`) ; le
   dossier compte aussi : un fichier nommé comme une option, un dépôt git dont la configuration lance un programme
-  (`dossiers`, `depot`). Au moindre doute, elle se demande. Lancée ailleurs que dans le dossier du projet, la demande et
-  « Toujours autoriser » disent ce dossier.
+  (`dossiers`, `depot`). Au moindre doute, elle se demande. Lancée ailleurs que dans le dossier du projet, la demande
+  dit ce dossier.
 - L'accord suit une règle pure (`axolithe-boucle/src/accords.rs`) : le niveau du fournisseur qui répond, puis ce qui
   est retenu pour le projet (`axolithe_store::accords`). Le fournisseur (`accords::Fournisseur`, dans `VueDuModele`) est
   le compte par lequel la demande part : `local` (vos LLM locaux), `chatgpt`, `claude`, `openrouter` (même quand il
@@ -905,15 +910,17 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   commande qui ne fait que lire sont libres),
   « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
   sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
-  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`, `d-axolithe`) ; « Toujours autoriser » retient une commande exacte,
-  lire ou écrire hors du Workspace, ou écrire dans le Workspace ; sans Workspace, lire ou écrire se demande une fois par
-  projet. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
+  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`, `d-axolithe`). Trois réponses, jamais plus (Léo, 27/12) :
+  Autoriser, Refuser, « Ne plus rien demander », qui dit d'abord ce qui change puis met ce fournisseur (`fournisseur` de la demande) à
+  « Tout autoriser » ; « Redemander », dans le fil et dans la puce, lui rend le niveau d'avant (`niveauxAvant` du réglage `agent`).
+  « Toujours autoriser » ne se propose plus : ce qui a été retenu ainsi (`accords`) vaut encore et se retire dans le panneau de la puce.
+  Sans Workspace, lire ou écrire se demande une fois par projet, et « Autoriser » le retient. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
   retient un accord. Le format 6 de la base (`migrations/0006.sql`) a repris l'ancien réglage général une fois :
   « tout » à tous les fournisseurs connus en « Tout autoriser », « rien » en « Toujours demander ».
 - La demande en direct (`conduite/agent.rs`) : l'outil demande par `Contexte::obtenir`, la conduite reçoit la demande
   pendant que l'appel attend (un canal, l'appel et la demande dans un même `select!`), applique la règle, puis met le
   tour en `Attente::Accord` (`kind: accord`, un identifiant par demande ; l'effet `Agent` toujours noté) et lit
-  `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
+  `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | retry}}`).
   Le dossier du projet ou un niveau changé pendant qu'il travaille (27/12, `conduite/dossier.rs`, `Boucle::revoir`) vaut dès son geste
   suivant, sous-agents compris : ses outils et ses consignes sont repris, tels qu'un message neuf les recevrait (le modèle relit la
   conversation une fois, là plutôt qu'au message suivant). Une question à l'écran est jugée de nouveau, sans que la page le demande :

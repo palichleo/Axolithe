@@ -4,7 +4,8 @@
 
 use axolithe_core::Probleme;
 use axolithe_machine::{chemins, systeme};
-use axolithe_store::projets::{self, INBOX};
+use axolithe_store::dossiers;
+use axolithe_store::projets::INBOX;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
@@ -35,7 +36,7 @@ async fn dossier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
             } else {
                 axolithe_store::prises::projet_pour(connexion, &session, &conversation)?
             };
-            let choisi = projets::workspace(connexion, &projet)?;
+            let choisi = dossiers::choisi(connexion, &projet, &conversation)?;
             Ok((projet, choisi))
         })
         .await?;

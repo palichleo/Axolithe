@@ -265,7 +265,6 @@ async fn en_ligne_rien_ne_part_sans_votre_accord() {
     assert_eq!(attente["genre"], "conversations");
     assert_eq!(attente["raison"], "conversations");
     assert_eq!(attente["detail"], "Un logo avec un renard violoniste ?");
-    assert_eq!(attente["toujours"], "conversations");
     assert_eq!(
         attente["titre"],
         "Autoriser la recherche dans vos autres conversations ?"
@@ -282,9 +281,9 @@ async fn en_ligne_rien_ne_part_sans_votre_accord() {
     }
 }
 
-/// Un accord vaut pour la réponse ; « Toujours », pour le projet : l'indice se donne alors aussi, au message suivant.
+/// Un accord vaut pour la réponse ; retenu par une version d'avant, pour le projet : l'indice se donne alors aussi, au message suivant.
 #[tokio::test(flavor = "multi_thread")]
-async fn en_ligne_l_accord_se_demande_une_fois_et_toujours_le_retient() {
+async fn en_ligne_l_accord_se_demande_une_fois_et_un_accord_retenu_vaut_encore() {
     // Deux recherches parties ensemble ne posent qu'une question.
     let mots_cherches = |mot| ("recall", json!({"words": [mot]}));
     let chercher = || {
@@ -298,10 +297,13 @@ async fn en_ligne_l_accord_se_demande_une_fois_et_toujours_le_retient() {
     let monde = monde(vec![chercher(), ouvrir(), mots(), ouvrir(), mots(), chercher(), mots()]);
     un_passe(&monde).await;
     en_ligne(&monde);
-    for choix in [Choix::Autoriser, Choix::ToujoursAutoriser] {
+    for retenu in [false, true] {
         let tour = commencer(&monde, "Où en était-on ?").await;
         let (_, id) = attendre_l_accord(&monde, &tour).await;
-        repondre(&monde, &tour, &id, choix).await.unwrap();
+        match retenu {
+            false => repondre(&monde, &tour, &id, Choix::Autoriser).await.map(drop).unwrap(),
+            true => autoriser_comme_avant(&monde, &tour, &id, Retenu::Conversations).await,
+        }
         attendre_l_etat(&monde.boucle, &tour, "fini").await;
     }
     un_tour(&monde, DEMANDE).await;

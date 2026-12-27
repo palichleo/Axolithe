@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::agent::AJOUTES;
 use super::{Arret, Conduite, dossier};
 use crate::accords::{Choix, Question};
 use crate::tour::{Attente, EnCours, EtatTour};
@@ -35,7 +36,7 @@ pub(super) struct Donnee {
     pub choix: Choix,
     /// Ce que le modèle lit d'un refus.
     pub refus: String,
-    /// La question telle qu'elle était montrée, sans le nom de qui la pose, et ce qu'elle demandait exactement.
+    /// La question telle qu'elle était montrée, sans ce que la conduite y ajoute (`AJOUTES`), et ce qu'elle demandait exactement.
     question: Value,
     montree: String,
 }
@@ -189,11 +190,11 @@ impl Conduite {
                     self.deja.rendus.insert(id, id_de(&message, "content"));
                 }
             }
-            if let (false, Choix::Autoriser | Choix::ToujoursAutoriser | Choix::Refuser, Some(montree)) =
-                (continuer, choix, en_cours.montree)
-            {
+            if let (false, Choix::Autoriser | Choix::Refuser, Some(montree)) = (continuer, choix, en_cours.montree) {
                 if let Some(objet) = question.as_object_mut() {
-                    objet.shift_remove("qui");
+                    for ajoute in AJOUTES {
+                        objet.shift_remove(ajoute);
+                    }
                 }
                 self.deja.reponse = Some(Donnee {
                     appel,

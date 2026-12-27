@@ -103,6 +103,10 @@ class Pool:
         self.bytes = int(gib * GiB)
         self.gpu = {'share': self.bytes} if self.bytes else {}
 
+    def shrink(self, gib):
+        if self.bytes > gib * GiB:
+            self.resize(gib)
+
     def clear(self):
         self.bytes, self.gpu = 0, {}
 
@@ -235,6 +239,13 @@ class SeedTests(unittest.TestCase):
             for _pass, video, sound in self.attempts:
                 self.assertTrue(torch.equal(video, torch.randn(video.shape, generator=drawn)))
                 self.assertTrue(torch.equal(sound, torch.randn(sound.shape, generator=drawn)))
+
+    def test_the_share_of_the_first_pass_stays_for_the_second_but_what_the_full_size_takes(self):
+        # (27/12) It left whole and was read again from the disk: 16.7 GiB, 4.3 s of a video of 83.
+        self.generate(large=True)
+        self.assertNotIn(0, self.sizes)
+        first, second = self.sizes
+        self.assertLess(second, first)
 
     def test_a_first_pass_made_again_for_want_of_memory_draws_the_noise_of_the_seed_again(self):
         for large in (False, True):

@@ -57,7 +57,9 @@ import { setupWindowBar } from './fenetre/fenetre.mjs';
 import { setupTabs } from './fenetre/barre.mjs';
 import { poserDecoupe } from './fenetre/decoupe.mjs';
 import { setupWorkspace } from './workspace.mjs';
-import { setupAutorisations } from './autorisations.mjs';
+import { idNeuf, montree, reserver } from './conversations/neuve.mjs';
+import { fournisseursAgent, setupAutorisations } from './autorisations.mjs';
+import { ligneDuPermis } from './chat/permis.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { partir } from './chat/passage.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
@@ -644,7 +646,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
   // The Sortie of the Studio shows the creations of the whole project.
   project: () => state.projectId || 'inbox',
   projects: () => state.projects ?? [],
-  ensureConversation: async () => (state.conversationId ||= state.createdHere = crypto.randomUUID()),
+  ensureConversation: async () => (state.conversationId ||= state.createdHere = idNeuf(state)),
   run: creerParLaFile,
   // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
   reveal: () =>
@@ -1127,7 +1129,17 @@ state.demandes = demandesDuChat({
   saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
   choisirUnDossier: () => state.workspace.choisir(),
-  choisi: () => state.agent?.workspace?.name ?? '',
+  tout: {
+    nom: cle => (cle === 'local' ? '' : (fournisseursAgent({ remote: state.remoteUI?.view?.() ?? null, cloud: state.cloudSummary ?? null }).find(un => un.cle === cle)?.nom ?? 'Ce modèle')),
+    regler: async cle => {
+      const ici = state.conversationId;
+      if (!(await state.workspace.niveler(cle, { niveau: 'tout-autoriser' }))) return false;
+      if (ici !== state.conversationId) return true;
+      $('messages').append(ligneDuPermis({ redemander: () => state.workspace.niveler(cle, { redemander: true }) }));
+      scrollToBottom();
+      return true;
+    },
+  },
   // La puce le barre, ou plus.
   quandPerdu: () => void state.workspace.lire(),
   // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et le « Continuer ? » de la réponse, qui vaut
@@ -1283,7 +1295,9 @@ state.workspace = setupWorkspace({
   $,
   api,
   getProject: () => state.projectId || 'inbox',
-  getConversation: () => state.conversationId ?? '',
+  getConversation: () => montree(state),
+  reserver: () => reserver(state),
+  projets: { refus: () => projectUI.refusal(), numeros: id => projectUI.numbersOfProject(id), faire: id => projectUI.makeProject(id) },
   getStatus: () => state.status,
   notice,
   onChange: vue => agentChanged(vue),

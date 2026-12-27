@@ -1,6 +1,6 @@
 //! La capacité Agent dans la boucle, contre un faux modèle aux réponses écrites d'avance, sur une vraie base et dans
 //! un Workspace temporaire : plusieurs appels d'une réponse faits dans l'ordre et leurs résultats rendus tels quels,
-//! l'accord demandé à l'utilisateur (Autoriser, Refuser, Toujours autoriser, l'arrêt et le serveur arrêté pendant
+//! l'accord demandé à l'utilisateur (Autoriser, Refuser, un accord retenu avant, l'arrêt et le serveur arrêté pendant
 //! l'attente, qui la retrouve au lancement suivant) et le niveau du fournisseur, une image lue montrée à part, une création qui reste seule, et un appel en cours
 //! quand le serveur s'arrête qui n'est jamais refait.
 
@@ -1013,6 +1013,13 @@ async fn repondre(monde: &Monde, tour: &str, id: &str, choix: Choix) -> Result<V
         .await
 }
 
+/// « Autoriser », avec ce qu'une version d'avant avait retenu pour toujours, hors d'un projet : cela vaut encore.
+async fn autoriser_comme_avant(monde: &Monde, tour: &str, id: &str, retenu: Retenu) {
+    let retenir = move |connexion: &mut _| axolithe_store::accords::retenir(connexion, "inbox", &retenu);
+    monde.services.base.faire(retenir).await.unwrap();
+    repondre(monde, tour, id, Choix::Autoriser).await.unwrap();
+}
+
 const COMMANDE: &str = "echo bonjour > fait.txt";
 
 fn une_commande_puis_des_mots() -> Vec<Vec<Value>> {
@@ -1063,7 +1070,6 @@ async fn une_commande_attend_votre_accord_et_autoriser_la_lance() {
     assert_eq!(vue["attente"]["genre"], "commande");
     assert_eq!(vue["attente"]["detail"], COMMANDE);
     assert_eq!(vue["attente"]["lieu"], "dedans");
-    assert_eq!(vue["attente"]["toujours"], "commande");
     assert_eq!(vue["attente"]["raison"], "commande");
     assert_eq!(vue["attente"]["outil"], "shell");
     // L'étape en cours dit qu'elle attend, la commande avec elle ; rien n'est lancé.
@@ -1444,16 +1450,9 @@ async fn toujours_autoriser_retient_la_commande_exacte_pour_le_projet() {
         .unwrap()
         .to_string();
     let (_, id) = attendre_l_accord(&monde, &tour).await;
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::Commande(COMMANDE.into())).await;
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert!(monde.workspace.path().join("fait.txt").exists());
-    let retenus = monde
-        .services
-        .base
-        .faire(|connexion| axolithe_store::accords::liste(connexion, "inbox"))
-        .await
-        .unwrap();
-    assert_eq!(retenus, [Retenu::Commande(COMMANDE.into())]);
     std::fs::remove_file(monde.workspace.path().join("fait.txt")).unwrap();
     let second = monde.boucle.commencer(nouveau("Encore.")).await.unwrap()["id"]
         .as_str()
@@ -1714,14 +1713,14 @@ async fn apres_une_relance_refuser_ne_lance_rien_meme_si_tout_est_permis_depuis(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn apres_deux_relances_toujours_autoriser_lance_une_fois_et_retient() {
+async fn apres_deux_relances_autoriser_lance_une_fois_et_ne_retient_rien() {
     let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
     let tour = commencer(&monde, "Lance la commande.").await;
     let (_, id) = attendre_l_accord(&monde, &tour).await;
     let _premiere = relancer(&mut monde).await;
     attendre_l_accord(&monde, &tour).await;
     let _seconde = relancer(&mut monde).await;
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(lancements(&monde), 1);
     let retenus = monde
@@ -1730,7 +1729,7 @@ async fn apres_deux_relances_toujours_autoriser_lance_une_fois_et_retient() {
         .faire(|connexion| axolithe_store::accords::liste(connexion, "inbox"))
         .await
         .unwrap();
-    assert_eq!(retenus, [Retenu::Commande(COMPTEE.into())]);
+    assert_eq!(retenus, []);
 }
 
 /// Le même appel, fait une deuxième fois de suite et repris : il compte pour un, pas pour deux (le troisième ne se ferait
@@ -1794,7 +1793,7 @@ async fn apres_une_relance_un_autre_projet_fait_redemander() {
         axolithe_store::projets::retirer(connexion, &projet)
     };
     monde.services.base.faire(supprimer).await.unwrap();
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     let (_, neuve) = une_autre_demande(&monde, &tour, &id).await;
     assert_eq!(lancements(&monde), 0);
     repondre(&monde, &tour, &neuve, Choix::Autoriser).await.unwrap();
@@ -1809,22 +1808,18 @@ async fn un_message_d_une_fenetre_en_retard_travaille_dans_le_projet_de_la_conve
     let mut reponses = vec![vec![texte("Bonjour."), fin("stop")]];
     reponses.extend(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
     let monde = monde(reponses);
-    let projet = un_projet(&monde).await;
+    let la = un_projet(&monde).await;
     un_tour(&monde, "Bonjour.").await;
-    let la = projet.clone();
-    let deplacer =
-        move |connexion: &mut _| axolithe_store::conversations::changer_de_projet(connexion, CONVERSATION, &la);
+    let deplacer = move |connexion: &mut _| {
+        axolithe_store::accords::retenir(connexion, &la, &Retenu::Commande(COMPTEE.into()))?;
+        axolithe_store::conversations::changer_de_projet(connexion, CONVERSATION, &la)
+    };
     monde.services.base.faire(deplacer).await.unwrap();
     let vue = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap();
     let tour = vue["id"].as_str().unwrap().to_string();
-    let (_, id) = attendre_l_accord(&monde, &tour).await;
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    // La commande est accordée dans ce projet-là : elle part sans se demander.
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
-    let retenus = move |connexion: &mut _| {
-        let combien = |projet: &str| axolithe_store::accords::liste(connexion, projet).map(|liste| liste.len());
-        Ok((combien("inbox")?, combien(&projet)?))
-    };
-    assert_eq!(monde.services.base.faire(retenus).await.unwrap(), (0, 1));
+    assert_eq!(lancements(&monde), 1);
 }
 
 /// Le fichier que la conversation avait lu, changé pendant qu'Axolithe était fermé, n'est pas écrasé.
@@ -2172,11 +2167,10 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["genre"], "ecriture");
     assert_eq!(vue["attente"]["lieu"], "dehors");
-    assert_eq!(vue["attente"]["toujours"], "ecriture-dossier");
-    let dossier = vue["attente"]["dossier"].as_str().unwrap().to_string();
-    assert_eq!(Path::new(&dossier).file_name(), ailleurs.path().file_name());
+    let reel = Workspace::dossier(ailleurs.path()).unwrap();
+    let dossier = reel.depart().to_string_lossy().into_owned();
     assert!(!premier.exists());
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::EcritureDossier(dossier)).await;
     // La seconde écriture, dans le même dossier, part sans demande ; dans un autre dossier, elle se demande.
     let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
     assert_eq!(vue["attente"]["detail"], troisieme.to_string_lossy().as_ref());
@@ -2189,7 +2183,7 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn un_crochet_de_git_se_demande_dans_le_workspace_et_toujours_vaut_pour_lui_seul() {
+async fn un_crochet_de_git_se_demande_dans_le_workspace_et_retenu_ne_vaut_que_pour_lui() {
     let ecrire = |chemin: &str, contenu: &str| ("write", json!({"path": chemin, "content": contenu}));
     let monde = monde(vec![
         vec![
@@ -2211,7 +2205,15 @@ async fn un_crochet_de_git_se_demande_dans_le_workspace_et_toujours_vaut_pour_lu
     assert_eq!(vue["attente"]["detail"], ".git/hooks/pre-commit");
     assert_eq!(vue["attente"]["raison"], "se-lance");
     assert!(ici.join("libre.txt").exists() && !ici.join(".git").exists());
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    let reel = Workspace::dossier(&ici).unwrap();
+    let crochet = reel.depart().join(".git").join("hooks").join("pre-commit");
+    autoriser_comme_avant(
+        &monde,
+        &tour,
+        &id,
+        Retenu::EcritureDossier(crochet.to_string_lossy().into_owned()),
+    )
+    .await;
     // Le même fichier ne se redemande pas ; son voisin, si.
     let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
     assert_eq!(vue["attente"]["detail"], ".git/hooks/pre-push");
@@ -2240,11 +2242,10 @@ fn choisir_le_workspace(monde: &Monde, dossier: &Path) {
 async fn choisir_en_route(monde: &Monde, dossier: &Path) {
     choisir_le_workspace(monde, dossier);
     let chemin = dossier.to_string_lossy().into_owned();
-    let choisir = move |connexion: &mut _| {
-        axolithe_store::projets::choisir_workspace(connexion, axolithe_store::projets::INBOX, Some(&chemin))
-    };
+    let ici = (axolithe_store::projets::INBOX, CONVERSATION);
+    let choisir = move |connexion: &mut _| axolithe_store::dossiers::choisir(connexion, ici.0, ici.1, Some(&chemin));
     assert!(monde.services.base.faire(choisir).await.unwrap());
-    monde.boucle.revoir(Some(axolithe_store::projets::INBOX)).await;
+    monde.boucle.revoir(Some(ici)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2281,11 +2282,10 @@ async fn revoir_juge_la_demande_avec_le_workspace_choisi_entre_temps() {
         (&vue["attente"]["raison"], &vue["attente"]["lieu"]),
         (&json!("niveau"), &json!("dedans"))
     );
-    assert_eq!(vue["attente"]["toujours"], "ecriture-dedans");
     assert!(!ailleurs.path().join("un.txt").exists());
     // Rien n'a changé pour elle : elle reste telle qu'elle est à l'écran.
     monde.boucle.revoir(None).await;
-    monde.boucle.revoir(Some("un autre projet")).await;
+    monde.boucle.revoir(Some(("un autre projet", CONVERSATION))).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let (_, la_meme) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(la_meme, troisieme);
@@ -2512,7 +2512,6 @@ async fn en_toujours_demander_lire_hors_du_workspace_se_demande_mais_jamais_deda
         (&json!("lecture"), &json!("dehors"), &json!("dehors"))
     );
     assert_eq!(vue["attente"]["detail"], loin);
-    assert_eq!(vue["attente"]["toujours"], "lecture-dossier");
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(
@@ -2565,9 +2564,8 @@ async fn le_meme_projet_ecrit_sans_demander_en_local_et_demande_avec_un_modele_d
         ),
         (&json!("ecriture"), &json!("dedans"), &json!("niveau"))
     );
-    assert_eq!(vue["attente"]["toujours"], "ecriture-dedans");
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "1");
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::EcritureDedans).await;
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "2");
     // Retenu pour le projet : la fois suivante, rien n'est demandé.
@@ -6287,25 +6285,17 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
         (
             &vue["attente"]["genre"],
             &vue["attente"]["raison"],
-            &vue["attente"]["detail"],
-            &vue["attente"]["toujours"]
+            &vue["attente"]["detail"]
         ),
-        (&json!("web"), &json!("adresse"), &json!("site.test"), &json!("site"))
+        (&json!("web"), &json!("adresse"), &json!("site.test"))
     );
     assert_eq!(vue["attente"]["adresse"], json!(inventee));
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::Site("site.test".into())).await;
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(*vues.lock().unwrap(), 3);
     let resultats = resultats_relus(&monde, 3);
     assert_eq!(resultats.len(), 3);
     assert_eq!(resultats[0], format!("URL: {donnee}\nTitle: Guide\n\nBonjour."));
-    let retenus = monde
-        .services
-        .base
-        .faire(|connexion| axolithe_store::accords::liste(connexion, "inbox"))
-        .await
-        .unwrap();
-    assert_eq!(retenus, [Retenu::Site("site.test".into())]);
     // Chaque page lue est une étape « Lit » qui dit son adresse.
     let gardes = messages(&monde).await;
     let lit: Vec<String> = gardes
@@ -6492,8 +6482,8 @@ async fn les_accords_de_lectures_ensemble_se_demandent_un_par_un_dans_l_ordre() 
         .to_string();
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["detail"], "site.test");
-    // « Toujours autoriser » vaut pour la troisième page, qui attendait déjà : elle n'est pas redemandée.
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    // Un site retenu vaut pour la troisième page, qui attendait déjà : elle n'est pas redemandée.
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::Site("site.test".into())).await;
     let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
     assert_eq!(vue["attente"]["detail"], "autre.test");
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
@@ -6677,28 +6667,15 @@ async fn en_toujours_demander_une_recherche_se_demande_et_toujours_la_retient() 
         (
             &vue["attente"]["genre"],
             &vue["attente"]["raison"],
-            &vue["attente"]["detail"],
-            &vue["attente"]["toujours"]
+            &vue["attente"]["detail"]
         ),
-        (
-            &json!("recherche"),
-            &json!("niveau"),
-            &json!("avif"),
-            &json!("recherche")
-        )
+        (&json!("recherche"), &json!("niveau"), &json!("avif"))
     );
     assert_eq!(*recherches.lock().unwrap(), 0);
-    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    autoriser_comme_avant(&monde, &tour, &id, Retenu::Recherche).await;
     // La seconde recherche ne se redemande pas.
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(*recherches.lock().unwrap(), 2);
-    let retenus = monde
-        .services
-        .base
-        .faire(|connexion| axolithe_store::accords::liste(connexion, "inbox"))
-        .await
-        .unwrap();
-    assert_eq!(retenus, [Retenu::Recherche]);
 }
 
 /// Un appel coupé par la longueur maximale chez un sous-agent : la même règle, redemandé une fois sans réflexion.

@@ -286,7 +286,7 @@ async fn une_commande_lancee_ailleurs_montre_son_dossier() {
         .collect();
     let enchaine = if powershell() { ";" } else { " &&" };
     assert_eq!(dits[..2], [format!("cd 'sous'{enchaine} echo x"), "echo x".to_owned()]);
-    // « Toujours autoriser » retient ce texte : la même commande dans un autre dossier n'est pas celle-là.
+    // Un accord retenu compare ce texte : la même commande dans un autre dossier n'est pas celle-là.
     assert!(
         dits[2].starts_with("cd '") && dits[2].ends_with(&format!("/ailleurs'{enchaine} echo x")),
         "{}",

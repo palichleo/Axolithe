@@ -87,10 +87,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 18,
         sql: include_str!("../migrations/0018.sql"),
     },
+    Migration {
+        version: 19,
+        sql: include_str!("../migrations/0019.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 18;
+pub const DERNIER: i64 = 19;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -444,6 +448,96 @@ mod essais {
         assert!(!octets.windows(8).any(|bout| bout == b"zyxoquar"));
     }
 
+    /// Tout ce que chaque table tient, ligne par ligne.
+    fn contenu(connexion: &Connection) -> std::collections::BTreeMap<String, Vec<String>> {
+        let lire = |table: &String| {
+            let mut requete = connexion.prepare(&format!("SELECT * FROM {table}")).unwrap();
+            let colonnes = requete.column_count();
+            let lignes = requete.query_map([], |ligne| {
+                let valeurs = (0..colonnes).map(|rang| ligne.get::<_, rusqlite::types::Value>(rang));
+                Ok(format!("{:?}", valeurs.collect::<rusqlite::Result<Vec<_>>>()?))
+            });
+            let mut lues: Vec<String> = lignes.unwrap().map(Result::unwrap).collect();
+            lues.sort();
+            lues
+        };
+        // (Un index de mots tient ses tables à lui, que SQLite range comme il veut.)
+        let noms = tables(connexion)
+            .into_iter()
+            .filter(|nom| !nom.starts_with("passages_mots"));
+        noms.map(|nom| (nom.clone(), lire(&nom))).collect()
+    }
+
+    /// Le dossier que les conversations sans projet partageaient va à chacune, à la corbeille aussi ; un sous-agent suit la sienne,
+    /// un projet garde le sien. Rien d'autre ne bouge, la copie d'avant se relit, et une seconde ouverture ne refait rien.
+    #[test]
+    fn au_format_19_chaque_conversation_sans_projet_garde_le_dossier_commun() {
+        for commun in [Some("F:\\Recettes de l'été"), None, Some("  ")] {
+            let dossier = tempfile::tempdir().unwrap();
+            let chemin = dossier.path().join("axolithe.sqlite");
+            let base = Base::ouvrir_avec(&chemin, &MIGRATIONS[..18]).unwrap();
+            base.tenir()
+                .execute_batch(
+                    "INSERT INTO projets (id, nom, rang, workspace) VALUES ('film', 'Film', 1, 'F:\\Film');
+                     INSERT INTO conversations (id, projet, titre, titre_montre, cree_le, modifie_le, corbeille_le, parent) VALUES
+                         ('ici', 'inbox', 'a', 'a', 'x', '2026-12-01', NULL, NULL), ('la', 'inbox', 'b', 'b', 'x', '2026-12-02', NULL, NULL),
+                         ('jetee', 'inbox', 'c', 'c', 'x', '2026-12-03', 'y', NULL), ('agent', 'inbox', 'd', 'd', 'x', 'x', NULL, 'ici'),
+                         ('du-film', 'film', 'e', 'e', 'x', 'x', NULL, NULL);
+                     INSERT INTO messages (conversation, rang, json) VALUES ('ici', 0, '{\"role\":\"user\",\"content\":\"Bonjour\"}');
+                     INSERT INTO accords (projet, genre, commande, retenu_le) VALUES ('inbox', 'commande', 'npm test', 'x');",
+                )
+                .unwrap();
+            base.tenir()
+                .execute("UPDATE projets SET workspace = ?1 WHERE id = 'inbox'", [commun])
+                .unwrap();
+            let avant = contenu(&base.tenir());
+            drop(base);
+
+            let base = Base::ouvrir(&chemin).unwrap();
+            let mut apres = contenu(&base.tenir());
+            let garde = commun.filter(|dossier| !dossier.trim().is_empty());
+            for (projet, conversation, attendu) in [
+                ("inbox", "ici", garde),
+                ("inbox", "la", garde),
+                ("inbox", "jetee", garde),
+                ("inbox", "agent", garde),
+                ("inbox", "neuve", None),
+                ("film", "du-film", Some("F:\\Film")),
+            ] {
+                let choisi = crate::dossiers::choisi(&base.tenir(), projet, conversation).unwrap();
+                assert_eq!(choisi.as_deref(), attendu, "{conversation}, {commun:?}");
+            }
+            let siens = apres.remove("dossiers").unwrap();
+            assert_eq!(siens.len(), if garde.is_some() { 3 } else { 0 }, "{siens:?}");
+            let sans_dossier =
+                base.tenir()
+                    .query_row("SELECT workspace FROM projets WHERE id = 'inbox'", [], |ligne| {
+                        ligne.get::<_, Option<String>>(0)
+                    });
+            assert_eq!(sans_dossier.unwrap(), None);
+            // Hors de cette case, tout est comme avant.
+            let mut attendus = avant.clone();
+            for tout in [&mut attendus, &mut apres] {
+                tout.get_mut("projets")
+                    .unwrap()
+                    .retain(|ligne| !ligne.contains("\"inbox\""));
+            }
+            assert_eq!(apres, attendus);
+
+            let copie = Connection::open(sauvegarde_de(&chemin, 18)).unwrap();
+            assert_eq!(format_de(&copie).unwrap(), 18);
+            assert_eq!(contenu(&copie), avant);
+            drop(copie);
+
+            // L'utilisateur change celui d'une conversation : la rouvrir ne le lui reprend pas.
+            crate::dossiers::choisir(&base.tenir(), "inbox", "la", Some("F:\\Site")).unwrap();
+            let choisis = contenu(&base.tenir());
+            drop(base);
+            let base = Base::ouvrir(&chemin).unwrap();
+            assert_eq!(contenu(&base.tenir()), choisis);
+        }
+    }
+
     /// La boîte d'arrivée refaite pour les avis des programmes garde ce qui y attendait, à sa place.
     #[tokio::test]
     async fn une_base_au_format_12_garde_ses_messages_en_attente() {
@@ -598,8 +692,9 @@ mod essais {
                 )
                 .unwrap();
         }
-        let base = Base::ouvrir(&chemin).unwrap();
-        assert_eq!(base.format().await.unwrap(), DERNIER);
+        // (Au format 19, celui des conversations sans projet passe à chacune : `au_format_19…`.)
+        let base = Base::ouvrir_avec(&chemin, &MIGRATIONS[..18]).unwrap();
+        assert_eq!(base.format().await.unwrap(), 18);
         let (workspaces, reglage) = base
             .avec(|connexion| {
                 let mut requete = connexion.prepare("SELECT id, workspace FROM projets ORDER BY rang")?;

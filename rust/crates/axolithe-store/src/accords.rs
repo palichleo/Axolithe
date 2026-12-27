@@ -1,8 +1,8 @@
-//! Les accords retenus pour un projet (« Toujours autoriser »), valables pour toutes ses conversations, quel que soit
+//! Les accords retenus pour un projet (par « Toujours autoriser », qui ne se propose plus depuis le 27/12), valables pour toutes ses conversations, quel que soit
 //! le fournisseur du modèle : une commande exacte, lire ou écrire dans un dossier hors du Workspace (ou, retenu avant le
 //! 22/12, partout hors de lui), écrire dans le Workspace, ou lire
-//! ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Ils ne
-//! s'écrivent que sur une réponse de l'utilisateur (la zone de demande) ; ils se retirent un par un, ceux qui valaient pour le
+//! ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Il ne
+//! s'en écrit plus que sans dossier, sur « Autoriser » ; ils se retirent un par un, ceux qui valaient pour le
 //! Workspace du projet quand il change, et tous quand le projet est retiré.
 
 use axolithe_core::Probleme;
@@ -162,9 +162,13 @@ pub fn oublier(connexion: &Connection, projet: &str, retenu: &Retenu) -> Result<
 /// hors de lui, ou sur tout l'ordinateur). Un site, une recherche, un autre dossier nommé ne disent rien de lui : retenus pour le
 /// projet, ils le restent.
 pub fn oublier_du_dossier(connexion: &Connection, projet: &str) -> Result<(), Probleme> {
+    // Hors d'un projet, d'autres conversations restent sans dossier : ce qui ne vaut que là reste aussi.
+    let partout = |retenu: &Retenu| {
+        projet == crate::projets::INBOX && matches!(retenu, Retenu::LecturePartout | Retenu::EcriturePartout)
+    };
     for retenu in liste(connexion, projet)?
         .iter()
-        .filter(|retenu| retenu.vaut_pour_le_dossier())
+        .filter(|retenu| retenu.vaut_pour_le_dossier() && !partout(retenu))
     {
         oublier(connexion, projet, retenu)?;
     }

@@ -171,7 +171,7 @@ impl Conduite {
         self.vivant.etape_reprise(suspendue);
         self.changer(|d| d.attente = None);
         let continuer = match choix {
-            Some(Choix::Autoriser | Choix::ToujoursAutoriser) => {
+            Some(Choix::Autoriser) => {
                 reponses.continuer();
                 Some(true)
             }

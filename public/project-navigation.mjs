@@ -251,22 +251,8 @@ export function setupProjectNavigation({
     creer: name => saveProject({ name }),
     nommerProjet: (id, name) => saveProject({ id, name }),
     supprimerProjet: id => deleteProject(id),
-    // The conversations that worked in the folder go with it.
-    enProjet: async folder => {
-      if (busy()) throw new Error(HELD);
-      const { project, moved = [] } = await work(async () => (await api('agent/travaux/projet', { folder })).json());
-      moved.forEach(devenue);
-      await Promise.all([refresh(), readWorks()]);
-      return project;
-    },
-    numerosEnProjet: async folder => {
-      try {
-        const { name, conversations, count } = await (await api(`agent/travaux/conversations?folder=${encodeURIComponent(folder)}`)).json();
-        return numbersSaid({ count, first: 1, last: count }, name, conversations.length > 1);
-      } catch {
-        return '';
-      }
-    },
+    enProjet: folder => makeProject({ folder }),
+    numerosEnProjet: folder => numbersOfProject({ folder }),
     supprimer: id => {
       if (busy()) throw new Error(HELD);
       return removeConversation(listed(id));
@@ -280,6 +266,26 @@ export function setupProjectNavigation({
     return item ? saveConversation(item, { title }) : Promise.resolve();
   }
 
+  /**
+   * A folder made a project, the conversations that worked there with it: `of` is `{folder}`, one of its own folders, or
+   * `{conversation}`, the folder where that one works.
+   */
+  async function makeProject(of) {
+    if (busy()) throw new Error(HELD);
+    const { project, moved = [] } = await work(async () => (await api('agent/travaux/projet', of)).json());
+    moved.forEach(devenue);
+    await Promise.all([refresh(), readWorks()]);
+    return project;
+  }
+  /** The numbers their takes would take there; '' when they have none. */
+  async function numbersOfProject(of) {
+    try {
+      const { name, conversations, count } = await (await api('agent/travaux/conversations?' + new URLSearchParams(of))).json();
+      return numbersSaid({ count, first: 1, last: count }, name, conversations.length > 1);
+    } catch {
+      return '';
+    }
+  }
   /** A project made or renamed (projects/save). Renamed, it keeps its place, as on the server. */
   function saveProject({ id = null, name }) {
     return work(async () => {
@@ -500,5 +506,9 @@ export function setupProjectNavigation({
     /** (21/12) The picture of the newest take of a conversation (its tab shows it), '' without one. */
     lastPicture: id => takes.get(id)?.thumbs?.[0] ?? '',
     rename,
+    /** « En faire un projet », from the folder of the conversation shown (workspace.mjs). */
+    makeProject: conversation => makeProject({ conversation }),
+    numbersOfProject: conversation => numbersOfProject({ conversation }),
+    refusal: () => (busy() ? HELD : ''),
   };
 }

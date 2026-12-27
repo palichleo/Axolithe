@@ -80,9 +80,9 @@ fn un_envoi_dit_combien_et_ne_se_retient_pas() {
     assert_eq!(
         vue,
         json!({"kind": "accord", "id": "1", "outil": "ask_each_file", "genre": "envoi", "lieu": "dedans", "raison": "envoi",
-            "detail": "factures", "fichiers": 378, "toujours": null, "unique": false})
+            "detail": "factures", "fichiers": 378, "unique": false})
     );
-    assert_eq!(repondre(&question, Choix::ToujoursAutoriser), (true, None));
+    assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
 }
 
 const NIVEAUX: [Niveau; 3] = [Niveau::ToujoursDemander, Niveau::Workspace, Niveau::ToutAutoriser];
@@ -154,19 +154,17 @@ fn une_commande_se_demande_avec_sa_raison_sauf_la_commande_exacte_retenue() {
     let Decision::Demander(question) = decider(Niveau::Workspace, &commande("npm test", Lieu::Dedans), &[]) else {
         panic!("demandée");
     };
-    assert_eq!(question.toujours, Some(Retenu::Commande("npm test".into())));
     assert_eq!(question.retenu_par_autoriser, None);
     assert_eq!(
         question.json("q1", "shell"),
         json!({"kind": "accord", "id": "q1", "outil": "shell", "genre": "commande", "lieu": "dedans",
-            "raison": "commande", "detail": "npm test", "toujours": "commande", "unique": false})
+            "raison": "commande", "detail": "npm test", "unique": false})
     );
-    // « Autoriser » ne retient rien ; « Toujours » retient la commande exacte.
+    // « Autoriser » ne retient rien.
     assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
     assert_eq!(repondre(&question, Choix::Refuser), (false, None));
-    let (oui, retenu) = repondre(&question, Choix::ToujoursAutoriser);
-    assert!(oui);
-    let retenus = [retenu.unwrap()];
+    // Retenue par une version d'avant : la commande exacte.
+    let retenus = [Retenu::Commande("npm test".into())];
     for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
         assert_eq!(
             decider(niveau, &commande("npm test", Lieu::Dedans), &retenus),
@@ -191,8 +189,6 @@ fn en_toujours_demander_une_commande_de_lecture_se_demande_et_se_retient_comme_u
     };
     assert_eq!(question.raison, Raison::Niveau);
     assert_eq!(question.json("q", "shell")["raison"], "niveau");
-    let (_, retenu) = repondre(&question, Choix::ToujoursAutoriser);
-    assert_eq!(retenu, Some(Retenu::Commande("ls -la".into())));
     assert_eq!(
         decider(Niveau::ToujoursDemander, &ls, &[Retenu::Commande("ls -la".into())]),
         Decision::Accorde
@@ -221,7 +217,7 @@ fn une_commande_qui_peut_effacer_le_dit() {
     assert!(vue(false).get("supprime").is_none());
 }
 
-/// Lancée pour durer, une commande a l'accord d'une commande : la même règle, le même « toujours », et ce fait en plus.
+/// Lancée pour durer, une commande a l'accord d'une commande : la même règle, et ce fait en plus.
 #[test]
 fn une_commande_qui_continuera_le_dit() {
     for (continue_, dit) in [(true, json!(true)), (false, Value::Null)] {
@@ -233,7 +229,7 @@ fn une_commande_qui_continuera_le_dit() {
             panic!("demandée");
         };
         let vue = question.json("q", "shell");
-        assert_eq!((&vue["continue"], &vue["toujours"]), (&dit, &json!("commande")));
+        assert_eq!(vue["continue"], dit);
         let retenus = [Retenu::Commande("npm run dev".into())];
         assert_eq!(decider(Niveau::Workspace, &demande, &retenus), Decision::Accorde);
     }
@@ -259,20 +255,12 @@ fn une_ecriture_montre_ce_qu_elle_ecrira() {
 }
 
 #[test]
-fn hors_du_workspace_toujours_autoriser_se_limite_au_dossier_du_fichier() {
+fn hors_du_workspace_un_accord_retenu_se_limite_au_dossier_du_fichier() {
     let dossier = ailleurs();
     let a = |chemin: &str, demande: Demande| Demande {
         chemin: PathBuf::from(chemin),
         ..demande
     };
-    let Decision::Demander(question) = decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[]) else {
-        panic!("demandée");
-    };
-    let vue = question.json("q", "write");
-    assert_eq!(
-        (&vue["toujours"], &vue["dossier"]),
-        (&json!("ecriture-dossier"), &json!(dossier))
-    );
     let retenus = [Retenu::EcritureDossier(dossier)];
     let accorde = |demande: &Demande| decider(Niveau::Workspace, demande, &retenus) == Decision::Accorde;
     // Ce dossier et ce qu'il contient ; pas un voisin au nom semblable, ni ce qui en sort.
@@ -286,22 +274,6 @@ fn hors_du_workspace_toujours_autoriser_se_limite_au_dossier_du_fichier() {
         Decision::Demander(_)
     ));
     assert!(!accorde(&ecriture(Lieu::SansWorkspace)));
-    // La racine d'un disque, le dossier personnel ou celui qui le contient : pas de « toujours ».
-    let maison = axolithe_outils::workspace::maison().expect("un dossier personnel");
-    for trop in [
-        PathBuf::from("/notes.txt"),
-        maison.join("notes.txt"),
-        maison.with_file_name("notes.txt"),
-    ] {
-        let demande = a(&trop.to_string_lossy(), ecriture(Lieu::Dehors));
-        let Decision::Demander(question) = decider(Niveau::Workspace, &demande, &[]) else {
-            panic!("demandée");
-        };
-        let vue = question.json("q", "write");
-        assert_eq!(vue["toujours"], Value::Null, "{trop:?}");
-        assert!(vue.get("dossier").is_none());
-        assert_eq!(repondre(&question, Choix::ToujoursAutoriser), (true, None));
-    }
 }
 
 #[test]
@@ -309,22 +281,13 @@ fn hors_du_workspace_lire_et_ecrire_se_retiennent_chacun_pour_le_projet() {
     let Decision::Demander(question) = decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &[]) else {
         panic!("demandée");
     };
-    assert_eq!(
-        (question.raison, question.toujours.clone()),
-        (Raison::Dehors, Some(Retenu::LectureDossier(ailleurs())))
-    );
+    assert_eq!(question.raison, Raison::Dehors);
     assert_eq!(question.json("q", "read")["genre"], "lecture");
-    assert_eq!(question.json("q", "read")["toujours"], "lecture-dossier");
     assert_eq!(question.detail, "../ailleurs/notes.txt");
     let Decision::Demander(question) = decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[]) else {
         panic!("demandée");
     };
-    assert_eq!(question.toujours, Some(Retenu::EcritureDossier(ailleurs())));
     assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
-    assert_eq!(
-        repondre(&question, Choix::ToujoursAutoriser),
-        (true, Some(Retenu::EcritureDossier(ailleurs())))
-    );
     // Accordé partout par une version d'avant : toujours honoré.
     assert_eq!(
         decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[Retenu::EcritureDehors]),
@@ -385,7 +348,6 @@ fn un_serveur_du_reseau_se_demande_meme_pour_lire_sauf_nomme_par_vous() {
         assert_eq!(question.raison, Raison::Adresse);
         let vue = question.json("q", "read");
         assert_eq!((&vue["lieu"], &vue["raison"]), (&json!("dehors"), &json!("adresse")));
-        assert_eq!(vue["dossier"], json!(r"\\192.0.2.1\photos\2024"));
         // Accordé partout par une version d'avant : les fichiers de cet ordinateur, pas un serveur.
         let partout = [Retenu::LectureDehors, Retenu::LectureDossier(ailleurs())];
         assert!(matches!(decider(niveau, &photo, &partout), Decision::Demander(_)));
@@ -396,15 +358,11 @@ fn un_serveur_du_reseau_se_demande_meme_pour_lire_sauf_nomme_par_vous() {
         decider_vu(Niveau::ToujoursDemander, &photo, &[], true),
         Decision::Demander(_)
     ));
-    // Le partage entier ne se retient pas, comme un disque entier.
-    let Decision::Demander(question) = decider(
-        Niveau::Workspace,
-        &a(r"\\192.0.2.1\photos\a.jpg", ecriture(Lieu::Reseau)),
-        &[],
-    ) else {
-        panic!("demandée");
-    };
-    assert_eq!(question.toujours, None);
+    let ecrire = a(r"\\192.0.2.1\photos\a.jpg", ecriture(Lieu::Reseau));
+    assert!(matches!(
+        decider(Niveau::Workspace, &ecrire, &[]),
+        Decision::Demander(_)
+    ));
     assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
 }
 
@@ -434,9 +392,9 @@ fn ecrire_ce_qui_se_lance_tout_seul_se_demande_malgre_tout_accord_plus_large() {
         );
         let vue = question.json("q", "write");
         assert_eq!((&vue["raison"], &vue["unique"]), (&json!("se-lance"), &json!(false)));
-        // « Toujours » vaut pour ce fichier, pas pour ses voisins.
-        assert!(vue["dossier"].as_str().unwrap().ends_with("pre-commit"), "{vue}");
-        let retenu = [question.toujours.unwrap()];
+        // Retenu par une version d'avant pour ce fichier : pas pour ses voisins.
+        let fichier = workspace::fichier_a_autoriser(&crochet.chemin);
+        let retenu = [Retenu::EcritureDossier(fichier.to_string_lossy().into_owned())];
         assert_eq!(decider(niveau, &crochet, &retenu), Decision::Accorde);
         assert!(matches!(
             decider(niveau, &dans("config"), &retenu),
@@ -452,7 +410,6 @@ fn en_toujours_demander_ecrire_dans_le_workspace_se_demande_et_se_retient() {
         panic!("demandée");
     };
     assert_eq!(question.raison, Raison::Niveau);
-    assert_eq!(question.toujours, Some(Retenu::EcritureDedans));
     assert_eq!(
         decider(
             Niveau::ToujoursDemander,
@@ -490,13 +447,11 @@ fn sans_workspace_lire_ou_ecrire_se_demande_une_seule_fois_par_projet() {
             panic!("demandée");
         };
         assert_eq!(question.raison, Raison::SansWorkspace);
-        assert_eq!(question.toujours, None);
         let json = question.json("q", "write");
         assert_eq!(
             (json["unique"].clone(), json["lieu"].clone()),
             (json!(true), json!("partout"))
         );
-        assert_eq!(json["toujours"], Value::Null);
         assert_eq!(repondre(&question, Choix::Autoriser), (true, Some(retenu.clone())));
         assert_eq!(repondre(&question, Choix::Refuser), (false, None));
         assert_eq!(decider(niveau, &demande, &[retenu]), Decision::Accorde);
@@ -515,12 +470,13 @@ fn tout_autoriser_ne_demande_rien_meme_sans_rien_de_retenu() {
 }
 
 #[test]
-fn la_page_dit_trois_reponses_et_rien_d_autre() {
+fn la_page_dit_oui_non_ou_de_regarder_de_nouveau_et_rien_d_autre() {
     assert_eq!(Choix::depuis("allow"), Some(Choix::Autoriser));
     assert_eq!(Choix::depuis("deny"), Some(Choix::Refuser));
-    assert_eq!(Choix::depuis("always"), Some(Choix::ToujoursAutoriser));
-    // La page ne fait rien juger de nouveau : changer le dossier ou le niveau suffit.
-    assert_eq!(Choix::depuis("revoir"), None);
+    // Un dossier introuvable, à regarder de nouveau ; rien n'en est accordé.
+    assert_eq!(Choix::depuis("retry"), Some(Choix::Revoir));
+    // « Toujours » ne se propose plus : une page d'avant, encore ouverte, est refusée plutôt que mal comprise.
+    assert_eq!(Choix::depuis("always"), None);
     assert_eq!(Choix::depuis("yes"), None);
 }
 
@@ -551,7 +507,7 @@ fn une_page_vue_dans_la_conversation_se_lit_seule_dans_le_workspace_une_inventee
 }
 
 #[test]
-fn la_question_d_une_page_montre_le_site_et_toujours_retient_le_site() {
+fn la_question_d_une_page_montre_le_site_et_un_site_retenu_vaut_pour_toutes_ses_pages() {
     let page = page_web("https://www.docs.rs/reqwest/latest/reqwest/?cle=1");
     let Decision::Demander(question) = decider_vu(Niveau::Workspace, &page, &[], false) else {
         panic!("une page inventée se demande");
@@ -559,20 +515,14 @@ fn la_question_d_une_page_montre_le_site_et_toujours_retient_le_site() {
     assert_eq!(question.detail, "docs.rs");
     assert_eq!(question.raison, Raison::Adresse);
     let site = Retenu::Site("docs.rs".into());
-    assert_eq!(question.toujours, Some(site.clone()));
     let json = question.json("q", "webfetch");
     assert_eq!(
         (json["genre"].clone(), json["raison"].clone(), json["detail"].clone()),
         (json!("web"), json!("adresse"), json!("docs.rs"))
     );
-    assert_eq!(json["toujours"], json!("site"));
     assert_eq!(
         json["adresse"],
         json!("https://www.docs.rs/reqwest/latest/reqwest/?cle=1")
-    );
-    assert_eq!(
-        repondre(&question, Choix::ToujoursAutoriser),
-        (true, Some(site.clone()))
     );
     assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
     // Le site retenu : toute page de ce site se lit seule, même à « Toujours demander » ; un autre site se demande.
@@ -630,12 +580,7 @@ fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
         (question.raison, question.detail.as_str()),
         (Raison::Niveau, "webview2 avif")
     );
-    assert_eq!(question.toujours, Some(Retenu::Recherche));
-    let json = question.json("q", "websearch");
-    assert_eq!(
-        (json["genre"].clone(), json["toujours"].clone()),
-        (json!("recherche"), json!("recherche"))
-    );
+    assert_eq!(question.json("q", "websearch")["genre"], "recherche");
     assert_eq!(
         decider(Niveau::ToujoursDemander, &recherche, &[Retenu::Recherche]),
         Decision::Accorde
@@ -686,33 +631,28 @@ fn une_liste_de_deplacements_n_est_permise_que_si_chaque_endroit_l_est() {
     let dedans = liste(&[(&travail, Lieu::Dedans)]);
     assert_eq!(question(Niveau::Workspace, &dedans, &[]), None);
     let demandee = question(Niveau::ToujoursDemander, &dedans, &[]).expect("demandée");
-    assert_eq!(
-        (demandee.raison, &demandee.toujours),
-        (Raison::Niveau, &Some(Retenu::EcritureDedans))
-    );
+    assert_eq!(demandee.raison, Raison::Niveau);
     let vue = demandee.json("q", "move");
     assert_eq!(vue["ecrit"], json!({"texte": "x → y", "reste": 0}));
     assert_eq!(
         vue["rangement"],
         json!({"total": 3, "dossiers": 0, "pris": 1, "absents": 0, "refuses": 0, "dossier": temp.path()})
     );
-    // Un dossier accordé dehors ne vaut pas pour un autre, ni « toujours » pour les deux d'un coup.
+    // Un dossier accordé dehors ne vaut pas pour un autre.
     let deux = liste(&[(&a, Lieu::Dehors), (&b, Lieu::Dehors), (&travail, Lieu::Dedans)]);
     let demandee = question(Niveau::Workspace, &deux, &[]).expect("demandée");
-    assert_eq!((demandee.raison, &demandee.toujours), (Raison::Dehors, &None));
-    let demandee = question(Niveau::Workspace, &deux, &[ecrire_dans(&a)]).expect("demandée");
-    assert_eq!(demandee.toujours, Some(ecrire_dans(&b)));
+    assert_eq!(demandee.raison, Raison::Dehors);
+    assert!(question(Niveau::Workspace, &deux, &[ecrire_dans(&a)]).is_some());
     let les_deux = [ecrire_dans(&a), ecrire_dans(&b)];
     assert_eq!(question(Niveau::Workspace, &deux, &les_deux), None);
     // À « Toujours demander », le Workspace d'où les fichiers partent se demande aussi.
     let demandee = question(Niveau::ToujoursDemander, &deux, &les_deux).expect("demandée");
-    assert_eq!(demandee.toujours, Some(Retenu::EcritureDedans));
+    assert_eq!(demandee.raison, Raison::Niveau);
     // Ce qui se lance tout seul, quel que soit le dossier accordé.
     let crochet = a.join(".git").join("hooks");
     let lance = liste(&[(&crochet, Lieu::SeLance), (&a, Lieu::Dehors)]);
     let demandee = question(Niveau::Workspace, &lance, &les_deux).expect("demandée");
     assert_eq!((demandee.raison, demandee.lieu), (Raison::SeLance, Lieu::SeLance));
-    assert_eq!(demandee.toujours, None);
     // Sans Workspace : une fois pour le projet, comme une écriture.
     let partout = liste(&[(&a, Lieu::SansWorkspace), (&b, Lieu::SansWorkspace)]);
     let demandee = question(Niveau::Workspace, &partout, &[]).expect("demandée");
@@ -722,29 +662,6 @@ fn une_liste_de_deplacements_n_est_permise_que_si_chaque_endroit_l_est() {
     // Des factures rangées par année et par fournisseur, dans des dossiers qui n'existent pas encore : le leur suffit.
     let (edf, free) = (a.join("2026").join("EDF"), a.join("2026").join("Free"));
     let ranger = liste(&[(&edf, Lieu::Dehors), (&a, Lieu::Dehors), (&free, Lieu::Dehors)]);
-    let demandee = question(Niveau::Workspace, &ranger, &[]).expect("demandée");
-    assert_eq!(demandee.toujours, Some(ecrire_dans(&a)));
-    let vue = demandee.json("q", "move");
-    assert_eq!(
-        (&vue["toujours"], &vue["dossier"]),
-        (&json!("ecriture-dossier"), &json!(a))
-    );
+    assert!(question(Niveau::Workspace, &ranger, &[]).is_some());
     assert_eq!(question(Niveau::Workspace, &ranger, &[ecrire_dans(&a)]), None);
-    // Le dossier à créer est retenu lui-même, jamais celui où il se crée ; à côté du départ, aucun des deux ne suffit.
-    let neuf = a.with_file_name("a, rangé");
-    let vers = liste(&[(&neuf, Lieu::Dehors), (&travail, Lieu::Dedans)]);
-    let demandee = question(Niveau::Workspace, &vers, &[]).expect("demandée");
-    assert_eq!(demandee.toujours, Some(ecrire_dans(&neuf)));
-    let a_cote = liste(&[(&a, Lieu::Dehors), (&neuf, Lieu::Dehors)]);
-    assert_eq!(
-        question(Niveau::Workspace, &a_cote, &[]).expect("demandée").toujours,
-        None
-    );
-    // Le dossier personnel n'est jamais retenu, même s'il contient tous les autres.
-    let maison = workspace::maison().expect("un dossier personnel");
-    let chez_soi = liste(&[(&maison, Lieu::Dehors), (&maison.join("Bureau"), Lieu::Dehors)]);
-    assert_eq!(
-        question(Niveau::Workspace, &chez_soi, &[]).expect("demandée").toujours,
-        None
-    );
 }

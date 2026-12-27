@@ -45,6 +45,7 @@ const TABLES_SANS_LE_MOT: &[(&str, &str)] = &[
     ),
     ("depenses_cloud", "des montants"),
     ("distribution", "à l'utilisateur, dans son projet"),
+    ("dossiers", "le dossier choisi pour une conversation, parti avec elle"),
     ("file_pause", "un état"),
     ("passages", "des numéros"),
     ("passages_a_faire", "des identifiants"),

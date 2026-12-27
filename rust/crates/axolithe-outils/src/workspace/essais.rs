@@ -162,13 +162,6 @@ fn un_serveur_du_reseau_n_est_pas_joint_pour_situer_un_chemin() {
         assert!(!w.afficher(&chemin.absolu).is_empty());
         assert!(!est_dans(&chemin.absolu, w.racine().unwrap()));
     }
-    // L'accord se limite au dossier du fichier ; un partage entier ne se retient pas, comme un disque entier.
-    let autorise = |chemin: &str| dossier_a_autoriser(Path::new(chemin), w.racine().unwrap());
-    assert_eq!(
-        autorise(r"\\192.0.2.1\partage\a\b.txt"),
-        Some(PathBuf::from(r"\\192.0.2.1\partage\a"))
-    );
-    assert_eq!(autorise(r"\\192.0.2.1\partage\b.txt"), None);
     assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
     assert_eq!(serveur(Path::new(r"\\NAS\photos\a.jpg")).as_deref(), Some("nas"));
     for local in [r"C:\x", r"\\?\C:\x", r"\\.\C:\x", "x", r"\x"] {

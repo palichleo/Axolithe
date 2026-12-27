@@ -1,8 +1,8 @@
 //! Les travaux du projet par défaut (`axolithe_outils::dossiers`) vus de la page : `GET /api/agent/travaux`, la liste des
-//! dossiers que l'agent a faits, le dernier touché d'abord ; `POST /api/agent/travaux/projet` (`{folder, name}`) : faire
-//! d'un de ces dossiers un projet, dont il devient le Workspace. Le dossier reste où il est, rien n'est copié. Les conversations
-//! sans projet qui y ont travaillé rejoignent le projet ; `GET /api/agent/travaux/conversations?folder=…` les dit avant, avec le
-//! nombre de leurs prises, qui y changeront de numéro.
+//! dossiers que l'agent a faits, le dernier touché d'abord ; `POST /api/agent/travaux/projet` (`{folder, name}`, ou `{conversation}` : le
+//! dossier où elle travaille, choisi ou non) : faire d'un de ces dossiers un projet, dont il devient le Workspace. Le dossier reste où il est, rien n'est copié. Les conversations
+//! sans projet qui y ont travaillé rejoignent le projet ; `GET /api/agent/travaux/conversations?folder=…` (ou `conversation=…`) les dit
+//! avant, avec le nombre de leurs prises, qui y changeront de numéro.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -104,6 +104,17 @@ async fn un_travail(etat: &Etat, voulu: &str) -> Result<dossiers::Travail, Probl
         .ok_or_else(|| Probleme::new(Code::DossierAbsent).avec("chemin", voulu))
 }
 
+/// Le nom du dernier dossier que `conversation` a rempli parmi les travaux, s'il y est toujours.
+pub(crate) async fn son_travail(etat: &Etat, conversation: String) -> Option<String> {
+    let (racine, historique) = (travaux(etat), etat.dossiers.historique.clone());
+    let lu = tokio::task::spawn_blocking(move || {
+        let racine = Workspace::dossier(&racine).ok()?.depart().to_path_buf();
+        let noms = remplis(&historique, &conversation, &racine).ok()?;
+        noms.into_iter().find(|nom| racine.join(nom).is_dir())
+    });
+    lu.await.ok().flatten()
+}
+
 /// Les conversations sans projet qui ont travaillé dans le dossier `nom`, la plus ancienne d'abord. Aucune quand l'historique est
 /// éteint : rien ne s'y déplace.
 async fn qui_y_a_travaille(etat: &Etat, nom: &str) -> Result<Vec<String>, Probleme> {
@@ -128,9 +139,57 @@ async fn qui_y_a_travaille(etat: &Etat, nom: &str) -> Result<Vec<String>, Proble
     .map_err(Probleme::interne)?
 }
 
+/// Ce dont on fait un projet : son nom proposé, le dossier, et les conversations qui le suivent.
+struct Futur {
+    nom: String,
+    chemin: String,
+    elles: Vec<String>,
+}
+
+/// Un dossier de la liste (`folder`), ou celui où `conversation` travaille : le sien, choisi, ou le dernier qu'elle a rempli. Celui
+/// qu'elle a choisi n'emmène qu'elle : d'autres l'ont peut-être choisi aussi, pour autre chose.
+async fn futur(etat: &Etat, dossier: &str, conversation: &str) -> Result<Futur, Probleme> {
+    let id = conversation.to_string();
+    let choisi = match dossier {
+        "" => {
+            let choisi = move |connexion: &mut _| axolithe_store::dossiers::choisi(connexion, projets::INBOX, &id);
+            etat.base.faire(choisi).await?
+        }
+        _ => None,
+    };
+    if let Some(chemin) = choisi {
+        let nom = Path::new(&chemin).file_name().unwrap_or_default().to_string_lossy();
+        let gardee = historique_garde(etat).await? && est_sans_projet(etat, conversation).await?;
+        return Ok(Futur {
+            nom: nom.chars().take(NOM_MAX).collect(),
+            chemin: garde(Path::new(&chemin))?,
+            elles: gardee.then(|| conversation.to_string()).into_iter().collect(),
+        });
+    }
+    let travail = match dossier {
+        "" => son_travail(etat, conversation.to_string()).await,
+        dossier => Some(dossier.to_string()),
+    };
+    let travail = un_travail(etat, travail.as_deref().unwrap_or_default()).await?;
+    Ok(Futur {
+        nom: nom_du_projet(&travail.nom),
+        chemin: garde(&travail.chemin)?,
+        elles: qui_y_a_travaille(etat, &travail.nom).await?,
+    })
+}
+
+async fn est_sans_projet(etat: &Etat, conversation: &str) -> Result<bool, Probleme> {
+    let id = conversation.to_string();
+    let projet = etat
+        .base
+        .faire(move |connexion| conversations::projet_de(connexion, &id))
+        .await?;
+    Ok(projet.as_deref() == Some(projets::INBOX))
+}
+
 async fn les_conversations(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
-    let travail = un_travail(&etat, question.get("folder").map_or("", String::as_str)).await?;
-    let elles = qui_y_a_travaille(&etat, &travail.nom).await?;
+    let dit = |cle: &str| question.get(cle).map_or("", String::as_str);
+    let Futur { nom, elles, .. } = futur(&etat, dit("folder"), dit("conversation")).await?;
     let (session, siennes) = (etat.session.clone(), elles.clone());
     let nombre = etat
         .base
@@ -138,17 +197,15 @@ async fn les_conversations(State(etat): State<Etat>, Query(question): Query<Hash
         .await?;
     Ok(json(
         StatusCode::OK,
-        &json!({ "name": nom_du_projet(&travail.nom), "conversations": elles, "count": nombre }),
+        &json!({ "name": nom, "conversations": elles, "count": nombre }),
     ))
 }
 
 async fn en_faire_un_projet(State(etat): State<Etat>, requete: Request) -> Resultat {
     let (parties, corps_) = requete.into_parts();
     let entree = corps::objet(&parties.headers, corps_, corps::LIMITE).await?;
-    let voulu = entree.get("folder").and_then(Value::as_str).unwrap_or_default();
-    let travail = un_travail(&etat, voulu).await?;
-    let chemin = garde(&travail.chemin)?;
-    let elles = qui_y_a_travaille(&etat, &travail.nom).await?;
+    let dit = |cle: &str| entree.get(cle).and_then(Value::as_str).unwrap_or_default();
+    let Futur { nom, chemin, elles } = futur(&etat, dit("folder"), dit("conversation")).await?;
     // Comme pour déplacer chacune : une réponse garde le projet où elle a commencé.
     if !elles.is_empty() && occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) {
         return Err(Probleme::new(Code::OperationEnCours).into());
@@ -162,7 +219,7 @@ async fn en_faire_un_projet(State(etat): State<Etat>, requete: Request) -> Resul
         }
     }
     let nom = match entree.get("name") {
-        None | Some(Value::Null) => json!(nom_du_projet(&travail.nom)),
+        None | Some(Value::Null) => json!(nom),
         Some(nom) => nom.clone(),
     };
     let (session, onglet) = (etat.session.clone(), onglet(&parties.headers));

@@ -1,14 +1,23 @@
 /**
- * Le dossier dans la saisie (20/12) : celui qu'Axolithe lit et modifie pour toutes les conversations du projet. Jamais
+ * Le dossier dans la saisie (20/12) : celui qu'Axolithe lit et modifie, commun aux conversations d'un projet, à chacune hors d'un projet. Jamais
  * grisé ; montré seulement quand la capacité Agent est allumée (éteinte, il ne sert à rien). Son panneau dit le dossier
- * et son chemin, en change ou le retire (l'agent range alors son travail dans le sien, qui est dit pareil), et montre les accords
- * retenus pour le projet, chacun retirable.
+ * et son chemin, en change ou le retire (l'agent range alors son travail dans le sien, qui est dit pareil) ; hors d'un projet, il propose
+ * les derniers choisis et d'en faire un projet. Il montre les accords retenus pour le projet, chacun retirable.
  *
  * Le serveur garde tout : `GET /api/agent?project=…&conversation=…`, `POST /api/agent/workspace`, `POST /api/agent/accords/forget`.
  */
-import { boutonIcone } from './composants/bouton.mjs';
-import { icone, noeud } from './composants/noeud.mjs';
+import { bouton as unBouton, boutonIcone } from './composants/bouton.mjs';
+import { eteindre, eteint, icone, noeud } from './composants/noeud.mjs';
 import { basculer, fermer as fermerLePanneau, ouvertIci, panneau, replacer } from './composants/panneau.mjs';
+import { signe } from './composants/signe.mjs';
+import { niveauAgent } from './autorisations.mjs';
+
+const EN_PROJET = 'En faire un projet';
+/** « Ne plus rien demander », une fois fait, et comment on en revient. */
+export const LIBRE = 'Il ne demande plus rien';
+export const REDEMANDER = { mot: 'Redemander', bulle: 'Il demandera de nouveau, comme avant.' };
+/** Le modèle choisi est à « Tout autoriser ». */
+export const estLibre = vue => Boolean(vue?.fournisseur) && niveauAgent(vue.fournisseur, vue.niveaux) === 'tout-autoriser';
 
 /** Un accord retenu, comme le menu le dit. */
 export function accordDit(retenu) {
@@ -31,17 +40,19 @@ export function accordDit(retenu) {
 
 /**
  * Où il travaille : `{nom, chemin, etat}`, jamais rien. `choisi` ; `perdu` (renommé, supprimé, disque débranché) ; sans dossier choisi,
- * `range`, celui de ce travail dans les données d'Axolithe (leur racine tant qu'il n'a rien fait), ou `personnel`, dans un autre projet.
+ * `range`, celui de ce travail dans les données d'Axolithe (leur racine tant qu'il n'a rien fait), ou `personnel`, dans un projet.
+ * `enProjet` : la conversation est dans un projet.
  */
-export function ouIlTravaille(vue) {
+export function ouIlTravaille(vue, enProjet = false) {
   const { workspace, travail, travaux, personnel } = vue ?? {};
-  if (workspace) return { nom: workspace.name, chemin: workspace.path, etat: workspace.exists === false ? 'perdu' : 'choisi' };
+  if (workspace) return { nom: workspace.name, chemin: workspace.path, etat: workspace.exists === false ? 'perdu' : enProjet ? 'au-projet' : 'choisi' };
   if (personnel) return { nom: 'Dossier personnel', chemin: personnel, etat: 'personnel' };
   return { nom: 'Dossier d’Axolithe', chemin: travail || travaux || '', etat: 'range' };
 }
 /** Ce que dit la bulle de la puce : la phrase, puis le chemin. */
 const BULLES = {
-  choisi: 'Il travaille dans',
+  choisi: 'Cette conversation travaille dans',
+  'au-projet': 'Ce projet travaille dans',
   perdu: 'Dossier introuvable :',
   range: 'Aucun dossier choisi. Il range ce travail dans',
   personnel: 'Aucun dossier choisi. Il travaille dans',
@@ -70,11 +81,17 @@ export function annonceDistante(vue, remote) {
   return { service, dossier, images, faite, phrase: `Avec ${nom}, ${part.join(' et ')} ${part.length > 1 ? 'partent' : 'part'} chez ce service.` };
 }
 
+/**
+ * `reserver()` : la conversation montrée ; neuve, un identifiant lui est réservé (conversations/neuve.mjs), le dossier est à elle. `projets` :
+ * `{refus(), numeros(id), faire(id)}`, « En faire un projet » (project-navigation.mjs).
+ */
 export function setupWorkspace({
   $,
   api,
   getProject,
   getConversation = () => '',
+  reserver = getConversation,
+  projets = null,
   getStatus = () => null,
   notice = () => {},
   onChange = () => {},
@@ -88,19 +105,20 @@ export function setupWorkspace({
     travail = false;
 
   /** La conversation montrée et son projet, tels qu'une demande au serveur les dit. */
-  const ici = () => ({ project: getProject(), conversation: getConversation() });
+  const ici = () => ({ project: getProject(), conversation: getConversation() }),
+    enProjet = () => getProject() !== 'inbox';
 
   function dessinerLaPuce() {
     const allume = vue?.agent === true;
     bouton.hidden = !allume;
     if (!allume) return;
-    const ou = ouIlTravaille(vue);
+    const ou = ouIlTravaille(vue, enProjet());
     texte.textContent = ou.nom;
     bouton.classList.toggle('is-none', !vue.workspace);
     bouton.classList.toggle('is-missing', ou.etat === 'perdu');
     const annonce = annonceDistante(vue, getStatus()?.remote);
     if (marque) marque.hidden = !annonce?.faite;
-    bouton.title = bulleDuDossier(ou) + (annonce?.faite ? `\n${annonce.phrase}` : '');
+    bouton.title = bulleDuDossier(ou) + (estLibre(vue) ? `\n${LIBRE}.` : '') + (annonce?.faite ? `\n${annonce.phrase}` : '');
   }
 
   /** Avant un message : un modèle distant pas encore annoncé pour ce dossier et ce service l'est, une fois. */
@@ -159,6 +177,7 @@ export function setupWorkspace({
 
   /** Le sélecteur de Windows, puis ce dossier pour le projet montré quand il s'ouvre. Vrai : c'est fait. */
   async function choisirUnDossier() {
+    if (!enProjet()) reserver();
     const la = ici();
     let chemin = '';
     try {
@@ -169,6 +188,9 @@ export function setupWorkspace({
     }
     return Boolean(chemin) && faire('agent/workspace', { ...la, path: chemin });
   }
+
+  /** Le niveau de `fournisseur` : `{niveau}`, ou `{redemander: true}`, celui d'avant. Vrai : c'est gardé. */
+  const niveler = (fournisseur, choix) => faire('agent/settings', { ...ici(), fournisseur, ...choix });
 
   // ---------- son panneau, contre la puce
   const menu = panneau({ nom: 'Dossier', classe: 'menu-dossier' });
@@ -185,16 +207,48 @@ export function setupWorkspace({
   };
   /** Un geste du panneau, sur sa ligne. */
   const rang = (dessin, mot, action, bulle = '') => {
-    const element = noeud('button', { classe: 'rang', type: 'button', onclick: action, data: bulle ? { tip: bulle } : {} }, icone(dessin), noeud('span', { classe: 'nom coupe', texte: mot }));
+    const element = noeud('button', { classe: 'rang', type: 'button', onclick: () => !eteint(element) && action(), data: bulle ? { tip: bulle } : {} }, icone(dessin), noeud('span', { classe: 'nom coupe', texte: mot }));
     element.disabled = travail;
     return element;
   };
+  /** Un dossier déjà choisi ailleurs. */
+  function prendre(chemin) {
+    reserver();
+    return faire('agent/workspace', { ...ici(), path: chemin });
+  }
+  /** « En faire un projet », puis, si ses prises y changent de numéro, la phrase qui le dit et la réponse. */
+  let numeros = '';
+  function ligneDuProjet() {
+    const la = getConversation(),
+      faireLeProjet = async () => {
+        fermer();
+        try {
+          await projets.faire(la);
+        } catch (erreur) {
+          notice(erreur.message);
+        }
+      };
+    if (numeros)
+      return [
+        noeud('p', { classe: 'menu-dossier-numeros', texte: numeros }),
+        noeud('div', { classe: 'menu-dossier-gestes' }, unBouton({ mot: 'Garder', sorte: 'doux', action: () => ((numeros = ''), dessinerLeMenu()) }), unBouton({ mot: EN_PROJET, action: () => void faireLeProjet() })),
+      ];
+    const ligne = rang('plus', EN_PROJET, async () => {
+      numeros = await projets.numeros(la);
+      if (!numeros) return void faireLeProjet();
+      if (ouvertIci(menu)) dessinerLeMenu();
+    }, 'Le projet garde ce dossier et cette conversation.');
+    const refus = projets.refus();
+    if (refus) eteindre(ligne, refus);
+    return [ligne];
+  }
   const partie = (...enfants) => noeud('div', { classe: 'panneau-partie' }, ...enfants);
   function dessinerLeMenu() {
     const tenu = menu.contains(document.activeElement),
       haut = menu.querySelector('.menu-dossier-accords')?.scrollTop ?? 0,
       dossier = vue?.workspace,
-      ou = ouIlTravaille(vue),
+      ou = ouIlTravaille(vue, enProjet()),
+      derniers = Array.isArray(vue?.derniers) ? vue.derniers : [],
       retenus = (Array.isArray(vue?.retenus) ? vue.retenus : []).filter(accordDit),
       parties = [];
     parties.push(
@@ -213,6 +267,11 @@ export function setupWorkspace({
       ),
     );
     if (!dossier) parties.push(partie(rang('dossierp', 'Choisir un dossier', () => void choisirUnDossier())));
+    if (derniers.length) parties.push(partie(noeud('p', { classe: 'intitule', texte: 'Derniers dossiers' }), ...derniers.map(un => rang('dossier', un.name, () => void prendre(un.path), un.path))));
+    if (estLibre(vue))
+      parties.push(partie(noeud('div', { classe: 'rang' }, signe('non-vu'), noeud('span', { classe: 'nom', texte: LIBRE }), unBouton({ ...REDEMANDER, sorte: 'doux', action: () => void niveler(vue.fournisseur.cle, { redemander: true }) }))));
+    // (Rien encore, ou plus là : il n'y a pas de quoi faire un projet.)
+    if (projets && !enProjet() && (ou.etat === 'choisi' || vue?.travail)) parties.push(partie(...ligneDuProjet()));
     if (retenus.length) {
       const liste = noeud(
         'div',
@@ -245,7 +304,10 @@ export function setupWorkspace({
   }
   const fermer = () => fermerLePanneau(menu);
   bouton.onclick = () => {
-    if (!ouvertIci(menu)) dessinerLeMenu();
+    if (!ouvertIci(menu)) {
+      numeros = '';
+      dessinerLeMenu();
+    }
     basculer(menu, bouton, { ecart: 12, prefere: 'above' });
     if (!ouvertIci(menu)) return;
     menu.querySelector('button')?.focus({ preventScroll: true });
@@ -263,6 +325,7 @@ export function setupWorkspace({
     peindre: () => dessinerLaPuce(),
     vue: () => vue,
     choisir: choisirUnDossier,
+    niveler,
     fermer,
   };
 }

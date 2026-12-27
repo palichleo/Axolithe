@@ -276,7 +276,9 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
         transformer = load_streamed(transformer, names, pool)
         forgotten.built('krea2 model', files['transformer'])
         progress('transformer layers prepared', budget_gib=round(budget, 2))
-        # The share that stays goes to the GPU now, in layer order, before the first step. What the steps copy goes
+        # The blocks that stay are spread through the model (runner.models.pool.spread).
+        pool.spread()
+        # The share that stays goes to the GPU now, in that order, before the first step. What the steps copy goes
         # to locked RAM when the file found no room there whole: read through its mapping, the first step waited
         # for the disk (5 to 11 s of a picture of 26), and the others copied from unlocked memory.
         locked = pool.lay(ram_reserve, LOCK_MARGIN_GIB)

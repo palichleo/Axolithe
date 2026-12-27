@@ -1,20 +1,20 @@
 /**
  * Les autorisations : Axolithe veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
- * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses : Autoriser, Refuser, ou
- * toujours, pour ce projet. « Continuer ? » suit le même chemin quand la réponse s'allonge, mais c'est une question : elle prend
+ * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses, jamais plus (Léo, 27/12) : Autoriser,
+ * Refuser, ou « Ne plus rien demander », qui dit d'abord ce qui change. « Continuer ? » suit le même chemin quand la réponse s'allonge, mais c'est une question : elle prend
  * la place de la saisie (question.mjs). Le dossier choisi introuvable aussi : le message attend, au bout du fil.
  *
  * La demande vient du serveur (`kind: 'accord'`, `'continuer'` ou `'dossier'` dans l'attente du tour), la réponse y repart
- * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
+ * (`{accord: {id, choix}}`). « Ne plus rien demander » est un réglage (`tout`) : le serveur juge alors la demande de nouveau.
  */
 import { blocDeDemande } from './bloc.mjs';
 import { compte, visible } from './mots.mjs';
 import { blocDeQuestion } from './question.mjs';
 import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs';
 
-const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
-/** Ce que « toujours » retient, en entier : le site, le dossier. */
-const retenuDit = (sur = '') => (sur ? `${visible(sur)} : ${RETENU}` : RETENU[0].toUpperCase() + RETENU.slice(1));
+/** Un accord qui vaut pour tout le projet (`unique`) le dit dans sa bulle. */
+const RETENU = 'Retenu pour ce projet, dans toutes ses conversations',
+  TOUT = 'Ne plus rien demander';
 
 /** Qui demande : le nom du sous-agent, sinon '' (Axolithe lui-même). */
 export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande.qui.trim() : '');
@@ -31,7 +31,7 @@ export function titreDe(demande) {
       return 'Autoriser la lecture de cette page ?';
     case 'recherche':
       return 'Autoriser cette recherche ?';
-    // Chercher dans vos conversations, ou en ouvrir une : le serveur dit ses phrases (titre, pourquoi, toujoursDit).
+    // Chercher dans vos conversations, ou en ouvrir une : le serveur dit ses phrases (titre, pourquoi).
     case 'conversations':
       return String(demande.titre ?? '');
     case 'envoi':
@@ -123,36 +123,9 @@ export function phraseDe(demande) {
     .join(' ');
 }
 
-/** Ce que « Toujours autoriser » retiendrait, d'après le serveur ; '' : il n'y en a pas. */
-export function toujoursDit(demande) {
-  if (demande.genre === 'conversations') return String(demande.toujoursDit ?? '');
-  switch (demande.toujours) {
-    case 'commande': {
-      const { lignes } = objetDe(demande);
-      // Plusieurs lignes ne reviennent jamais telles quelles.
-      if (lignes.length > 1) return '';
-      return lignes[0].length <= 32 ? `Toujours autoriser « ${lignes[0]} »` : 'Toujours autoriser cette commande';
-    }
-    case 'site':
-      return 'Toujours autoriser ce site';
-    case 'recherche':
-      return 'Toujours autoriser les recherches';
-    case 'ecriture-dedans':
-      return 'Toujours autoriser dans le dossier';
-    case 'ecriture-dossier':
-    case 'lecture-dossier':
-      if (surCeFichier(demande)) return 'Toujours autoriser ce fichier';
-      // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
-      return demande.dossier ? `Toujours autoriser dans « ${visible(demande.dossier.split(/[\\/]/).filter(Boolean).at(-1))} »` : '';
-    default:
-      return demande.toujours ? 'Toujours autoriser hors du dossier' : '';
-  }
-}
-
 const nomDe = demande => [visible(quiDemande(demande)), titreDe(demande)].filter(Boolean).join(' : ');
-/** Une autorisation ; `choisir(choix)` et `choisirUnDossier` : le geste d'un bouton. */
-function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
-  const toujours = toujoursDit(demande);
+/** Une autorisation ; `choisir(choix)` : le geste d'un bouton ; `prevenir()` : la confirmation prend sa place. */
+function blocDeLAccord(demande, { choisir, prevenir }) {
   return blocDeDemande({
     nom: nomDe(demande),
     ...objetDe(demande),
@@ -160,13 +133,23 @@ function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
     phrase: phraseDe(demande),
     marque: quiDemande(demande) ? (ICONES[demande.genre] ?? 'ecrit') : '',
     boutons: [
-      { mot: 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? retenuDit() : '' },
+      { mot: 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? RETENU : '' },
       { mot: 'Refuser', sorte: 'creux', action: choisir('deny') },
-      ...(toujours ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }] : []),
-      ...(demande.raison === 'sans-workspace' && choisirUnDossier ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisirUnDossier }] : []),
+      ...(prevenir ? [{ mot: TOUT, sorte: 'doux', action: prevenir }] : []),
     ],
   });
 }
+/** « Ne plus rien demander ? » : pour qui, et ce qui change. `modele` : le nom du service en ligne, '' : vos LLM locaux. */
+const blocDuTout = ({ modele, retour, accepter }) =>
+  blocDeDemande({
+    nom: `${TOUT} ?`,
+    titre: `${TOUT} ?`,
+    phrase: `${modele ? `${visible(modele)} pourra` : 'Vos LLM locaux pourront'} écrire, effacer et lancer des commandes sans demander, dans toutes vos conversations. Vos créations gardent leur propre réglage.`,
+    boutons: [
+      { mot: 'Retour', sorte: 'creux', action: retour },
+      { mot: TOUT, sorte: 'creux', action: accepter },
+    ],
+  });
 /** « Continuer ? » : vos mots y répondent aussi. Ils attendent déjà au serveur, qui les donne au modèle en continuant. */
 const blocDeLaSuite = (demande, { choisir }) =>
   blocDeQuestion({
@@ -200,10 +183,11 @@ export const estUnAccord = demande => Object.hasOwn(BLOCS, demande?.kind ?? '');
 
 /**
  * `file` : ce qui vous attend (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
- * `deny`, `always`, `retry`) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace, et le serveur juge la demande de nouveau ;
- * `choisi()` : le nom du dossier choisi, ou '' ; `quandPerdu()` : le dossier du projet est introuvable, ou ne l’est plus ; `notice` dit une erreur.
+ * `deny`, `retry`) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace, et le serveur juge la demande de nouveau ;
+ * `tout` : `{nom(fournisseur), regler(fournisseur)}`, ne plus rien demander pour ce fournisseur, et son nom ('' : vos LLM locaux) ;
+ * `quandPerdu()` : le dossier du projet est introuvable, ou ne l’est plus ; `notice` dit une erreur.
  */
-export function demandesDAccord({ file, repondre, choisirUnDossier = null, choisi = () => '', quandPerdu = () => {}, notice = () => {} }) {
+export function demandesDAccord({ file, repondre, choisirUnDossier = null, tout = null, quandPerdu = () => {}, notice = () => {} }) {
   /** Chaque tour a au plus une demande : `tourId → la sienne`. */
   const posees = new Map();
 
@@ -223,7 +207,19 @@ export function demandesDAccord({ file, repondre, choisirUnDossier = null, chois
       bloc.occuper(false);
     };
     const choisir = choix => geste(() => repondre(tourId, demande.id, choix));
-    const bloc = BLOCS[demande.kind]({ ...demande, choisi: choisi() }, { choisir, choisirUnDossier: choisirUnDossier && geste(choisirUnDossier) });
+    /** Le bloc `autre` prend la place de celui à l'écran, et le clavier avec lui. */
+    const passer = autre => () => {
+      const tenait = bloc.element.contains(document.activeElement);
+      file.changer(tourId, (bloc = autre()));
+      if (tenait) bloc.element.focus({ preventScroll: true });
+    };
+    const question = () =>
+        BLOCS[demande.kind](
+          demande,
+          { choisir, choisirUnDossier: choisirUnDossier && geste(choisirUnDossier), prevenir: tout && demande.fournisseur && passer(prevenir) },
+        ),
+      prevenir = () => blocDuTout({ modele: tout.nom(demande.fournisseur), retour: passer(question), accepter: geste(() => tout.regler(demande.fournisseur)) });
+    let bloc = question();
     return bloc;
   }
 

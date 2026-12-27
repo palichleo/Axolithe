@@ -73,7 +73,7 @@ const scenes = {
       ms: 5000,
       etat: 'attente',
       etape: { genre: 'attend', resume: 'Factures', accord: true, ms: 2000 },
-      attente: { kind: 'accord', id: 'envoi-1', outil: 'ask_each_file', genre: 'envoi', raison: 'envoi', lieu: 'dedans', fichiers: 378, detail: 'Factures', toujours: null, unique: false },
+      attente: { kind: 'accord', id: 'envoi-1', outil: 'ask_each_file', genre: 'envoi', raison: 'envoi', lieu: 'dedans', fichiers: 378, detail: 'Factures', unique: false },
     }, { titre: TITRE }),
 };
 for (const scene of Object.values(scenes)) scene.seule = true;

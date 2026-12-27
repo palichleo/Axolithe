@@ -135,6 +135,27 @@ class WeightPoolTest(unittest.TestCase):
         pool, _ = self.pool(sizes, limit=1000)
         self.assertEqual(pool.lay(7, 0), 0, 'a model that stays whole has nothing to lock')
 
+    def test_whatever_the_model_the_blocks_that_stay_are_apart_from_one_another(self):
+        # (27/12) LTX 2.5 alone spread them. Krea 2 kept its first ones: then every block waited for its copy.
+        named = {
+            'krea 2': 'model.diffusion_model.blocks.{}.attn.to_q.weight',
+            'wan 2.2': 'blocks.{}.self_attn.q.weight',
+            'moss': 'model.diffusion_model.layers.{}.proj.ffn_down.weight',
+            'qwen': 'transformer_blocks.{}.img_mlp.net.2.weight',
+        }
+        for model, name in named.items():
+            with self.subTest(model=model):
+                sizes = {'first.weight': 1, **{name.format(block): 10 for block in range(32)}}
+                pool, _ = self.pool(sizes, limit=161)
+                store = pool.stores['model']
+                store.gather, store.scatter = lambda keys, reserve: 0, lambda: None
+                store.keep, store.gathered = lambda keys, reserve, spare=(): len(keys), None
+                pool.spread()
+                self.assertEqual(pool.lay(0, 0), 16)
+                stays = {key for _source, key, _part in pool.gpu}
+                self.assertIn('first.weight', stays)
+                self.assertEqual({name.format(block) for block in range(0, 32, 2)}, stays - {'first.weight'})
+
     def test_a_layer_read_before_the_locked_ram_was_there_is_taken_from_it_again(self):
         # (0.6.174) The share is filled before the streamed weights go to page-locked RAM: the layer
         # that did not fit was taken from the file's mapping, and would be copied from there at every step.
@@ -215,6 +236,25 @@ class WeightPoolTest(unittest.TestCase):
         self.assertEqual(pool.lend(1), 90)
         self.assertEqual((pool.gpu, pool.bytes), ({}, 0))
         self.assertEqual(pool.lend(1), 0)
+
+    def test_a_share_made_smaller_keeps_its_first_layers_where_they_are_and_reads_nothing(self):
+        sizes = {'a.weight': 40, 'b.weight': 30, 'c.weight': 20, 'd.weight': 50}
+        pool, _ = self.pool(sizes, limit=100)
+        pool.torch.cuda.empty_cache = lambda: None
+        pool.preload()
+        kept, Tensor.copies = dict(pool.gpu), 0
+        pool.shrink(75 / 1024**3)
+        self.assertEqual([key for _, key, _ in pool.gpu], ['a.weight', 'b.weight'])
+        self.assertTrue(all(pool.gpu[location] is kept[location] for location in pool.gpu))
+        self.assertEqual((pool.bytes, pool.lent, pool.limit, Tensor.copies), (70, 0, 75, 0))
+        # The layers that left come and go at every step; nothing is brought back between two passes.
+        pool.bundle(('model', 'c.weight', None))
+        self.assertEqual([key for _, key, _ in pool.gpu], ['a.weight', 'b.weight'])
+        # A share already within it stays whole; none at all lets everything go.
+        pool.shrink(75 / 1024**3)
+        self.assertEqual(pool.bytes, 70)
+        pool.shrink(0)
+        self.assertEqual((pool.gpu, pool.bytes, pool.limit), ({}, 0, 0))
 
     def test_streamed_layers_are_copied_ahead_once_their_order_is_known(self):
         from runner.models import pool as module

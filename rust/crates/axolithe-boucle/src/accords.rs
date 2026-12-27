@@ -12,8 +12,8 @@
 //! - « Tout autoriser » : rien ne se demande.
 //!
 //! Écrire là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `Lieu::SeLance`) se demande à ces
-//! deux premiers niveaux, dans le Workspace compris ; « Toujours » n'y vaut que pour ce fichier, et aucun dossier accordé ne
-//! le couvre. Écrire dans ce qu'Axolithe garde pour vous (vos conversations, sa base, `Lieu::DAxolithe`) aussi.
+//! deux premiers niveaux, dans le Workspace compris ; aucun dossier accordé ne le couvre. Écrire dans ce
+//! qu'Axolithe garde pour vous (vos conversations, sa base, `Lieu::DAxolithe`) aussi.
 //!
 //! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
 //! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
@@ -24,21 +24,19 @@
 //! Une page du web (`webfetch`) : jamais libre à « Toujours demander » ; à « Dans le Workspace », libre si son adresse
 //! est déjà dans la conversation (écrite par l'utilisateur, trouvée sur le web ou dans un de ses fichiers, `vues`),
 //! demandée sinon : la parade contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question
-//! montre le site, et « Toujours autoriser » retient le site pour le projet.
+//! montre le site.
 //!
 //! Une recherche sur le web (`websearch`) : la requête part chez le service de recherche, pas chez un site choisi par
-//! une page. Libre, sauf à « Toujours demander », où « Toujours autoriser » retient « chercher » pour le projet.
+//! une page. Libre, sauf à « Toujours demander ».
 //!
 //! Chercher dans vos autres conversations (`recall`) : ce qui est trouvé part chez le modèle. Libre pour un modèle de cet
-//! ordinateur ou de la maison, à tous les niveaux (`reste_ici`) ; avec un service en ligne, demandé à « Toujours demander », où
-//! « Toujours autoriser » le retient pour le projet.
+//! ordinateur ou de la maison, à tous les niveaux (`reste_ici`) ; avec un service en ligne, demandé à « Toujours demander ».
 //!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
-//! demander » pour un service sur Internet. « Toujours autoriser » retient pour le projet, quel que soit le
-//! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire dans le dossier de ce fichier hors du
-//! Workspace, écrire dans le Workspace) ; jamais un disque entier ni tout le dossier personnel : là, chaque demande se
-//! repose ; sans Workspace, l'accord de lire ou d'écrire se demande une seule fois par projet (« Autoriser » est
-//! retenu).
+//! demander » pour un service sur Internet. Une question a trois réponses (Léo, 27/12) : Autoriser, Refuser, et « Ne plus rien
+//! demander », qui met ce fournisseur à « Tout autoriser » (`routes::reglage_agent`). « Toujours autoriser » ne se propose plus ; ce
+//! qui l'a été vaut encore pour son projet (`Retenu`), et se retire dans le panneau du dossier. Sans Workspace, l'accord de lire ou
+//! d'écrire se demande une seule fois par projet (« Autoriser » est retenu).
 
 use std::path::Path;
 
@@ -170,8 +168,6 @@ pub struct Question {
     /// L'adresse entière d'une page, montrée dans sa bulle ; rien pour un autre genre.
     pub adresse: Option<String>,
     pub raison: Raison,
-    /// Ce que « Toujours autoriser… » retiendrait ; rien : pas de « toujours ».
-    pub toujours: Option<Retenu>,
     /// Ce que « Autoriser » retient à lui seul (la demande unique sans Workspace).
     pub retenu_par_autoriser: Option<Retenu>,
     /// Une commande qui peut effacer des fichiers.
@@ -185,11 +181,9 @@ pub struct Question {
 }
 
 impl Question {
-    /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
-    /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
-    /// il se limiterait, ou le seul fichier (raisons `se-lance`, `d-axolithe`) ; `supprime` : la commande peut effacer des fichiers, absent
-    /// sinon ; `continue` : elle continuera après la réponse, absent sinon ; `rangement` : une liste de déplacements, combien ne
-    /// bougeront pas, et le dossier où tout se passe.
+    /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `unique` : « Autoriser »
+    /// vaut pour tout le projet ; `supprime` : la commande peut effacer des fichiers, absent sinon ; `continue` : elle continuera
+    /// après la réponse, absent sinon ; `rangement` : une liste de déplacements, combien ne bougeront pas, et le dossier où tout se passe.
     pub fn json(&self, id: &str, outil: &str) -> Value {
         let mut json = json!({
             "kind": "accord",
@@ -211,16 +205,10 @@ impl Question {
             },
             "raison": self.raison.mot(),
             "detail": self.detail,
-            "toujours": self.toujours.as_ref().map(Retenu::genre),
             "unique": self.retenu_par_autoriser.is_some(),
         });
         if let (Some(adresse), Some(objet)) = (&self.adresse, json.as_object_mut()) {
             objet.insert("adresse".into(), json!(adresse));
-        }
-        if let (Some(Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)), Some(objet)) =
-            (&self.toujours, json.as_object_mut())
-        {
-            objet.insert("dossier".into(), json!(dossier));
         }
         if let Genre::Envoi { fichiers } = self.genre {
             json["fichiers"] = json!(fichiers);
@@ -229,7 +217,6 @@ impl Question {
             json["ouvre"] = json!(ouvre);
             json["titre"] = json!(texte(Code::AccordConversationsTitre, &[]));
             json["pourquoi"] = json!(texte(Code::AccordConversationsPourquoi, &[]));
-            json["toujoursDit"] = json!(texte(Code::AccordConversationsToujours, &[]));
         }
         if self.supprime {
             json["supprime"] = json!(true);
@@ -272,7 +259,6 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         detail: demande.detail.clone(),
         adresse: None,
         raison,
-        toujours: (!unique).then(|| retenu.clone()),
         retenu_par_autoriser: unique.then_some(retenu),
         supprime: demande.supprime,
         continue_: demande.continue_,
@@ -281,7 +267,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
     })
 }
 
-/// Écrire ce qui se demande où que ce soit : « Toujours » ne vaut que pour ce fichier.
+/// Écrire ce qui se demande où que ce soit : seul un accord retenu pour ce fichier même y vaut.
 fn ce_fichier(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
     let fichier = workspace::fichier_a_autoriser(&demande.chemin);
     let retenu = Retenu::EcritureDossier(fichier.to_string_lossy().into_owned());
@@ -289,7 +275,7 @@ fn ce_fichier(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision
 }
 
 /// Lire ou écrire hors du Workspace : accordé partout par une version d'avant (`partout`), ou dans un dossier qui
-/// contient ce fichier ; sinon la question, dont « Toujours » se limite au dossier du fichier.
+/// contient ce fichier ; sinon la question.
 fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
     let accorde = retenus.iter().any(|retenu| {
         (retenu == partout && demande.lieu != Lieu::Reseau)
@@ -299,7 +285,6 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
     if accorde {
         return Decision::Accorde;
     }
-    let dossier = workspace::maison().and_then(|maison| workspace::dossier_a_autoriser(&demande.chemin, &maison));
     Decision::Demander(Question {
         genre: demande.genre,
         lieu: demande.lieu,
@@ -309,7 +294,6 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
             (Lieu::Reseau, Genre::Lecture) => Raison::Adresse,
             (_, _) => Raison::Dehors,
         },
-        toujours: dossier.map(|dossier| limite(dossier.to_string_lossy().into_owned())),
         retenu_par_autoriser: None,
         supprime: demande.supprime,
         continue_: demande.continue_,
@@ -354,7 +338,7 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
 }
 
 /// Une liste de déplacements : chacun de ses endroits doit être permis. Une seule question, celle du plus exigeant qui ne l'est
-/// pas ; « Toujours » n'y est que si ce qu'il retient suffirait pour tous.
+/// pas.
 fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, retenus: &[Retenu]) -> Decision {
     let mut un = Demande {
         ecrit: None,
@@ -383,31 +367,9 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
     Decision::Demander(Question {
         ecrit: demande.ecrit.clone(),
         deplacements: demande.deplacements.clone(),
-        toujours: un_seul_pour_tous(&questions),
         retenu_par_autoriser: premiere.retenu_par_autoriser.clone().filter(|_| suffit_une_fois),
         ..premiere
     })
-}
-
-/// Ce qu'il suffirait de retenir pour que plus aucune de ces questions ne se pose : le dossier qui contient tous les autres.
-/// Jamais quand l'un des endroits se lance tout seul ou est à Axolithe, ni quand l'un d'eux est trop grand pour être retenu.
-fn un_seul_pour_tous(questions: &[Question]) -> Option<Retenu> {
-    if questions
-        .iter()
-        .any(|question| matches!(question.lieu, Lieu::SeLance | Lieu::DAxolithe))
-    {
-        return None;
-    }
-    let tous: Vec<&Retenu> = questions
-        .iter()
-        .map(|question| question.toujours.as_ref())
-        .collect::<Option<_>>()?;
-    let contient = |un: &Retenu, autre: &Retenu| match (un, autre) {
-        (Retenu::EcritureDossier(un), Retenu::EcritureDossier(autre)) => Path::new(autre).starts_with(un),
-        (un, autre) => un == autre,
-    };
-    let suffit = |un: &&&Retenu| tous.iter().all(|autre| contient(un, autre));
-    tous.iter().find(suffit).map(|retenu| (*retenu).clone())
 }
 
 fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
@@ -431,7 +393,6 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
             detail: demande.detail.clone(),
             adresse: None,
             raison: Raison::Envoi,
-            toujours: None,
             retenu_par_autoriser: None,
             supprime: false,
             continue_: false,
@@ -481,37 +442,29 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
 pub enum Choix {
     Autoriser,
     Refuser,
-    ToujoursAutoriser,
     /// Sans réponse : le dossier ou un niveau vient de changer (`Boucle::revoir`), la demande est jugée de nouveau.
     Revoir,
 }
 
 impl Choix {
-    /// Tel que la page le dit : `allow`, `deny`, `always` ; `retry`, un dossier introuvable qu'il faut regarder de nouveau.
+    /// Tel que la page le dit : `allow`, `deny` ; `retry`, un dossier introuvable qu'il faut regarder de nouveau.
     pub fn depuis(mot: &str) -> Option<Choix> {
         match mot {
             "allow" => Some(Choix::Autoriser),
             "deny" => Some(Choix::Refuser),
-            "always" => Some(Choix::ToujoursAutoriser),
+
             "retry" => Some(Choix::Revoir),
             _ => None,
         }
     }
 }
 
-/// Ce que la réponse `choix` à `question` donne : accordé ou non, et ce qui est retenu pour le projet. « Toujours »
-/// sur une question qui n'en a pas vaut « Autoriser ». « Revoir » n'accorde rien : la conduite juge de nouveau.
+/// Ce que la réponse `choix` à `question` donne : accordé ou non, et ce qui est retenu pour le projet. « Revoir » n'accorde rien : la
+/// conduite juge de nouveau.
 pub fn repondre(question: &Question, choix: Choix) -> (bool, Option<Retenu>) {
     match choix {
         Choix::Refuser | Choix::Revoir => (false, None),
         Choix::Autoriser => (true, question.retenu_par_autoriser.clone()),
-        Choix::ToujoursAutoriser => (
-            true,
-            question
-                .toujours
-                .clone()
-                .or_else(|| question.retenu_par_autoriser.clone()),
-        ),
     }
 }
 

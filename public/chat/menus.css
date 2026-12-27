@@ -25,9 +25,15 @@
   color: #ddd8cf;
   font-size: var(--t-bouton);
 }
-.menu-dossier .rang > .icone {
+.menu-dossier .rang > :is(.icone, .signe) {
   flex: none;
+}
+.menu-dossier .rang > .icone {
   color: var(--gris-2);
+}
+.menu-dossier .rang > .bouton {
+  height: 30px;
+  font-size: var(--t-bouton);
 }
 .menu-dossier .rang:hover:enabled {
   background: var(--survol);
@@ -36,6 +42,21 @@
 .menu-dossier .rang > .nom {
   flex: 1;
   min-width: 0;
+}
+.menu-dossier .rang[aria-disabled='true'] {
+  opacity: 0.45;
+}
+/* Ses prises changeraient de numéro : c'est dit avant. */
+.menu-dossier-numeros {
+  padding: 6px 10px 0;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.menu-dossier-gestes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 4px 4px;
 }
 /* Cinq accords à la vue, les autres en faisant défiler cette liste seule. */
 .menu-dossier-accords {

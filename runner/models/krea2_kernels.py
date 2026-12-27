@@ -9,6 +9,9 @@ import triton.language as tl
 from torch.nn.attention import sdpa_kernel, SDPBackend
 
 
+# (27/12) The number of rows, N, and of rows a picture, PER_BATCH, are given to a kernel as it runs. As constants
+# of its code (tl.constexpr), every prompt of another length had both kernels compiled again, at the first step of
+# its picture.
 @triton.jit
 def _norm(
     X,
@@ -17,8 +20,8 @@ def _norm(
     T,
     Y,
     D: tl.constexpr,
-    N: tl.constexpr,
-    PER_BATCH: tl.constexpr,
+    N,
+    PER_BATCH,
     EPS: tl.constexpr,
     MODULATE: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -41,7 +44,7 @@ def _norm(
 
 
 @triton.jit
-def _residual(X, A, G, Y, N: tl.constexpr, D: tl.constexpr, PER_BATCH: tl.constexpr, BLOCK: tl.constexpr):
+def _residual(X, A, G, Y, N, D: tl.constexpr, PER_BATCH, BLOCK: tl.constexpr):
     index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     x = tl.load(X + index, index < N, 0).to(tl.float32)
     a = tl.load(A + index, index < N, 0).to(tl.float32)

@@ -149,7 +149,6 @@ codes! {
     ApercuNonReecrit => "apercu-non-reecrit", 409;
     AccordConversationsTitre => "accord-conversations-titre", 403;
     AccordConversationsPourquoi => "accord-conversations-pourquoi", 403;
-    AccordConversationsToujours => "accord-conversations-toujours", 403;
     ApercuSansPage => "apercu-sans-page", 409;
     ApercuCachee => "apercu-cachee", 409;
     ApercuSansReponse => "apercu-sans-reponse", 504;

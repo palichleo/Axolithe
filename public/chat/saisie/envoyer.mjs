@@ -11,6 +11,7 @@ import { savedUser } from '../fil/relire.mjs';
 import { textesColles } from './colles.mjs';
 import { archiveMessages, CREATION_VERBS } from '../tour.mjs';
 import { userContent } from './joindre.mjs';
+import { idNeuf } from '../../conversations/neuve.mjs';
 
 export function envoi(axolithe) {
   const {
@@ -140,7 +141,7 @@ export function envoi(axolithe) {
     }
     // (0.6.595) The shortcuts under the box went, and the label they put at its start with them.
     const text = answer ?? $('prompt').value.trim();
-    state.conversationId ||= state.createdHere = crypto.randomUUID();
+    state.conversationId ||= state.createdHere = idNeuf(state);
     // The conversation of this turn: the user may open another page meanwhile (0.6.81); what the turn
     // writes goes to it, on screen or set aside (`talk()`), never to the one shown.
     const talkId = state.conversationId,

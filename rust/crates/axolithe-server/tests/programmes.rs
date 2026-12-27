@@ -647,7 +647,11 @@ async fn le_modele_recoit_de_quoi_ranger_et_laisser_tourner() {
     let id = poster("/api/remote/save", service).await["saved"]["id"].clone();
     poster("/api/remote/select", json!({"id": id})).await;
     let travail = banc.travail.path().to_string_lossy().into_owned();
-    poster("/api/agent/workspace", json!({"project": "inbox", "path": travail})).await;
+    poster(
+        "/api/agent/workspace",
+        json!({"project": "inbox", "conversation": UNE, "path": travail}),
+    )
+    .await;
     let message = json!({"role": "user", "content": "Bonjour."});
     poster(
         "/api/tours",

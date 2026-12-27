@@ -6,6 +6,7 @@ import { savedUser } from '../chat/fil/relire.mjs';
 import { estUneNote } from '../chat/remettre.mjs';
 import { withoutCopies } from '../session-copies.mjs';
 import { closedCalls, STUDIO_LINE } from '../transcript.mjs';
+import { idNeuf } from './neuve.mjs';
 import { untitled } from './registre.mjs';
 
 /** The conversation open last, kept by the browser: its project is the one of the next launch. */
@@ -138,7 +139,7 @@ export function enregistrement(axolithe) {
     if (!state.saveHistory || state.disablingHistory || !snapshot.messages.length) return Promise.resolve(true);
     const projectId = talk.projectId || 'inbox';
     // (21/12) Created here: the tab open is its own (fenetre/barre.mjs).
-    if (!talk.conversationId && talk === state) state.createdHere = talk.conversationId = crypto.randomUUID();
+    if (!talk.conversationId && talk === state) state.createdHere = talk.conversationId = idNeuf(state);
     const id = (talk.conversationId ||= crypto.randomUUID());
     // Taken up by another tab (0.6.103: a save refused, or found so after a wait): nothing more of this
     // page's older copy is written until it is read again (readAgain, once its work is over).

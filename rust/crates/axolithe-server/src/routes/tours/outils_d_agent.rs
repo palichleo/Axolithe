@@ -1,5 +1,5 @@
-//! La capacité Agent vue du serveur : son réglage (`agent`, allumée tant que l'utilisateur ne l'a pas éteinte), le Workspace du projet
-//! (`axolithe_store::projets::workspace`, partagé par ses conversations), et la boîte d'outils d'un tour, ses résultats à
+//! La capacité Agent vue du serveur : son réglage (`agent`, allumée tant que l'utilisateur ne l'a pas éteinte), le dossier choisi
+//! (`axolithe_store::dossiers` : celui du projet, ou de la conversation qui n'en a pas), et la boîte d'outils d'un tour, ses résultats à
 //! la taille de la fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur : toute écriture et
 //! toute commande demandent alors un accord.
 
@@ -56,8 +56,8 @@ pub(crate) fn travaux(etat: &Etat) -> PathBuf {
     etat.dossiers.donnees.join(dossiers::DOSSIER)
 }
 
-/// Les outils d'agent d'un tour de `conversation`, dans le projet `projet` ; rien quand la capacité est éteinte. Un
-/// Workspace choisi qui n'existe plus n'est jamais remplacé en silence par tout l'ordinateur : l'erreur le dit.
+/// Les outils d'agent d'un tour de `conversation`, dans le projet `projet`, sur le dossier choisi (`axolithe_store::dossiers`) ; rien
+/// quand la capacité est éteinte. Un dossier choisi qui n'existe plus n'est jamais remplacé en silence par tout l'ordinateur : l'erreur le dit.
 ///
 /// Dans le projet par défaut sans Workspace, l'agent part du dossier des travaux et range chacun dans le sien
 /// (`axolithe_outils::dossiers`). Partout ailleurs, rien n'en est dit au modèle.
@@ -84,9 +84,9 @@ async fn boite_avec(
         return Ok(None);
     }
     let dossier = {
-        let projet = projet.to_string();
+        let (projet, conversation) = (projet.to_string(), conversation.to_string());
         etat.base
-            .faire(move |connexion| axolithe_store::projets::workspace(connexion, &projet))
+            .faire(move |connexion| axolithe_store::dossiers::choisi(connexion, &projet, &conversation))
             .await?
     };
     // Les consignes du projet, relues à chaque message ; le projet par défaut n'en a pas.

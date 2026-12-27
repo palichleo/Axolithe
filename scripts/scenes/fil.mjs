@@ -116,7 +116,7 @@ export const ACCORD = {
   qui: 'Préparer la mise en ligne',
   detail: 'mkdir -p images/2026 && mv images/*.png images/2026/',
   raison: 'commande',
-  toujours: 'commande',
+  fournisseur: 'local',
 };
 const FAIT = (etape, plus) => ({ etape: { ms: 1000, ...etape }, ...plus }),
   A_VENIR = FAIT({ genre: 'attend', resume: 'son tour' });

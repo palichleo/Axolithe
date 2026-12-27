@@ -86,11 +86,11 @@ async function cartePrise(a) {
 export default {
   'a-cmd': a => accord(a, { genre: 'commande', detail: 'npm run build' }),
   'a-long': a => accord(a, { genre: 'commande', detail: LONGUE }),
-  'a-ecrit': a => accord(a, { genre: 'ecriture', outil: 'write', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Documents\\notes.md', toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }),
-  'a-lit': a => accord(a, { genre: 'lecture', outil: 'read', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Clients\\brief-lumen.pdf', toujours: 'lecture-dossier', dossier: 'F:\\Clients' }, demande('Compare le brief du client avec le site.')),
-  'a-tout': a => accord(a, { genre: 'ecriture', outil: 'write', lieu: 'partout', raison: 'sans-workspace', detail: 'F:\\Photos\\2026\\', toujours: null, unique: true }, demande('Range mes photos par date.')),
-  'a-page': a => accord(a, { genre: 'web', outil: 'webfetch', lieu: 'dehors', raison: 'adresse', detail: 'developer.mozilla.org', adresse: 'https://developer.mozilla.org/fr/docs/Web/CSS/CSS_grid_layout', toujours: 'site' }),
-  'a-rech': a => accord(a, { genre: 'recherche', outil: 'websearch', lieu: 'dehors', raison: 'niveau', detail: 'galerie photo css grid responsive', toujours: 'recherche' }),
+  'a-ecrit': a => accord(a, { genre: 'ecriture', outil: 'write', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Documents\\notes.md' }),
+  'a-lit': a => accord(a, { genre: 'lecture', outil: 'read', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Clients\\brief-lumen.pdf' }, demande('Compare le brief du client avec le site.')),
+  'a-tout': a => accord(a, { genre: 'ecriture', outil: 'write', lieu: 'partout', raison: 'sans-workspace', detail: 'F:\\Photos\\2026\\', unique: true }, demande('Range mes photos par date.')),
+  'a-page': a => accord(a, { genre: 'web', outil: 'webfetch', lieu: 'dehors', raison: 'adresse', detail: 'developer.mozilla.org', adresse: 'https://developer.mozilla.org/fr/docs/Web/CSS/CSS_grid_layout' }),
+  'a-rech': a => accord(a, { genre: 'recherche', outil: 'websearch', lieu: 'dehors', raison: 'niveau', detail: 'galerie photo css grid responsive' }),
   'a-suite': a => suite(a),
   'a-suite-mots': Object.assign(
     async a => {
