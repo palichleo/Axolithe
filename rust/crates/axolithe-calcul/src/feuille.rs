@@ -8,6 +8,8 @@ use crate::fraction::Fraction;
 use crate::ligne::{self, Autour, Cellules, Contenu, Ligne, Ordre, Refus, nue};
 use crate::nombre::Nombre;
 use crate::nombre_ecrit::{Ecrit, nombre_ecrit};
+use crate::noms;
+use crate::tournures;
 use crate::unites::{Lecture, Unite};
 
 /// Les lignes d'une feuille, et les signes d'une ligne, au plus.
@@ -34,6 +36,7 @@ impl Feuille {
         // La dernière ligne posée : une ligne neuve vient juste après elle, là où le modèle l'a écrite.
         let mut apres: Option<Cle> = None;
         let mut etape: Option<String> = None;
+        let texte = noms::en_un_seul_mot(&tournures::dites_autrement(texte), self);
         for (rang, brute) in texte.lines().enumerate() {
             let Some(brute) = nue(brute) else { continue };
             let refusee = |cle: Option<Cle>, raison: Raison| Faute {

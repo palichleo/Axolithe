@@ -205,7 +205,9 @@ export function filDuChat(axolithe) {
     const article = parent?.article ?? noeud('article', { classe: aLaMain ? 'message assistant a-la-main' : 'message assistant', 'aria-label': aLaMain ? 'Création lancée à la main' : 'Réponse du modèle' }),
       // Les maquettes qu'elle montre (chat/apercu/) : un bloc par fichier, là où elle l'a montré en dernier.
       maquettes = parent?.maquettes ?? state.maquettes.deReponse({ conversation: talkId, poser: bloc => placer(bloc) }),
-      trace = parent?.trace ?? traceDeReponse({ outils: { ...outilsDeTrace(talkId), maquettes: maquettes.dire } }),
+      // Ses feuilles de calcul (chat/feuille/), de même.
+      feuilles = parent?.feuilles ?? state.feuilles.deReponse({ conversation: talkId, poser: bloc => placer(bloc) }),
+      trace = parent?.trace ?? traceDeReponse({ outils: { ...outilsDeTrace(talkId), maquettes: maquettes.dire, feuilles: feuilles.dire } }),
       // Ce qui reste sous ses mots, quoi qu'elle écrive encore (ses lectures) : juste au-dessus de sa ligne.
       fins = parent?.fins ?? [],
       fin = () => [...fins, trace.ligne].find(element => element.parentElement === article) ?? null,
@@ -225,7 +227,7 @@ export function filDuChat(axolithe) {
     }
     for (const element of [body, note, generations]) placer(element);
     const vue = {
-      article, trace, maquettes, body, note, generations, fins, placer,
+      article, trace, maquettes, feuilles, body, note, generations, fins, placer,
       placerALaFin(bloc) {
         placer(bloc);
         fins.push(bloc);

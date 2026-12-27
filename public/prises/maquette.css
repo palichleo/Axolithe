@@ -100,7 +100,7 @@
 }
 
 /* La bande : ni avis ni téléchargement, ce n'est pas une prise gardée. */
-#original-dialog.media-window .media-box[data-media='maquette'] :is(.media-avis, #media-download) {
+#original-dialog.media-window .media-box:is([data-media='maquette'], [data-media='feuille']) :is(.media-avis, #media-download) {
   display: none;
 }
 #original-dialog.media-window .media-box[data-media='maquette'] .media-bar-start {

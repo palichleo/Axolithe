@@ -40,12 +40,14 @@ pub enum Genre {
     Delegue,
     /// L'agent montre une maquette (l'outil `preview`).
     Montre,
+    /// L'agent remplit une feuille de calcul (l'outil `worksheet`) : son résumé est le titre de cette feuille.
+    Calcule,
     /// L'agent arrête un programme laissé en marche (`stop_program`) : son résumé est la commande de ce programme.
     Arrete,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 11] = [
+    pub const TOUS: [Genre; 12] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -56,6 +58,7 @@ impl Genre {
         Genre::Allege,
         Genre::Delegue,
         Genre::Montre,
+        Genre::Calcule,
         Genre::Arrete,
     ];
 
@@ -71,6 +74,7 @@ impl Genre {
             Genre::Allege => "allege",
             Genre::Delegue => "delegue",
             Genre::Montre => "montre",
+            Genre::Calcule => "calcule",
             Genre::Arrete => "arrete",
         }
     }
@@ -138,6 +142,8 @@ pub struct Etape {
     pub anciennes: Option<crate::recherche::vues::Anciennes>,
     /// La maquette montrée (genre `montre` seulement : l'outil `preview`).
     pub apercu: Option<crate::apercus::vue::Vue>,
+    /// La feuille de calcul montrée (genre `calcule` seulement) : le numéro de sa version dans la conversation, et son rang.
+    pub feuille: Option<(u32, u32)>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait ; rien : elle l'a fait.
     pub issue: Option<Issue>,
     /// Le code rendu par une commande en échec, quand il est connu.
@@ -167,6 +173,7 @@ impl Etape {
             recherche: None,
             anciennes: None,
             apercu: None,
+            feuille: None,
             issue: None,
             code: None,
             appel: None,
@@ -210,6 +217,7 @@ impl Etape {
                     | Genre::Commande
                     | Genre::Delegue
                     | Genre::Montre
+                    | Genre::Calcule
                     | Genre::Arrete
             )
         });
@@ -247,6 +255,12 @@ impl Etape {
         self
     }
 
+    /// Avec la feuille montrée ; laissée de côté pour une étape d'un autre genre.
+    pub fn avec_feuille(mut self, feuille: Option<(u32, u32)>) -> Etape {
+        self.feuille = feuille.filter(|_| self.genre == Genre::Calcule);
+        self
+    }
+
     /// Telle qu'elle est gardée : `{genre, ms, resume}`, et ce qu'elle a en plus.
     pub fn json(&self) -> Value {
         let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
@@ -265,6 +279,9 @@ impl Etape {
         }
         if let (Some(apercu), Some(objet)) = (&self.apercu, json.as_object_mut()) {
             objet.insert("apercu".into(), apercu.json());
+        }
+        if let (Some((numero, version)), Some(objet)) = (self.feuille, json.as_object_mut()) {
+            objet.insert("feuille".into(), json!({"numero": numero, "version": version}));
         }
         if let (Some(issue), Some(objet)) = (self.issue, json.as_object_mut()) {
             objet.insert("issue".into(), json!(issue.nom()));
@@ -300,6 +317,10 @@ impl Etape {
         let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
         let anciennes = crate::recherche::vues::Anciennes::lire(valeur);
         let apercu = valeur.get("apercu").and_then(crate::apercus::vue::Vue::lire);
+        let feuille = valeur.get("feuille").and_then(|feuille| {
+            let nombre = |cle: &str| feuille.get(cle)?.as_u64().and_then(|n| u32::try_from(n).ok());
+            Some((nombre("numero")?, nombre("version")?))
+        });
         let issue = valeur.get("issue").and_then(Value::as_str).and_then(Issue::depuis);
         let code = valeur
             .get("code")
@@ -324,6 +345,7 @@ impl Etape {
                 .avec_recherche(recherche)
                 .avec_anciennes(anciennes)
                 .avec_apercu(apercu)
+                .avec_feuille(feuille)
                 .avec_issue(issue, code)
                 .avec_appel(appel)
                 .avec_lignes(lignes)

@@ -759,6 +759,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         Some(numero) => super::apercus::a_l_ecran(&etat, &conversation, numero).await,
         None => entree.get("screen").filter(|v| !v.is_null()).cloned(),
     };
+    let conversation_dite = conversation.clone();
     let nouveau = Nouveau {
         conversation,
         projet: contexte::projet_de(&json!({"project": entree.get("project")})),
@@ -771,6 +772,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         demande: DemandeDuTour {
             screen,
             looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
+            feuilles: super::feuilles::changees(&etat, &conversation_dite).await,
             in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
             film: entree.get("film") == Some(&Value::Bool(true)),
             thinking: axolithe_agent::reflexion::Reflexion::lue(entree.get("thinking")),
@@ -802,6 +804,9 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
     // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.
     let mut vue = etat.boucle().commencer(nouveau).await?;
+    if vue.get("enAttente").is_none() {
+        super::feuilles::dites(&etat, &reprise).await;
+    }
     super::lectures::suivre_la_conversation(&etat, &reprise).await?;
     if let Some(conversation) = vue.get_mut("conversation").map(Value::take) {
         vue["conversation"] = crate::routes::donnees::vue_historique(&etat, conversation);

@@ -13,10 +13,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read as _, Write as _};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 
 use axolithe_core::fichiers::reste_dedans;
 use axolithe_core::{Code, Probleme};
@@ -24,8 +24,9 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::conversations::{self, dossier_prive, verifier_id};
+use crate::conversations::dossier_prive;
 use crate::instants;
+use crate::versions::{self, GARDE, creer, lire_ordinaire};
 
 mod copies;
 mod ecart;
@@ -33,13 +34,12 @@ pub mod vue;
 
 /// Le dossier des versions, dans celui de la conversation.
 pub const DOSSIER: &str = "apercus";
-/// Dans ce dossier, le dernier numéro donné quand une version en est partie : il ne resservira pas, la fenêtre garde ses images
-/// par leur numéro.
-const DERNIER: &str = "dernier";
 /// Le fichier d'une maquette, au plus : ce que `read` lit d'un fichier.
 pub const FICHIER_MAX: usize = 10 * 1024 * 1024;
 /// Un fichier voisin, au plus.
 const VOISIN_MAX: usize = 20 * 1024 * 1024;
+/// La fiche d'une version, au plus.
+const FICHE_MAX: usize = 64 * 1024;
 /// L'image d'une version, au plus.
 pub const IMAGE_MAX: usize = 12 * 1024 * 1024;
 
@@ -196,14 +196,9 @@ fn introuvable() -> Probleme {
     Probleme::new(Code::ApercuVersionIntrouvable)
 }
 
-/// Le dossier des versions de `conversation`, dont l'identifiant est vérifié : aucun chemin ne sort de l'historique.
 fn dossier(historique: &Path, conversation: &str) -> Result<PathBuf, Probleme> {
-    let id = verifier_id(Some(&Value::String(conversation.to_string())))?;
-    Ok(conversations::dossier(historique, &id).join(DOSSIER))
+    versions::dossier(historique, conversation, DOSSIER)
 }
-
-/// Une version de plus à la fois : deux agents peuvent travailler dans la même conversation.
-static GARDE: Mutex<()> = Mutex::new(());
 
 /// Le contenu du fichier d'une maquette ; rien quand il ne se lit pas, ou qu'il est sur le réseau, qui n'est pas joint sans raison.
 pub fn fichier(chemin: &str) -> Option<Vec<u8>> {
@@ -213,40 +208,10 @@ pub fn fichier(chemin: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// Un fichier ordinaire, jamais un lien, lu en entier s'il tient dans `max`.
-fn lire_ordinaire(chemin: &Path, max: usize) -> io::Result<Vec<u8>> {
-    let info = fs::symlink_metadata(chemin)?;
-    if !info.is_file() {
-        return Err(io::Error::other("pas un fichier ordinaire"));
-    }
-    let mut octets = Vec::new();
-    fs::File::open(chemin)?.take(max as u64 + 1).read_to_end(&mut octets)?;
-    if octets.len() > max {
-        return Err(io::Error::from(io::ErrorKind::FileTooLarge));
-    }
-    Ok(octets)
-}
-
-/// Un fichier neuf ; déjà là, il n'est pas touché (`AlreadyExists`).
-fn creer(chemin: &Path, octets: &[u8]) -> io::Result<()> {
-    let mut fichier = OpenOptions::new().write(true).create_new(true).open(chemin)?;
-    fichier.write_all(octets)
-}
-
 /// Les versions d'une conversation, dans l'ordre ; aucune quand elle n'en a pas.
 pub fn liste(historique: &Path, conversation: &str) -> Result<Vec<Version>, Probleme> {
-    let dossier = dossier(historique, conversation)?;
-    let entrees = match fs::read_dir(&dossier) {
-        Ok(entrees) => entrees,
-        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(erreur) => return Err(Probleme::interne(erreur)),
-    };
-    let mut versions: Vec<Version> = entrees
-        .flatten()
-        .filter(|entree| entree.path().extension().is_some_and(|extension| extension == "json"))
-        .filter_map(|entree| lire_ordinaire(&entree.path(), 64 * 1024).ok())
-        .filter_map(|octets| Version::lire(&axolithe_core::json::lire(&octets).ok()?))
-        .collect();
+    let fiches = versions::fiches(&dossier(historique, conversation)?, FICHE_MAX)?;
+    let mut versions: Vec<Version> = fiches.iter().filter_map(Version::lire).collect();
     versions.sort_by_key(|version| version.numero);
     Ok(versions)
 }
@@ -319,10 +284,8 @@ pub fn garder(
             axolithe_core::fichiers::ecrire_entier(&garde, contenu).map_err(Probleme::interne)?;
         }
     }
-    let retiree = fs::read_to_string(dossier.join(DERNIER)).ok();
-    let retiree = retiree.and_then(|numero| numero.parse().ok()).unwrap_or(0);
     let mut version = Version {
-        numero: versions.last().map_or(0, |derniere| derniere.numero).max(retiree) + 1,
+        numero: versions::numero_suivant(&dossier, versions.last().map_or(0, |derniere| derniere.numero)),
         version: siennes.last().map_or(0, |derniere| derniere.version) + 1,
         nom: chemin
             .file_name()
@@ -367,7 +330,7 @@ pub(crate) fn oublier(historique: &Path, conversation: &str, entre: &dyn Fn(&str
         tracing::warn!("versions d'une maquette pas encore retirées : {erreur}");
         return Ok(false);
     }
-    fs::write(dossier.join(DERNIER), derniere.to_string()).map_err(Probleme::interne)?;
+    versions::retenir_le_dernier(&dossier, derniere)?;
     let images = images(historique, conversation)?;
     let gardes: BTreeSet<&String> = restent.iter().flat_map(|version| version.voisins.values()).collect();
     let retire = |nom: String| match fs::remove_file(dossier.join(nom)) {

@@ -2,37 +2,15 @@
  * La bande du bas quand la vue des prises montre une maquette : son écran, « Revenir à cette version », « Voir le code » ; à
  * droite, « Relancer » et « Ouvrir le dossier ». Les mêmes boutons que ceux d'une prise (vue.css).
  */
-import { icone, noeud } from '../composants/noeud.mjs';
+import { noeud } from '../composants/noeud.mjs';
+import { action, dessin, griser } from './bande.mjs';
 import { tailleDite } from './maquette-ecrans.mjs';
 
-const dessin = nom => {
-  const svg = icone(nom);
-  svg.setAttribute('class', 'media-glyph');
-  return svg;
-};
 /** La forme d'un écran, à ses proportions, dans un carré de 16. */
 export function formeDe({ largeur, hauteur }) {
   const cote = Math.max(largeur, hauteur),
     px = valeur => `${Math.max(6, Math.round((16 * valeur) / cote))}px`;
   return noeud('i', { classe: 'media-tile-shape maquette-forme', style: `width:${px(largeur)};height:${px(hauteur)}` });
-}
-function action({ id, mot, dit = mot, signe, geste, bout = false }) {
-  const nom = noeud('span', { classe: 'media-action-name media-word', texte: mot }),
-    marque = noeud('span', { classe: 'media-action-mark' }, signe);
-  return noeud(
-    'button',
-    { type: 'button', classe: bout ? 'media-edge is-start' : 'media-action', data: { action: id }, title: dit, 'aria-label': dit.replace('\n', '. '), onclick: geste },
-    marque,
-    bout ? noeud('span', { classe: 'media-edge-word' }, nom) : nom,
-  );
-}
-/** Indisponible : grisé, sa raison dans sa bulle et au clic. */
-function griser(element, mot, raison) {
-  const dit = raison ? `${mot}\n${raison}` : mot;
-  element.title = dit;
-  element.setAttribute('aria-label', dit.replace('\n', '. '));
-  element.setAttribute('aria-disabled', String(Boolean(raison)));
-  element.classList.toggle('is-off', Boolean(raison));
 }
 const REVENIR = 'Revenir à cette version';
 

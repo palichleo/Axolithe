@@ -56,7 +56,7 @@ function reponse(t, versions = []) {
     attendre: () => (plusTard.splice(0).forEach(geste => geste()), attendre()),
   };
 }
-const nomDe = bloc => bloc.querySelector('.maquette-nom').textContent;
+const nomDe = bloc => bloc.querySelector('.bloc-nom').textContent;
 
 test('un seul bloc par fichier et par réponse : la dernière version, là où elle a été montrée', async t => {
   const a = reponse(t, [version(1, 1), version(2, 2)]);

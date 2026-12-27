@@ -268,6 +268,9 @@ pub struct DemandeDuTour {
     pub screen: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked_before: Option<Value>,
+    /// Ce que l'utilisateur a changé dans les feuilles de calcul depuis que le modèle les a écrites, tel qu'il le lira.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feuilles: Option<String>,
     /// Demandée depuis le Studio (`inStudio`).
     #[serde(default)]
     pub in_studio: bool,

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::changements::Carnet;
 use crate::js::est_uuid;
-use crate::{Sql, apercus, conversations, session_maj};
+use crate::{Sql, apercus, conversations, feuilles, session_maj};
 
 /// Un fichier n'est plus là. Faux : Windows le tient encore.
 fn parti(chemin: &Path) -> bool {
@@ -96,7 +96,8 @@ impl Reste {
             Quoi::Entre(depuis, jusqu_a) => {
                 let entre = |instant: &str| depuis.as_str() <= instant && instant <= jusqu_a.as_str();
                 let maquettes = apercus::oublier(historique, id, &entre)?;
-                Ok(Carnet::de(historique, id)?.oublier(&entre)? && maquettes)
+                let feuilles = feuilles::oublier(historique, id, &entre)?;
+                Ok(Carnet::de(historique, id)?.oublier(&entre)? && maquettes && feuilles)
             }
         }
     }

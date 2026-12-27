@@ -13,6 +13,9 @@ use crate::unites::{Lecture, Unite};
 
 mod analyse;
 mod ordre;
+mod retouche;
+mod souplesse;
+mod variation;
 
 /// La feuille comprise : ses lignes relues dans le bon sens, et l'unité de chaque grandeur.
 #[derive(Debug, Clone)]
@@ -24,6 +27,10 @@ pub struct Sens {
     axes: BTreeMap<Cle, Unite>,
     /// Les lignes, chacune après celles dont elle a besoin.
     ordre: Vec<Cle>,
+    /// Les formules dont l'unité est posée, pas contrôlée, telles qu'elles ont été écrites.
+    posees: BTreeMap<Cle, Expr>,
+    /// Les contrôles qui refont la même formule : ils ne prouvent rien.
+    redites: BTreeSet<Cle>,
 }
 
 /// La feuille comprise, ou toutes ses fautes d'un coup. Les mots du calendrier se comptent d'abord ; si les unités ne tombent pas
@@ -39,6 +46,36 @@ pub fn comprendre(feuille: &Feuille) -> Result<Sens, Vec<Faute>> {
 }
 
 impl Sens {
+    /// Une feuille sans rien : de quoi calculer une formule qui n'a que des nombres.
+    fn vide() -> Sens {
+        Sens {
+            lignes: Vec::new(),
+            rangs: BTreeMap::new(),
+            unites: BTreeMap::new(),
+            axes: BTreeMap::new(),
+            ordre: Vec::new(),
+            posees: BTreeMap::new(),
+            redites: BTreeSet::new(),
+        }
+    }
+
+    /// La formule d'une ligne faite de nombres nus : son unité est celle que le modèle a écrite, personne ne l'a contrôlée.
+    pub fn posee(&self, cle: &Cle) -> Option<&Expr> {
+        self.posees.get(cle)
+    }
+
+    /// Le contrôle de cette étape, s'il passe par une autre route qu'elle.
+    pub fn controle(&self, etape: &str) -> Option<(&Expr, &Expr)> {
+        let cle = Cle::Controle(etape.to_owned());
+        if self.redites.contains(&cle) {
+            return None;
+        }
+        let Contenu::Controle { gauche, droite } = &self.ligne(&cle)?.contenu else {
+            return None;
+        };
+        Some((gauche, droite))
+    }
+
     pub fn lignes(&self) -> &[Ligne] {
         &self.lignes
     }
@@ -78,6 +115,27 @@ impl Sens {
             }
         }
         siennes
+    }
+
+    /// Ce qu'un tableau parcourt : sa première colonne, quand elle avance avec le rang seul (`T.x = k/4`) ou qu'elle est donnée. Une
+    /// courbe d'une autre colonne se lit le long d'elle.
+    pub fn abscisse(&self, table: &str) -> Option<&str> {
+        let Some(Lignes::Comptees(Plage { variable, .. })) = self.table(table) else {
+            return None;
+        };
+        let (nom, ligne) = self.colonnes(table).into_iter().next()?;
+        let Contenu::Colonne { cellules, .. } = &ligne.contenu else {
+            return None;
+        };
+        let avance = match cellules {
+            Cellules::Valeurs(_) => true,
+            Cellules::Formule(formule) => {
+                formule.contient(|une| matches!(une, Expr::Nom(nom) if nom == variable))
+                    && !formule
+                        .contient(|une| matches!(une, Expr::Cellule(..) | Expr::Avant { .. } | Expr::Colonne { .. }))
+            }
+        };
+        avance.then_some(nom)
     }
 
     /// L'unité dans laquelle cette grandeur se montre : la sienne, ou la plus simple quand la ligne n'en dit rien.
@@ -253,6 +311,32 @@ impl Contenu {
             | Contenu::Courbe { .. }
             | Contenu::Table(_)
             | Contenu::Groupe { .. } => None,
+        }
+    }
+
+    /// Les mêmes, dans le même ordre, chacune remplacée par la sienne.
+    fn refaire(&mut self, formules: Vec<Expr>) {
+        let siennes: Vec<&mut Expr> = match self {
+            Contenu::Etape { formule, .. }
+            | Contenu::Fonction { formule, .. }
+            | Contenu::Colonne {
+                cellules: Cellules::Formule(formule),
+                ..
+            } => vec![formule],
+            Contenu::Controle { gauche, droite } | Contenu::Limite { gauche, droite, .. } => vec![gauche, droite],
+            Contenu::Courbe { corps, plage } => {
+                let bouts = plage.iter_mut().flat_map(|plage| [&mut plage.de, &mut plage.a]);
+                std::iter::once(corps).chain(bouts).collect()
+            }
+            Contenu::Table(Lignes::Comptees(Plage { de, a, .. })) => vec![de, a],
+            Contenu::Mots(_)
+            | Contenu::Donnee { .. }
+            | Contenu::Groupe { .. }
+            | Contenu::Table(Lignes::Nommees(_))
+            | Contenu::Colonne { .. } => vec![],
+        };
+        for (la, neuve) in siennes.into_iter().zip(formules) {
+            *la = neuve;
         }
     }
 

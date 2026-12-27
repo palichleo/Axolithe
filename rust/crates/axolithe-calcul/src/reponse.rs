@@ -2,11 +2,16 @@
 //! vos nombres sans lui, et ne peut pas en dire un autre que le calcul.
 
 use crate::fautes::{Cle, Raison};
+use crate::formule::{Bilan, Expr};
+use crate::lecture::{est_un_nom, formule};
+use crate::unites::Lecture;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Morceau {
     Mots(String),
     Valeur(Cle),
+    /// Un petit calcul fait dans la phrase, `{V - C}`, et ce qui en est écrit.
+    Calcul(String, Expr),
 }
 
 pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
@@ -20,11 +25,10 @@ pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
         }
         // (`{f:.1f}` : une habitude de programmeur ; la feuille sait déjà combien de chiffres montrer.)
         let cite = cite.split(':').next().unwrap_or_default().trim();
-        let cle = match cite.strip_prefix("limit ") {
-            Some(borne) => Cle::Limite(borne.trim().to_owned()),
-            None => Cle::Nom(cite.to_owned()),
-        };
-        tous.push(Morceau::Valeur(cle));
+        tous.push(match cite.strip_prefix("limit ") {
+            Some(borne) => Morceau::Valeur(Cle::Limite(borne.trim().to_owned())),
+            None => citation(cite),
+        });
         reste = apres;
     }
     if !reste.is_empty() {
@@ -33,14 +37,46 @@ pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
     Ok(tous)
 }
 
+fn citation(cite: &str) -> Morceau {
+    let nom = |nom: &str| Morceau::Valeur(Cle::Nom(nom.to_owned()));
+    if est_un_nom(cite) {
+        return nom(cite);
+    }
+    let calcul = |lue: Expr| Morceau::Calcul(cite.to_owned(), lue);
+    // (`{round(f, 1)}` : la feuille sait déjà combien de chiffres montrer.)
+    let lue = match formule(cite, Lecture::Compte, None) {
+        Err(_) => return nom(cite),
+        Ok(lue) => {
+            if let Expr::Arrondi { corps, .. } = lue {
+                *corps
+            } else {
+                lue
+            }
+        }
+    };
+    if let Expr::Nom(cite) = &lue {
+        nom(cite)
+    } else if let Expr::Cellule(table, _) = &lue {
+        // `{T.total}` : là où finit la colonne.
+        let (bilan, table) = (Bilan::Dernier, table.clone());
+        calcul(Expr::Colonne {
+            bilan,
+            table,
+            corps: Box::new(lue),
+        })
+    } else {
+        calcul(lue)
+    }
+}
+
 /// Les mots d'une réponse, chaque nombre cité remplacé par `dire` (sa valeur et son unité). « {f} mm » ne dit l'unité qu'une fois.
-pub fn redigee(morceaux: &[Morceau], dire: impl Fn(&Cle) -> Option<(String, Vec<String>)>) -> Option<String> {
+pub fn redigee(morceaux: &[Morceau], dire: impl Fn(&Morceau) -> Option<(String, Vec<String>)>) -> Option<String> {
     let (mut texte, mut unites) = (String::new(), Vec::new());
     for morceau in morceaux {
         match morceau {
             Morceau::Mots(mots) => texte.push_str(sans_l_unite(mots, &unites)),
-            Morceau::Valeur(cle) => {
-                let (valeur, siennes) = dire(cle)?;
+            Morceau::Valeur(_) | Morceau::Calcul(..) => {
+                let (valeur, siennes) = dire(morceau)?;
                 texte.push_str(&valeur);
                 unites = siennes;
                 continue;
@@ -62,17 +98,21 @@ fn sans_l_unite<'a>(mots: &'a str, unites: &[String]) -> &'a str {
         .unwrap_or(mots)
 }
 
-/// Les nombres écrits en chiffres dans des mots : « 20 », « 1 264,64 ». Pas ceux d'un nom (« IPE300 »).
-pub fn nombres(mots: &str) -> Vec<String> {
-    let lettres: Vec<char> = mots.chars().collect();
+/// `texte` où chaque nombre recopié d'une valeur de la feuille est cité à la place : il suivra vos nombres au lieu de devenir faux.
+/// `connus` : ce que les valeurs affichent, sans espace, avec leur nom et leur libellé. Un petit entier se trouve partout : il ne
+/// compte que devant le mot qu'il compte (« 2 couches »). Rien : aucun n'est recopié.
+pub fn citer(texte: &str, connus: &[(String, String, String)]) -> Option<String> {
+    let lettres: Vec<char> = texte.chars().collect();
     let voir = |rang: usize| lettres.get(rang).copied().unwrap_or(' ');
-    let (mut tous, mut ici) = (Vec::new(), 0);
+    let (mut refait, mut ici, mut change, mut dedans) = (String::new(), 0, false, false);
     while ici < lettres.len() {
-        if !lettres[ici].is_ascii_digit() || ici > 0 && lettres[ici - 1].is_alphanumeric() {
+        dedans = (dedans || lettres[ici] == '{') && lettres[ici] != '}';
+        if dedans || !lettres[ici].is_ascii_digit() || ici > 0 && lettres[ici - 1].is_alphanumeric() {
+            refait.push(lettres[ici]);
             ici += 1;
             continue;
         }
-        let mut dit = String::new();
+        let (debut, mut dit) = (ici, String::new());
         while voir(ici).is_ascii_digit()
             || (matches!(voir(ici), ',' | '.') || voir(ici).is_whitespace() && voir(ici + 3).is_ascii_digit())
                 && voir(ici + 1).is_ascii_digit()
@@ -82,18 +122,32 @@ pub fn nombres(mots: &str) -> Vec<String> {
             }
             ici += 1;
         }
-        if !voir(ici).is_alphabetic() {
-            tous.push(dit);
+        let mot: String = lettres[ici..]
+            .iter()
+            .skip_while(|c| c.is_whitespace())
+            .take_while(|c| c.is_alphabetic())
+            .collect();
+        let compte = |nom: &str| mot.chars().count() > 2 && nom.to_lowercase().contains(&mot.to_lowercase());
+        let mut memes = connus
+            .iter()
+            .filter(|(valeur, nom, libelle)| *valeur == dit && (dit.len() > 1 || compte(nom) || compte(libelle)));
+        match (memes.next(), memes.next()) {
+            (Some((_, nom, _)), None) if !voir(ici).is_alphabetic() => {
+                refait.push_str(&format!("{{{nom}}}"));
+                change = true;
+            }
+            _ => refait.extend(&lettres[debut..ici]),
         }
     }
-    tous
+    change.then_some(refait)
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
 
-    fn dire(cle: &Cle) -> Option<(String, Vec<String>)> {
+    fn dire(morceau: &Morceau) -> Option<(String, Vec<String>)> {
+        let Morceau::Valeur(cle) = morceau else { return None };
         let (texte, unite) = match cle.to_string().as_str() {
             "f" => ("11,5 mm", "mm"),
             "limit f" => ("20 mm", "mm"),
@@ -121,14 +175,35 @@ mod essais {
         }
         assert_eq!(redigee(&morceaux("{x}").unwrap(), dire), None);
         assert_eq!(morceaux("{f"), Err(Raison::ReponseMalFermee));
+        let cites = |texte: &str| morceaux(texte).unwrap();
+        assert_eq!(cites("{round(f, 1)}"), cites("{f}"));
+        assert!(matches!(&cites("{V - C}")[0], Morceau::Calcul(ecrit, _) if ecrit == "V - C"));
     }
 
     #[test]
-    fn trouve_les_nombres_recopies() {
-        assert_eq!(nombres("Elle plie de 11,5 mm, sous 20 mm."), ["11,5", "20"]);
-        assert_eq!(nombres("1 264,64 € en 240 mois"), ["1264,64", "240"]);
-        assert_eq!(nombres("1\u{202f}264.64 €"), ["1264,64"]);
-        assert_eq!(nombres("un IPE300, le R410a, en 2e"), Vec::<String>::new());
-        assert_eq!(nombres("en 2027."), ["2027"]);
+    fn cite_les_nombres_recopies() {
+        let connus: Vec<(String, String, String)> = [
+            ("11,5", "f", "Flèche"),
+            ("20", "limit f", ""),
+            ("1264,64", "M", "Mensualité"),
+            ("2", "n", "Nombre de couches"),
+            ("300", "a", ""),
+            ("300", "b", ""),
+        ]
+        .map(|(valeur, nom, libelle)| (valeur.into(), nom.into(), libelle.into()))
+        .into();
+        for (ecrite, voulue) in [
+            (
+                "Elle plie de 11.5 mm, sous 20 mm.",
+                Some("Elle plie de {f} mm, sous {limit f} mm."),
+            ),
+            ("1\u{202f}264,64 € par mois", Some("{M} € par mois")),
+            ("En 2 couches.", Some("En {n} couches.")),
+            ("En 2 étapes, {f} puis 7.", None),
+            ("Un IPE300, le R20a, 20e : 300 ou 300.", None),
+            ("{f:.20f}", None),
+        ] {
+            assert_eq!(citer(ecrite, &connus).as_deref(), voulue, "{ecrite}");
+        }
     }
 }

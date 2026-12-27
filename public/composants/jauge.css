@@ -1,0 +1,35 @@
+/* Où l'on en est d'une limite, et ce que l'on dit d'un nombre que personne n'a donné (jauge.mjs). */
+/* Discret : un signe vide et deux mots gris ; lesquels est dans la bulle. */
+.feuille-doute {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+.feuille-doute > .signe {
+  transform: scale(0.8);
+}
+
+/* Où l'on en est d'une limite. */
+.jauge {
+  position: relative;
+  height: 6px;
+  background: rgba(238, 232, 222, 0.1);
+}
+.jauge > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ivoire);
+  transition: width var(--d-petit) var(--arrive);
+}
+.jauge > .trop {
+  background: var(--retire);
+}
+.jauge > .borne {
+  inset: -5px auto -5px 0;
+  width: 2px;
+  background: var(--gris-1);
+  transition: left var(--d-petit) var(--arrive);
+}

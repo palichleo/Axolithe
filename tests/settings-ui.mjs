@@ -164,8 +164,9 @@ async function settingsUI({
     animer() {},
     // (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : ses propres essais, tests/mise-a-jour.mjs.
     setupMiseAJour: () => ({ chercher: async () => {}, ouverts() {}, reprendre: async () => {}, annoncee: () => false, redemarre() {}, installeeDite: async () => {}, revenue() {} }),
-    setupAssets: () => ({ setBusy() {}, pause() {}, quitterLaMaquette() {}, maquettesChangees() {}, dire() {} }),
+    setupAssets: () => ({ setBusy() {}, pause() {}, quitterSaConversation() {}, maquettesChangees() {}, dire() {} }),
     maquettesDuChat: () => ({ versions: { ecouter() {} } }),
+    feuillesDuChat: () => ({ versions: { ecouter() {} }, suivre() {} }),
     setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false, fileChanged() {}, letGo() {}, watch() {}, busyChanged() {} }),
     demander,
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),

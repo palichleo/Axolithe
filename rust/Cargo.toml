@@ -23,6 +23,7 @@ axolithe-distants = { path = "crates/axolithe-distants" }
 axolithe-media = { path = "crates/axolithe-media" }
 axolithe-boucle = { path = "crates/axolithe-boucle" }
 axolithe-outils = { path = "crates/axolithe-outils" }
+axolithe-calcul = { path = "crates/axolithe-calcul" }
 axolithe-setup = { path = "crates/axolithe-setup" }
 axolithe-app = { path = "crates/axolithe-app" }
 axolithe-essais = { path = "crates/axolithe-essais" }

@@ -106,11 +106,12 @@ impl VitrineDuServeur {
     ) -> Result<Gardee, Probleme> {
         let etat = Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))?;
         let (id, chemin) = (self.conversation.clone(), chemin.to_path_buf());
-        let version = super::sur_le_disque(&etat, move |historique| {
-            let (ecran, origine) = (du_store(ecran), Origine::Montree);
-            apercus::garder(historique, &id, &chemin, &contenu, &voisins, ecran, origine)
-        })
-        .await?;
+        let version = etat
+            .sur_les_versions(move |historique| {
+                let (ecran, origine) = (du_store(ecran), Origine::Montree);
+                apercus::garder(historique, &id, &chemin, &contenu, &voisins, ecran, origine)
+            })
+            .await?;
         super::dire(&etat, &self.conversation);
         Ok(Gardee {
             numero: version.numero,
@@ -169,7 +170,7 @@ impl VitrineDuServeur {
             return Err(raison.split_whitespace().collect::<Vec<_>>().join(" "));
         };
         let (id, numero, image) = (self.conversation.clone(), gardee.numero, image.to_string());
-        super::sur_le_disque(etat, move |historique| {
+        etat.sur_les_versions(move |historique| {
             apercus::garder_l_image(historique, &id, numero, du_store(ecran), &image)
         })
         .await

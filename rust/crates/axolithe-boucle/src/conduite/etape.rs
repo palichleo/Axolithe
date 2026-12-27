@@ -213,6 +213,18 @@ impl Vivant {
         }
     }
 
+    /// La feuille de calcul que l'étape en cours a montrée.
+    pub(super) fn etape_feuille(&self, gardee: axolithe_outils::feuille::Gardee) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.feuille = Some((gardee.numero, gardee.version));
+        }
+    }
+
     /// L'étape en cours finit sans avoir fait ce qu'elle devait ; `code` : celui d'une commande.
     pub(super) fn etape_issue(&self, issue: Issue, code: Option<i32>) {
         if let Some(ouverte) = self

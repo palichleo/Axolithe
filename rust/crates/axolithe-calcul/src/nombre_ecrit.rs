@@ -78,6 +78,10 @@ pub fn nombre_ecrit(texte: &str) -> Option<Ecrit> {
         .strip_prefix('[')
         .and_then(|suite| suite.strip_suffix(']'))
         .unwrap_or(suite);
+    // « 12 [h] * 48 [€/h] » : un calcul.
+    if suite.contains('[') {
+        return None;
+    }
     // Une unité est détachée (« 2L » est une formule), ou commence par un signe (`5%`, `64€`).
     let detachee = voir(ici).is_whitespace() || voir(ici) == '[';
     let unite = match suite.chars().next() {

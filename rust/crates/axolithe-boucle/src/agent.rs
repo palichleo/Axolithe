@@ -118,6 +118,7 @@ pub fn genre(outil: &str) -> Option<Genre> {
         "write" | "edit" | "move" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
         "preview" => Some(Genre::Montre),
+        "worksheet" => Some(Genre::Calcule),
         "stop_program" => Some(Genre::Arrete),
         _ => None,
     }
@@ -139,6 +140,10 @@ pub fn resume(sortie: &axolithe_outils::Sortie) -> &str {
         && !titre.is_empty()
     {
         return titre;
+    }
+    // (Les lignes qui changent une feuille ne redisent pas son titre.)
+    if let Rendu::Feuille { montree, .. } = &sortie.rendu {
+        return &montree.titre;
     }
     &sortie.detail
 }
@@ -182,7 +187,8 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
         | Rendu::Commande { .. }
         | Rendu::Ecriture { .. }
         | Rendu::Conversations { .. }
-        | Rendu::Apercu { .. } => {}
+        | Rendu::Apercu { .. }
+        | Rendu::Feuille { .. } => {}
     }
     page.tenue()
 }
@@ -203,7 +209,8 @@ pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option
         | Rendu::Ecriture { .. }
         | Rendu::Image { .. }
         | Rendu::Conversations { .. }
-        | Rendu::Apercu { .. } => None,
+        | Rendu::Apercu { .. }
+        | Rendu::Feuille { .. } => None,
     }
 }
 
@@ -388,6 +395,8 @@ mod essais {
         assert_eq!(genre(axolithe_outils::apercu::NOM), Some(Genre::Montre));
         assert!(axolithe_store::messages::OUTILS_D_AGENT.contains(&axolithe_outils::apercu::NOM));
         assert!(!ne_fait_que_lire(axolithe_outils::apercu::NOM));
+        assert_eq!(genre(axolithe_outils::feuille::NOM), Some(Genre::Calcule));
+        assert!(axolithe_store::messages::OUTILS_D_AGENT.contains(&axolithe_outils::feuille::NOM));
     }
 
     #[test]

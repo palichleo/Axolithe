@@ -79,7 +79,7 @@ export async function auPetitChat(a) {
   await a.pause(900);
 }
 /** La trace de la dernière réponse. */
-const ouvrirLaTrace = async a => {
+export const ouvrirLaTrace = async a => {
   await a.attendre(`document.querySelector('.message.assistant > .reflexion')`, 8_000);
   await a.js(`[...document.querySelectorAll('.message.assistant > .reflexion')].at(-1).click()`);
   await a.pause(500);

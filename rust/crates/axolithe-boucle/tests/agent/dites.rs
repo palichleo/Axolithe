@@ -318,3 +318,33 @@ async fn la_liste_des_prises_dit_ce_qu_elle_remplace_et_revient_pres_d_une_prise
     assert_eq!(listes(&recus[2]), [une.clone(), deux.clone()]);
     assert_eq!(listes(&recus[4]), [une, deux, redite]);
 }
+
+/// Ce que l'utilisateur a changé dans une feuille de calcul se dit une fois, avec son message ; puis que le modèle l'a reprise.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_feuille_que_l_utilisateur_a_changee_se_dit_une_fois() {
+    const CHANGEE: &str = "Worksheet “Poutre”: the user changed q from 12 to 15 kN/m (version 2). Now M = 67.5 kN.m.";
+    for en_ligne in [false, true] {
+        let monde = monde((0..4).map(|_| vec![texte("Oui."), fin("stop")]).collect());
+        monde.modele.grand.store(en_ligne, std::sync::atomic::Ordering::Relaxed);
+        for (mots, changee) in [
+            ("Bonjour", None),
+            ("Et là ?", Some(CHANGEE)),
+            ("Merci", Some(CHANGEE)),
+            ("Refais-la", None),
+        ] {
+            let mut message = nouveau(mots);
+            message.demande.feuilles = changee.map(str::to_string);
+            dire(&monde, message).await;
+        }
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        chacune_commence_par_la_precedente(&recus);
+        let ajoute = |rang: usize| lu(&recus[rang])[lu(&recus[rang - 1]).len()..].to_string();
+        assert!(ajoute(1).contains(CHANGEE), "{}", ajoute(1));
+        assert!(!ajoute(2).contains("orksheet"), "{}", ajoute(2));
+        assert!(
+            ajoute(3).contains("Worksheets: as you last wrote them."),
+            "{}",
+            ajoute(3)
+        );
+    }
+}

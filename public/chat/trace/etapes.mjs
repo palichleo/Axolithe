@@ -24,6 +24,8 @@ const GENRES = {
   genere: ['cree', 'Crée', 'Créé', 'Créer'],
   attend: ['', 'Attend', 'Attendu', 'Attendre'],
   montre: ['plein', 'Montre', 'Montré', 'Montrer'],
+  // Une feuille de calcul : son résumé est son titre.
+  calcule: ['calcul', 'Calcule', 'Calculé', 'Calculer'],
   // Des sous-agents travaillent pour lui : ils ont leurs lignes, elle n'en a pas.
   delegue: ['agents', 'Confie', 'Confié', 'Confier'],
   // Un outil qui n'existe pas : le modèle l'a appelé, rien n'a été fait.
@@ -66,7 +68,7 @@ export function etapeLue(etape) {
   if (!estConnu(etape?.genre)) return null;
   const lue = { genre: etape.genre, ms: Number.isFinite(etape.ms) && etape.ms >= 0 ? etape.ms : null, resume: typeof etape.resume === 'string' ? etape.resume : '' };
   for (const nom of ['texte', 'appel']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
-  for (const nom of ['compact', 'web', 'recherche', 'apercu', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
+  for (const nom of ['compact', 'web', 'recherche', 'apercu', 'feuille', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
   if (SIGNES[etape.issue]) Object.assign(lue, { issue: etape.issue, code: etape.code });
   // Une page ou une recherche ratée sans issue (une conversation d'avant) : son erreur le dit.
   const erreur = etape.web?.erreur ?? etape.recherche?.erreur;

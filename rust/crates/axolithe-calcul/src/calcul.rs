@@ -33,11 +33,12 @@ pub struct Grandeur {
 impl Grandeur {
     /// D'une valeur en unités de base, montrée dans `unite`.
     fn de(valeur: Nombre, unite: &Unite) -> Result<Grandeur, Raison> {
-        let ecrire::Texte { texte, modele } = ecrire::resultat(premier::vers(valeur, unite)?, unite);
+        let vue = premier::vers(valeur, unite)?;
+        let ecrire::Texte { texte, modele } = ecrire::resultat(vue, unite);
         Ok(Grandeur {
             texte,
             modele: format!("{modele} {}", unite.ecrite).trim_end().to_owned(),
-            unite: unite.texte.clone(),
+            unite: ecrire::accordee(&unite.texte, vue.valeur()),
         })
     }
 
@@ -54,6 +55,8 @@ pub struct Preuve {
     pub formule: Recoupement,
     /// Les données dont il dépend et que personne n'a données.
     pub doutes: Vec<Cle>,
+    /// Son unité est celle que le modèle a écrite : sa formule n'a que des nombres nus, rien ne la contrôle.
+    pub unite_posee: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +85,7 @@ impl Preuve {
     pub fn signe(&self) -> Signe {
         match &self.formule {
             Recoupement::Contredit { .. } => Signe::Faux,
-            Recoupement::Fait(_) if self.compte && self.doutes.is_empty() => Signe::Plein,
+            Recoupement::Fait(_) if self.compte && self.doutes.is_empty() && !self.unite_posee => Signe::Plein,
             Recoupement::Fait(_) | Recoupement::Aucun => Signe::Moitie,
         }
     }
@@ -116,7 +119,7 @@ pub enum Corps {
         /// Sinon, le calcul en unités de base, avec son résultat.
         detail: Option<String>,
         valeur: Result<Grandeur, Raison>,
-        preuve: Preuve,
+        preuve: Box<Preuve>,
     },
     Limite {
         tex: String,
@@ -149,6 +152,10 @@ pub struct Calcul {
     pub tient: Option<bool>,
     pub pas_regarde: Option<String>,
     pub grand: Option<Grand>,
+    /// Les données que personne n'a données.
+    pub douteuses: BTreeSet<Cle>,
+    /// Les phrases de la réponse où un nombre est recopié, réécrites avec son nom.
+    pub citations: Vec<(Cle, String)>,
     /// Ce qui n'a pas pu se calculer ou se contredit, avec sa ligne. Vide : la feuille peut se montrer.
     pub fautes: Vec<Faute>,
 }
@@ -198,9 +205,10 @@ pub fn calculer(sens: &Sens, douteuses: &BTreeSet<Cle>) -> Calcul {
     });
     // Une seule qui ne se sait pas : rien ne se dit.
     let tient = limites.reduce(|a, b| Some(a? && b?)).flatten();
-    let (reponse, grand, recopies) = atelier.repondre(&blocs, tient);
-    fautes.extend(recopies);
+    let (reponse, grand) = atelier.repondre(&blocs, tient);
     Calcul {
+        douteuses: douteuses.clone(),
+        citations: atelier.citations(&blocs),
         titre: mots(sens, &Cle::Titre).unwrap_or_default(),
         blocs,
         reponse,
@@ -268,7 +276,7 @@ impl Atelier<'_> {
                     symbole: crate::dessin::symbole(&nom),
                     valeur: Grandeur {
                         texte: ecrire::donnee(*valeur),
-                        unite: unite.texte.clone(),
+                        unite: ecrire::accordee(&unite.texte, valeur.valeur()),
                         modele: format!("{} {}", ecrire::au_modele(valeur.valeur()), unite.ecrite)
                             .trim_end()
                             .to_owned(),
@@ -349,7 +357,7 @@ impl Atelier<'_> {
         }
     }
 
-    fn repondre(&self, blocs: &[Bloc], tient: Option<bool>) -> (Option<String>, Option<Grand>, Vec<Faute>) {
+    fn repondre(&self, blocs: &[Bloc], tient: Option<bool>) -> (Option<String>, Option<Grand>) {
         let ligne = |cle: Cle| {
             self.sens
                 .ligne(&cle)
@@ -363,9 +371,16 @@ impl Atelier<'_> {
             };
             reponse::morceaux(mots).unwrap_or_default()
         };
-        let dire = |cle: &Cle| {
-            let valeur = self.citee(blocs, cle)?;
-            Some((valeur.dite(), vec![valeur.unite.clone(), self.sens.unite(cle).ecrite]))
+        let dire = |morceau: &Morceau| {
+            let (valeur, unite) = match morceau {
+                Morceau::Mots(_) => return None,
+                Morceau::Valeur(cle) => (self.citee(blocs, cle)?, self.sens.unite(cle)),
+                Morceau::Calcul(texte, formule) => {
+                    let unite = self.sens.unite(&Cle::Nom(texte.clone()));
+                    (Grandeur::de(self.premier.formule(formule).ok()?, &unite).ok()?, unite)
+                }
+            };
+            Some((valeur.dite(), vec![valeur.unite.clone(), unite.ecrite, unite.texte]))
         };
         let texte = choisie.and_then(|ligne| reponse::redigee(&morceaux(ligne), dire));
         let premier_cite = choisie.and_then(|ligne| {
@@ -385,11 +400,7 @@ impl Atelier<'_> {
                 .map(|bloc| bloc.cle.clone())
         };
         let grand = premier_cite.or_else(derniere).and_then(|cle| self.grand(blocs, cle));
-        let recopies = [tenue, brisee]
-            .into_iter()
-            .flatten()
-            .filter_map(|ligne| self.recopie(blocs, ligne, &morceaux(ligne)));
-        (texte, grand, recopies.collect())
+        (texte, grand)
     }
 
     fn grand(&self, blocs: &[Bloc], cle: Cle) -> Option<Grand> {
@@ -423,26 +434,26 @@ impl Atelier<'_> {
         })
     }
 
-    /// Un nombre recopié dans la réponse, au lieu d'être cité : il deviendrait faux au premier changement.
-    fn recopie(&self, blocs: &[Bloc], ligne: &Ligne, morceaux: &[Morceau]) -> Option<Faute> {
+    /// Les phrases de la réponse, leurs nombres recopiés remplacés par le nom de la valeur.
+    fn citations(&self, blocs: &[Bloc]) -> Vec<(Cle, String)> {
         let nu = |texte: &str| texte.replace(|c: char| c.is_whitespace(), "");
-        let connus: Vec<(String, &Cle)> = blocs
+        let connus: Vec<(String, String, String)> = blocs
             .iter()
-            .filter_map(|bloc| Some((nu(&self.citee(blocs, &bloc.cle)?.texte), &bloc.cle)))
-            .collect();
-        morceaux.iter().find_map(|morceau| {
-            let Morceau::Mots(mots) = morceau else { return None };
-            reponse::nombres(mots).into_iter().find_map(|nombre| {
-                let (_, cle) = connus.iter().find(|(texte, _)| *texte == nombre)?;
-                Some(faute(
-                    ligne,
-                    Raison::ReponseRecopie {
-                        nombre,
-                        nom: cle.to_string(),
-                    },
+            .filter_map(|bloc| {
+                Some((
+                    nu(&self.citee(blocs, &bloc.cle)?.texte),
+                    bloc.cle.to_string(),
+                    bloc.libelle.clone(),
                 ))
             })
-        })
+            .collect();
+        [Cle::Reponse, Cle::ReponseBrisee]
+            .into_iter()
+            .filter_map(|cle| {
+                let citee = reponse::citer(&mots(self.sens, &cle)?, &connus)?;
+                Some((cle, citee))
+            })
+            .collect()
     }
 }
 

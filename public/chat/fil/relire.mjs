@@ -122,8 +122,8 @@ export function relecture(axolithe) {
             const bloc = state.lectures?.deLAppel(state.conversationId, messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id));
             if (bloc) lectures.push(bloc);
           }
-          // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
-          for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
+          // Ses maquettes et ses feuilles, après les mots du message qui les a montrées, comme pendant la réponse.
+          for (const appel of message.tool_calls ?? []) for (const siens of [view.maquettes, view.feuilles]) siens.placer(appel.id);
           // Ce que vous avez répondu à ses questions. (Répondu par un message : c'est lui qui le dit.)
           for (const appel of message.tool_calls ?? []) {
             const resultat = resultatDe(messages, appel),

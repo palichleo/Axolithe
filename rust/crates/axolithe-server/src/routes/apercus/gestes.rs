@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::{numero_lu, sur_le_disque};
+use super::numero_lu;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
@@ -15,10 +15,9 @@ use crate::reponse::{Resultat, json};
 /// jamais une page à ouvrir.
 pub(super) async fn code(State(etat): State<Etat>, Path((conversation, numero)): Path<(String, String)>) -> Resultat {
     let numero = numero_lu(&numero)?;
-    let contenu = sur_le_disque(&etat, move |historique| {
-        apercus::contenu(historique, &conversation, numero)
-    })
-    .await?;
+    let contenu = etat
+        .sur_les_versions(move |historique| apercus::contenu(historique, &conversation, numero))
+        .await?;
     Ok(json(
         StatusCode::OK,
         &json!({ "code": String::from_utf8_lossy(&contenu) }),
@@ -32,14 +31,15 @@ pub(super) async fn dossier(
     Path((conversation, numero)): Path<(String, String)>,
 ) -> Resultat {
     let numero = numero_lu(&numero)?;
-    let ouvert = sur_le_disque(&etat, move |historique| {
-        let version = apercus::une(historique, &conversation, numero)?;
-        let dossier = std::path::Path::new(&version.chemin)
-            .parent()
-            .ok_or_else(|| Probleme::new(Code::DossierAbsent))?
-            .to_path_buf();
-        systeme::ouvrir_dossier(&dossier.to_string_lossy(), std::slice::from_ref(&dossier))
-    })
-    .await?;
+    let ouvert = etat
+        .sur_les_versions(move |historique| {
+            let version = apercus::une(historique, &conversation, numero)?;
+            let dossier = std::path::Path::new(&version.chemin)
+                .parent()
+                .ok_or_else(|| Probleme::new(Code::DossierAbsent))?
+                .to_path_buf();
+            systeme::ouvrir_dossier(&dossier.to_string_lossy(), std::slice::from_ref(&dossier))
+        })
+        .await?;
     Ok(json(StatusCode::OK, &json!({ "opened": ouvert.to_string_lossy() })))
 }

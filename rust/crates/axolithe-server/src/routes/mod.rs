@@ -17,6 +17,7 @@ pub mod creation;
 pub mod distants;
 pub mod donnees;
 pub mod dossier_modeles;
+pub mod feuilles;
 // Seulement pour le contrôle d'interface : absentes du programme livré.
 #[cfg(debug_assertions)]
 mod essai;
@@ -74,6 +75,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(apercus::routes())
+        .merge(feuilles::routes())
         .merge(changements::routes())
         .merge(reglage_agent::routes())
         .merge(tours::routes())

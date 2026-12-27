@@ -62,17 +62,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/apercus/dessins/{id}", route_post(rendre))
 }
 
-/// Un travail sur les fichiers des versions, hors des tâches du serveur.
-async fn sur_le_disque<T: Send + 'static>(
-    etat: &Etat,
-    travail: impl FnOnce(&std::path::Path) -> Result<T, Probleme> + Send + 'static,
-) -> Result<T, Probleme> {
-    let historique = etat.dossiers.historique.clone();
-    tokio::task::spawn_blocking(move || travail(&historique))
-        .await
-        .map_err(Probleme::interne)?
-}
-
 /// Ce que signe la clé d'une version : sa conversation et son numéro, jamais confondus avec un média.
 fn signee(conversation: &str) -> String {
     format!("apercu/{conversation}")
@@ -142,26 +131,27 @@ async fn ouvrir(
     }
     let numero = numero_lu(&numero)?;
     let page = page_donnee(requete.as_deref());
-    let prete = sur_le_disque(&etat, move |historique| {
-        let version = apercus::une(historique, &conversation, numero)?;
-        let mut voisin = |nom: &str| apercus::voisin(historique, &conversation, &version, nom);
-        let (nom, contenu) = match page {
-            // Une page gardée avec cette version, jamais un autre de ses fichiers.
-            Some(page) if page != version.nom => {
-                let contenu = est_une_page(&page).then(|| voisin(&page)).flatten();
-                (
-                    page,
-                    contenu.ok_or_else(|| Probleme::new(Code::ApercuVersionIntrouvable))?,
-                )
-            }
-            _ => (
-                version.nom.clone(),
-                apercus::contenu(historique, &conversation, numero)?,
-            ),
-        };
-        Ok(copie::a_ouvrir(&String::from_utf8_lossy(&contenu), &nom, &mut voisin))
-    })
-    .await?;
+    let prete = etat
+        .sur_les_versions(move |historique| {
+            let version = apercus::une(historique, &conversation, numero)?;
+            let mut voisin = |nom: &str| apercus::voisin(historique, &conversation, &version, nom);
+            let (nom, contenu) = match page {
+                // Une page gardée avec cette version, jamais un autre de ses fichiers.
+                Some(page) if page != version.nom => {
+                    let contenu = est_une_page(&page).then(|| voisin(&page)).flatten();
+                    (
+                        page,
+                        contenu.ok_or_else(|| Probleme::new(Code::ApercuVersionIntrouvable))?,
+                    )
+                }
+                _ => (
+                    version.nom.clone(),
+                    apercus::contenu(historique, &conversation, numero)?,
+                ),
+            };
+            Ok(copie::a_ouvrir(&String::from_utf8_lossy(&contenu), &nom, &mut voisin))
+        })
+        .await?;
     Ok(enfermee(prete))
 }
 
@@ -177,10 +167,9 @@ async fn image(
         .strip_suffix(".png")
         .and_then(Ecran::lu)
         .ok_or_else(|| Probleme::new(Code::ApercuVersionIntrouvable))?;
-    let chemin = sur_le_disque(&etat, move |historique| {
-        apercus::image(historique, &conversation, numero, ecran)
-    })
-    .await?;
+    let chemin = etat
+        .sur_les_versions(move |historique| apercus::image(historique, &conversation, numero, ecran))
+        .await?;
     let mut reponse = fichier_servi::servir(&chemin, "image/png", &entetes).await?;
     // Elle ne change jamais : gardée par la page.
     reponse.headers_mut().insert(
@@ -193,13 +182,14 @@ async fn image(
 /// Les versions d'une conversation, telles que la page les lit.
 async fn versions(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
     let id = conversation.to_string();
-    let (versions, images, actuelles) = sur_le_disque(etat, move |historique| {
-        let versions = apercus::liste(historique, &id)?;
-        let images = apercus::images(historique, &id)?;
-        let actuelles = apercus::actuelles(&versions);
-        Ok((versions, images, actuelles))
-    })
-    .await?;
+    let (versions, images, actuelles) = etat
+        .sur_les_versions(move |historique| {
+            let versions = apercus::liste(historique, &id)?;
+            let images = apercus::images(historique, &id)?;
+            let actuelles = apercus::actuelles(&versions);
+            Ok((versions, images, actuelles))
+        })
+        .await?;
     Ok(versions
         .iter()
         .map(|version| {
@@ -229,7 +219,7 @@ async fn versions(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Problem
 pub(super) async fn a_l_ecran(etat: &Etat, conversation: &str, numero: &Value) -> Option<Value> {
     let numero = u32::try_from(numero.as_u64()?).ok()?;
     let id = conversation.to_string();
-    sur_le_disque(etat, move |historique| {
+    etat.sur_les_versions(move |historique| {
         let versions = apercus::liste(historique, &id)?;
         let Some(elle) = versions.iter().find(|version| version.numero == numero) else {
             return Ok(None);
@@ -257,27 +247,28 @@ async fn lister(State(etat): State<Etat>, Path(conversation): Path<String>) -> R
 async fn revenir(State(etat): State<Etat>, Path((conversation, numero)): Path<(String, String)>) -> Resultat {
     let (id, numero) = (conversation.clone(), numero_lu(&numero)?);
     let empreintes = etat.empreintes.de(&conversation);
-    let (gardee, revenue) = sur_le_disque(&etat, move |historique| {
-        // Pas pendant qu'un outil d'Axolithe écrit.
-        let _seul = axolithe_outils::empreintes::seul_a_ecrire();
-        let versions = apercus::liste(historique, &id)?;
-        let deja = apercus::actuelles(&versions).contains(&numero);
-        let (voulue, gardee) = apercus::revenir(historique, &id, numero)?;
-        // Ce qu'Axolithe avait montré, le modèle l'a écrit : une retouche ne lui demande pas de tout relire.
-        let connue = !deja && voulue.origine != apercus::Origine::Remplacee;
-        if connue {
-            let chemin = std::path::Path::new(&voulue.chemin);
-            empreintes.redevenu(chemin, &apercus::contenu(historique, &id, numero)?);
-            for nom in voulue.voisins.keys() {
-                if let Some(contenu) = apercus::voisin(historique, &id, &voulue, nom) {
-                    empreintes.redevenu(&chemin.with_file_name(nom), &contenu);
+    let (gardee, revenue) = etat
+        .sur_les_versions(move |historique| {
+            // Pas pendant qu'un outil d'Axolithe écrit.
+            let _seul = axolithe_outils::empreintes::seul_a_ecrire();
+            let versions = apercus::liste(historique, &id)?;
+            let deja = apercus::actuelles(&versions).contains(&numero);
+            let (voulue, gardee) = apercus::revenir(historique, &id, numero)?;
+            // Ce qu'Axolithe avait montré, le modèle l'a écrit : une retouche ne lui demande pas de tout relire.
+            let connue = !deja && voulue.origine != apercus::Origine::Remplacee;
+            if connue {
+                let chemin = std::path::Path::new(&voulue.chemin);
+                empreintes.redevenu(chemin, &apercus::contenu(historique, &id, numero)?);
+                for nom in voulue.voisins.keys() {
+                    if let Some(contenu) = apercus::voisin(historique, &id, &voulue, nom) {
+                        empreintes.redevenu(&chemin.with_file_name(nom), &contenu);
+                    }
                 }
             }
-        }
-        let revenue = connue.then(|| (apercus::nom_dit(&versions, &voulue), voulue.version));
-        Ok((gardee, revenue))
-    })
-    .await?;
+            let revenue = connue.then(|| (apercus::nom_dit(&versions, &voulue), voulue.version));
+            Ok((gardee, revenue))
+        })
+        .await?;
     if let Some((nom, version)) = revenue {
         let historique = super::donnees::historique_garde(&etat).await?;
         etat.boucle()
@@ -314,7 +305,7 @@ async fn garder_l_image(
         conversation.clone(),
         vu["image"].as_str().unwrap_or_default().to_owned(),
     );
-    sur_le_disque(&etat, move |historique| {
+    etat.sur_les_versions(move |historique| {
         apercus::garder_l_image(historique, &id, numero, Ecran { largeur, hauteur }, &image)
     })
     .await?;

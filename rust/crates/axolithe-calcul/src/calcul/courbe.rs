@@ -61,7 +61,14 @@ impl Atelier<'_> {
                     rangs.push(etendue.lignes - 1);
                 }
                 let compteur = |rang: usize| Nombre::entier(etendue.de + i64::try_from(rang).unwrap_or(0));
-                let une = |rang: usize| Ok((compteur(rang), Some(self.premier.case(table, colonne, rang)?)));
+                let abscisse = self.sens.abscisse(table).filter(|axe| axe != colonne);
+                let une = |rang: usize| {
+                    let x = match abscisse {
+                        Some(axe) => self.premier.case(table, axe, rang)?,
+                        None => compteur(rang),
+                    };
+                    Ok((x, Some(self.premier.case(table, colonne, rang)?)))
+                };
                 rangs.into_iter().map(une).collect::<Result<_, Raison>>()?
             }
             (None, _) => return Err(Raison::EtendueVide),

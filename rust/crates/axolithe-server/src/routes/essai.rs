@@ -11,6 +11,7 @@
 //! événement que la boucle ne sait pas dire, ou un champ de trop, est refusé (400) et l'étape échoue. Le vrai tour est
 //! vérifié par le juge (rust/juge/boucle.mjs).
 //!
+//! `POST /api/essai/feuille` `{conversationId, messages, appel}` : une vraie feuille de calcul, après ces messages.
 //! `POST /api/essai/apercu` `{conversationId, dossier, appel}` : une vraie maquette du dossier, montrée et vérifiée par la page
 //! ouverte comme quand un modèle appelle `preview` avec ces arguments ; rend le texte qu'il lirait et ce que l'étape garde.
 //!
@@ -35,6 +36,8 @@ use axolithe_outils::accord::{Accord, Contexte, Demande, Refus};
 use axolithe_outils::apercu::{self, Montrer};
 use axolithe_outils::chaque_fichier::{self, ChaqueFichier};
 use axolithe_outils::commande::{self, Interprete};
+use axolithe_outils::feuille::{self, Tableur};
+use axolithe_outils::outil::Outil as _;
 use axolithe_outils::taille::MAX_OCTETS;
 use axolithe_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
 use axolithe_store::programmes::Programme;
@@ -51,6 +54,7 @@ use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 use crate::routes::apercus::dessins::VitrineDuServeur;
+use crate::routes::feuilles::CarnetDuServeur;
 use crate::routes::lectures::LecteurDuServeur;
 
 pub fn routes() -> Router<Etat> {
@@ -59,6 +63,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/essai/reprendre", route_post(reprendre))
         .route("/api/essai/fil", route_post(dire))
         .route("/api/essai/apercu", route_post(montrer))
+        .route("/api/essai/feuille", route_post(calculer))
         .route("/api/essai/programme", route_post(laisser_tourner))
         .route("/api/essai/lecture", route_post(lire_chaque_fichier))
         .route("/api/essai/statut", route_post(redire_le_statut))
@@ -153,6 +158,34 @@ async fn montrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     Ok(json(
         StatusCode::OK,
         &json!({ "texte": sortie.rendu.texte(), "apercu": vue.json() }),
+    ))
+}
+
+async fn calculer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let texte = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
+    let tableur = Tableur::new(CarnetDuServeur::new(&etat, texte("conversationId")));
+    tableur.entendre(demande["messages"].as_array().map(Vec::as_slice).unwrap_or_default());
+    let workspace = Arc::new(Workspace::aucun(&etat.dossiers.donnees)?);
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &Annulation::new(),
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+        temoin: None,
+    };
+    let sortie = Boite::new(workspace, vec![Box::new(tableur)])
+        .appeler(feuille::NOM, &demande["appel"].to_string(), &contexte)
+        .await?;
+    let montree = if let axolithe_outils::Rendu::Feuille { montree, .. } = &sortie.rendu {
+        json!({"titre": montree.titre, "numero": montree.gardee.numero, "version": montree.gardee.version})
+    } else {
+        Value::Null
+    };
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "texte": sortie.rendu.texte(), "feuille": montree }),
     ))
 }
 

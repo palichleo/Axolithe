@@ -3,6 +3,7 @@
 
 use crate::fautes::{Cle, Raison};
 use crate::formule::{Comparaison, Expr, Plage};
+use crate::fraction::Fraction;
 use crate::lecture::{comparaison, est_reserve, est_un_nom, formule, plage, trace};
 use crate::nombre::Nombre;
 use crate::nombre_ecrit::{Ecrit, nombre_ecrit};
@@ -172,6 +173,13 @@ pub fn lire(ligne: &str, autour: Autour, lecture: Lecture) -> Result<Ordre, Box<
             return mots(cle, texte);
         }
     }
+    // « answer if ok: » : par symétrie avec l'autre.
+    if let Some((_, texte)) = ligne
+        .split_once(':')
+        .filter(|(quand, _)| quand.starts_with("answer if"))
+    {
+        return mots(Cle::Reponse, texte.trim());
+    }
     if let Some(titre) = ligne.strip_prefix('#') {
         return mots(Cle::Titre, titre.trim_start_matches('#').trim());
     }
@@ -299,7 +307,17 @@ fn une_limite(suite: &str, lecture: Lecture) -> Result<Contenu, Raison> {
 
 fn les_lignes(texte: &str, lecture: Lecture) -> Result<Lignes, Raison> {
     if texte.contains("..") || texte.contains('…') {
-        return Ok(Lignes::Comptees(plage(texte, lecture)?));
+        let (_, bouts) = texte.split_once('=').unwrap_or(("", texte));
+        return plage(texte, lecture).map(Lignes::Comptees).map_err(|raison| {
+            // « f = 0..5000 25 » : un pas.
+            let fin = bouts.split_once("..").map_or("", |(_, fin)| fin.trim());
+            let pas = fin.contains(|c: char| c.is_whitespace() || c == '/') && !fin.contains(['*', '+', '(']);
+            if pas {
+                Raison::Illisible("no step here, rows are counted: k = 0..20, then T.x [unit] = 25*k. A curve needs no table: curve f(x), x = 0..5000".into())
+            } else {
+                raison
+            }
+        });
     }
     let noms: Vec<String> = texte
         .split(',')
@@ -433,6 +451,27 @@ fn une_unite(unite: Option<&str>, lecture: Lecture) -> Result<Option<Unite>, Rai
         .transpose()
 }
 
+/// `C [F] = 33 nF` : l'unité entre crochets, et celle que le nombre porte. Le nombre dit vrai : 33 farads seraient un milliard de fois
+/// trop.
+fn une_seule(entre: Option<Unite>, portee: Option<Unite>) -> Result<Option<Unite>, Raison> {
+    let (Some(entre), Some(portee)) = (&entre, &portee) else {
+        return Ok(entre.or(portee));
+    };
+    let une_chose = portee.dimension.est_aucune() && portee.facteur == Fraction::UN && !portee.pi;
+    let pareilles = (entre.facteur, entre.pi, entre.decalage) == (portee.facteur, portee.pi, portee.decalage);
+    if une_chose || entre.dimension == portee.dimension && pareilles {
+        // « n [mois] = 48 mensualités », « M [€/mois] = 150 € ».
+        return Ok(Some(entre.clone()));
+    }
+    if entre.dimension == portee.dimension && entre.etiquette == portee.etiquette {
+        return Ok(Some(portee.clone()));
+    }
+    illisible(format!(
+        "two units, [{}] and {}: keep the right one",
+        entre.ecrite, portee.ecrite
+    ))
+}
+
 /// Une donnée quand il n'y a qu'un nombre, une étape sinon.
 fn une_valeur(droite: &str, unite: Option<&str>, lecture: Lecture) -> Result<Contenu, Raison> {
     let (nombre, bornes) = match droite.split_once(" in ") {
@@ -448,7 +487,7 @@ fn une_valeur(droite: &str, unite: Option<&str>, lecture: Lecture) -> Result<Con
         }) => {
             // `q = 12 kN/m` : l'unité sans ses crochets, si c'en est une.
             let collee = collee.map(|unite| unites::lue(&unite, lecture)).transpose()?;
-            let unite = une_unite(unite, lecture)?.or(collee).unwrap_or_else(Unite::aucune);
+            let unite = une_seule(une_unite(unite, lecture)?, collee)?.unwrap_or_else(Unite::aucune);
             return Ok(Contenu::Donnee {
                 valeur,
                 chiffres,
@@ -486,7 +525,8 @@ fn une_colonne(droite: &str, unite: Option<&str>, lecture: Lecture) -> Result<Co
     let unite = une_unite(unite, lecture)?;
     // Plusieurs nombres : une valeur par ligne. Un seul : la même partout.
     let morceaux: Vec<&str> = droite.split([',', ';']).map(str::trim).collect();
-    if morceaux.len() > 1 && !droite.contains('(') {
+    // (« 1,3 + 0,1*i » : une formule, ses virgules sont des décimales.)
+    if morceaux.len() > 1 && !droite.contains(['(', '*', '+']) {
         let mut valeurs = Vec::new();
         for morceau in morceaux {
             match nombre_ecrit(morceau) {
@@ -497,7 +537,7 @@ fn une_colonne(droite: &str, unite: Option<&str>, lecture: Lecture) -> Result<Co
                 }) => valeurs.push((valeur, chiffres)),
                 Some(Ecrit::Nombre { unite: Some(_), .. } | Ecrit::Ambigu(_)) | None => {
                     return illisible(format!(
-                        "\"{morceau}\" is not a number: write one number per row, like 800, 350"
+                        "\"{morceau}\" is not a number: a column has one number per row, like 800, 350. The names of the rows go in the table line: table B: Rent, Food"
                     ));
                 }
             }

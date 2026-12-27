@@ -18,6 +18,8 @@ export function seLit(etape) {
   if (etape.genre === 'pense') return Boolean(etape.texte);
   if (etape.genre === 'allege') return Boolean(etape.compact);
   if (etape.genre === 'commande') return Boolean(etape.resume);
+  // (Le modèle demande d'abord comment écrire une feuille : cette étape n'a rien à lire.)
+  if (etape.genre === 'calcule') return Boolean(etape.resume);
   if (!['lit', 'cherche', 'ecrit'].includes(etape.genre)) return false;
   if (estUneRecherche(etape)) return Boolean(etape.recherche.erreur || etape.recherche.resultats?.length);
   if (estUnePage(etape)) return Boolean(etape.web.titre || etape.web.extrait || etape.web.erreur);

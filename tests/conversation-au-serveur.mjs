@@ -79,7 +79,7 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       notice: texte => texte && vu.dites.push(texte),
       rerender: (id, { live = null } = {}) => (vu.redessinee++, new Map([['live', live]])),
       followServerTurn: async (id, tour) => void vu.suivis.push([id, tour.id]),
-      assetsUI: { quitterLaMaquette: rien },
+      assetsUI: { quitterSaConversation: rien },
       projectUI: { render: rien, sync: rien, refresh: async () => {} },
       tabsUI: { echec: rien, retiree: id => vu.retirees.push(id) },
       refreshHistory: async () => void vu.listes++,

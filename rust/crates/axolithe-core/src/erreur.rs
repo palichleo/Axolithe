@@ -157,6 +157,8 @@ codes! {
     ApercuSansReponse => "apercu-sans-reponse", 504;
     ApercuArrete => "apercu-arrete", 409;
     ApercuPartie => "apercu-partie", 409;
+    FeuilleIntrouvable => "feuille-introuvable", 404;
+    FeuilleAncienne => "feuille-ancienne", 409;
     PlusDansLaCorbeille => "plus-dans-la-corbeille", 404;
     HistoriqueDesactive => "historique-desactive", 403;
     ConfirmerSuppressionConversation => "confirmer-suppression-conversation", 400;

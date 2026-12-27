@@ -119,6 +119,8 @@
 "apercu-sans-reponse" = "Pas vérifiée : la page d’Axolithe n’a pas répondu."
 "apercu-arrete" = "Arrêtée : son script tournait sans fin."
 "apercu-partie" = "Arrêtée : elle a voulu ouvrir une autre page."
+"feuille-introuvable" = "Cette version de la feuille est introuvable."
+"feuille-ancienne" = "Seule la dernière version se change. Revenez d’abord à celle-ci."
 "plus-dans-la-corbeille" = "Cette conversation n’est plus dans la corbeille."
 "historique-desactive" = "L’historique est désactivé."
 "confirmer-suppression-conversation" = "Confirmez la suppression de la conversation."

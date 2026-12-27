@@ -15,7 +15,7 @@ use super::{Lieux, vider};
 use crate::changements::Carnet;
 use crate::conversations::{self, Options, Raison};
 use crate::corbeille::{self, Dossiers, Pourquoi};
-use crate::{Base, apercus, prises, sous_agents, tours};
+use crate::{Base, apercus, feuilles, prises, sous_agents, tours};
 
 /// Aucun autre mot ne lui ressemble. L'index de la recherche n'écrit d'un mot que ce qui le distingue du précédent : sa fin se
 /// cherche aussi.
@@ -322,6 +322,14 @@ impl Monde {
             .unwrap()
         };
         let montree = garder(mot("<p>").as_bytes());
+        let feuille = feuilles::Neuve {
+            titre: mot("Feuille"),
+            auteur: feuilles::Auteur::Axolithe,
+            source: mot("q = 12 |"),
+            vue: serde_json::json!({ "titre": mot("Feuille") }),
+            revenue: None,
+        };
+        feuilles::garder(&historique, une, feuille, None).unwrap();
         let nom = format!("history/{une}/apercus/{}-{ecran}.png", montree.numero);
         self.poser(&nom, image);
         let carnet = Carnet::de(&historique, une).unwrap();

@@ -165,7 +165,8 @@ async fn texte(boite: &Boite, arguments: Value, accord: &dyn Accord) -> String {
         | Rendu::Commande { .. }
         | Rendu::Ecriture { .. }
         | Rendu::Conversations { .. }
-        | Rendu::Apercu { .. } => {
+        | Rendu::Apercu { .. }
+        | Rendu::Feuille { .. } => {
             panic!("pas un texte")
         }
     }
@@ -540,7 +541,8 @@ async fn chercher(boite: &Boite, requete: &str, accord: &dyn Accord) -> (String,
         | Rendu::Commande { .. }
         | Rendu::Ecriture { .. }
         | Rendu::Conversations { .. }
-        | Rendu::Apercu { .. } => {
+        | Rendu::Apercu { .. }
+        | Rendu::Feuille { .. } => {
             panic!("pas un texte")
         }
     }

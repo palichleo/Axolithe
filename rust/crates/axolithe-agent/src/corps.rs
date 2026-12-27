@@ -39,6 +39,8 @@ pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
 /// travail qui ont changé depuis leur liste (`dossiers_depuis`).
 pub const MONTRE: &str = "shown";
 pub const DOSSIERS: &str = "folders";
+/// Ce que l'utilisateur a changé dans ses feuilles de calcul depuis que le modèle les a écrites.
+pub const FEUILLES: &str = "worksheets";
 /// La liste des skills que l'agent peut lire (`axolithe_outils::skills::liste`), dite une fois, puis seulement si elle change.
 pub const SKILLS: &str = "skills";
 
@@ -483,6 +485,8 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let avant = champ(Some(demande), "lookedBefore");
     let maquette = maquette_a_l_ecran(montre, capable);
     let dossiers = dossiers_depuis(champ(Some(demande), DOSSIERS), capable);
+    // (Dites comme leur outil les dit, en anglais pour les deux.)
+    let feuilles = texte(Some(demande), FEUILLES).unwrap_or_default().to_owned();
     let skills = texte(Some(demande), SKILLS).unwrap_or_default().to_owned();
     let lignes = if capable {
         let ajoute = |dit: String| match dit.as_str() {
@@ -498,6 +502,10 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
                 "\n\n[Added by Axolithe. No mockup on the user’s screen.]",
             ),
             Ligne::qui_dure(ajoute(dossiers), "\n\n[Added by Axolithe. Folders: as in the list.]"),
+            Ligne::qui_dure(
+                ajoute(feuilles),
+                "\n\n[Added by Axolithe. Worksheets: as you last wrote them.]",
+            ),
             Ligne::liste(
                 ajoute(skills),
                 "\n\n[Added by Axolithe. No skill any more.]",
@@ -522,6 +530,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         ));
         lignes.push(Ligne::qui_dure(maquette, "Maquette à l’écran : aucune."));
         lignes.push(Ligne::qui_dure(dossiers, "Dossiers de travail : ceux de la liste."));
+        lignes.push(Ligne::qui_dure(feuilles, "Worksheets: as you last wrote them."));
         lignes.push(Ligne::liste(
             skills,
             "No skill any more.",

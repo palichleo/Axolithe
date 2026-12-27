@@ -5,8 +5,8 @@
 
 use std::collections::BTreeSet;
 
-use axolithe_calcul::calcul::{Corps, Groupes, Preuve, Recoupement, Signe};
-use axolithe_calcul::{Calcul, Cle, Faute, Feuille, Place, Raison, calculer};
+use axolithe_calcul::calcul::{Corps, Groupes, Point, Preuve, Recoupement, Signe};
+use axolithe_calcul::{Calcul, Cle, Essai, Faute, Feuille, Place, Raison, calculer, essayer};
 
 fn feuille(texte: &str) -> Feuille {
     let (feuille, fautes) = Feuille::default().avec(texte);
@@ -21,6 +21,10 @@ fn calcul(texte: &str) -> Calcul {
         calculer(&feuille(texte), &BTreeSet::new()).unwrap_or_else(|fautes| panic!("{texte}\n{}", dites(&fautes)));
     assert!(calcul.fautes.is_empty(), "{texte}\n{}", dites(&calcul.fautes));
     calcul
+}
+/// Ce que le modèle lit d'une ligne qui ne se lit pas.
+fn refus_de_lecture(texte: &str) -> String {
+    dites(&Feuille::default().avec(texte).1)
 }
 /// Ce que le modèle lit d'une feuille qui ne va pas.
 fn refus(texte: &str) -> String {
@@ -446,6 +450,22 @@ const CAS: &[(&str, &str, &str)] = &[
         "40,2 m",
     ),
     ("N [tr/min] = 1500\nx [rad/s] = 2*pi*N", "x", "157 rad/s"),
+    ("C [N.m] = 100\nN [tr/min] = 1500\nx [kW] = 2*pi*C*N", "x", "15,7 kW"),
+    (
+        "C [N.m] = 100\nN [rpm] = 1500\nw = 2*pi*N\nx [kW] = C*w",
+        "x",
+        "15,7 kW",
+    ),
+    ("N [tr/min] = 1500\nx = 2*pi*N", "x", "157 rad/s"),
+    ("D [mm] = 80\nN [tr/min] = 1500\nx [m/min] = pi*D*N", "x", "377 m/min"),
+    ("mo [€] = 12*48\nx [€] = mo + 24", "x", "600 €"),
+    (
+        "ΔT [°C] = 60 - 15\nx [kWh] = 1.163 [Wh/(kg.K)]*200 [kg]*ΔT",
+        "x",
+        "10,5 kWh",
+    ),
+    ("T [°C] = 20 + 1\nx [K] = T", "x", "294 K"),
+    ("Prix du litre [€] = 6\nx [€] = Prix du litre * 7,5", "x", "45 €"),
     ("F [kN] = 45\nA [cm2] = 3\nx [MPa] = F/A", "x", "150 MPa"),
     (
         "rho [kg/m3] = 1000\ng [m/s2] = 9.81\nh [m] = 12\nx [bar] = rho*g*h",
@@ -526,8 +546,6 @@ fn dix_fautes_glissees_expres_sont_toutes_vues() {
         (pret("round(C*t/(1", "round(C*r/(1"), "the two ways disagree"),
         // Une mensualité comptée sur les ans.
         (pret("(1 + t)^-n), 2)", "(1 + t)^-D), 2)"), "the two ways disagree"),
-        // Un nombre recopié dans la réponse.
-        (pret("pendant {D}", "pendant 20 ans"), "20 is copied: write {D}"),
         // Deux choses qui s'attendent.
         (poutre("L [m] = 6 ", "L [m] = 300*f "), "depend on each other"),
     ] {
@@ -562,7 +580,7 @@ fn ce_qui_ne_se_calcule_pas_dit_pourquoi() {
         ("x = sum(sum(k*j, j = 1..3000), k = 1..3000)", "too much to compute"),
         (
             "table T: k = 1..3\nT.a = prev(T.a) + 1",
-            "give the value before the first row once: prev(T.a, start)",
+            "there is no row before the first one: write its value once, like prev(T.a, 0)",
         ),
         ("table N: k = 1..4\nN.v = 1, 2, 3", "N.v: 3 numbers for 4 rows"),
     ] {
@@ -675,4 +693,119 @@ fn mille_feuilles_abimees_ne_font_rien_tomber() {
         montrees > 200 && refusees > 200,
         "{montrees} montrées, {refusees} refusées"
     );
+}
+
+/// Un nombre recopié dans la réponse suit quand même les vôtres.
+#[test]
+fn un_nombre_recopie_est_cite() {
+    let texte = "C [€] = 1000 | Dépôt\nD [ans] = 20 | Durée\nV [€] = C*2 | Total\nanswer: 2 000 € au bout de 20 ans.";
+    let Essai::Montrable { feuille, calcul, .. } = essayer(&Feuille::default(), texte, |_| BTreeSet::new()) else {
+        panic!()
+    };
+    assert_eq!(
+        calcul.reponse.unwrap().replace(['\u{202f}', '\u{a0}'], " "),
+        "2 000 € au bout de 20 ans."
+    );
+    assert!(
+        feuille.source().ends_with("answer: {V} € au bout de {D} ans."),
+        "{}",
+        feuille.source()
+    );
+}
+
+/// Un second chemin ne suffit pas quand l'unité est celle que le modèle a écrite : elle, personne ne l'a contrôlée.
+#[test]
+fn une_unite_posee_laisse_un_signe_a_moitie() {
+    let signe = |texte: &str| {
+        let calcul = calcul(texte);
+        let (_, preuve) = etape(&calcul, "x");
+        (preuve.signe(), preuve.unite_posee)
+    };
+    let controle = "check x = sum(48 [€], k = 1..12)";
+    assert_eq!(signe(&format!("x [€] = 12*48\n{controle}")), (Signe::Moitie, true));
+    assert_eq!(
+        signe(&format!("p [€] = 48\nx [€] = 12*p\n{controle}")),
+        (Signe::Plein, false)
+    );
+}
+
+/// Un arrondi se compte dans l'unité que l'on voit : 7,7 L font 8 L, pas 0 parce qu'un mètre cube arrondi vaut zéro.
+#[test]
+fn un_arrondi_se_compte_dans_l_unite_que_l_on_voit() {
+    let depart = "v [L] = 7.7\np [€/L] = 12\n";
+    for (lignes, nom, voulu) in [
+        ("n = round(v)", "n", "8 L"),
+        ("n [L] = round(v)", "n", "8 L"),
+        ("n = ceil(v)", "n", "8 L"),
+        ("c [€] = round(v)*p", "c", "96 €"),
+        ("n = round(v)\nc [€] = n*p", "c", "96 €"),
+        ("n [cL] = round(v)", "n", "770 cL"),
+        ("k = 2.4\nc [€] = round(k)*12 [€]", "c", "24 €"),
+    ] {
+        let texte = format!("{depart}{lignes}");
+        assert_eq!(etape(&calcul(&texte), nom).0, voulu, "{texte}");
+    }
+    for lignes in ["n = round(2*v/3)", "c [€] = round(2*v/3)*p"] {
+        assert!(
+            refus(&format!("{depart}{lignes}")).contains("on its own line, with its unit"),
+            "{lignes}"
+        );
+    }
+}
+
+/// « [4] = 4 » : le nombre à la place de l'unité multipliait tout par quatre.
+#[test]
+fn un_nombre_n_est_pas_une_unite() {
+    assert!(refus_de_lecture("t [€] = 161.37\nn [4] = 4\np [€] = t/n").contains("[4] is not a unit"));
+}
+
+/// Une colonne se lit le long de ce que son tableau parcourt, et le long de ses rangs quand il ne parcourt rien.
+#[test]
+fn la_courbe_d_un_tableau_suit_sa_premiere_colonne() {
+    let bouts = |texte: &str| {
+        let calcul = calcul(texte);
+        let Corps::Courbe(Ok(courbe)) = corps(&calcul, "curve T.P") else {
+            panic!("{texte}")
+        };
+        let dits: Vec<String> = courbe.points.iter().flatten().map(|point| nu(&point.dit_x)).collect();
+        (dits[0].clone(), dits[dits.len() - 1].clone())
+    };
+    assert_eq!(
+        bouts("n [tr/min] = 1500\nC [N.m] = 100\ntable T: n = 0..3000 step 100\nT.P [kW] = 2*pi*n*C\ncurve T.P"),
+        ("0 tr/min".into(), "3 000 tr/min".into())
+    );
+    assert_eq!(
+        bouts("table T: k = 1..12\nT.P [€] = 50 [€]*k\ncurve T.P"),
+        ("1".into(), "12".into())
+    );
+}
+
+/// « Le coût selon le prix » : la courbe passe par le résultat affiché, là où la donnée a sa valeur.
+#[test]
+fn la_courbe_d_un_resultat_quand_une_donnee_varie() {
+    let route = "d [km] = 840\nc [L/100 km] = 6.5\np [€/L] = 1.8\npeage [€] = 62\nn = 4\n\
+                 litres [L] = d*c/100\ncout [€] = litres*p\npart [€] = (cout + peage)/n\n";
+    let bouts = |courbe: &str, cle: &str| {
+        let texte = format!("{route}{courbe}");
+        let calcul = calcul(&texte);
+        let Corps::Courbe(Ok(courbe)) = corps(&calcul, cle) else {
+            panic!("{texte}")
+        };
+        let dit = |point: &Option<Point>| point.as_ref().map(|p| (nu(&p.dit_x), nu(&p.dit_y))).unwrap();
+        (dit(&courbe.points[0]), dit(courbe.points.last().unwrap()))
+    };
+    let dits = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    for courbe in [
+        "curve part(p), p = 1..1.8 [€/L]",
+        "curve part, p = 1 [€/L]..1.8 [€/L]",
+        "curve part(p), p = 1..1.8",
+    ] {
+        let cle = courbe.split(',').next().unwrap();
+        assert_eq!(
+            bouts(courbe, cle),
+            (dits("1 €/L", "29,15 €"), dits("1,8 €/L", "40,07 €")),
+            "{courbe}"
+        );
+    }
+    assert_eq!(etape(&calcul(route), "part").0, "40,07 €");
 }

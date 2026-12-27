@@ -156,6 +156,20 @@ impl Condition {
             Condition::Non(a) => a.enfants(voir),
         }
     }
+
+    fn enfants_mut(&mut self, voir: &mut dyn FnMut(&mut Expr)) {
+        match self {
+            Condition::Compare(_, a, b) => {
+                voir(a);
+                voir(b);
+            }
+            Condition::Et(a, b) | Condition::Ou(a, b) => {
+                a.enfants_mut(voir);
+                b.enfants_mut(voir);
+            }
+            Condition::Non(a) => a.enfants_mut(voir),
+        }
+    }
 }
 
 impl Expr {
@@ -218,6 +232,35 @@ impl Expr {
             }
             Expr::Si(condition, a, b) => {
                 condition.enfants(voir);
+                voir(a);
+                voir(b);
+            }
+        }
+    }
+
+    /// Ce qu'elle contient directement, à changer.
+    pub fn enfants_mut(&mut self, voir: &mut dyn FnMut(&mut Expr)) {
+        match self {
+            Expr::Nombre { .. } | Expr::Pi | Expr::Nom(_) | Expr::Cellule(..) => {}
+            Expr::Avant { depart, .. } => depart.iter_mut().for_each(|depart| voir(depart)),
+            Expr::Appel(_, a) | Expr::Fonction(_, a) | Expr::Oppose(a) => voir(a),
+            Expr::Colonne { corps, .. } | Expr::Arrondi { corps, .. } => voir(corps),
+            Expr::Paire(_, a, b) | Expr::Deux(_, a, b) => {
+                voir(a);
+                voir(b);
+            }
+            Expr::Liste(_, tous) => tous.iter_mut().for_each(voir),
+            Expr::Parcours(parcours) => {
+                voir(&mut parcours.corps);
+                voir(&mut parcours.plage.de);
+                voir(&mut parcours.plage.a);
+            }
+            Expr::Pente { corps, en, .. } => {
+                voir(corps);
+                en.iter_mut().for_each(|en| voir(en));
+            }
+            Expr::Si(condition, a, b) => {
+                condition.enfants_mut(voir);
                 voir(a);
                 voir(b);
             }

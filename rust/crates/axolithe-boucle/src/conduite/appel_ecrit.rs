@@ -112,9 +112,11 @@ impl Ecriture {
 struct Champs {
     lus: Map<String, Value>,
     profondeur: usize,
-    /// Dans un texte : ce qui en est écrit, tel quel ; `trop` : il est trop long, il n'est plus retenu.
+    /// Dans un texte : ce qui en est écrit, tel quel ; `trop` : il est trop long, il n'est plus retenu ; `commence` : sa première ligne
+    /// a déjà été dite.
     texte: Option<String>,
     trop: bool,
+    commence: bool,
     echappe: bool,
     cle: Option<String>,
     /// Après les deux-points : le prochain texte est la valeur de `cle`.
@@ -130,15 +132,17 @@ impl Champs {
                 if !self.echappe && c == '"' {
                     fini |= self.texte_fini();
                 } else {
+                    let fin_de_ligne = self.echappe && c == 'n';
                     self.echappe = !self.echappe && c == '\\';
                     self.retenir(c);
+                    fini |= fin_de_ligne && self.premiere_ligne();
                 }
                 continue;
             }
             match c {
                 '"' => {
                     self.texte = Some(String::new());
-                    self.trop = false;
+                    (self.trop, self.commence) = (false, false);
                 }
                 '{' | '[' => self.profondeur += 1,
                 '}' | ']' => self.profondeur = self.profondeur.saturating_sub(1),
@@ -159,6 +163,24 @@ impl Champs {
             texte.clear();
             self.trop = true;
         }
+    }
+
+    /// Une valeur de plusieurs lignes dit la première sans attendre les autres : le titre d'une feuille de calcul, le début d'une
+    /// commande.
+    fn premiere_ligne(&mut self) -> bool {
+        let (Some(texte), Some(cle)) = (&self.texte, &self.cle) else {
+            return false;
+        };
+        if self.commence || self.profondeur != 1 || !self.valeur || self.trop {
+            return false;
+        }
+        self.commence = true;
+        let ligne = texte.strip_suffix("\\n").unwrap_or(texte);
+        let Ok(lue) = axolithe_core::json::lire(format!("\"{ligne}\"").as_bytes()) else {
+            return false;
+        };
+        self.lus.insert(cle.clone(), lue);
+        true
     }
 
     fn texte_fini(&mut self) -> bool {
@@ -183,7 +205,10 @@ impl Champs {
 
 #[cfg(test)]
 mod essais {
+    use axolithe_core::Probleme;
+    use axolithe_outils::feuille::{Carnet, Gardee, Tableur, Tenue};
     use axolithe_outils::{Limites, Options, Workspace, outils_d_agent};
+    use futures_util::future::BoxFuture;
 
     use super::*;
 
@@ -240,6 +265,34 @@ mod essais {
         assert_eq!(
             dits(&mut Ecriture::new(Some(boite())), &entier),
             [(0, Some(Genre::Ecrit), "b.html".into())]
+        );
+    }
+
+    struct SansCarnet;
+    impl Carnet for SansCarnet {
+        fn derniere<'a>(&'a self, _: Option<&'a str>) -> BoxFuture<'a, Result<Option<Tenue>, Probleme>> {
+            Box::pin(async { Ok(None) })
+        }
+        fn garder(&self, _: String, _: String, _: Value) -> BoxFuture<'_, Result<Gardee, Probleme>> {
+            Box::pin(async { Ok(Gardee { numero: 1, version: 1 }) })
+        }
+    }
+
+    /// Une feuille prend plusieurs secondes à s'écrire : son titre se dit dès la première ligne.
+    #[test]
+    fn la_premiere_ligne_se_dit_pendant_que_les_autres_s_ecrivent() {
+        let workspace = Arc::new(Workspace::aucun(&std::env::temp_dir()).expect("workspace"));
+        let boite = Boite::new(workspace, vec![Box::new(Tableur::new(Arc::new(SansCarnet)))]);
+        let mut ecriture = Ecriture::new(Some(Arc::new(boite)));
+        let ecrit = r#"{"lines": "title: Poutre \\n1\nq [kN/m] = 12\nL [m] = 6"}"#;
+        let mut deltas = vec![partie(0, "c1", "worksheet", "")];
+        deltas.extend(ecrit.chars().map(|c| partie(0, "", "", &c.to_string())));
+        assert_eq!(
+            dits(&mut ecriture, &deltas),
+            [
+                (0, Some(Genre::Calcule), String::new()),
+                (0, Some(Genre::Calcule), r"Poutre \n1".into())
+            ]
         );
     }
 

@@ -29,6 +29,8 @@ pub struct Ouverte {
     pub anciennes: Option<axolithe_store::recherche::vues::Anciennes>,
     /// La maquette montrée (`preview`) ; dite juste avant sa fin.
     pub apercu: Option<axolithe_store::apercus::vue::Vue>,
+    /// La feuille de calcul montrée (`worksheet`) : son numéro dans la conversation, et son rang.
+    pub feuille: Option<(u32, u32)>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
     pub issue: Option<(Issue, Option<i32>)>,
     /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
@@ -59,6 +61,7 @@ impl Ouverte {
             recherche: None,
             anciennes: None,
             apercu: None,
+            feuille: None,
             issue: None,
             accord: false,
             appel: None,
@@ -108,6 +111,7 @@ impl Ouverte {
             .avec_recherche(self.recherche.clone())
             .avec_anciennes(self.anciennes.clone())
             .avec_apercu(self.apercu.clone())
+            .avec_feuille(self.feuille)
             .avec_issue(
                 self.issue.map(|(issue, _)| issue),
                 self.issue.and_then(|(_, code)| code),

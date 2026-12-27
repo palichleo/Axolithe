@@ -100,6 +100,20 @@ impl Etiquette {
         self.0.iter().filter(|exposant| **exposant != 0).count() > 1
     }
 
+    /// « 11 kWh × 30 jours », en € par mois : ce que l'on compte dans une période. (« 3 ans », en € par mois : une erreur.)
+    fn compte_dans(self, periode: Etiquette) -> bool {
+        let Some(la) = Mot::TOUS
+            .into_iter()
+            .find(|mot| periode.puissance(-1) == Etiquette::une(*mot))
+        else {
+            return false;
+        };
+        Mot::TOUS.iter().zip(self.0).all(|(mot, exposant)| {
+            let dedans = mot.jours() < la.jours();
+            exposant == 0 || dedans && exposant > 0 || *mot == la && exposant == -1
+        })
+    }
+
     /// Dite au modèle : « per year », « month ».
     pub fn dite(self) -> String {
         let mut dit = Vec::new();
@@ -210,7 +224,25 @@ impl Comptes {
             .copied()
             .filter(|lecture| autre.0.contains(lecture))
             .collect();
-        (!communes.is_empty()).then(|| Comptes::depuis(communes))
+        if communes.is_empty() {
+            // Un seul mot des deux côtés : rien n'est mélangé, il manque seulement quelque part (« € versés chaque mois »).
+            return (self.seul_mot().is_some() && self.seul_mot() == autre.seul_mot()).then(|| self.clone());
+        }
+        Some(Comptes::depuis(communes))
+    }
+
+    /// Le mot dont parlent toutes ses lectures, s'il n'y en a qu'un.
+    fn seul_mot(&self) -> Option<usize> {
+        let mut mots = self.0.iter().flat_map(|lecture| {
+            lecture
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, exposant)| **exposant != 0)
+                .map(|(mot, _)| mot)
+        });
+        let premier = mots.next()?;
+        mots.all(|mot| mot == premier).then_some(premier)
     }
 
     /// Le résultat peut-il porter les mots de cette unité ?
@@ -220,6 +252,8 @@ impl Comptes {
             !lectures.iter().all(|lecture| lecture.est_melangee())
         } else {
             lectures.iter().any(|lecture| lecture.est_vide() || *lecture == voulue)
+                || self.seul_mot().is_some() && self.seul_mot() == Comptes::from(voulue).seul_mot()
+                || lectures.iter().any(|lecture| lecture.compte_dans(voulue))
         }
     }
 }

@@ -4,6 +4,7 @@
 //! Ce qui est entre parenthèses n'est qu'un nom (`(ans)`, `% (par an)`), sauf derrière une barre, où elles regroupent :
 //! `J/(mol.K)`. Les mots du calendrier ont deux lectures (`Lecture`) : on compte des mois, ou on mesure un temps.
 
+use crate::angles::{self, Angles};
 use crate::calendrier::{Etiquette, Mot};
 use crate::dimension::{Dimension, MONNAIES};
 use crate::fautes::Raison;
@@ -24,6 +25,7 @@ pub struct Unite {
     /// Les rapports qu'une formule pourrait refaire à la main : 1000 pour kN, 1000, 3600 et leur rapport pour km/h.
     pub rapports: Vec<Fraction>,
     pub etiquette: Etiquette,
+    pub angles: Angles,
 }
 
 /// Comment lire « ans », « mois », « jours » : des choses que l'on compte (12 × 20 ans font 240 mois, écrits par celui qui
@@ -42,6 +44,7 @@ const fn d(exposants: [i16; 7]) -> Dimension {
 }
 const SANS: Dimension = Dimension::AUCUNE;
 const TEMPS: Dimension = d([0, 0, 1, 0, 0, 0, 0]);
+const FREQUENCE: Dimension = d([0, 0, -1, 0, 0, 0, 0]);
 const ENERGIE: Dimension = d([2, 1, -2, 0, 0, 0, 0]);
 const PRESSION: Dimension = d([-1, 1, -2, 0, 0, 0, 0]);
 const PUISSANCE: Dimension = d([2, 1, -3, 0, 0, 0, 0]);
@@ -62,6 +65,7 @@ const SIMPLES: &[Simple] = &[
     Simple(&["cd"], true, "1", d([0, 0, 0, 0, 0, 0, 1])),
     Simple(&["N", "newton", "newtons"], true, "1", d([1, 1, -2, 0, 0, 0, 0])),
     Simple(&["J", "joule", "joules"], true, "1", ENERGIE),
+    Simple(&["N·m", "Nm"], true, "1", ENERGIE),
     Simple(&["W", "watt", "watts"], true, "1", PUISSANCE),
     Simple(&["Pa", "pascal", "pascals"], true, "1", PRESSION),
     Simple(&["V", "volt", "volts"], true, "1", d([2, 1, -3, -1, 0, 0, 0])),
@@ -96,6 +100,8 @@ const SIMPLES: &[Simple] = &[
     Simple(&["%"], false, "0.01", SANS),
     Simple(&["‰"], false, "0.001", SANS),
     Simple(&["ppm"], false, "1e-6", SANS),
+    // (Pas un dixième d'octet.)
+    Simple(&["dB"], false, "1", SANS),
     Simple(&["rad", "radian", "radians"], true, "1", SANS),
     Simple(&["tr", "tour", "tours", "rev", "turn", "turns"], false, "1", SANS),
     Simple(&["atm"], false, "101325", PRESSION),
@@ -158,6 +164,17 @@ struct Lu {
     decalage: Fraction,
     dimension: Dimension,
     etiquette: Etiquette,
+    angles: Angles,
+}
+
+/// Les tours, les périodes ou les radians d'une unité simple, par le nom qu'elle affiche.
+fn angles_de(nom: &str) -> Angles {
+    match nom {
+        "tr" => angles::UN_TOUR,
+        "Hz" => angles::UNE_PERIODE,
+        "rad" => angles::UN_RADIAN,
+        _ => angles::AUCUN,
+    }
 }
 
 fn un_mot(mot: &str, lecture: Lecture) -> Option<Lu> {
@@ -168,6 +185,7 @@ fn un_mot(mot: &str, lecture: Lecture) -> Option<Lu> {
         decalage: Fraction::ZERO,
         dimension,
         etiquette: Etiquette::default(),
+        angles: angles::AUCUN,
     };
     if matches!(mot, "°C" | "degC" | "℃" | "°F" | "degF") {
         let celsius = !mot.ends_with('F');
@@ -185,7 +203,14 @@ fn un_mot(mot: &str, lecture: Lecture) -> Option<Lu> {
     if matches!(mot, "°" | "deg" | "degré" | "degrés" | "degree" | "degrees") {
         return Some(Lu {
             pi: true,
+            angles: angles::UN_RADIAN,
             ..simple("°".into(), Fraction::new(1, 180)?, SANS)
+        });
+    }
+    if matches!(mot, "rpm" | "RPM") {
+        return Some(Lu {
+            angles: angles::UN_TOUR,
+            ..simple("tr/min".into(), Fraction::new(1, 60)?, FREQUENCE)
         });
     }
     if let Some((sien, _, secondes)) = CALENDRIER.iter().find(|(_, noms, _)| noms.contains(&mot)) {
@@ -199,7 +224,10 @@ fn un_mot(mot: &str, lecture: Lecture) -> Option<Lu> {
         });
     }
     if let Some(Simple(noms, _, facteur, dimension)) = SIMPLES.iter().find(|simple| simple.0.contains(&mot)) {
-        return Some(simple(noms[0].into(), Fraction::lue(facteur)?, *dimension));
+        return Some(Lu {
+            angles: angles_de(noms[0]),
+            ..simple(noms[0].into(), Fraction::lue(facteur)?, *dimension)
+        });
     }
     PREFIXES.iter().find_map(|(prefixe, rang)| {
         let base = mot.strip_prefix(prefixe)?;
@@ -208,11 +236,14 @@ fn un_mot(mot: &str, lecture: Lecture) -> Option<Lu> {
             .iter()
             .find(|simple| simple.1 && simple.0.contains(&base) && base.chars().count() <= 3)?;
         let prefixe = if matches!(*prefixe, "u" | "μ") { "µ" } else { prefixe };
-        Some(simple(
-            format!("{prefixe}{}", noms[0]),
-            Fraction::lue(facteur)?.fois(Fraction::entier(10).puissance(*rang)?)?,
-            *dimension,
-        ))
+        Some(Lu {
+            angles: angles_de(noms[0]),
+            ..simple(
+                format!("{prefixe}{}", noms[0]),
+                Fraction::lue(facteur)?.fois(Fraction::entier(10).puissance(*rang)?)?,
+                *dimension,
+            )
+        })
     })
 }
 
@@ -271,6 +302,7 @@ struct Somme {
     dimension: Dimension,
     rapports: Vec<Fraction>,
     etiquette: Etiquette,
+    angles: Angles,
     /// Son seul mot, quand elle n'en a qu'un : lui seul peut avoir un décalage (°C).
     seul: Option<Fraction>,
     mots: usize,
@@ -347,6 +379,7 @@ impl Lecteur<'_> {
             dimension: SANS,
             rapports: Vec::new(),
             etiquette: Etiquette::default(),
+            angles: angles::AUCUN,
             seul: None,
             mots: 0,
         };
@@ -399,6 +432,15 @@ impl Lecteur<'_> {
                     if mot.is_empty() {
                         return Err(self.mal_ecrite());
                     }
+                    // « € par mois ».
+                    if matches!(mot.as_str(), "par" | "per") && signe == 1 {
+                        if somme.texte.is_empty() {
+                            somme.texte.push('1');
+                        }
+                        somme.texte = somme.texte.trim_end_matches('·').to_owned() + "/";
+                        (signe, barre) = (-1, true);
+                        continue;
+                    }
                     let exposant = self.exposant()?;
                     self.ajouter(&mut somme, &mot, exposant, signe)?;
                 }
@@ -444,6 +486,7 @@ impl Lecteur<'_> {
             somme.pi -= i32::from(groupe.pi);
             somme.dimension = somme.dimension.sur(groupe.dimension);
             somme.etiquette = somme.etiquette.sur(groupe.etiquette);
+            somme.angles = somme.angles.sur(groupe.angles);
             somme.rapports.extend(groupe.rapports);
             somme.mots += 2;
             somme.texte.push_str(&if groupe.texte.contains(['·', '/']) {
@@ -459,10 +502,19 @@ impl Lecteur<'_> {
     }
 
     fn ajouter(&self, somme: &mut Somme, mot: &str, exposant: i32, signe: i32) -> Result<(), Raison> {
-        let lu = un_mot(mot, self.lecture).ok_or_else(|| Raison::UniteInconnue {
-            mot: mot.to_owned(),
-            proches: proches(mot),
-        })?;
+        let Some(lu) = un_mot(mot, self.lecture) else {
+            let proches = proches(mot);
+            // « €/personne » : ce que l'on compte, comme « €/(personne) ». (« % sur an » n'est pas une unité.)
+            if signe == -1 && exposant == 1 && proches.is_empty() && est_une_chose(mot) {
+                somme.mots += 2;
+                somme.texte.push_str(mot);
+                return Ok(());
+            }
+            return Err(Raison::UniteInconnue {
+                mot: mot.to_owned(),
+                proches,
+            });
+        };
         let rate = || self.mal_ecrite();
         let entier = Fraction::entier(i128::from(exposant * signe));
         let sien = lu.facteur.puissance(exposant).ok_or_else(rate)?;
@@ -473,6 +525,7 @@ impl Lecteur<'_> {
         somme.pi += i32::from(lu.pi) * exposant * signe;
         somme.dimension = somme.dimension.fois(lu.dimension.puissance(entier).ok_or_else(rate)?);
         somme.etiquette = somme.etiquette.fois(lu.etiquette.puissance(exposant * signe));
+        somme.angles = somme.angles.fois(lu.angles.puissance(exposant * signe));
         somme.rapports.push(sien);
         somme.rapports.push(lu.facteur);
         somme.mots += 1;
@@ -485,9 +538,47 @@ impl Lecteur<'_> {
     }
 }
 
-/// L'unité écrite `texte`, ou ce qui ne va pas.
+/// Des mots en minuscules, sans rien qui les combine : « kNmm », « MPA » sont des unités mal écrites.
+fn est_une_chose(texte: &str) -> bool {
+    texte.chars().count() > 2
+        && texte
+            .chars()
+            .all(|c| c.is_lowercase() || matches!(c, ' ' | '-' | '\'' | '’'))
+}
+
+/// Comment se lit une unité telle qu'un modèle l'écrit.
 pub fn lue(texte: &str, lecture: Lecture) -> Result<Unite, Raison> {
     let ecrite = texte.trim();
+    // « [-] », « [1] » : sans unité.
+    if matches!(ecrite, "-" | "–" | "—" | "1") {
+        return Ok(Unite::aucune());
+    }
+    // « n [4] = 4 » : un nombre à la place de l'unité multiplierait tout par quatre, sans rien dire.
+    if ecrite.starts_with(|c: char| c.is_ascii_digit())
+        && !ecrite.contains(|c: char| c.is_alphabetic() || "%‰°€$£¥".contains(c))
+    {
+        return Err(Raison::UniteIllisible(ecrite.to_owned()));
+    }
+    let dedans = ecrite.strip_prefix('(').and_then(|suite| suite.strip_suffix(')'));
+    // « (kΩ) » : une vraie unité, même entre parenthèses.
+    if let Some(Ok(unite)) = dedans.map(|dedans| au_mot(dedans.trim(), lecture))
+        && !unite.dimension.est_aucune()
+    {
+        return Ok(unite);
+    }
+    match au_mot(ecrite, lecture) {
+        // « pots », « dB » : ce que l'on compte, si cela ne ressemble à aucune unité.
+        Err(Raison::UniteInconnue { proches, .. }) if proches.is_empty() && est_une_chose(ecrite) => {
+            au_mot(&format!("({ecrite})"), lecture)
+        }
+        lue => lue,
+    }
+}
+
+fn au_mot(ecrite: &str, lecture: Lecture) -> Result<Unite, Raison> {
+    // « /mois ».
+    let par = ecrite.starts_with('/').then(|| format!("1{ecrite}"));
+    let ecrite = par.as_deref().unwrap_or(ecrite);
     let mut lecteur = Lecteur {
         signes: ecrite.chars().collect(),
         ici: 0,
@@ -500,6 +591,15 @@ pub fn lue(texte: &str, lecture: Lecture) -> Result<Unite, Raison> {
     }
     let mut rapports = somme.rapports;
     rapports.push(somme.facteur);
+    // « ω = π·N/30 », la formule des livres quand N est en tr/min.
+    let minute = Fraction::entier(60);
+    if somme.angles.ont_des_tours()
+        && rapports
+            .iter()
+            .any(|rapport| *rapport == minute || Fraction::UN.sur(*rapport) == Some(minute))
+    {
+        rapports.push(Fraction::entier(30));
+    }
     rapports.sort_by(|a, b| a.approchee().total_cmp(&b.approchee()));
     rapports.dedup();
     rapports.retain(|rapport| *rapport != Fraction::UN);
@@ -512,6 +612,7 @@ pub fn lue(texte: &str, lecture: Lecture) -> Result<Unite, Raison> {
         dimension: somme.dimension,
         rapports,
         etiquette: somme.etiquette,
+        angles: somme.angles,
     })
 }
 
@@ -533,6 +634,7 @@ impl Unite {
             dimension: SANS,
             rapports: Vec::new(),
             etiquette: Etiquette::default(),
+            angles: angles::AUCUN,
         }
     }
 
@@ -599,6 +701,7 @@ mod essais {
             ("€/(m2)", "€/m²", "1", "€/m2"),
             ("min", "min", "60", "s"),
             ("tr/min", "tr/min", "", "Hz"),
+            ("rpm", "tr/min", "", "Hz"),
             ("hPa", "hPa", "100", "Pa"),
             ("daN", "daN", "10", "N"),
             ("ha", "ha", "10000", "m2"),
@@ -657,10 +760,30 @@ mod essais {
     }
 
     #[test]
+    fn lit_ce_que_l_on_ecrit_d_habitude() {
+        for (ecrite, texte, nature) in [
+            ("(kΩ)", "kΩ", u("kΩ").dimension),
+            ("€ par kWh", "€/kWh", u("€/kWh").dimension),
+            ("par mois", "1/mois", Dimension::AUCUNE),
+            ("pots de peinture", "pots de peinture", Dimension::AUCUNE),
+            ("dB", "dB", Dimension::AUCUNE),
+            // Ce que l'on compte, sous la barre.
+            ("€/person", "€/person", u("€").dimension),
+            ("(€/person)", "€/person", u("€").dimension),
+            ("kNm", "kN·m", u("kN.m").dimension),
+        ] {
+            let lue = u(ecrite);
+            assert_eq!((lue.texte.as_str(), lue.dimension), (texte, nature), "{ecrite}");
+        }
+        assert_eq!(u("% par an").texte, u("%/an").texte);
+        assert_eq!(u("-"), Unite::aucune());
+    }
+
+    #[test]
     fn dit_ce_qui_ne_va_pas() {
         let rate = |texte: &str| lue(texte, Lecture::Compte).unwrap_err();
         assert_eq!(
-            rate("planches"),
+            rate("planches/m2"),
             Raison::UniteInconnue {
                 mot: "planches".into(),
                 proches: vec![]
@@ -673,8 +796,11 @@ mod essais {
                 proches: vec!["kN".into(), "kn".into()]
             }
         );
+        assert!(matches!(rate("kNmm"), Raison::UniteInconnue { .. }));
         assert_eq!(rate("W/m2.K"), Raison::UniteAmbigue("W/m2.K".into()));
-        for texte in ["", "/", "m/", "m^99", "m^0", "(", "()", "m)", "-", "0m", "m//s", "10²³"] {
+        for texte in [
+            "4", "100", "1/100", "10^3", "", "/", "m/", "m^99", "m^0", "(", "()", "m)", "0m", "m//s", "10²³",
+        ] {
             assert!(lue(texte, Lecture::Compte).is_err(), "{texte}");
         }
     }

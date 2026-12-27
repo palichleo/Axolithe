@@ -20,6 +20,7 @@
 @import url('../composants/bouton.css') layer(composants);
 @import url('../composants/champ.css') layer(composants);
 @import url('../composants/interrupteur.css') layer(composants);
+@import url('../composants/jauge.css') layer(composants);
 @import url('../composants/glissiere.css') layer(composants);
 @import url('../composants/choix.css') layer(composants);
 @import url('../composants/panneau.css') layer(composants);
@@ -48,6 +49,7 @@
 @import url('../prises/lecteur.css') layer(lieux);
 @import url('../prises/personnage.css') layer(lieux);
 @import url('../prises/maquette.css') layer(lieux);
+@import url('../prises/feuille.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
@@ -57,6 +59,7 @@
 @import url('../parametres/interface.css') layer(lieux);
 @import url('../parametres/cloud.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);
+@import url('../chat/blocs.css') layer(lieux);
 @import url('../chat/petit.css') layer(lieux);
 @import url('../chat/saisie.css') layer(lieux);
 @import url('../chat/accueil.css') layer(lieux);
@@ -78,6 +81,7 @@
 @import url('../chat/creations/creations.css') layer(lieux);
 @import url('../chat/film/film.css') layer(lieux);
 @import url('../chat/apercu/apercu.css') layer(lieux);
+@import url('../chat/feuille/feuille.css') layer(lieux);
 @import url('../parametres/parametres.css') layer(lieux);
 @import url('../studio/format.css') layer(lieux);
 @import url('../studio/file.css') layer(lieux);

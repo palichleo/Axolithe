@@ -8,6 +8,7 @@ import { relecture } from '../public/chat/fil/relire.mjs';
 import { node } from '../public/page/dessins.mjs';
 import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
+import { feuillesDuChat } from '../public/chat/feuille/feuilles.mjs';
 import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { creationGardee } from '../public/chat/creations/relecture.mjs';
 import { suitesDesCreations } from '../public/chat/creations/suites.mjs';
@@ -40,6 +41,7 @@ function readBack(t, messages, options = {}, { films = { relire: () => false, aS
         status,
         lectures: lecturesDuChat({ api: async () => ({ json: async () => ({}) }) }),
         maquettes: maquettesDuChat({ api: async () => ({ json: async () => ({ versions }) }) }),
+        feuilles: feuillesDuChat({ api: async () => ({ json: async () => ({ versions: [] }) }) }),
         creations: {
           relire({ view, appel, resultat, vivante }) {
             relues.push([appel.id, vivante]);
@@ -218,7 +220,7 @@ test('(23/12) une maquette relue reprend sa place, sous les mots du message qui 
       { versions: [1, 2].map(numero => ({ numero, version: numero, nom: 'a.html', chemin: 'C:\\a.html', images: { '1280x800': '/image/' + numero } })) },
     );
   await attendre();
-  const suite = replies[0].children.filter(child => /message-body|maquettes/.test(child.className) && child.textContent).map(child => (/maquettes/.test(child.className) ? child.querySelector('.maquette-nom').textContent : child.textContent));
+  const suite = replies[0].children.filter(child => /message-body|maquettes/.test(child.className) && child.textContent).map(child => (/maquettes/.test(child.className) ? child.querySelector('.bloc-nom').textContent : child.textContent));
   assert.deepEqual(suite, ['La voici.', 'Je corrige.', 'Maquette · a.html · v2', 'C’est fait.']);
   assert.deepEqual(failures, []);
 });

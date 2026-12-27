@@ -165,6 +165,12 @@ const DEDANS = {
     if (erreur !== null) return [enErreur(erreur)];
     return contenu?.resultat ? [{ sorte: 'journal', lignes: releveDit(contenu.resultat) }] : [];
   },
+  /** Les lignes que le modèle a écrites ; ratée, ce que le moteur en a dit (la façon d'écrire, qui suit parfois, est pour le modèle). */
+  calcule({ contenu }) {
+    const erreur = erreurDe(contenu?.resultat?.split('\n\n')[0]),
+      lignes = texteDe(argumentsLus(contenu), 'lines').trim();
+    return [lignes && { sorte: 'journal', lignes: coupees(lignes.split('\n').map(ligne => ['fort', ligne])) }, erreur !== null && enErreur(erreur)].filter(Boolean);
+  },
   ecrit(etape) {
     const erreur = erreurDe(etape.contenu?.resultat);
     if (erreur !== null) return [enErreur(erreur)];

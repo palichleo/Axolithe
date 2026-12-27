@@ -10,22 +10,53 @@ use crate::sens;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Essai {
-    Montrable { feuille: Feuille, calcul: Box<Calcul> },
-    Refuse { brouillon: Feuille, fautes: Vec<Faute> },
+    /// `sans` : les contrôles que le modèle a mal écrits. Ils ne prouvent rien, et n'empêchent rien.
+    Montrable {
+        feuille: Feuille,
+        calcul: Box<Calcul>,
+        sans: Vec<Faute>,
+    },
+    Refuse {
+        brouillon: Feuille,
+        fautes: Vec<Faute>,
+    },
 }
 
 /// `lignes` fondues dans `base`. `douteuses` : les données de la feuille que personne n'a données.
 pub fn essayer(base: &Feuille, lignes: &str, douteuses: impl Fn(&Feuille) -> BTreeSet<Cle>) -> Essai {
-    let (feuille, mut fautes) = base.avec(lignes);
+    let (feuille, fautes) = base.avec(lignes);
     // Une ligne illisible ne laisse pas l'ancienne du même nom faire comme si de rien n'était.
-    let brouillon = feuille.sans(&fautes);
-    match sens::comprendre(&brouillon) {
+    let mut brouillon = feuille.sans(&fautes);
+    let (mut sans, mut fautes): (Vec<Faute>, Vec<Faute>) = fautes.into_iter().partition(est_un_controle);
+    let sens = loop {
+        match sens::comprendre(&brouillon) {
+            Ok(sens) => break Ok(sens),
+            Err(autres) => {
+                let (controles, autres): (Vec<Faute>, Vec<Faute>) = autres.into_iter().partition(est_un_controle);
+                if controles.is_empty() {
+                    break Err(autres);
+                }
+                brouillon = brouillon.sans(&controles);
+                sans.extend(controles);
+            }
+        }
+    };
+    match sens {
         Ok(sens) if fautes.is_empty() => {
-            let calcul = calcul::calculer(&sens, &douteuses(&brouillon));
+            let mut calcul = calcul::calculer(&sens, &douteuses(&brouillon));
+            if calcul.fautes.is_empty() && !calcul.citations.is_empty() {
+                let phrases = calcul.citations.iter().map(|(cle, phrase)| format!("{cle}: {phrase}"));
+                let (citee, _) = brouillon.avec(&phrases.collect::<Vec<_>>().join("\n"));
+                if let Ok(sens) = sens::comprendre(&citee) {
+                    calcul = calcul::calculer(&sens, &douteuses(&citee));
+                    brouillon = citee;
+                }
+            }
             if calcul.fautes.is_empty() && !brouillon.est_vide() {
                 return Essai::Montrable {
                     feuille: brouillon,
                     calcul: Box::new(calcul),
+                    sans,
                 };
             }
             fautes = calcul.fautes;
@@ -41,6 +72,11 @@ pub fn essayer(base: &Feuille, lignes: &str, douteuses: impl Fn(&Feuille) -> BTr
         }
     }
     Essai::Refuse { brouillon, fautes }
+}
+
+/// Un contrôle mal écrit. (Celui qui contredit son étape se dit avec elle.)
+fn est_un_controle(faute: &Faute) -> bool {
+    matches!(faute.cle, Cle::Controle(_)) || matches!(faute.cle, Cle::Illisible(_)) && faute.ligne.starts_with("check")
 }
 
 /// Une faute qui n'est là que parce qu'une autre ligne n'a pas pu être lue : elle partira avec elle.
@@ -78,15 +114,15 @@ mod essais {
     fn toutes_les_fautes_d_un_coup_sans_celles_qui_en_viennent() {
         let (brouillon, dites) = refuse(sur(
             &Feuille::default(),
-            "q [KN/m] = 12\nL [m] = 6\nM [kN.m] = q*L^2/8\ncheck M = max(q*x*(L - x)/2, x = 0..L)\nx [m] = L + 3\nanswer: {M}",
+            "q [KN/m] = 12\nL [m] = 6\nM [kN.m] = q*L^2/8\ncheck M = max(q*x*(L - x)/2, x = 0..L)\nx [m] = L*L\nanswer: {M}",
         ));
         assert_eq!(dites.len(), 2, "{dites:?}");
         assert!(
-            dites[0].contains("unknown unit KN") && dites[1].contains("3 has no unit"),
+            dites[0].contains("unknown unit KN") && dites[1].contains("not [m]"),
             "{dites:?}"
         );
         // Les deux lignes corrigées suffisent.
-        let Essai::Montrable { calcul, .. } = sur(&brouillon, "q [kN/m] = 12\nx [m] = L + 3 [m]") else {
+        let Essai::Montrable { calcul, .. } = sur(&brouillon, "q [kN/m] = 12\nx [m] = L + 3") else {
             panic!()
         };
         assert_eq!(calcul.reponse.as_deref(), Some("54\u{a0}kN·m"));

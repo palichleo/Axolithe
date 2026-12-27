@@ -13,6 +13,7 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_outils::apercu::Montrer;
 use axolithe_outils::chaque_fichier::ChaqueFichier;
 use axolithe_outils::commande::Interprete;
+use axolithe_outils::feuille::Tableur;
 use axolithe_outils::image::Images;
 use axolithe_outils::taille::taille_pour;
 use axolithe_outils::web::{Lecture, Toile};
@@ -23,6 +24,7 @@ use axolithe_store::reglages::{self, Cle};
 
 use crate::etat::{Etat, Interieur};
 use crate::routes::apercus::dessins::VitrineDuServeur;
+use crate::routes::feuilles::CarnetDuServeur;
 use crate::routes::lectures::LecteurDuServeur;
 
 /// La capacité Agent est allumée : sauf `{"allume": false}` dans le réglage `agent`, écrit quand l'utilisateur l'éteint
@@ -144,6 +146,11 @@ async fn boite_avec(
         VitrineDuServeur::new(etat, conversation),
     );
     let boite = boite.avec(Box::new(montrer));
+    let boite = if axolithe_outils::feuille::OFFERTE {
+        boite.avec(Box::new(Tableur::new(CarnetDuServeur::new(etat, conversation))))
+    } else {
+        boite
+    };
     let boite = if axolithe_outils::programmes::OFFERTS {
         boite.avec_programmes(&etat.programmes.pour(conversation))
     } else {

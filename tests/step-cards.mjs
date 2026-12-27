@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { noeud } from '../public/composants/noeud.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
+import { feuillesDuChat } from '../public/chat/feuille/feuilles.mjs';
 import { filDuChat } from '../public/chat/fil/ecrire.mjs';
 import { poserPage } from './fixtures/page.mjs';
 import { lignesDe } from './fixtures/trace.mjs';
@@ -14,6 +15,7 @@ function page(t, state = { conversationId: 'c1' }) {
   const { $ } = poserPage(t),
     lues = [];
   state.maquettes = maquettesDuChat({});
+  state.feuilles = feuillesDuChat({});
   const { assistantMessage, reponseDuSousAgent } = filDuChat({
     $,
     state,

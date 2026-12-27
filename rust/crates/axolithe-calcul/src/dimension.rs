@@ -71,6 +71,19 @@ impl Dimension {
         (MONNAIES..BASES.len()).any(|rang| self == Dimension::base(rang))
     }
 
+    /// Elle a la grandeur de base de ce rang.
+    pub fn a(self, rang: usize) -> bool {
+        self.0[rang] != 0
+    }
+
+    /// Elle n'a que celle-là, ou aucune.
+    pub fn est_seulement(self, rang: usize) -> bool {
+        self.0
+            .iter()
+            .enumerate()
+            .all(|(ici, exposant)| ici == rang || *exposant == 0)
+    }
+
     fn membre_a_membre(self, autre: Dimension, faire: fn(i16, i16) -> i16) -> Dimension {
         let mut tous = self.0;
         for (ici, la) in tous.iter_mut().zip(autre.0) {

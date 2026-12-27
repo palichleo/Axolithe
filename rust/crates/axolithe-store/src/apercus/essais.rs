@@ -121,7 +121,7 @@ fn elles_partent_avec_la_conversation_et_suivent_la_copie_de_son_dossier() {
     for entree in fs::read_dir(historique.join(ICI).join(DOSSIER)).unwrap().flatten() {
         fs::copy(entree.path(), copie.join(entree.file_name())).unwrap();
     }
-    conversations::effacer_dossier(&historique, ICI);
+    crate::conversations::effacer_dossier(&historique, ICI);
     assert_eq!(liste(&historique, ICI).unwrap(), []);
     assert_eq!(
         contenu(&historique, ICI, 1).unwrap_err().code,

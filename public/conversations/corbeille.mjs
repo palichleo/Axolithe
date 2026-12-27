@@ -94,7 +94,7 @@ export function corbeille(axolithe) {
         $('messages').replaceChildren();
         $('welcome').hidden = false;
         setConversationTitle(UNTITLED);
-        axolithe.assetsUI.quitterLaMaquette(null);
+        axolithe.assetsUI.quitterSaConversation(null);
         state.studio?.conversationChanged?.();
       }
       renderHistory();

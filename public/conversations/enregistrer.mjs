@@ -107,7 +107,7 @@ export function enregistrement(axolithe) {
   }
   function rememberConversation(id) {
     // Une maquette ouverte vit avec la sienne.
-    axolithe.assetsUI.quitterLaMaquette(id);
+    axolithe.assetsUI.quitterSaConversation(id);
     try {
       if (id) localStorage.setItem(LAST_CONVERSATION, id);
       else localStorage.removeItem(LAST_CONVERSATION);

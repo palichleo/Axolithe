@@ -33,6 +33,8 @@ pub enum Genre {
     Apercu,
     /// Les versions des maquettes d'une conversation, ou ce que leurs fichiers contiennent, ont changé.
     Maquettes,
+    /// Les feuilles de calcul d'une conversation ont changé.
+    Feuilles,
     /// Un programme laissé en marche par l'agent : il part, sa dernière ligne change, il finit.
     Programme,
     /// La même question posée à chaque fichier : la lecture avance, attend, se met en pause ou finit.
@@ -56,6 +58,7 @@ impl Genre {
             Genre::Conversion => "conversion",
             Genre::Apercu => "apercu",
             Genre::Maquettes => "maquettes",
+            Genre::Feuilles => "feuilles",
             Genre::Programme => "programme",
             Genre::Lecture => "lecture",
             Genre::Memoire => "memoire",

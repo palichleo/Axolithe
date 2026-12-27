@@ -56,6 +56,8 @@ impl Atelier<'_> {
     pub(super) fn une_etape(&self, ligne: &Ligne, formule: &Expr) -> (Option<Corps>, Option<Raison>) {
         let nom = ligne.cle.to_string();
         let unite = self.sens.unite(&ligne.cle);
+        let posee = self.sens.posee(&ligne.cle);
+        let formule = posee.unwrap_or(formule);
         let rendu = self.premier.nom(&nom);
         let valeur = rendu.clone().and_then(|valeur| Grandeur::de(valeur, &unite));
         let recoupement = self.recouper(&nom);
@@ -76,6 +78,7 @@ impl Atelier<'_> {
             compte: valeur_de(&rendu).is_some_and(|valeur| compte_juste(valeur, self.second.nom(&nom), &unite)),
             formule: recoupement,
             doutes: self.doutes(&[ligne]),
+            unite_posee: posee.is_some(),
         };
         let (nombres, detail) = match rendu {
             Ok(rendu) => self.nombres(formule, rendu, &unite),
@@ -89,7 +92,7 @@ impl Atelier<'_> {
             nombres,
             detail,
             valeur,
-            preuve,
+            preuve: Box::new(preuve),
         };
         (Some(corps), raison)
     }
@@ -97,7 +100,7 @@ impl Atelier<'_> {
     /// L'autre route de cette étape, si le modèle en a écrit une.
     fn recouper(&self, nom: &str) -> Recoupement {
         let cle = Cle::Controle(nom.to_owned());
-        let Some(Contenu::Controle { gauche, droite }) = self.sens.ligne(&cle).map(|ligne| &ligne.contenu) else {
+        let Some((gauche, droite)) = self.sens.controle(nom) else {
             return Recoupement::Aucun;
         };
         let (Ok(a), Ok(b)) = (self.premier.formule(gauche), self.premier.formule(droite)) else {

@@ -67,6 +67,10 @@ fn une_donnee_s_ecrit_de_plusieurs_facons() {
         ("T [°C] = -5", "-5", "°C"),
         ("n [(ans)] = 20 in 1..50", "20", "ans"),
         ("n = 20 ans", "20", "ans"),
+        // Deux unités : celle que le nombre porte.
+        ("C [F] = 33 nF", "33", "nF"),
+        ("n [mois] = 48 mensualités", "48", "mois"),
+        ("M [€/mois] = 150 €", "150", "€/mois"),
     ] {
         let Contenu::Donnee {
             chiffres: lus,
@@ -77,6 +81,14 @@ fn une_donnee_s_ecrit_de_plusieurs_facons() {
             panic!("{texte}")
         };
         assert_eq!((lus.as_str(), lue.texte.as_str()), (chiffres, unite), "{texte}");
+    }
+}
+
+#[test]
+fn deux_unites_qui_se_contredisent_ne_se_devinent_pas() {
+    for texte in ["E [kWh] = 12 h", "r [1/an] = 5.2 %"] {
+        let (_, dit) = refus(texte);
+        assert!(dit.contains("two units"), "{texte} : {dit}");
     }
 }
 
@@ -139,7 +151,7 @@ fn une_ligne_fausse_dit_laquelle_et_comment_l_ecrire() {
         ("table T", None, "table T: k = 1..n"),
         ("group T by an", Some("group T"), "by 12"),
         ("B.x [€] = 800, abc", Some("B.x"), "one number per row"),
-        ("r = 3.4 % par an", Some("r"), "unknown unit par"),
+        ("r = 3.4 % sur an", Some("r"), "unknown unit sur"),
     ] {
         let (sienne, dit) = refus(texte);
         assert_eq!(sienne.map(|cle| cle.to_string()).as_deref(), cle, "{texte}");

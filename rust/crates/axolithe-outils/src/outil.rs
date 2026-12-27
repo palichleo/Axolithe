@@ -59,6 +59,11 @@ pub enum Rendu {
         image: Option<String>,
         montree: Box<crate::apercu::Montree>,
     },
+    /// Une feuille de calcul montrée (le modèle lit ce texte), pour l'application.
+    Feuille {
+        texte: String,
+        montree: Box<crate::feuille::Montree>,
+    },
 }
 
 impl Rendu {
@@ -70,7 +75,8 @@ impl Rendu {
             | Rendu::Ecriture { texte, .. }
             | Rendu::Image { texte, .. }
             | Rendu::Conversations { texte, .. }
-            | Rendu::Apercu { texte, .. } => texte,
+            | Rendu::Apercu { texte, .. }
+            | Rendu::Feuille { texte, .. } => texte,
         }
     }
 
@@ -81,7 +87,8 @@ impl Rendu {
             | Rendu::Ecriture { texte, .. }
             | Rendu::Image { texte, .. }
             | Rendu::Conversations { texte, .. }
-            | Rendu::Apercu { texte, .. } => texte,
+            | Rendu::Apercu { texte, .. }
+            | Rendu::Feuille { texte, .. } => texte,
         }
     }
 }
@@ -163,6 +170,8 @@ pub trait Outil: Send + Sync {
     }
     /// Une ligne pour la demande d'accord et le journal.
     fn decrire(&self, arguments: &Value) -> String;
+    /// Ce que la conversation contient avant cet appel, pour un outil qui y cherche quelque chose.
+    fn entendre(&self, _messages: &[Value]) {}
     /// Lancé avec des arguments déjà réparés et vérifiés d'après le schéma.
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>>;
     /// Le même outil quand des programmes peuvent continuer après leur réponse (`programmes`) ; rien : il n'y change rien.

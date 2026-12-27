@@ -46,6 +46,7 @@ import { DESSINS } from './prises/dessins.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
 import { celleDuFichier, versionASuivre } from './prises/maquette-suite.mjs';
 import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
+import { feuillesDansLaVue, nomDeLaFeuille } from './prises/feuille.mjs';
 
 /**
  * La place d'un élément dans ses listes, relevée tant qu'il y est : redessinées sans lui, ce qui la rend donne
@@ -136,7 +137,11 @@ export function roleWord(role, media, pipeline = '') {
   if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
   return ROLE_WORDS[role] ?? 'Entrée';
 }
-const mediaOf = record => (['video', 'audio', 'object', 'maquette'].includes(record?.mediaType) ? record.mediaType : 'image');
+const mediaOf = record => (['video', 'audio', 'object', 'maquette', 'feuille'].includes(record?.mediaType) ? record.mediaType : 'image');
+/** Ni une maquette ni une feuille de calcul n'est une prise : rien ne la note, ne la suit ni ne la refait. */
+const montree = media => media === 'maquette' || media === 'feuille';
+/** La version qu'un carré du fil nomme (« v2 »), quand ce n'est pas une prise. */
+const versionDe = ({ record }) => record?.maquette ?? record?.feuille ?? null;
 /**
  * (0.6.613) What a take made from the one shown is, by the role the shown one played in it (« A donné », plan § 6):
  * « Animée », « Suite », « Upscale »…
@@ -292,6 +297,10 @@ export function setupMediaWindow({
   // (23/12) Les versions des maquettes du Chat (chat/apercu/versions.mjs) : une maquette s'ouvre dans la même vue, ses autres
   // versions autour d'elle (prises/maquette.mjs). Ce n'est pas une prise : rien ne la note, ne la suit ni ne la refait.
   versions = null,
+  // Celles des feuilles de calcul (chat/feuille/versions.mjs), ouvertes ici de même (prises/feuille.mjs) ; `demander(texte)` : une
+  // question posée dans la saisie du Chat.
+  feuilles: versionsDesFeuilles = null,
+  demander = () => {},
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -760,7 +769,7 @@ export function setupMediaWindow({
   }
   // ------------------------------------------------------------------ the fil (0.6.913) and the thread (0.6.921)
   const barName = entry =>
-    entry.record?.maquette ? nomDeLaPrise(entry.record) : Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création';
+    entry.record?.maquette ? nomDeLaPrise(entry.record) : entry.record?.feuille ? nomDeLaFeuille(entry.record) : Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création';
   /** The small squares of the fil in the page, by the key of their take. */
   let filDrawn = new Map();
   /**
@@ -808,7 +817,7 @@ export function setupMediaWindow({
     if (entry.making) element.classList?.add('is-making');
     else if (mediaOf(entry.record) === 'audio') element.append(icon('wave'));
     // (Une version sans image : son rang.)
-    else if (entry.record.maquette && !stillOf(entry)) element.append(node('span', 'media-fil-version', `v${entry.record.maquette.version}`));
+    else if (versionDe(entry) && !stillOf(entry)) element.append(node('span', 'media-fil-version', `v${versionDe(entry).version}`));
     else {
       const picture = node('img', 'media-fil-picture'),
         still = stillOf(entry, { light: true });
@@ -835,7 +844,7 @@ export function setupMediaWindow({
    * thread, until its take is listed in its place. Not a take: the turns pass it by.
    */
   function placeMaking() {
-    if (shown?.media === 'maquette') return;
+    if (montree(shown?.media)) return;
     const before = thread.entries.findIndex(entry => entry.making),
       entries = before < 0 ? thread.entries : thread.entries.filter(entry => !entry.making),
       head = making ? entries.findIndex(entry => entry.record.conversationId === making.conversationId) : -1;
@@ -880,7 +889,7 @@ export function setupMediaWindow({
   dialog.addEventListener?.(
     'wheel',
     event => {
-      if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer, .maquette-code')) return;
+      if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer, .maquette-code, .feuille')) return;
       event.preventDefault?.();
       const notches = (event.wheelDeltaY ?? 0) / 120;
       if (Number.isInteger(notches) && notches) {
@@ -971,7 +980,7 @@ export function setupMediaWindow({
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       step(1);
-    } else if (event.key === 'i' || event.key === 'I') {
+    } else if ((event.key === 'i' || event.key === 'I') && shown?.media !== 'feuille') {
       // (0.6.912) The panel, as Infos does.
       event.preventDefault();
       togglePanel();
@@ -981,6 +990,7 @@ export function setupMediaWindow({
   function clean() {
     player.detach();
     maquettes?.fermer();
+    if (shown?.media === 'feuille') feuilles?.fermer();
     // (Une maquette vue sur un autre écran que le sien reprend le sien : c'est celui de son image.)
     const avant = scene.here();
     if (avant?.maquette) layStill(avant.still, 'maquette', 0, avant.maquette);
@@ -1420,7 +1430,7 @@ export function setupMediaWindow({
       $('media-more-toggle').classList?.remove('is-moving');
     }
     shown = { record, index, key: entry.key, media };
-    if (media !== 'maquette') onShown(record, index);
+    if (!montree(media)) onShown(record, index);
     const opening = !dialog.open;
     if (opening) {
       opener = globalThis.document?.activeElement ?? null;
@@ -1434,6 +1444,7 @@ export function setupMediaWindow({
     $('media-box').dataset.media = media;
     $('media-error').textContent = '';
     if (media === 'maquette') return showMaquette(entry, { opening, by });
+    if (media === 'feuille') return showFeuille(entry);
     nommerLaVue('Les prises autour de celle-ci', 'Actions sur cette prise');
     // The panel: its number, its prompt, its tiles, what it was made from.
     head(output);
@@ -1491,14 +1502,17 @@ export function setupMediaWindow({
         },
       })
     : null;
-  function showMaquette(entry, { opening, by }) {
-    nommerLaVue('Les versions de cette maquette', 'Actions sur cette maquette');
-    // (Ouverte du petit chat, par-dessus une prise : ce que la vue disait d'elle s'en va.)
+  /** Ouverte du petit chat, par-dessus une prise : ce que la vue disait d'elle s'en va. */
+  function quitterLaPrise() {
     given = givenRing = null;
     castKey = '';
     if (castOn) cast?.close();
     actionButtons = [];
     paintCast();
+  }
+  function showMaquette(entry, { opening, by }) {
+    nommerLaVue('Les versions de cette maquette', 'Actions sur cette maquette');
+    quitterLaPrise();
     $('media-panel-body').scrollTop = 0;
     $('media-take-actions').onpointerenter = () => maquettes.relire();
     threadFor(entry.record, entry.index);
@@ -1507,6 +1521,41 @@ export function setupMediaWindow({
     // (Dans sa carte, et plus avant : changer un cadre de place le recharge.)
     maquettes.montrer(entry.record);
     ahead();
+  }
+  // ------------------------------------------------------------------ une feuille de calcul (prises/feuille.mjs)
+  const feuilles = versionsDesFeuilles
+    ? feuillesDansLaVue({
+        $,
+        hote: $('media-box'),
+        versions: versionsDesFeuilles,
+        notice,
+        demander,
+        titre: (nom, entier) => ($('original-name').textContent = entier),
+      })
+    : null;
+  function showFeuille(entry) {
+    nommerLaVue('Les versions de cette feuille', 'Actions sur cette feuille');
+    quitterLaPrise();
+    if (panelOpen) togglePanel(false);
+    $('media-take-actions').onpointerenter = null;
+    threadFor(entry.record, entry.index);
+    void feuilles.montrer(entry.record);
+  }
+  /** Les feuilles de la conversation `id` ont changé, par vous ou par Axolithe : le fil suit, et la vue si elle montrait la dernière. */
+  function feuillesChangees(id) {
+    if (!dialog.open || shown?.media !== 'feuille' || shown.record.conversationId !== id || feuilles.numero() === null) return;
+    const next = givenThread();
+    if (!next?.entries.length) return void dialog.close();
+    const numero = feuilles.suivre(next.entries.map(({ record }) => record.feuille)),
+      at = next.entries.findIndex(({ record }) => record.feuille.numero === numero);
+    if (at < 0) return;
+    thread = { ...next, at };
+    const entry = next.entries[at];
+    // Le nombre qu'on vient de changer est déjà à l'écran : seule la version d'Axolithe se montre.
+    if (numero !== feuilles.numero()) return void show(entry);
+    shown = { ...shown, record: entry.record, key: entry.key };
+    drawFil();
+    feuilles.redire(entry.record.feuille);
   }
   /** Les versions de la conversation `id` ont changé : le fil et la bande suivent, la vue aussi quand il le faut (maquette-suite.mjs). */
   function maquettesChangees(id) {
@@ -2541,17 +2590,18 @@ export function setupMediaWindow({
   return {
     view,
     /** The take shown, or null: { record, index, media }. */
-    shown: () => (dialog.open && shown?.media !== 'maquette' ? shown : null),
+    shown: () => (dialog.open && !montree(shown?.media) ? shown : null),
     maquettesChangees,
+    feuillesChangees,
     /** La maquette qu'elle montre, comme un message dit ce qui est à l'écran (`screen`) : son numéro ; le serveur en lit le reste. */
     maquetteALEcran: () => (dialog.open && shown?.media === 'maquette' ? { screen: { maquette: shown.record.maquette.numero } } : null),
     /** Un mot de la page, redit dans la vue quand elle la couvre. */
     dire: texte => {
       if (dialog.open) avis.dire(texte);
     },
-    /** Une autre conversation est à l'écran : sa maquette ne reste pas par-dessus. */
-    quitterLaMaquette: conversation => {
-      if (dialog.open && shown?.media === 'maquette' && shown.record.conversationId !== conversation) dialog.close();
+    /** Une autre conversation est à l'écran : sa maquette, sa feuille ne reste pas par-dessus. */
+    quitterSaConversation: conversation => {
+      if (dialog.open && montree(shown?.media) && shown.record.conversationId !== conversation) dialog.close();
       void versions?.retrouver?.(conversation);
     },
     /** (0.6.897) The take shown made a character or a place (« En faire un personnage » on its tile): its sheet opens. */

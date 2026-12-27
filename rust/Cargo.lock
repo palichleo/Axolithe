@@ -593,6 +593,7 @@ dependencies = [
 name = "axolithe-outils"
 version = "0.7.0-dev"
 dependencies = [
+ "axolithe-calcul",
  "axolithe-core",
  "axolithe-essais",
  "axolithe-machine",

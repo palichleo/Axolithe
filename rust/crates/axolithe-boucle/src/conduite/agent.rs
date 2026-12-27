@@ -559,6 +559,9 @@ impl Conduite {
                 appel: id.clone(),
                 retenu: Default::default(),
             };
+            if let Some(outil) = boite.trouver(&nom) {
+                outil.entendre(&self.messages);
+            }
             let contexte = Contexte {
                 accord: &accord,
                 annulation: &annulation,
@@ -683,6 +686,9 @@ impl Conduite {
                     self.vivant
                         .etape_apercu(crate::agent::apercu(&sortie.detail, &sortie.rendu));
                 }
+                if let Rendu::Feuille { montree, .. } = &sortie.rendu {
+                    self.vivant.etape_feuille(montree.gardee);
+                }
                 if nom == axolithe_outils::web::lire::NOM {
                     self.vivant
                         .etape_web(crate::agent::page_lue(&sortie.detail, &sortie.rendu, sortie.echoue));
@@ -725,6 +731,7 @@ impl Conduite {
                 | Rendu::Commande { texte, .. }
                 | Rendu::Ecriture { texte, .. }
                 | Rendu::Conversations { texte, .. }
+                | Rendu::Feuille { texte, .. }
                 | Rendu::Apercu { texte, image: None, .. } => self.resultat_texte(&id, texte),
                 Rendu::Image { adresse, texte } => {
                     images.push(image_lue(&id, &texte, &adresse));

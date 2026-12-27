@@ -3,15 +3,16 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Sens, ordre};
+use super::{Sens, ordre, retouche, souplesse, variation};
+use crate::angles::{self, Angles};
 use crate::calendrier::{Comptes, Etiquette};
 use crate::conversions;
 use crate::dimension::Dimension;
 use crate::ecrire::au_modele;
-use crate::fautes::{Cle, Faute, Raison};
-use crate::formule::{Expr, Plage};
+use crate::fautes::{Cle, Faute, Pistes, Raison};
+use crate::formule::{Expr, Operation, Plage};
 use crate::fraction::Fraction;
 use crate::ligne::{Cellules, Contenu, Ligne, Lignes};
 use crate::nombre::Nombre;
@@ -34,6 +35,7 @@ struct Genre {
     dimension: Option<Dimension>,
     comptes: Comptes,
     thermo: Thermo,
+    angles: Angles,
 }
 
 impl Genre {
@@ -42,6 +44,7 @@ impl Genre {
             dimension: Some(dimension),
             comptes: Comptes::default(),
             thermo: Thermo::Autre,
+            angles: angles::AUCUN,
         }
     }
 
@@ -52,6 +55,7 @@ impl Genre {
     fn de(unite: &Unite) -> Genre {
         Genre {
             dimension: Some(unite.dimension),
+            angles: unite.angles,
             comptes: unite.etiquette.into(),
             thermo: if unite.est_un_thermometre() {
                 Thermo::Lue
@@ -120,11 +124,16 @@ struct Analyse<'a> {
     genres: RefCell<BTreeMap<Cle, Memoire>>,
     unites: RefCell<BTreeMap<Cle, Unite>>,
     axes: RefCell<BTreeMap<Cle, Unite>>,
+    redites: RefCell<BTreeSet<Cle>>,
+    /// Les formules sans leurs conversions faites à la main.
+    refaites: RefCell<BTreeMap<Cle, Vec<Expr>>>,
     fautes: RefCell<Vec<Faute>>,
 }
 
 pub(super) fn essayer(mut lignes: Vec<Ligne>) -> Result<Sens, Vec<Faute>> {
-    unites_des_limites(&mut lignes);
+    variation::resultats_cites(&mut lignes);
+    souplesse::nombres_voisins(&mut lignes);
+    let posees = souplesse::unites_posees(&mut lignes);
     let rangs = lignes
         .iter()
         .enumerate()
@@ -136,6 +145,8 @@ pub(super) fn essayer(mut lignes: Vec<Ligne>) -> Result<Sens, Vec<Faute>> {
         unites: BTreeMap::new(),
         axes: BTreeMap::new(),
         ordre: Vec::new(),
+        posees,
+        redites: BTreeSet::new(),
     };
     sens.ordre = ordre::ordonner(&sens)?;
     let analyse = Analyse {
@@ -143,50 +154,63 @@ pub(super) fn essayer(mut lignes: Vec<Ligne>) -> Result<Sens, Vec<Faute>> {
         genres: RefCell::default(),
         unites: RefCell::default(),
         axes: RefCell::default(),
+        redites: RefCell::default(),
+        refaites: RefCell::default(),
         fautes: RefCell::default(),
     };
     for ligne in sens.ordre.iter().filter_map(|cle| sens.ligne(cle)) {
         analyse.une_ligne(ligne);
     }
     let (unites, axes) = (analyse.unites.into_inner(), analyse.axes.into_inner());
+    let redites = analyse.redites.into_inner();
+    let refaites = analyse.refaites.into_inner();
     let mut fautes = analyse.fautes.into_inner();
     // Dites dans l'ordre où le modèle a écrit ses lignes.
     fautes.sort_by_key(|faute| sens.rangs.get(&faute.cle).copied());
     if fautes.is_empty() {
-        (sens.unites, sens.axes) = (unites, axes);
+        (sens.unites, sens.axes, sens.redites) = (unites, axes, redites);
+        for (cle, formules) in refaites {
+            if let Some(ligne) = sens.rangs.get(&cle).and_then(|rang| sens.lignes.get_mut(*rang)) {
+                ligne.contenu.refaire(formules);
+            }
+        }
+        sens.deplier_les_courbes();
         Ok(sens)
     } else {
         Err(fautes)
     }
 }
 
-/// « limit V >= 1300 », avec `V [€]` : 1 300 €. Un nombre nu n'y a qu'un sens possible, l'unité de ce qu'il borne.
-fn unites_des_limites(lignes: &mut [Ligne]) {
-    let ecrites: BTreeMap<String, Unite> = lignes
-        .iter()
-        .filter_map(|ligne| Some((ligne.cle.to_string(), ligne.contenu.unite_ecrite()?.clone())))
-        .collect();
-    for ligne in lignes {
-        let Contenu::Limite { gauche, droite, .. } = &mut ligne.contenu else {
-            continue;
-        };
-        let (nombre, autre) = if matches!(droite, Expr::Nombre { .. }) {
-            (droite, gauche)
-        } else {
-            (gauche, droite)
-        };
-        if let (
-            Expr::Nombre {
-                unite: unite @ None, ..
-            },
-            Expr::Nom(nom),
-        ) = (nombre, autre)
+impl Sens {
+    /// Les courbes d'un résultat, avec les formules telles qu'elles se calculent.
+    fn deplier_les_courbes(&mut self) {
+        for rang in 0..self.lignes.len() {
+            let Some(depliee) = self.lignes[rang]
+                .contenu
+                .resultat_qui_varie()
+                .and_then(|(nom, variable)| variation::depliee(self, nom, variable).ok())
+            else {
+                continue;
+            };
+            if let Contenu::Courbe { corps, .. } = &mut self.lignes[rang].contenu {
+                *corps = depliee;
+            }
+        }
+    }
+}
+
+impl Contenu {
+    /// `curve perso, p = 1.5..2.5` : ce résultat, et la donnée qui varie.
+    fn resultat_qui_varie(&self) -> Option<(&str, &str)> {
+        if let Contenu::Courbe {
+            corps: Expr::Nom(nom),
+            plage: Some(plage),
+        } = self
+            && *nom != plage.variable
         {
-            *unite = ecrites
-                .get(nom)
-                .filter(|unite| !unite.texte.is_empty())
-                .cloned()
-                .map(Box::new);
+            Some((nom, &plage.variable))
+        } else {
+            None
         }
     }
 }
@@ -213,11 +237,21 @@ impl Analyse<'_> {
             Contenu::Fonction { .. } => Ok(()),
             Contenu::Controle { gauche, droite } => self.un_controle(&ligne.cle, gauche, droite),
             Contenu::Limite { gauche, droite, .. } => self.une_limite(&ligne.cle, gauche, droite),
-            Contenu::Courbe { corps, plage } => self.une_courbe(&ligne.cle, corps, plage.as_ref()),
+            Contenu::Courbe { corps, plage } => {
+                let varie = ligne.contenu.resultat_qui_varie();
+                varie
+                    .map_or(Ok(()), |(nom, variable)| {
+                        self.une_variation(nom, variable, plage.as_ref())
+                    })
+                    .and_then(|()| self.une_courbe(&ligne.cle, corps, plage.as_ref()))
+            }
             Contenu::Table(lignes) => self.une_table(&ligne.cle, lignes),
             Contenu::Groupe { sommes, .. } => self.un_groupe(&ligne.cle, sommes),
         };
         let dite = dite.and_then(|()| {
+            if self.redites.borrow().contains(&ligne.cle) {
+                return Ok(());
+            }
             let sortie = if let Contenu::Fonction { unite, .. } = &ligne.contenu {
                 unite.clone()
             } else {
@@ -226,10 +260,19 @@ impl Analyse<'_> {
             let unites = |cle: &Cle| self.unite_de(cle);
             let ici = conversions::sans(ligne.variable().unwrap_or_default(), &unites);
             let en_trop = |formule| conversions::en_trop(formule, sortie.as_ref(), &ici);
-            match ligne.contenu.formules().into_iter().find_map(en_trop) {
-                Some(raison) => Err(raison.into()),
-                None => Ok(()),
-            }
+            let formules = ligne.contenu.formules();
+            let Some(raison) = formules.iter().copied().find_map(en_trop) else {
+                return Ok(());
+            };
+            let refaites = formules.into_iter().map(|formule| match en_trop(formule) {
+                Some(_) => retouche::sans_conversions(formule, sortie.as_ref(), &ici),
+                None => Some(formule.clone()),
+            });
+            let refaites: Option<Vec<Expr>> = refaites.collect();
+            self.refaites
+                .borrow_mut()
+                .insert(ligne.cle.clone(), refaites.ok_or(raison)?);
+            Ok(())
         });
         if let Err(Echec::Raison(raison)) = dite {
             self.faute(ligne, raison);
@@ -317,6 +360,15 @@ impl Analyse<'_> {
         let Some(lignes) = self.sens.table(table) else {
             return Err(Raison::TableInconnue(table.clone()).into());
         };
+        if let Lignes::Nommees(noms) = lignes
+            && let Some(nom) = noms
+                .iter()
+                .find(|nom| nom.replace(' ', "_").to_lowercase() == colonne.to_lowercase())
+        {
+            return illisible(format!(
+                "{nom} is a row of {table}: give a whole column in one line, like {table}.x [unit] = 800, 350"
+            ));
+        }
         match cellules {
             Cellules::Valeurs(valeurs) => {
                 if let Lignes::Nommees(noms) = lignes
@@ -379,9 +431,17 @@ impl Analyse<'_> {
                 if !trouve.comptes.convient(Etiquette::default()) {
                     return Err(melange(&trouve, "").into());
                 }
-                (Unite::aucune(), trouve)
+                let angles = trouve.angles.posees();
+                (Unite::aucune(), Genre { angles, ..trouve })
             }
-            None => (self.la_plus_simple(&trouve)?, trouve),
+            None => {
+                let unite = self.la_plus_simple(&trouve)?;
+                if !trouve.angles.convient(unite.angles, unite.dimension) {
+                    return Err(self.tours_nus(formule).into());
+                }
+                let angles = unite.angles;
+                (unite, Genre { angles, ..trouve })
+            }
         };
         self.unites.borrow_mut().insert(ligne.cle.clone(), unite);
         Ok(genre)
@@ -389,8 +449,24 @@ impl Analyse<'_> {
 
     fn la_plus_simple(&self, trouve: &Genre) -> Trouve<Unite> {
         let nature = trouve.nature();
+        // Celle que la feuille emploie déjà : une courbe du moment se lit en kN·m comme lui, pas en joules.
+        let siennes = self.sens.lignes.iter().filter_map(|ligne| ligne.contenu.unite_ecrite());
+        let mut memes = siennes.filter(|unite| {
+            !nature.est_aucune()
+                && unite.dimension == nature
+                && !unite.est_un_thermometre()
+                && trouve.angles.sont_absents()
+                && unite.angles.sont_absents()
+                && trouve.comptes.convient(unite.etiquette)
+        });
+        if let Some(unite) = memes.next() {
+            return Ok(unite.clone());
+        }
         let dite = nature.unite();
-        let simple = dite.split(" or ").next().unwrap_or_default();
+        let simple = match dite.split(" or ").next().unwrap_or_default() {
+            "Hz" => trouve.angles.par_seconde(),
+            autre => autre,
+        };
         unites::lue(simple, Lecture::Compte)
             .or_else(|_| illisible(format!("the result is {}: give it a unit in brackets", nature.dite())))
     }
@@ -403,17 +479,49 @@ impl Analyse<'_> {
             return Err(Raison::UniteDuResultat {
                 voulue: unite.ecrite.clone(),
                 trouvee: dimension.dite(),
-                manque: self.manque(formule, unite.dimension.sur(dimension)),
+                pistes: Box::new(Pistes {
+                    manque: self.manque(formule, unite.dimension.sur(dimension)),
+                    plutot: self.employee(dimension),
+                    nu: self.nombre_nu(formule, &unite.ecrite),
+                }),
             });
         }
         if !trouve.comptes.convient(unite.etiquette) {
             return Err(melange(trouve, &unite.ecrite));
+        }
+        if !trouve.angles.convient(unite.angles, unite.dimension) {
+            return Err(self.tours_nus(formule));
         }
         let mut genre = Genre::de(unite);
         if trouve.thermo == Thermo::Ecart {
             genre.thermo = Thermo::Ecart;
         }
         Ok(genre)
+    }
+
+    /// Le premier nom de la formule qui compte des tours, ou des périodes.
+    fn tours_nus(&self, formule: &Expr) -> Raison {
+        let mut trouve = None;
+        formule.visiter(&mut |une| {
+            if let Expr::Nom(nom) = une
+                && trouve.is_none()
+                && let Some(unite) = self.unite_de(&Cle::Nom(nom.clone()))
+                && !unite.angles.est_un_angle()
+            {
+                trouve = Some((nom.clone(), unite.ecrite));
+            }
+        });
+        trouve.map_or(Raison::ToursEtRadians, |(nom, unite)| Raison::ToursNus { nom, unite })
+    }
+
+    /// Une unité que la feuille emploie déjà, seule, pour cette grandeur.
+    fn employee(&self, dimension: Dimension) -> Option<String> {
+        let ecrites = self.sens.lignes.iter().filter_map(|ligne| ligne.contenu.unite_ecrite());
+        let seules = ecrites.flat_map(|unite| unite.ecrite.split('/'));
+        seules
+            .filter_map(|une| Some((une, unites::lue(une, Lecture::Compte).ok()?)))
+            .find(|(_, unite)| !dimension.est_aucune() && unite.dimension == dimension)
+            .map(|(une, _)| une.trim().to_owned())
     }
 
     /// Le nom de la formule qui, multiplié ou divisé une fois de plus, ferait tomber l'unité juste.
@@ -430,6 +538,71 @@ impl Analyse<'_> {
             }
         });
         trouve
+    }
+
+    /// `E*0.25`, avec E en kWh et un résultat en € : 0.25 serait en €/kWh. Le premier nombre nu d'un produit, quand toutes ses grandeurs
+    /// sont au-dessus de la barre ; celui d'en bas s'il est seul.
+    fn nombre_nu(&self, formule: &Expr, voulue: &str) -> Option<(String, String)> {
+        // Rien n'a d'unité : le premier nom d'abord.
+        let (mut premier, mut mesuree) = (None, false);
+        formule.visiter(&mut |une| {
+            if let Expr::Nom(nom) = une
+                && let Some(unite) = self.unite_de(&Cle::Nom(nom.clone()))
+            {
+                mesuree |= !unite.texte.is_empty();
+                premier.get_or_insert_with(|| nom.clone());
+            }
+        });
+        if !mesuree {
+            return premier.map(|nom| (nom, String::new()));
+        }
+        let (mut nus, mut mesures, mut a_voir) = (Vec::new(), Vec::new(), vec![(formule, true)]);
+        while let Some((expr, dessus)) = a_voir.pop() {
+            if let Expr::Deux(operation @ (Operation::Fois | Operation::Sur), a, b) = expr {
+                a_voir.push((&**b, dessus == (*operation == Operation::Fois)));
+                a_voir.push((&**a, dessus));
+            } else if let Expr::Nom(nom) = expr {
+                let unite = self.unite_de(&Cle::Nom(nom.clone()))?;
+                if unite.texte.is_empty() {
+                    nus.push((nom.clone(), dessus));
+                } else {
+                    mesures.push((unite.ecrite, dessus));
+                }
+            } else if let Expr::Deux(Operation::Plus | Operation::Moins, ..) = expr {
+                // « (Th - Tc) » : un écart, en kelvins.
+                let unite = self.unite_ecrite(expr).filter(|unite| !unite.texte.is_empty())?;
+                let ecart = unite.est_un_thermometre();
+                mesures.push((if ecart { "K".into() } else { unite.ecrite }, dessus));
+            } else if !matches!(expr, Expr::Pi) {
+                nus.push((au_modele(expr.nombre_seul()?.valeur()), dessus));
+            }
+        }
+        if mesures.is_empty() || mesures.iter().any(|(_, dessus)| !dessus) {
+            return None;
+        }
+        let unites: Vec<String> = mesures.into_iter().map(|(unite, _)| unite).collect();
+        let unite = unites.join(".");
+        if nus.iter().all(|(_, dessus)| !dessus) {
+            // « V*(Th - Tc)/860 » : le nombre d'en bas porte l'inverse.
+            let (nombre, _) = nus.into_iter().next()?;
+            let voulue = if voulue.contains(['/', '.', '*', ' ']) {
+                format!("({voulue})")
+            } else {
+                voulue.to_owned()
+            };
+            return Some((nombre, format!("{unite}/{voulue}")));
+        }
+        let unite = if unite.contains(['/', '.', '*', ' ']) {
+            format!("({unite})")
+        } else {
+            unite
+        };
+        // (1.163 plutôt que 1000 : c'est lui qui mesure quelque chose.)
+        let rang = nus.iter().position(|(nombre, dessus)| *dessus && nombre.contains('.'));
+        let (nombre, _) = rang
+            .map(|rang| nus.swap_remove(rang))
+            .or_else(|| nus.into_iter().find(|(_, dessus)| *dessus))?;
+        Some((nombre, format!("{voulue}/{unite}")))
     }
 
     fn inconnu(&self, nom: &str) -> Raison {
@@ -450,7 +623,15 @@ impl Analyse<'_> {
             return Ok(());
         }
         for morceau in reponse::morceaux(mots)? {
-            let Morceau::Valeur(cite) = morceau else { continue };
+            let cite = match morceau {
+                Morceau::Mots(_) => continue,
+                Morceau::Valeur(cite) => cite,
+                Morceau::Calcul(texte, formule) => {
+                    let unite = self.commune(&[&formule])?;
+                    self.unites.borrow_mut().insert(Cle::Nom(texte), unite);
+                    continue;
+                }
+            };
             match self.sens.ligne(&cite).map(|ligne| &ligne.contenu) {
                 Some(Contenu::Fonction { .. }) => return Err(Raison::FonctionSansVariable(cite.to_string()).into()),
                 Some(_) => {}
@@ -482,14 +663,16 @@ impl Analyse<'_> {
         if !gauche.contient(est_elle) && !droite.contient(est_elle) {
             return Err(Raison::ControleSansLien(etape.clone()).into());
         }
-        let unite = self.commune(&[gauche, droite])?;
-        self.unites.borrow_mut().insert(cle.clone(), unite);
         // Une autre route : un parcours que l'une fait et pas l'autre, ou le résultat remis dans son équation.
         let (siens, autres) = (self.sens.parcours(&[formule]), self.sens.parcours(&[gauche, droite]));
         let nouveau = autres.iter().any(|un| !siens.contains(un)) || siens.iter().any(|un| !autres.contains(un));
         if (est_elle(gauche) || est_elle(droite)) && !nouveau {
-            return Err(Raison::ControlePareil.into());
+            // La même formule redite ne prouve rien, et ne gêne pas.
+            self.redites.borrow_mut().insert(cle.clone());
+            return Ok(());
         }
+        let unite = self.commune(&[gauche, droite])?;
+        self.unites.borrow_mut().insert(cle.clone(), unite);
         Ok(())
     }
 
@@ -509,6 +692,11 @@ impl Analyse<'_> {
             self.unite_de(&Cle::Nom(nom.clone()))
         } else if let Expr::Nombre { unite, .. } = expr {
             unite.as_deref().cloned()
+        } else if let Expr::Deux(Operation::Plus | Operation::Moins, a, _)
+        | Expr::Arrondi { corps: a, .. }
+        | Expr::Oppose(a) = expr
+        {
+            self.unite_ecrite(a)
         } else {
             None
         }
@@ -517,6 +705,15 @@ impl Analyse<'_> {
     fn une_limite(&self, cle: &Cle, gauche: &Expr, droite: &Expr) -> Trouve<()> {
         let unite = self.commune(&[gauche, droite])?;
         self.unites.borrow_mut().insert(cle.clone(), unite);
+        Ok(())
+    }
+
+    /// La donnée qui varie garde son unité, et tout ce qui la sépare du résultat se déplie.
+    fn une_variation(&self, nom: &str, variable: &str, plage: Option<&Plage>) -> Trouve<()> {
+        variation::depliee(self.sens, nom, variable)?;
+        if let Some(Plage { de, a, .. }) = plage {
+            self.commune(&[&Expr::Nom(variable.to_owned()), a, de])?;
+        }
         Ok(())
     }
 
@@ -535,12 +732,18 @@ impl Analyse<'_> {
                 (unite, axe)
             }
             (None, Expr::Cellule(table, colonne)) => {
+                let axe = self.sens.abscisse(table).filter(|axe| axe != colonne);
+                let axe = axe.map(|axe| Cle::Colonne(table.clone(), axe.to_owned()));
                 let colonne = Cle::Colonne(table.clone(), colonne.clone());
                 self.genre_de(&colonne)?;
-                (
-                    self.unite_de(&colonne).unwrap_or_else(Unite::aucune),
-                    self.compteur(table),
-                )
+                let axe = match axe {
+                    Some(axe) => {
+                        self.genre_de(&axe)?;
+                        self.unite_de(&axe).unwrap_or_else(Unite::aucune)
+                    }
+                    None => self.compteur(table),
+                };
+                (self.unite_de(&colonne).unwrap_or_else(Unite::aucune), axe)
             }
             (None, _) => return illisible("write curve f(x), x = 0..L, or curve T.a"),
         };
@@ -564,8 +767,13 @@ impl Analyse<'_> {
             return illisible(format!("add its columns: {table}.a [unit] = ... | label"));
         }
         if let Lignes::Comptees(Plage { de, a, .. }) = lignes {
-            self.un_nombre(de, &Portee::default(), "a range of rows")?;
-            self.un_nombre(a, &Portee::default(), "a range of rows")?;
+            for bout in [de, a] {
+                if self.un_nombre(bout, &Portee::default(), "").is_err() {
+                    return illisible(format!(
+                        "rows are counted: table {table}: k = 0..20, then {table}.x [unit] = a*k. A curve needs no table: curve f(x), x = 0..a"
+                    ));
+                }
+            }
             self.axes.borrow_mut().insert(cle.clone(), self.compteur(table));
         }
         Ok(())

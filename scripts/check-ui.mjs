@@ -32,6 +32,7 @@ import { fingerprint, notePassed } from './check-ui-passed.mjs';
 import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } from './check-ui-parts.mjs';
 import { fauxModele } from './faux-modele.mjs';
 import { reunies } from './feuilles.mjs';
+import { feuillesDeCalcul } from './feuilles-de-calcul.mjs';
 
 // (0.6.877) `AXOLITHE_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
 // step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
@@ -8056,7 +8057,13 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await sizeTo(...SIZES[0]);
         await send('Page.reload');
         await wait(2000);
-        return click('#studio-open');
+        // (Sur un ordinateur chargé, la page n'écoute pas encore son bouton : recliqué jusqu'à ce que le Studio soit là.)
+        return until(async () => {
+          if (await js(`document.body.dataset.view === 'studio'`)) return true;
+          await click('#studio-open');
+          await wait(400);
+          return js(`document.body.dataset.view === 'studio'`);
+        }, 10000);
       },
       () => js(`Boolean(${tile(951)}) && Boolean(${tile(954)}) &&
         document.querySelectorAll('#bobine-view .montage-track[data-track="plans"] .montage-piece').length >= 3`),
@@ -15810,6 +15817,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await maquettes();
   // Open while Axolithe changes it: back to a version, what the view follows, a form.
   await maquettesSuivies();
+  // A worksheet: its card, open on one grid, its numbers dragged and typed, what Axolithe changes meanwhile.
+  await feuillesDeCalcul({ js, run, until, send, wait, development, talkInPanel });
   // (0.6.800) The settings save themselves: looked at before Axolithe is left without a LLM. Each setting changed there
   // is put back.
   await settingsKept();

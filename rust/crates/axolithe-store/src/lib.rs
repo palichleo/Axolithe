@@ -21,6 +21,7 @@
 //! - `lectures` : la même question posée à chaque fichier, une réponse par fichier, et le tableau qu'elles font.
 //! - `recherche` : retrouver une ancienne conversation par ses mots, et celles qu'un message semble reprendre.
 //! - `souvenirs` : ce qu'Axolithe retient de ce que l'utilisateur dit, et ce qu'il en a rappelé au modèle dans chaque conversation.
+//! - `feuilles` : les versions des feuilles de calcul d'une conversation ; `versions`, ce qu'elles partagent avec les maquettes.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
 //!
 //! Dépend d'`axolithe-core`.
@@ -43,6 +44,7 @@ pub mod dossiers;
 pub mod effacement;
 pub mod en_cours;
 pub mod etapes;
+pub mod feuilles;
 pub mod file_creations;
 pub mod journal;
 pub mod lectures;
@@ -66,6 +68,7 @@ pub mod taches;
 pub mod texte;
 pub mod tours;
 pub mod traces;
+mod versions;
 pub mod vignettes;
 pub mod web;
 

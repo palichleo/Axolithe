@@ -1,0 +1,101 @@
+/*
+ * Une feuille de calcul dans le fil (carte.mjs) : le cadre d'une création, sa réponse en grand, sa limite ou sa courbe. Les signes et
+ * la jauge, partagés avec la feuille ouverte : ../../composants/jauge.css.
+ */
+.creation.carte-feuille {
+  width: min(560px, 100%);
+}
+.carte-feuille > .creation-cadre {
+  min-height: 146px;
+  aspect-ratio: auto;
+  background: var(--noir);
+  transition: background var(--d-couleur);
+}
+.carte-feuille > .creation-cadre:has(> .creation-image:not(:disabled):hover) {
+  background: #10100f;
+}
+.carte-dit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 20px;
+  padding: 16px 20px 18px;
+}
+.carte-titre {
+  font-size: var(--t-base);
+  font-weight: 500;
+}
+.carte-dit > .feuille-doute {
+  z-index: 3;
+  justify-self: end;
+}
+.carte-grand > b {
+  display: block;
+  font-size: 30px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.carte-grand > span {
+  color: var(--gris-1);
+  font-size: var(--t-base);
+}
+.carte-grand > .jauge {
+  margin-top: 12px;
+}
+.carte-reponse {
+  margin: 0;
+  font-size: var(--t-lu);
+  line-height: 1.45;
+}
+.carte-trait {
+  align-self: end;
+  width: 210px;
+}
+.carte-trait > svg {
+  display: block;
+  width: 210px;
+  height: 72px;
+  overflow: visible;
+}
+.trait-fond {
+  fill: var(--ivoire);
+  opacity: 0.07;
+}
+.trait-ligne {
+  fill: none;
+  stroke: var(--ivoire);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.trait-sol {
+  fill: none;
+  stroke: var(--gris-2);
+}
+@container creation (width < 460px) {
+  .carte-dit {
+    padding: 14px 16px 16px;
+  }
+  .carte-trait {
+    display: none;
+  }
+  .carte-grand,
+  .carte-reponse {
+    grid-column: 1 / -1;
+  }
+  .carte-grand > b {
+    font-size: 26px;
+  }
+}
+/* Son nom commence sous le titre de la carte, et tient à elle. */
+.creations.feuilles {
+  container: feuilles / inline-size;
+}
+.montrees.feuilles > .bloc-nom {
+  padding-inline: 20px;
+}
+@container feuilles (width < 460px) {
+  .montrees.feuilles > .bloc-nom {
+    padding-inline: 16px;
+  }
+}

@@ -78,6 +78,7 @@ import { fillCopies, needsCopies } from './session-copies.mjs';
 import { setupFil } from './fil.mjs';
 import { verifierLesMaquettes } from './chat/apercu/dessin.mjs';
 import { maquettesDuChat } from './chat/apercu/maquettes.mjs';
+import { feuillesDuChat } from './chat/feuille/feuilles.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
 import { node, icon } from './page/dessins.mjs';
 import { avis } from './page/avis.mjs';
@@ -427,6 +428,14 @@ state.maquettes = maquettesDuChat({
   quandBouge: () => scrollToBottom(),
 });
 state.maquettes.versions.ecouter(conversation => assetsUI.maquettesChangees(conversation));
+// Les feuilles de calcul du Chat (chat/feuille/) : leur carte dans le fil, ouvertes dans la vue des prises.
+state.feuilles = feuillesDuChat({
+  api,
+  voir: (record, index, blob, autour) => assetsUI.viewOutput(record, index, blob, autour),
+  notice,
+  quandBouge: () => scrollToBottom(),
+});
+state.feuilles.versions.ecouter(conversation => assetsUI.feuillesChangees(conversation));
 state.direDansLaVue = message => assetsUI.dire(message);
 const assetsUI = (axolithe.assetsUI = setupAssets({
   api,
@@ -437,6 +446,15 @@ const assetsUI = (axolithe.assetsUI = setupAssets({
   onChange: () => contextMeter.schedule(),
   onBusy: () => updateControls(),
   versions: state.maquettes.versions,
+  feuilles: state.feuilles.versions,
+  // Une question sur ce que montre la vue, posée dans la saisie : l'utilisateur l'envoie.
+  demander: texte => {
+    const saisie = $('prompt');
+    openChat();
+    saisie.value = [saisie.value.trimEnd(), texte].filter(Boolean).join('\n');
+    saisie.dispatchEvent(new Event('input', { bubbles: true }));
+    saisie.focus();
+  },
   // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Axolithe.
   // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
   // (0.6.841) Opened from the Studio (a click on a take of its Prises) or from the Chat (the card of a creation)
@@ -1552,6 +1570,7 @@ try {
   ecouterLesConversations();
   suivreLesAvis(state.fil);
   verifierLesMaquettes({ fil: state.fil, api, versions: state.maquettes.versions });
+  state.feuilles.suivre(state.fil);
   // Une création finie ailleurs : la boule le dit (fenetre/annonce.mjs).
   annonceDesCreations({
     hote: $('top'),

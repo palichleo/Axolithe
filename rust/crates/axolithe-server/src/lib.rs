@@ -26,6 +26,7 @@ pub use serveur::{ChoixCoffre, Lance, Options, identite, installation, lancer};
 /// La vitrine des maquettes d'une conversation, donnée aux essais : l'outil `preview` y montre et y fait vérifier les siennes.
 pub use routes::apercus::POLITIQUE as POLITIQUE_D_UNE_MAQUETTE;
 pub use routes::apercus::dessins::VitrineDuServeur;
+pub use routes::feuilles::CarnetDuServeur;
 /// La mise en service d'un build de llama.cpp installé, appelée par l'installation ; donnée aux essais, qui n'ont
 /// pas de GitHub à qui demander un build.
 pub use routes::llama::mettre_en_service;

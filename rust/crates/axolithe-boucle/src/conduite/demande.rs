@@ -86,6 +86,9 @@ impl Conduite {
         if let Some(avant) = &donnees.demande.looked_before {
             demande.insert("lookedBefore".into(), avant.clone());
         }
+        if let Some(changees) = &donnees.demande.feuilles {
+            demande.insert(axolithe_agent::corps::FEUILLES.into(), json!(changees));
+        }
         if donnees.demande.in_studio {
             demande.insert("inStudio".into(), json!(true));
         }

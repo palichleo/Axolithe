@@ -33,10 +33,12 @@
 //!   (`questions::OFFERTES`).
 //! - `apercu` (`preview`) : une maquette HTML montrée à l'utilisateur, et ce qui n'y va pas rendu au modèle ; ajouté par le
 //!   serveur, qui garde les versions et les fait ouvrir.
+//! - `feuille` (`worksheet`) : une feuille de calcul que l'utilisateur change sans le modèle (`axolithe_calcul`) ; ajoutée par le
+//!   serveur, qui garde ses versions.
 //! - `web` : le web pour l'agent : lire une page (`webfetch`, `web::lire`), une page devenue texte (`web::page`),
 //!   chercher (`websearch`, `web::chercher`).
 //!
-//! Dépend d'`axolithe-core`, d'`axolithe-machine` (les processus liés à Axolithe) et d'`axolithe-net` (le web).
+//! Dépend d'`axolithe-core`, d'`axolithe-calcul`, d'`axolithe-machine` (les processus liés à Axolithe) et d'`axolithe-net` (le web).
 
 pub mod accord;
 pub mod anciennes;
@@ -55,6 +57,7 @@ pub mod dossiers;
 pub mod ecrire;
 pub mod ecrit;
 pub mod empreintes;
+pub mod feuille;
 pub mod image;
 mod lances;
 pub mod lignes;
@@ -102,7 +105,7 @@ pub struct Options {
 
 /// Les noms des outils d'agent, sans le plan : ceux qu'une conversation garde dans ses appels (l'allègement du contexte
 /// peut retirer leurs vieux résultats même quand la capacité Agent est éteinte). Un essai vérifie qu'ils sont tous là.
-pub const NOMS: [&str; 10] = [
+pub const NOMS: [&str; 11] = [
     "read",
     "glob",
     "grep",
@@ -113,6 +116,7 @@ pub const NOMS: [&str; 10] = [
     "webfetch",
     "websearch",
     "preview",
+    "worksheet",
 ];
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.

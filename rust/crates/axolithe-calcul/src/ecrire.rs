@@ -168,6 +168,12 @@ fn en_l_air(rang: &str) -> String {
     rang.chars().map(haut).collect()
 }
 
+/// « 1 an », « 20 ans ».
+pub fn accordee(unite: &str, valeur: f64) -> String {
+    let un_mot = matches!(unite, "an" | "jour" | "semaine");
+    format!("{unite}{}", if un_mot && valeur.abs() >= 2.0 { "s" } else { "" })
+}
+
 /// Un nombre et son unité, que la ligne ne sépare pas : « 14,4 mm », « 3,4 % ».
 pub fn avec_unite(texte: &str, unite: &str) -> String {
     if unite.is_empty() {

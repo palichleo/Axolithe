@@ -1203,6 +1203,7 @@ pub fn elaguer_jamais_enregistrees(
             let info = fichier.metadata().ok();
             let connus = [
                 crate::apercus::DOSSIER,
+                crate::feuilles::DOSSIER,
                 crate::programmes::DOSSIER,
                 crate::lectures::DOSSIER,
                 crate::changements::DOSSIER,

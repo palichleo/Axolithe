@@ -113,6 +113,17 @@ impl Etat {
         faible.upgrade().map(Etat)
     }
 
+    /// Un travail sur les versions gardées dans l'historique (maquettes, feuilles), hors des tâches du serveur.
+    pub(crate) async fn sur_les_versions<T: Send + 'static>(
+        &self,
+        travail: impl FnOnce(&std::path::Path) -> Result<T, axolithe_core::Probleme> + Send + 'static,
+    ) -> Result<T, axolithe_core::Probleme> {
+        let historique = self.dossiers.historique.clone();
+        tokio::task::spawn_blocking(move || travail(&historique))
+            .await
+            .map_err(axolithe_core::Probleme::interne)?
+    }
+
     /// La boucle de l'agent, faite au premier besoin.
     pub fn boucle(&self) -> axolithe_boucle::conduite::Boucle {
         self.boucle.get_or_init(|| crate::routes::tours::boucle(self)).clone()

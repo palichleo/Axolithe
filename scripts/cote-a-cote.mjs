@@ -122,7 +122,8 @@ try {
     planche = await onglet();
   for (const nom of situations) {
     // Une page neuve par situation : aucune ne dépend de celle d'avant.
-    const application = await onglet();
+    const application = await onglet(),
+      dites = () => (application.erreurs.length ? `\n    console : ${[...new Set(application.erreurs)].join('\n    console : ')}` : '');
     try {
       await application.aller(adresse);
       await application.attendre(`document.body.dataset.view && document.documentElement.dataset.fond`, 15_000);
@@ -138,11 +139,11 @@ try {
       }
       const fichier = join(sortie, nom + (sansWebgl ? '-sans-webgl' : '') + '.png');
       await writeFile(fichier, Buffer.from(image, 'base64'));
-      const erreurs = application.erreurs.length ? `\n    console : ${[...new Set(application.erreurs)].join('\n    console : ')}` : '';
-      console.log(`${nom} : ${fichier}${erreurs}`);
+      console.log(`${nom} : ${fichier}${dites()}`);
     } catch (erreur) {
       echecs++;
-      console.error(`${nom} : ÉCHEC, ${erreur.message}`);
+      console.error(`${nom} : ÉCHEC, ${erreur.message}${dites()}`);
+      await writeFile(join(sortie, nom + '-echec.png'), Buffer.from(await application.image().catch(() => ''), 'base64'));
     }
     await application.fermer();
   }

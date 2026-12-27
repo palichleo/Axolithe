@@ -19,7 +19,7 @@ const SORTIE_MAX = 64_000;
 /**
  * `outils` : `dossier()` (celui où Axolithe travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
  * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
- * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs), `basculee(ligne, ouverte)` (la
+ * messages), `maquettes(etapes, vivante)` et `feuilles(etapes, vivante)` (celles que la réponse montre, dans leurs blocs), `basculee(ligne, ouverte)` (la
  * trace vient de s'ouvrir sous la ligne, ou de se fermer), `auTravail(ligne, oui)` et `quandChange()`. Pour la mémoire :
  * `ici()` (le projet de la conversation), `projets()`, `memoire` (les gestes d'un souvenir) et `ouvrirConversation(id)`.
  * `now` et `every` : l'horloge ; `anime` : ce qui fait vivre le logo (vivant/vif.mjs).
@@ -177,6 +177,7 @@ export function traceDeReponse({
     if (ouverte && ouvrable) dessinerLaTrace(etapes);
     else bloc.remove();
     outils.maquettes?.(toutes.filter(etape => etape.genre === 'montre'), vivant);
+    outils.feuilles?.(toutes.filter(etape => etape.genre === 'calcule'), vivant);
     if (vivant === Boolean(arreter)) return;
     outils.auTravail?.(ligne.element, vivant);
     arreter = vivant ? every(dessiner, 1000) : void arreter();

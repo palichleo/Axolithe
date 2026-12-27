@@ -98,7 +98,8 @@ async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(
         | Rendu::Ecriture { .. }
         | Rendu::Image { .. }
         | Rendu::Conversations { .. }
-        | Rendu::Apercu { .. }) => {
+        | Rendu::Apercu { .. }
+        | Rendu::Feuille { .. }) => {
             panic!("ni une commande finie ni un échec : {autre:?}")
         }
     }
@@ -422,6 +423,7 @@ fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
         .collect();
     // Celui-ci est ajouté par le serveur, qui garde les maquettes et les fait ouvrir.
     noms.push(axolithe_outils::apercu::NOM.to_string());
+    noms.push(axolithe_outils::feuille::NOM.to_string());
     noms.sort();
     let mut attendus: Vec<String> = axolithe_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
     attendus.sort();

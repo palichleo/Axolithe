@@ -1,0 +1,563 @@
+/*
+ * Une feuille de calcul ouverte (feuille.mjs), à la place de la scène. Une seule grille du titre à la réponse : le nom, ce qu'il
+ * contient, le signe. Elle défile dans son bloc ; la réponse reste en vue. Jauge et signes : ../composants/jauge.css.
+ */
+#original-dialog.media-window .media-box[data-media='feuille'] :is(.media-scene, .media-zone, .media-panel) {
+  visibility: hidden;
+}
+#original-dialog.media-window .media-box[data-media='feuille'] .media-fil {
+  top: 12px;
+}
+#original-dialog.media-window .media-box[data-media='feuille'] .media-bar-start {
+  margin-right: 0;
+}
+.feuille {
+  --nom: 132px;
+  --signe: 26px;
+  --entre: 16px;
+  --gauche: 24px;
+  --droite: 18px;
+  position: absolute;
+  inset: 64px max(24px, (100% - 940px) / 2) 84px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  border-radius: var(--r-bloc);
+  background: #10100f;
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    0 30px 80px rgba(0, 0, 0, 0.45);
+  color: var(--ivoire);
+  font-size: var(--t-base);
+  pointer-events: auto;
+  container: feuille / inline-size;
+}
+.feuille[hidden] {
+  display: none;
+}
+/* Le petit chat est ouvert : elle prend la place qu'il laisse (feuille.mjs). */
+.feuille.a-cote {
+  right: var(--libre-droite);
+  left: var(--libre-gauche);
+}
+
+.feuille-tete {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 54px;
+  padding: 0 calc(var(--droite) + 8px) 0 var(--gauche);
+  border-bottom: 1px solid var(--fil);
+}
+/* (La place de la barre de défilement, partout : le bord droit est le même en haut, au milieu et en bas.) */
+.feuille-tete,
+.feuille-corps,
+.feuille-pied {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.feuille-tete > h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--t-fort);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.feuille-version {
+  flex: none;
+  color: var(--gris-1);
+  font: 400 13px / 1 var(--mono);
+}
+.feuille-tete > .feuille-doute {
+  margin-left: auto;
+}
+
+.feuille-corps {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.feuille-corps:focus-visible {
+  outline-offset: -2px;
+}
+.rang,
+.feuille-pied {
+  display: grid;
+  grid-template-columns: var(--nom) minmax(0, 1fr) var(--signe);
+  column-gap: var(--entre);
+  align-items: center;
+  padding: 10px var(--droite) 10px var(--gauche);
+}
+.rang {
+  position: relative;
+  min-height: 46px;
+}
+.rang[hidden],
+.feuille-pied[hidden] {
+  display: none;
+}
+/* Du nom au signe : comme la grille, pas jusqu'au bord. */
+.rang + .rang::before {
+  position: absolute;
+  top: 0;
+  right: calc(var(--droite) + 8px);
+  left: var(--gauche);
+  height: 1px;
+  background: var(--fil);
+  content: '';
+}
+.rang-nom {
+  justify-self: start;
+  color: var(--gris-1);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rang-corps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0.4em;
+  min-width: 0;
+}
+.rang-corps > .formule {
+  color: var(--texte);
+}
+.rang-res {
+  font-size: var(--t-fort);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rang-res > span {
+  color: var(--gris-1);
+  font-size: var(--t-base);
+  font-weight: 400;
+}
+.rang-avant {
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+}
+.rang-raison {
+  color: var(--gris-1);
+}
+.rang-depasse {
+  margin-left: 0.6em;
+  font-size: var(--t-petit);
+  font-weight: 500;
+}
+.rang-signe {
+  display: grid;
+  place-items: center;
+  width: var(--signe);
+  height: var(--signe);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-petit);
+  background: none;
+}
+button.rang-signe {
+  cursor: pointer;
+}
+button.rang-signe:is(:hover, [aria-expanded='true']) {
+  background: var(--survol);
+}
+.rang-large,
+.rang-detail {
+  grid-column: 2;
+}
+.rang-large {
+  max-width: 440px;
+  padding: 12px 0 8px;
+}
+.rang-detail {
+  display: grid;
+  gap: 10px;
+  padding: 10px 0 2px;
+  color: var(--gris-1);
+  line-height: 1.5;
+}
+.rang-detail > p {
+  margin: 0;
+}
+.rang-detail > .formule {
+  overflow: auto hidden;
+  color: var(--texte);
+}
+.rang-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -10px;
+}
+@keyframes feuille-bouge {
+  from {
+    background-color: rgba(238, 232, 222, 0.13);
+  }
+}
+.rang.bouge {
+  animation: feuille-bouge 1.2s ease-out;
+}
+
+/* Les données : une case par nombre. */
+.rang-donnees {
+  align-items: start;
+  padding-block: 14px;
+}
+.rang-donnees > .rang-nom {
+  padding-top: 34px;
+}
+.donnees {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 14px 12px;
+}
+.donnee {
+  position: relative;
+  min-width: 0;
+}
+.donnee-nom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin-bottom: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+.donnee-nom > .formule {
+  flex: none;
+  color: var(--ivoire);
+}
+.donnee-doute {
+  flex: none;
+  padding: 4px;
+}
+.donnee-doute[hidden],
+.donnee-nom > .rang-avant[hidden] {
+  display: none;
+}
+.donnee-doute > .signe {
+  transform: scale(0.72);
+}
+.donnee-nom > .rang-avant {
+  margin-left: auto;
+  font-size: var(--t-petit);
+}
+.nombre {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  transition: box-shadow var(--d-couleur);
+}
+.nombre:hover {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-survol);
+}
+.nombre:focus-within {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.nombre > input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 0 0 12px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ivoire);
+  font: 500 var(--t-lu) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.nombre > input:focus {
+  cursor: text;
+}
+.nombre > span {
+  flex: none;
+  padding: 0 12px 0 8px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.nombre.tire {
+  box-shadow: inset 0 0 0 1px var(--ivoire);
+}
+.nombre.faux {
+  box-shadow: inset 0 0 0 1px var(--retire);
+}
+.nombre.fige {
+  opacity: 0.65;
+}
+.nombre.fige > input {
+  cursor: default;
+}
+/* Par-dessus ce qui suit : une faute de frappe ne fait rien sauter. */
+.donnee-faux {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  column-gap: 2px;
+  padding: 0 0 0 12px;
+  border-radius: var(--r-petit);
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--bord), var(--ombre);
+  font-size: var(--t-petit);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.donnee:last-child > .donnee-faux:not(:first-child) {
+  right: 0;
+  left: auto;
+}
+.donnee-faux[hidden] {
+  display: none;
+}
+
+/* Les courbes. */
+.feuille-courbe {
+  display: block;
+  width: 100%;
+  height: 138px;
+  overflow: visible;
+  touch-action: none;
+}
+.feuille-courbe text {
+  fill: var(--gris-1);
+  stroke: none;
+  font: 400 12px var(--mono);
+}
+.feuille-courbe .courbe-dit {
+  fill: var(--ivoire);
+}
+.courbe-chute {
+  stroke: var(--gris-1);
+  stroke-dasharray: 3 4;
+}
+.courbe-point {
+  fill: var(--ivoire);
+}
+
+/* Les tableaux : un nombre ne se coupe jamais, le tableau défile dans son bloc. */
+.rang-tableau {
+  align-items: start;
+}
+.rang-tableau > .rang-nom {
+  padding-top: 8px;
+}
+.tableau {
+  width: 100%;
+  min-width: 0;
+}
+.tableau-choix {
+  display: flex;
+  margin: 0 0 4px -10px;
+}
+.tableau-choix[hidden] {
+  display: none;
+}
+.tableau-choix > .bouton[aria-pressed='true'] {
+  color: var(--ivoire);
+}
+.tableau-choix > .bouton[aria-pressed='true']::after {
+  transform: none;
+}
+.tableau-defile {
+  max-height: 372px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tableau table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--t-bouton);
+  font-variant-numeric: tabular-nums;
+}
+.tableau :is(th, td) {
+  height: 32px;
+  padding: 0 0 0 20px;
+  border-bottom: 1px solid var(--fil);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.tableau :is(th, td):first-child {
+  padding-left: 0;
+  color: var(--gris-1);
+  text-align: left;
+}
+.tableau thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #10100f;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.tableau .unite {
+  margin-left: 6px;
+  color: var(--gris-2);
+}
+.tableau tbody tr:hover > * {
+  background: var(--survol);
+}
+.tableau tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.tableau .nombre {
+  width: 112px;
+  height: 28px;
+  margin-left: auto;
+}
+.tableau .nombre > input {
+  padding: 0 10px;
+  font-size: var(--t-bouton);
+  text-align: right;
+}
+
+.feuille-pied {
+  flex: none;
+  min-height: 58px;
+  border-top: 1px solid var(--bord);
+}
+.pied-dit > p {
+  margin: 0;
+  font-size: var(--t-lu);
+  font-weight: 500;
+  line-height: 1.45;
+}
+.pied-dit > .pas-regarde {
+  margin-top: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  font-weight: 400;
+}
+
+/* Un nombre impossible : plus aucun résultat, et rien ne bouge. */
+.feuille.en-panne :is(.rang-corps > .rang-res, .rang-corps > .rang-avant, .rang-large, .rang-detail, .rang-depasse, .feuille-courbe, .tableau tbody td > span) {
+  visibility: hidden;
+}
+.feuille.en-panne :is(.rang-corps > .formule, .rang:not(.rang-donnees) > .rang-signe) {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* Étroite : le nom passe au-dessus. */
+@container feuille (width < 600px) {
+  .feuille-tete,
+  .feuille-corps,
+  .feuille-pied {
+    --gauche: 16px;
+    --droite: 8px;
+  }
+  .rang,
+  .feuille-pied {
+    grid-template-columns: minmax(0, 1fr) var(--signe);
+  }
+  .rang > .rang-nom {
+    font-size: var(--t-petit);
+  }
+  .rang-donnees > .rang-nom,
+  .feuille-pied > .rang-nom {
+    display: none;
+  }
+  .rang > :is(.rang-corps, .rang-large, .rang-detail, .donnees) {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+  .rang > .rang-signe {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .rang > :is(.rang-corps, .rang-large, .rang-detail, .donnees) {
+    padding-right: 8px;
+  }
+  .rang-donnees > .rang-signe {
+    display: none;
+  }
+  .feuille-pied > .rang-signe {
+    grid-column: 2;
+  }
+  .donnees {
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  }
+}
+/* (À droite, la boule d'Axolithe.) */
+@media (max-width: 1000px) {
+  .feuille {
+    inset: 58px 88px 76px 14px;
+  }
+}
+
+/* Sur le papier : noir sur blanc, tout déplié, rien d'autre. */
+@media print {
+  html:has(.feuille:not([hidden])),
+  html:has(.feuille:not([hidden])) body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  html:has(.feuille:not([hidden])) :is(body > :not(#original-dialog), #media-dit, .media-fil, .media-scene, .media-zone, .media-bar, .media-panel, .media-avis) {
+    display: none;
+  }
+  html:has(.feuille:not([hidden])) :is(#original-dialog, .media-box) {
+    position: static;
+    overflow: visible;
+  }
+  .feuille:not([hidden]) {
+    --ivoire: #000;
+    --texte: #111;
+    --gris-1: #444;
+    --gris-2: #666;
+    --fil: #ddd;
+    --bord: #999;
+    position: static;
+    background: #fff;
+    box-shadow: none;
+    container: none;
+    color: #000;
+    print-color-adjust: exact;
+  }
+  .feuille-corps,
+  .tableau-defile {
+    max-height: none;
+    overflow: visible;
+  }
+  .tableau thead th {
+    position: static;
+    background: none;
+  }
+  .feuille .nombre {
+    background: none;
+    box-shadow: none;
+  }
+  .feuille .nombre > input {
+    flex: none;
+    width: auto;
+    padding-left: 0;
+    field-sizing: content;
+  }
+  .feuille .jauge {
+    background: #ddd;
+  }
+  :is(.tableau-choix, .rang-gestes) {
+    display: none;
+  }
+  .rang:not(.rang-tableau),
+  .tableau tr {
+    break-inside: avoid;
+  }
+}

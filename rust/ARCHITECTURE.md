@@ -20,7 +20,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `axolithe-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `axolithe-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `axolithe-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
-| `axolithe-outils` | les outils d'agent, repris d'Agentix, donnés au chat quand la capacité Agent est allumée (allumée par défaut depuis le 21/12, réglage `agent`) : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, machine, net | agent |
+| `axolithe-outils` | les outils d'agent, repris d'Agentix, donnés au chat quand la capacité Agent est allumée (allumée par défaut depuis le 21/12, réglage `agent`) : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, calcul, machine, net | agent |
 | `axolithe-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `axolithe-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `axolithe-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), outils d'agent compris | core, store, engines, net, agent, create, outils | 6 |
@@ -855,6 +855,27 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas,
   et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Arrêter » agit pendant la copie d'un disque à
   l'autre (`axolithe_machine::renommer::copier`) : l'original n'a pas bougé.
+- Les feuilles de calcul (27/12, lot 311 ; `axolithe_calcul`, `axolithe_outils::feuille`, `axolithe_store::feuilles`, `routes/feuilles.rs`) :
+  l'outil `worksheet` n'a qu'un argument, des lignes de texte (`nom [unité] = nombre ou formule | libellé | aide`). Appelé sans lui, il rend
+  la façon d'écrire (`modele::GUIDE`) et la feuille du moment : sa description reste courte dans chaque conversation. Rien ne se montre à
+  moitié : une ligne fausse rend toutes les fautes d'un coup, les autres attendent. Cinq refus de suite : le modèle répond sans feuille.
+  `feuille::OFFERTE` dit si les modèles reçoivent l'outil.
+- Ce que le moteur contrôle sans croire le modèle : chaque résultat est compté deux fois, par deux évaluateurs écrits à part (fractions
+  exactes, puis intervalles) ; chaque unité doit tomber juste (un tour n'est pas un radian, `angles`) ; `check` doit prendre un autre chemin que
+  la formule, sinon il ne compte pas ; un nombre que la conversation ne contient pas est dit « Non vérifié » (`origine`). Il pardonne la
+  forme, jamais le sens (`noms`, `tournures`, `sens/souplesse`, `sens/retouche`) : `h/100` à côté d'un pourcentage s'en va si, et seulement si, les deux
+  façons de compter disent toujours la même chose ; de l'argent ou des nombres écrits (`12*48`) prennent l'unité de leur ligne, qui n'est
+  alors pas contrôlée. Une grandeur physique sans unité est refusée : elle tomberait mille fois à côté sans rien dire.
+- Une courbe suit une fonction (`f(x)`), la colonne d'un tableau, ou un résultat quand une de ses données varie (`curve C(p), p = 1..3`) :
+  `sens/variation` déplie alors les formules de la feuille, déjà contrôlées, jusqu'à cette donnée. Ce qui passe par un tableau ou une
+  fonction ne se déplie pas, et se refuse : la courbe resterait plate sans prévenir.
+- La page ne calcule rien : elle envoie un geste (`POST /api/feuilles/{conversation}/{numero}/changer`, un texte ou des crans) et montre les
+  textes rendus. Une version (`history/<conversation>/feuilles/N.json`) garde ses lignes et ses textes : une vieille feuille ne change jamais,
+  même si le moteur change. Vos changements d'affilée font une seule version, ouverte jusqu'au message suivant ; ce que vous avez
+  changé pendant que le modèle écrit gagne. Le modèle l'apprend avec votre message, une fois (`feuilles::changees`, `corps::FEUILLES`). Les
+  numéros et la partie commune avec les maquettes : `axolithe_store::versions`.
+- À l'écran : une carte par feuille et par réponse (`public/chat/feuille/carte.mjs`), la feuille ouverte dans la vue des prises
+  (`public/prises/feuille*.mjs`), sur une seule grille que `scripts/feuilles-de-calcul.mjs` mesure au pixel. Aucun mot quand tout va bien.
 - Les maquettes (23/12, `axolithe_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML. Chaque version montrée est
   gardée dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais et se rend à
   l'octet près. Une version ne garde souvent que ce qui la distingue d'une copie entière du même fichier (`apercus/copies.rs`,

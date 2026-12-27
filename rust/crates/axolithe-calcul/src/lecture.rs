@@ -118,7 +118,8 @@ fn decouper(texte: &str) -> Result<Vec<Signe>, Raison> {
         ));
     }
     let voir = |rang: usize| lettres.get(rang).copied().unwrap_or('\0');
-    let (mut signes, mut ici, mut ouvertes) = (Vec::new(), 0, 0usize);
+    // Chaque parenthèse ouverte : celle d'une fonction, où une virgule sépare, ou non.
+    let (mut signes, mut ici, mut ouvertes) = (Vec::new(), 0, Vec::new());
     while ici < lettres.len() {
         let c = lettres[ici];
         let suite = voir(ici + 1);
@@ -139,7 +140,7 @@ fn decouper(texte: &str) -> Result<Vec<Signe>, Raison> {
             continue;
         }
         if c.is_ascii_digit() || c == '.' && suite.is_ascii_digit() {
-            let (nombre, fin) = un_nombre(&lettres, ici, ouvertes > 0)?;
+            let (nombre, fin) = un_nombre(&lettres, ici, ouvertes.last() == Some(&true))?;
             signes.push(Signe::Nombre(nombre));
             ici = fin;
             continue;
@@ -211,8 +212,10 @@ fn decouper(texte: &str) -> Result<Vec<Signe>, Raison> {
             _ => return illisible(format!("\"{c}\" means nothing in a formula")),
         };
         match signe {
-            Signe::Ouvre => ouvertes += 1,
-            Signe::Ferme => ouvertes = ouvertes.saturating_sub(1),
+            Signe::Ouvre => ouvertes.push(matches!(signes.last(), Some(Signe::Mot(_)))),
+            Signe::Ferme => {
+                ouvertes.pop();
+            }
             Signe::Nombre(_)
             | Signe::Mot(_)
             | Signe::Unite(_)
@@ -240,6 +243,10 @@ fn un_nombre(lettres: &[char], debut: usize, dedans: bool) -> Result<(Nombre, us
         rang
     };
     let mut fin = chiffres(debut);
+    // « Q/0,93 » : hors d'une parenthèse, une virgule collée à ses chiffres n'a pas d'autre sens.
+    if voir(fin) == ',' && voir(fin + 1).is_ascii_digit() && !dedans {
+        fin = chiffres(fin + 1);
+    }
     // (« 1..n » : deux points, pas une virgule.)
     if voir(fin) == '.' && voir(fin + 1) != '.' {
         fin = chiffres(fin + 1);
@@ -248,10 +255,10 @@ fn un_nombre(lettres: &[char], debut: usize, dedans: bool) -> Result<(Nombre, us
     if matches!(voir(fin), 'e' | 'E') && voir(fin + 1 + exposant).is_ascii_digit() {
         fin = chiffres(fin + 1 + exposant);
     }
-    let dit: String = lettres[debut..fin].iter().collect();
-    if voir(fin) == ',' && voir(fin + 1).is_ascii_digit() && !dedans {
-        return illisible(format!("write {dit}.{} with a point", voir(fin + 1)));
-    }
+    let dit: String = lettres[debut..fin]
+        .iter()
+        .map(|c| if *c == ',' { '.' } else { *c })
+        .collect();
     if voir(fin).is_whitespace() && dit.len() <= 3 && !dit.contains('.') {
         let apres: String = lettres[fin + 1..].iter().take_while(|c| c.is_ascii_digit()).collect();
         if apres.len() == 3 {
@@ -482,11 +489,16 @@ impl Lecteur<'_> {
                 Ok(Expr::Nom(mot.to_owned()))
             };
         }
+        // « 20*log(H) » : des décibels, le logarithme décimal.
+        let decibels = mot == "log"
+            && self.ici >= 3
+            && self.signes[self.ici - 2] == Signe::Op(Operation::Fois)
+            && matches!(&self.signes[self.ici - 3], Signe::Nombre(n) if [10.0, 20.0].contains(&n.valeur()));
         self.ici += 1;
         self.descendre()?;
         let recus = self.recus()?;
         self.profondeur -= 1;
-        self.appel(mot, recus)
+        self.appel(if decibels { "log10" } else { mot }, recus)
     }
 
     /// Ce qui est entre les parenthèses d'une fonction, la première déjà passée.
@@ -583,7 +595,9 @@ impl Lecteur<'_> {
             | Groupe::Arrondi
             | Groupe::Paire(_) => None,
         };
-        let quatre = recus.len() == 4 && matches!(recus[1], Recu::Expr(Expr::Nom(_)));
+        // (`sum(a, b, c, d)` : quatre choses à additionner, rien n'y varie.)
+        let quatre = matches!(recus.as_slice(), [Recu::Expr(corps), Recu::Expr(Expr::Nom(variable)), _, _]
+            if corps.contient(|une| matches!(une, Expr::Nom(nom) if nom == variable)));
         if let Some(trajet) = trajet
             && (bornee || quatre)
         {

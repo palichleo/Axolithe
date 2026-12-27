@@ -47,6 +47,11 @@ fn les_operations_se_font_dans_le_bon_ordre() {
 fn accepte_ce_que_les_modeles_ecrivent_vraiment() {
     for (une, autre) in [
         ("2L", "2*L"),
+        ("Q/0,93", "Q/0.93"),
+        ("20*log(H)", "20*log10(H)"),
+        ("L*(1,3+0,1*i)", "L*(1.3+0.1*i)"),
+        ("max(1,3)", "max(1, 3)"),
+        ("12,5", "12.5"),
         ("a×b", "a*b"),
         ("a·b", "a*b"),
         ("x²", "x^2"),
@@ -76,7 +81,6 @@ fn dit_comment_l_ecrire() {
         ("q)", "left after the end"),
         ("q L", "a*L"),
         ("q*/2", "two operators"),
-        ("12,5", "write 12.5 with a point"),
         ("220 000", "write 220000"),
         ("\\frac{a}{b}", "not LaTeX"),
         ("log(x)", "ln(x) or log10(x)"),
@@ -89,7 +93,7 @@ fn dit_comment_l_ecrire() {
         ("round(x, n)", "whole number of decimals"),
         ("1/2L", "write the *"),
         ("T.a(3)", "not a function"),
-        ("20 [planches]", "in parentheses"),
+        ("20 [planches/m2]", "in parentheses"),
         ("x ? 1 : 2", "means nothing"),
         ("a[1]", "must follow a number"),
         ("1..3", "left after the end"),
