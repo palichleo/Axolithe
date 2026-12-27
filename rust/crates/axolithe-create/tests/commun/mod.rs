@@ -52,6 +52,7 @@ impl Fichiers for FauxFichiers {
             chemin: self.racine.join(demande.sorte).join(id),
             automatique: false,
             vocabulaire: None,
+            morceaux: Vec::new(),
         })
     }
 
@@ -60,6 +61,7 @@ impl Fichiers for FauxFichiers {
             chemin: self.racine.join("auto").join(sorte),
             automatique: true,
             vocabulaire: None,
+            morceaux: Vec::new(),
         })
     }
 

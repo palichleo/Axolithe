@@ -83,7 +83,8 @@ export function ouverture(axolithe) {
       if (returning) state.asides.delete(id);
       setNow = setAside(force);
       // What was written in the one left, when it is not set aside with it: back when it is opened again.
-      if (!setNow) keepDraft();
+      // (Au démarrage, ce qui est écrit va à celle qui se rouvre.)
+      if (!setNow && !state.ecritAuDepart) keepDraft();
       if (returning) {
         takeBackAside(returning);
         // (21/12) Sa réponse finie et relue pendant qu'elle était de côté (followServerTurn) : dessinée telle que le
@@ -135,6 +136,7 @@ export function ouverture(axolithe) {
       state.images = draft.images;
       state.videos = draft.videos;
       $('prompt').value = draft.text;
+      axolithe.rendreCeQuiEstEcrit?.();
       $('messages').replaceChildren();
       // A take deleted since (in the Pellicule, in the Studio) is not drawn from what was read before.
       axolithe.citedTakes.forget();

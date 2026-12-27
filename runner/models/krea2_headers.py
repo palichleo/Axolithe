@@ -1,5 +1,8 @@
 """Krea 2 checkpoint checks: tensor signatures, INT8 scales and LoRA targets (was part of headers.py)."""
 
+import functools
+
+from runner.models import naming
 from runner.models.headers import header
 from runner.models.lora_keys import validate_lora
 from runner.models.precision import scale_fits
@@ -7,10 +10,10 @@ from runner.said import about
 
 SIGNATURES = {
     'model': {
-        'first.weight': [6144, 64],
-        'last.linear.weight': [64, 6144],
-        'blocks.0.attn.wq.weight': [6144, 6144],
-        'txtfusion.projector.weight': [1, 12],
+        'img_in.weight': [6144, 64],
+        'final_layer.linear.weight': [64, 6144],
+        'transformer_blocks.0.attn.to_q.weight': [6144, 6144],
+        'text_fusion.projector.weight': [1, 12],
     },
     'textEncoder': {'model.embed_tokens.weight': [151936, 2560], 'model.layers.35.self_attn.q_norm.weight': [128]},
     'vae': {
@@ -21,7 +24,25 @@ SIGNATURES = {
 }
 
 
+@functools.cache
+def called():
+    """What diffusers calls a weight of the model: a file has the names of Krea or those of diffusers."""
+    from diffusers.utils import import_utils
+
+    # Native SDPA/cuDNN is used; SageAttention's optional import initializes CUDA during preflight.
+    import_utils._sageattention_available = False
+    from diffusers.loaders.single_file_utils import convert_krea2_transformer_checkpoint_to_diffusers
+
+    return naming.through(convert_krea2_transformer_checkpoint_to_diffusers)
+
+
 def validate_signature(role, header):
+    if role == 'model':
+        told = {}
+        for key, entry in header.items():
+            if told.setdefault(called()(key), entry) is not entry:
+                raise ValueError('Incompatible model checkpoint: the same weight under two names, ' + key)
+        header = told
     for key, shape in SIGNATURES[role].items():
         if header.get(key, {}).get('shape') != shape:
             raise ValueError('Incompatible ' + role + ' checkpoint: ' + key)
@@ -45,5 +66,5 @@ def validate_krea2_components(job):
                         raise ValueError('Missing/incompatible INT8 scale: ' + key)
     for item in job['loras']:
         with about(item['path']):
-            validate_lora(header(item['path']), headers['model'])
+            validate_lora(header(item['path']), headers['model'], called())
     return headers

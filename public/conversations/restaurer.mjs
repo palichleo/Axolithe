@@ -198,6 +198,7 @@ export function restauration(axolithe) {
     state.videos = saved.videos || [];
     state.thinking = saved.thinking;
     $('prompt').value = saved.prompt;
+    axolithe.rendreCeQuiEstEcrit?.();
     $('messages').replaceChildren();
     // Its last message waits in the box (unsentNote): the answer before it is whole, never « partielle » (0.6.329).
     renderTranscript(state.messages, Boolean(saved.archiveSnapshot?.incomplete) && !pasParti(saved.archiveSnapshot, state.messages));
@@ -241,6 +242,7 @@ export function restauration(axolithe) {
     else if (kept.conversationId && state.historyItems.some(item => item.id === kept.conversationId))
       await loadConversation(kept.conversationId);
     $('prompt').value = kept.prompt || '';
+    axolithe.rendreCeQuiEstEcrit?.();
     state.images = kept.images || [];
     state.videos = kept.videos || [];
     state.thinking = thinkingLevel(kept.thinking);

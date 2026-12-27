@@ -146,6 +146,13 @@ export function modelesLocaux(axolithe) {
     const library = await (await api('models')).json();
     if (!state.settingsSession) applyModelLibrary(library);
   }
+  /** Un LLM ajouté ou donné au chat par une autre page (le Lab) : ce qui répond, puis « Vos LLM », relus. */
+  async function relireLesLLM() {
+    const [depart, library] = await Promise.all(['bootstrap', 'models'].map(async route => (await api(route)).json()));
+    Object.assign(state, { config: depart.config, modelName: depart.modelName || '', status: depart.status });
+    applyModelLibrary(library);
+    await axolithe.refreshStatus();
+  }
   /** Un LLM de cet ordinateur que le serveur vient de donner au chat (`models/select`). */
   function prendreLeLLM(selected, id) {
     state.config = selected.config;
@@ -155,6 +162,6 @@ export function modelesLocaux(axolithe) {
   }
   return {
     modelDraft, modelEditorDirty, loadModelDraft, activeModel, llmServerId, llmValues, llmPageIsActive, applyModelLibrary,
-    llmChoiceChanged, localModelName, llmsAhead, estCeluiDuChat, offrirLesLLM, prendreLeLLM,
+    llmChoiceChanged, localModelName, llmsAhead, estCeluiDuChat, offrirLesLLM, prendreLeLLM, relireLesLLM,
   };
 }

@@ -118,10 +118,11 @@ def pieces(job, free_gib):
     """What a picture asks of its card, for its time to be calculated (runner.placement)."""
     from runner.models.headers import parameters_of
     from runner.models.krea2_text import TEXT_ROOM_GIB
+    from runner.models.pieces import size as weigh
     from runner.placement import Piece, work
 
     files, asked = job['components'], job['parameters']
-    size = lambda role: Path(files[role]).stat().st_size / 1024**3  # noqa: E731
+    size = lambda role: weigh(files[role]) / 1024**3  # noqa: E731
     pixels = asked['width'] * asked['height']
     reserve = RESERVE_GIB + RESERVE_PER_MEGAPIXEL_GIB * pixels / 1024**2 + AHEAD_GIB
     # (Tokens of 16 x 16 pixels; 28 blocks 6144 wide.)
@@ -199,6 +200,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
             notes[store] = Notes(store)
         return notes[store].plain(key, device, dtype, work=dtype)
 
+    from runner.models.krea2_headers import called
     from runner.models.krea2_text import encode_prompt
     from runner.models.pool import WeightPool, load_streamed, room
     from runner.models.precision import Notes, read_file
@@ -267,7 +269,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
         budget = room(reserve + AHEAD_GIB)
         if args.cache_gib is not None:
             budget = min(budget, args.cache_gib)
-        pool = WeightPool(stores, budget, adapters=adapters, ahead_gib=AHEAD_GIB)
+        pool = WeightPool(stores, budget, adapters=adapters, ahead_gib=AHEAD_GIB, called=called())
         cleanup.callback(pool.clear)
         with init_empty_weights():
             transformer = Krea2Transformer2DModel()

@@ -34,7 +34,7 @@ test('aucune variante de « en ligne » dans un texte que l’utilisateur lit', 
     ...fichiers('rust/crates', nom => /^rust\/crates\/[^/]+\/src\/.*\.rs$/.test(nom) && !/essais/.test(nom)),
     'rust/crates/axolithe-core/textes/fr.toml',
     'rust/outils/notes-de-version.md',
-    'README.md',
+    'README.fr.md',
     'DISTRIBUTION.md',
   ];
   assert.ok(regardes.length > 300, `${regardes.length} fichiers : le parcours a perdu quelque chose`);

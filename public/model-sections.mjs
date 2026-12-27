@@ -65,7 +65,10 @@ export function partsOf(section, workflows, downloads) {
         const label = [several, (version ?? item).name].filter(Boolean).join(' · ');
         if (version) {
           const told = { ...base, version, label, data: versionData(version) };
-          if (version.used) own.push({ ...told, ...serving, kind: 'used' });
+          // (`kept` : une paire que l'utilisateur garde, dont les noms ne disent pas qu'ils vont ensemble.)
+          if (version.used) own.push({ ...told, ...serving, note: version.kept || serving.note, kind: 'used' });
+          else if (version.missing)
+            own.push({ ...told, kind: 'refused', state: 'refused', serves: false, held: version.missing });
           else if (version.how === 'direct')
             own.push({
               ...told,

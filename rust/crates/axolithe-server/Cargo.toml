@@ -51,5 +51,10 @@ name = "moteurs"
 # Ce programme d'essais joue aussi le faux llama-server (copié sous ce nom) : il a son propre `main`.
 harness = false
 
+[[test]]
+name = "lab_chat"
+# Celui-ci joue aussi les outils que llama.cpp range à côté de llama-server.
+harness = false
+
 [lints]
 workspace = true

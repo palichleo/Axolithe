@@ -426,12 +426,13 @@ body:not([data-view='chat']) .resume {
 }
 
 /* Le démarrage de la fenêtre : chaque morceau entre quand il est prêt et que la scène le montre (desktop/dist/scene.js). */
-html[data-scene] :is(#top, .composer-region, #resume) {
+html[data-scene] :is(#top, .workspace .petit-tete, .composer-region, #resume) {
   transition:
     opacity 0.5s var(--arrive),
     translate 0.5s var(--arrive);
 }
 html[data-scene]:not([data-pret~='capsule'][data-montre~='capsule']) #top,
+html[data-scene]:not([data-pret~='fil'][data-montre~='fil']) .workspace .petit-tete,
 html[data-scene]:not([data-pret~='saisie'][data-montre~='saisie']) .composer-region,
 html[data-scene]:not([data-pret~='recentes'][data-montre~='recentes']) #resume {
   opacity: 0;

@@ -37,6 +37,8 @@ fn livre(id_court: &str) -> Value {
 struct Faux {
     absents: Vec<&'static str>,
     impropres: Vec<&'static str>,
+    /// Ceux-là ont plusieurs fichiers.
+    en_morceaux: bool,
 }
 
 impl Fichiers for Faux {
@@ -57,6 +59,11 @@ impl Fichiers for Faux {
             chemin: std::env::temp_dir().join(id),
             automatique: false,
             vocabulaire: None,
+            morceaux: if self.en_morceaux {
+                vec![std::env::temp_dir().join(id), std::env::temp_dir().join("suite")]
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -65,6 +72,7 @@ impl Fichiers for Faux {
             chemin: std::env::temp_dir().join(format!("auto-{sorte}")),
             automatique: true,
             vocabulaire: None,
+            morceaux: Vec::new(),
         })
     }
 
@@ -523,6 +531,15 @@ fn un_composant_facultatif_absent_est_laisse_de_cote() {
     })
     .unwrap();
     assert!(sans["components"].get("upscaler").is_none());
+    assert!(sans.get("pieces").is_none(), "{sans}");
+    // Un composant en plusieurs fichiers : le moteur les reçoit tous, le premier étant celui du composant.
+    let coupe = fait(&Faux {
+        en_morceaux: true,
+        ..Faux::default()
+    })
+    .unwrap();
+    let modele = coupe["pieces"]["model"].as_array().unwrap();
+    assert_eq!((modele.len(), &modele[0]), (2, &coupe["components"]["model"]));
     assert!(sans["components"].get("model").is_some());
     let impropre = fait(&Faux {
         impropres: vec!["latent-upscaler"],

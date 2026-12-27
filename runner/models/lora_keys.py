@@ -39,12 +39,29 @@ def other_kind(keys):
     return None
 
 
-def lora_pairs(keys, targets):
+def _known_as(stem, others, called):
+    """The layer of the model a LoRA names (`stem`) by the other of its two names, None without one. `others` are
+    the layers of the model by what `called` calls them, whole, then with '_' for '.'."""
+    if stem.startswith('lora_unet_'):
+        # The words of a name are lost ('_' for '.'), but the table reads its beginning and its end the same.
+        name = called(stem.removeprefix('lora_unet_').replace('_', '.') + '.weight')
+        return others.get(name.removesuffix('.weight').replace('.', '_'))
+    for prefix in PREFIXES:
+        name = stem.removeprefix(prefix)
+        if stem.startswith(prefix) and not name.endswith('.weight'):
+            target = others.get(called(name + '.weight')) or others.get(called(name))
+            if target:
+                return target
+    return None
+
+
+def lora_pairs(keys, targets, called=None):
     """``({target: (down, up, alpha or None)}, left over)`` for the tensors named in ``keys``.
 
     ``targets`` are the names of the model's layers (``blocks.0.attn.wq.weight``, without the
     ``model.diffusion_model.`` prefix). A pair counts only for a layer of the model and with both
-    its matrices; what is not part of a pair, nor its alpha, is left over.
+    its matrices; what is not part of a pair, nor its alpha, is left over. `called`, for a model whose
+    layers go under two names (runner.models.naming.through), lets a LoRA have either.
     """
     keys = {key for key in keys if key != '__metadata__'}
     targets = set(targets)
@@ -54,6 +71,11 @@ def lora_pairs(keys, targets):
         for target in targets
         if target.endswith('.weight')
     }
+    others = {}
+    if called:
+        for target in targets:
+            name = called(target)
+            others[name] = others[name.removesuffix('.weight').replace('.', '_')] = target
     pairs, used = {}, set()
     for key in keys:
         for down_end, up_end in PAIRS:
@@ -73,6 +95,8 @@ def lora_pairs(keys, targets):
                     if name in targets and not name.endswith('.weight'):
                         target = name
                         break
+            if target is None and called:
+                target = _known_as(stem, others, called)
             up = stem + up_end
             if target is None or up not in keys or target in pairs:
                 break
@@ -83,7 +107,7 @@ def lora_pairs(keys, targets):
     return pairs, keys - used
 
 
-def validate_lora(entries, model):
+def validate_lora(entries, model, called=None):
     """Every tensor of a LoRA is a pair for a layer of the model, whatever its naming (see
     lora_pairs), or its scalar alpha. `entries` and `model` are the headers of the two files."""
     keys = [key for key in entries if key != '__metadata__']
@@ -91,26 +115,28 @@ def validate_lora(entries, model):
     if kind:
         raise ValueError('Unsupported LoRA kind (' + kind + '): only LoRA pairs are applied')
     targets = {key.removeprefix('model.diffusion_model.') for key in model if key != '__metadata__'}
-    pairs, left = lora_pairs(keys, targets)
+    pairs, left = lora_pairs(keys, targets, called)
     if not pairs:
         raise ValueError('Incompatible LoRA: none of its layers belongs to this model (made for another one?)')
-    validate_pairs(entries, model, pairs)
+    validate_pairs(entries, model, pairs, called)
     if left:
         raise ValueError('Incompatible LoRA: unsupported or orphan tensors (' + sorted(left)[0] + ')')
 
 
-def validate_pairs(entries, model, pairs):
-    """Checks the rank and output shape of matched LoRA pairs against the base tensors."""
+def validate_pairs(entries, model, pairs, called=None):
+    """Checks the rank and output shape of matched LoRA pairs against the base tensors. (A model whose layers go
+    under two names, `called`, may name a vector as a layer, and keep one in rows.)"""
     for target, (down, up, alpha) in pairs.items():
         shape, pair = entries[down]['shape'], entries[up]['shape']
         if len(shape) != 2 or len(pair) != 2 or shape[0] <= 0 or shape[0] != pair[1]:
             raise ValueError('Incompatible LoRA target/pair: ' + down)
         base = model.get(target, model.get('model.diffusion_model.' + target, {})).get('shape', [])
         # A layer takes a pair of its own shape; a vector (a norm's scale), a product of its size.
+        layer = target.endswith('.weight') and not (called and len(base) == 1)
         fits = (
             [pair[0], shape[1]] == base
-            if target.endswith('.weight')
-            else len(base) == 1 and pair[0] * shape[1] == base[0]
+            if layer
+            else (len(base) == 1 or called and base) and pair[0] * shape[1] == math.prod(base)
         )
         if not fits:
             raise ValueError('Incompatible LoRA target/pair: ' + down)

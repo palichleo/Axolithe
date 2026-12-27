@@ -278,6 +278,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         eveil,
         zips: axolithe_media::zip::Archives::default(),
         bobines,
+        lab_chat: routes::lab_chat::LabChat::new(&dossiers.donnees),
         conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone()),
         moteur_python,
         fil,

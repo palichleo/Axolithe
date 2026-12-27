@@ -14,6 +14,7 @@ use tempfile::TempDir;
 
 mod attente;
 mod ensemble;
+pub mod faux_atelier;
 pub mod faux_mcp;
 mod port;
 pub mod pth;

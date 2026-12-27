@@ -29,15 +29,23 @@ use serde_json::{Map, Value, json};
 use crate::conversion::{Piece, cible};
 use crate::familles::Familles;
 use crate::fichiers::{
-    composant_des_versions, correspond, decrire, familles_de, lit_l_int8, octets_convertis, original, prise,
+    composant_des_versions, correspond, decrire_tous, familles_de, lit_l_int8, octets_convertis, original, prise,
+    seconds_requis,
 };
 use crate::registre::{AEnregistrer, Registre};
+use crate::reunis;
 use crate::workflows::catalogue::Versions as VersionsDuCatalogue;
 use crate::workflows::regles::verifier;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, chemin_reel};
 use crate::workflows::{Workflow, liste_de, objet_de};
 
 mod officiel;
+
+/// Jusqu'où un dossier de modèles se lit : `<dépôt>/transformer`.
+const SOUS_DOSSIERS: usize = 2;
+
+/// Les mots d'un nom de fichier qui disent son format.
+const FORMATS: &str = "int8|fp8|fp16|fp32|bf16|w4a8|nvfp4|convrot|e4m3fn|e5m2|scaled";
 
 /// Les versions d'un workflow dont les réglages sont gardés, au plus (les plus anciennes partent).
 const GARDEES: usize = 24;
@@ -56,6 +64,18 @@ fn nom_de(chemin: &Path) -> String {
         .file_name()
         .map(|nom| nom.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+fn texte_de<'a>(valeur: &'a Value, cle: &str) -> Option<&'a str> {
+    valeur.get(cle).and_then(Value::as_str)
+}
+
+/// Un fichier de modèle, à sa fin.
+fn un_modele(chemin: &Path) -> bool {
+    chemin.extension().is_some_and(|fin| {
+        let fin = fin.to_string_lossy().to_lowercase();
+        fin == "safetensors" || fin == "gguf"
+    })
 }
 
 /// Le nom d'un fichier sans sa fin (`.safetensors`, `.gguf`).
@@ -128,9 +148,9 @@ pub fn nom_de_version(fichier: &str, manifeste: Option<&Value>) -> String {
         .map(str::to_lowercase)
         .filter(|mot| !mot.is_empty())
         .collect();
-    let fabrication = Regex::new(
-        r"(?i)^(?:int8|fp8|fp16|fp32|bf16|w4a8|nvfp4|convrot|e4m3fn|e5m2|scaled|pruned|comfy|transformer|model|diffusion|safetensors|gguf|\d+b|\d+[-_]?steps?|q\d(?:[_-][0km])*)$",
-    )
+    let fabrication = Regex::new(&format!(
+        "(?i)^(?:{FORMATS}|pruned|comfy|transformer|model|diffusion|safetensors|gguf|\\d+b|\\d+[-_]?steps?|q\\d(?:[_-][0km])*)$",
+    ))
     .ok();
     let nom: Vec<&str> = sans_gguf
         .split(|c: char| c.is_whitespace() || c == '_' || c == '-')
@@ -146,6 +166,36 @@ pub fn nom_de_version(fichier: &str, manifeste: Option<&Value>) -> String {
         Some(premiere) => premiere.to_uppercase().chain(lettres).collect(),
         None => sans_gguf,
     }
+}
+
+/// Le nom d'un fichier sans son format, chaque suite de lettres ou de chiffres à part : « v20High » fait trois morceaux.
+fn morceaux_du_nom(chemin: &Path) -> Vec<String> {
+    let format = Regex::new(&format!("(?i)^(?:{FORMATS})$")).ok();
+    let nom = officiel::sans_marque_gguf(&nom_de(chemin)).to_lowercase();
+    let mots = nom.split(|c: char| !c.is_alphanumeric());
+    let mots = mots.filter(|mot| !mot.is_empty() && !format.as_ref().is_some_and(|f| f.is_match(mot)));
+    let mut morceaux: Vec<String> = Vec::new();
+    for mot in mots {
+        let mut avant = None;
+        for lettre in mot.chars() {
+            let chiffre = lettre.is_ascii_digit();
+            match morceaux.last_mut().filter(|_| avant == Some(chiffre)) {
+                Some(dernier) => dernier.push(lettre),
+                None => morceaux.push(lettre.to_string()),
+            }
+            avant = Some(chiffre);
+        }
+    }
+    morceaux
+}
+
+/// Les deux fichiers d'une paire sont-ils du même modèle ? Ils ont la même forme : seul leur nom le dit, le même à un mot près
+/// (« high », « low »), quel que soit le format de chacun.
+fn du_meme_modele(premier: &Path, second: &Path) -> bool {
+    let (un, autre) = (morceaux_du_nom(premier), morceaux_du_nom(second));
+    !meme(premier, second)
+        && un.len() == autre.len()
+        && un.iter().zip(&autre).filter(|(un, autre)| un != autre).count() <= 1
 }
 
 /// La recette d'un fichier (`recipeOf`) : la première de la famille dont il a les marques (et le nom, `named`).
@@ -477,11 +527,13 @@ impl VersionsDesModeles {
     /// Ce que le fichier à `chemin` est pour une famille (`#fact`) : rien s'il n'est pas là ou n'en est pas une version.
     fn fait(&self, chemin: &Path, modele: &Modele<'_>) -> Option<Fait> {
         let infos = fs::metadata(chemin).ok().filter(fs::Metadata::is_file)?;
-        let date = infos
-            .modified()
-            .ok()
-            .and_then(|d| d.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
+        let date_de = |infos: &fs::Metadata| {
+            let date = infos.modified().ok().and_then(|d| d.duration_since(UNIX_EPOCH).ok());
+            date.map_or(0, |d| d.as_nanos())
+        };
+        // Un morceau change aussi quand un autre arrive dans son dossier.
+        let dossier = chemin.parent().filter(|_| reunis::numerote(chemin));
+        let date = date_de(&infos).max(dossier.and_then(|d| fs::metadata(d).ok()).map_or(0, |d| date_de(&d)));
         let cle = format!(
             "{}|{}|{date}|{}",
             chemin.to_string_lossy().to_lowercase(),
@@ -491,7 +543,16 @@ impl VersionsDesModeles {
         if let Some(connu) = verrou(&self.faits).get(&cle) {
             return connu.clone();
         }
-        let fait = decrire(chemin, true).ok().and_then(|decrit| {
+        // Un modèle en morceaux est une seule version, dite par son premier.
+        let modele_entier = reunis::morceau(chemin).then(|| reunis::de(chemin));
+        let fichiers = modele_entier
+            .as_ref()
+            .map_or_else(|| vec![chemin.to_path_buf()], |entier| entier.fichiers.clone());
+        let octets = modele_entier.as_ref().map_or(infos.len(), |entier| entier.octets);
+        let entier = modele_entier.as_ref();
+        let lisible = entier.is_none_or(|entier| entier.defaut.is_none() && meme(entier.premier(), chemin));
+        let decrit = lisible.then(|| decrire_tous(&fichiers, true).ok()).flatten();
+        let fait = decrit.and_then(|decrit| {
             let une: Map<String, Value> = [(modele.famille.clone(), modele.manifeste.clone())]
                 .into_iter()
                 .collect();
@@ -516,7 +577,13 @@ impl VersionsDesModeles {
                 dit.insert("parameters".into(), Value::Object(siens.clone()));
                 parametres = Some(siens);
             }
-            dit.insert("bytes".into(), json!(infos.len()));
+            dit.insert("bytes".into(), json!(octets));
+            if let Some(entier) = entier.filter(|entier| entier.fichiers.len() > 1) {
+                // (« Krea-2-Turbo · transformer » : le nom de son dossier, celui de ses fichiers ne dit rien.)
+                let nom = nom_de_version(&entier.nom.replace(" · ", " "), Some(modele.manifeste));
+                dit.insert("name".into(), json!(nom));
+                dit.insert("pieces".into(), json!(entier.fichiers.len()));
+            }
             Some(Fait {
                 recette: recette
                     .and_then(|r| r.get("id"))
@@ -526,7 +593,7 @@ impl VersionsDesModeles {
                 second: est_second(recette, &decrit, chemin),
                 convertis: (comment == "convert"
                     || comment == "direct" && original(&decrit) && lit_l_int8(modele.spec))
-                .then(|| octets_convertis(chemin))
+                .then(|| octets_convertis(&fichiers))
                 .flatten(),
                 comment,
                 dit,
@@ -540,40 +607,24 @@ impl VersionsDesModeles {
         fait
     }
 
-    /// Les fichiers à regarder pour une famille (`#files`) : ceux de ses dossiers (un niveau plus bas aussi), puis ceux
-    /// ajoutés.
+    /// Les fichiers à regarder pour une famille (`#files`) : ceux de ses dossiers, et plus bas (un dépôt entier range son
+    /// modèle dans `<dépôt>/transformer`), puis ceux ajoutés.
     fn fichiers(&self, modele: &Modele<'_>, etat: &Map<String, Value>) -> Vec<(PathBuf, &'static str)> {
-        let modele_ou_gguf = |chemin: &Path| {
-            chemin.extension().is_some_and(|e| {
-                let e = e.to_string_lossy().to_lowercase();
-                e == "safetensors" || e == "gguf"
-            })
-        };
         let mut trouves: Vec<PathBuf> = Vec::new();
         for dossier in self.registre.dossiers(&modele.famille, &modele.role) {
-            let Ok(entrees) = fs::read_dir(&dossier) else {
-                continue;
-            };
-            let mut sous = Vec::new();
-            for entree in entrees.filter_map(Result::ok) {
-                let chemin = entree.path();
-                if entree.file_type().is_ok_and(|g| g.is_dir()) {
-                    sous.push(chemin);
-                } else if modele_ou_gguf(&chemin) {
-                    trouves.push(chemin);
-                }
-            }
-            for ici in sous {
+            let mut a_voir = std::collections::VecDeque::from([(dossier, 0)]);
+            while let Some((ici, profondeur)) = a_voir.pop_front() {
                 let Ok(entrees) = fs::read_dir(&ici) else {
                     continue;
                 };
-                trouves.extend(
-                    entrees
-                        .filter_map(Result::ok)
-                        .filter(|e| !e.file_type().is_ok_and(|g| g.is_dir()))
-                        .map(|e| e.path())
-                        .filter(|c| modele_ou_gguf(c)),
-                );
+                for entree in entrees.filter_map(Result::ok) {
+                    let chemin = entree.path();
+                    if !entree.file_type().is_ok_and(|g| g.is_dir()) {
+                        trouves.extend(un_modele(&chemin).then_some(chemin));
+                    } else if profondeur < SOUS_DOSSIERS {
+                        a_voir.push_back((chemin, profondeur + 1));
+                    }
+                }
             }
         }
         let mut ici: Vec<PathBuf> = Vec::new();
@@ -669,9 +720,30 @@ impl VersionsDesModeles {
                     version.get("format") == fait.dit.get("format"),
                 )
             };
-            let trouve = recette
-                .and_then(|r| seconds.get(&r))
-                .and_then(|siens| siens.iter().max_by_key(|(_, fait)| proche(fait)));
+            let premier = PathBuf::from(version.get("path").and_then(Value::as_str).unwrap_or_default());
+            let requis = second.is_some() && self.va_avec_un_second(&modele, recette.as_deref());
+            let siens = recette
+                .as_ref()
+                .and_then(|r| seconds.get(r))
+                .cloned()
+                .unwrap_or_default();
+            let siens = if requis {
+                self.du_premier(&modele, &premier, siens)
+            } else {
+                siens
+            };
+            let trouve = siens.iter().max_by_key(|(_, fait)| proche(fait));
+            let choisi = || self.second_choisi(&modele, &premier);
+            if let Some(garde) = (requis && trouve.is_none()).then(choisi).flatten() {
+                let dit = Probleme::new(Code::VersionPaireGardee).avec("second", nom_de(&garde));
+                version.insert("kept".into(), json!(dit.texte()));
+                version.insert(
+                    "companion".into(),
+                    json!({ "role": second.and_then(|second| second.get("role")), "path": garde.to_string_lossy(), "file": nom_de(&garde) }),
+                );
+            } else if requis && trouve.is_none() {
+                version.insert("missing".into(), json!(self.sans_second(&modele, &premier).texte()));
+            }
             if let (Some(second), Some((chemin, _))) = (second, trouve) {
                 version.insert(
                     "companion".into(),
@@ -750,6 +822,96 @@ impl VersionsDesModeles {
         }))
     }
 
+    /// Un fichier de cette recette ne sert-il qu'avec un second ?
+    fn va_avec_un_second(&self, modele: &Modele<'_>, recette: Option<&str>) -> bool {
+        seconds_requis(modele.manifeste).any(|(_, sienne)| sienne.get("id").and_then(Value::as_str) == recette)
+    }
+
+    /// Parmi `siens`, puis dans le dossier de `premier` : les seconds fichiers de la même paire que lui.
+    fn du_premier(&self, modele: &Modele<'_>, premier: &Path, siens: Vec<(PathBuf, Fait)>) -> Vec<(PathBuf, Fait)> {
+        let recette = self.fait(premier, modele).and_then(|fait| fait.recette);
+        let voisins = fs::read_dir(premier.parent().unwrap_or(Path::new("")));
+        let mut tous = siens;
+        for voisin in voisins.into_iter().flatten().flatten().map(|voisin| voisin.path()) {
+            let nouveau = !tous.iter().any(|(connu, _)| meme(connu, &voisin));
+            if nouveau
+                && un_modele(&voisin)
+                && du_meme_modele(premier, &voisin)
+                && let Some(fait) = self.fait(&voisin, modele)
+                && fait.second
+                && fait.recette == recette
+            {
+                tous.push((voisin, fait));
+            }
+        }
+        tous.retain(|(second, _)| du_meme_modele(premier, second));
+        tous
+    }
+
+    /// Le second fichier sans lequel `premier` ne sert pas, pour le modèle de `livre` : rien quand il sert seul, ou qu'il manque
+    /// (`manque_un_second`). `premier` peut être hors des dossiers des modèles.
+    pub fn second_de(&self, livre: &Workflow, premier: &Path) -> Option<PathBuf> {
+        let modele = self.modele(livre.pipeline())?;
+        let fait = self.fait(premier, &modele).filter(|fait| !fait.second)?;
+        if !self.va_avec_un_second(&modele, fait.recette.as_deref()) {
+            return None;
+        }
+        let seconds = self.du_premier(&modele, premier, self.seconds(&modele, fait.recette.as_deref()));
+        let proche = |autre: &Fait| {
+            (
+                autre.comment == fait.comment,
+                autre.dit.get("format") == fait.dit.get("format"),
+            )
+        };
+        let second = seconds.into_iter().max_by_key(|(_, autre)| proche(autre));
+        second
+            .map(|(chemin, _)| chemin)
+            .or_else(|| self.second_choisi(&modele, premier))
+    }
+
+    /// Pourquoi `premier` ne sert pas pour le modèle de `livre` : son second fichier n'est pas là.
+    pub fn manque_un_second(&self, livre: &Workflow, premier: &Path) -> Option<Probleme> {
+        let modele = self.modele(livre.pipeline())?;
+        let fait = self.fait(premier, &modele).filter(|fait| !fait.second)?;
+        let seul = self.va_avec_un_second(&modele, fait.recette.as_deref()) && self.second_de(livre, premier).is_none();
+        seul.then(|| self.sans_second(&modele, premier))
+    }
+
+    /// La version que l'utilisateur garde pour ce modèle, quand ses fichiers sont là : le second aussi, si elle ne sert pas sans lui.
+    fn choisie(&self, modele: &Modele<'_>) -> Option<Value> {
+        let choisie = self.etat().get("used")?.get(&modele.famille)?.clone();
+        let la = |choix: &Value| {
+            texte_de(choix, "path")
+                .map(PathBuf::from)
+                .filter(|chemin| chemin.is_file())
+        };
+        let premier = la(&choisie)?;
+        let recette = self.fait(&premier, modele).and_then(|fait| fait.recette);
+        let entiere =
+            choisie.get("companion").and_then(la).is_some() || !self.va_avec_un_second(modele, recette.as_deref());
+        entiere.then_some(choisie)
+    }
+
+    /// Le second fichier que l'utilisateur garde avec `premier`. Leurs noms peuvent différer (un auteur ne refait parfois que l'un des
+    /// deux) : son choix reste, tant que les deux sont là.
+    fn second_choisi(&self, modele: &Modele<'_>, premier: &Path) -> Option<PathBuf> {
+        let choisie = self.choisie(modele)?;
+        let sienne = texte_de(&choisie, "path").is_some_and(|chemin| meme(Path::new(chemin), premier));
+        let second = texte_de(choisie.get("companion")?, "path")?;
+        sienne.then(|| PathBuf::from(second))
+    }
+
+    fn sans_second(&self, modele: &Modele<'_>, premier: &Path) -> Probleme {
+        let role = seconds_requis(modele.manifeste).next().map(|(role, _)| role);
+        let composant = role.and_then(|role| modele.manifeste.get("components")?.get(role));
+        let quoi = composant
+            .and_then(|composant| composant.get("label"))
+            .and_then(Value::as_str);
+        Probleme::new(Code::VersionSansSecond)
+            .avec("fichier", nom_de(premier))
+            .avec("quoi", quoi.or(role).unwrap_or_default())
+    }
+
     /// La version à `chemin` parmi celles de `livre`, quand elle peut servir (`#pick`).
     fn choisir(&self, livre: &Workflow, chemin: &Path) -> Result<(Value, Map<String, Value>), Probleme> {
         let Some(liste) = self.liste(livre, None) else {
@@ -772,6 +934,9 @@ impl VersionsDesModeles {
             .unwrap_or_default()
             .to_string();
         match version.get("how").and_then(Value::as_str) {
+            Some("direct") if version.contains_key("missing") => Err(self
+                .manque_un_second(livre, chemin)
+                .unwrap_or_else(|| Probleme::new(Code::VersionAbsente))),
             Some("direct") => Ok((liste, version)),
             Some("convert") => Err(Probleme::new(Code::VersionGguf).avec("fichier", fichier)),
             Some(_) | None => Err(Probleme::new(Code::VersionIllisible)
@@ -801,8 +966,13 @@ impl VersionsDesModeles {
             let octets = self.fait(&de, &modele)?.convertis?;
             Some(Piece {
                 vers: cible(&de),
+                suite: match reunis::morceau(&de) {
+                    true => reunis::de(&de).fichiers.split_off(1),
+                    false => Vec::new(),
+                },
                 de,
                 octets,
+                passage: 0,
             })
         };
         let premiere = texte(version.get("path")).and_then(piece);
@@ -961,15 +1131,36 @@ impl VersionsDesModeles {
         })
     }
 
-    /// Le second fichier d'une recette parmi les fichiers du modèle (`#beside`).
-    fn a_cote(&self, modele: &Modele<'_>, recette: &str) -> Option<PathBuf> {
+    /// Les seconds fichiers d'une recette, parmi ceux du modèle.
+    fn seconds(&self, modele: &Modele<'_>, recette: Option<&str>) -> Vec<(PathBuf, Fait)> {
         let etat = self.etat();
-        let mut seconds: Vec<(PathBuf, Fait)> = self
-            .fichiers(modele, &etat)
+        self.fichiers(modele, &etat)
             .into_iter()
             .filter_map(|(chemin, _)| self.fait(&chemin, modele).map(|fait| (chemin, fait)))
-            .filter(|(_, fait)| fait.second && fait.recette.as_deref() == Some(recette))
-            .collect();
+            .filter(|(_, fait)| fait.second && fait.recette.as_deref() == recette)
+            .collect()
+    }
+
+    /// La première paire entière que le moteur lit : elle tient lieu de celle partie.
+    fn paire_entiere(&self, livre: &Workflow, modele: &Modele<'_>) -> Option<PathBuf> {
+        seconds_requis(modele.manifeste).next()?;
+        let etat = self.etat();
+        let tous = self.fichiers(modele, &etat).into_iter().map(|(chemin, _)| chemin);
+        let sert = |chemin: &Path| {
+            self.fait(chemin, modele)
+                .is_some_and(|fait| fait.comment == "direct" && !fait.second)
+        };
+        tous.into_iter().find(|chemin| {
+            let second = sert(chemin).then(|| self.second_de(livre, chemin)).flatten();
+            second
+                .and_then(|second| self.fait(&second, modele))
+                .is_some_and(|fait| fait.comment == "direct")
+        })
+    }
+
+    /// Le second fichier d'une recette parmi les fichiers du modèle (`#beside`).
+    fn a_cote(&self, modele: &Modele<'_>, recette: &str) -> Option<PathBuf> {
+        let mut seconds = self.seconds(modele, Some(recette));
         // Un fichier que le moteur lit, avant un GGUF à convertir.
         seconds.sort_by_key(|(_, fait)| fait.comment != "direct");
         seconds.into_iter().next().map(|(chemin, _)| chemin)
@@ -1029,7 +1220,8 @@ impl VersionsDesModeles {
             lectures.insert(cle.clone(), (Instant::now(), chemin, choix.clone()));
             fait_avec(choix)
         };
-        let Some(lu) = self.resolu(asset, &modele.role, &modele.famille, Some(fichier)) else {
+        let lu = self.resolu(asset, &modele.role, &modele.famille, Some(fichier));
+        let Some(lu) = lu.or_else(|| self.paire_entiere(workflow, &modele)) else {
             return tenir(None, None);
         };
         if nom_de(&lu).to_lowercase() == fichier.to_lowercase() {
@@ -1046,7 +1238,11 @@ impl VersionsDesModeles {
             .and_then(|c| c.get("role"))
             .and_then(Value::as_str)
             .map(str::to_string);
-        let compagnon = match (&second, second.as_ref().and_then(|_| self.a_cote(&modele, &recette))) {
+        let trouve = match self.va_avec_un_second(&modele, Some(&recette)) {
+            true => self.second_de(workflow, &lu),
+            false => second.as_ref().and_then(|_| self.a_cote(&modele, &recette)),
+        };
+        let compagnon = match (&second, trouve) {
             (Some(sorte), Some(a_cote)) => match self.enregistrer(&a_cote.to_string_lossy(), sorte, &modele.famille) {
                 Ok(asset) => Some((sorte.clone(), asset, nom_de(&a_cote))),
                 Err(_) => return workflow.clone(),
@@ -1138,11 +1334,10 @@ impl VersionsDesModeles {
         let Some(modele) = self.modele(livre.pipeline()) else {
             return livre.clone();
         };
-        let choisi = self.etat().get("used").and_then(|u| u.get(&modele.famille)).cloned();
-        let la = |chemin: Option<&str>| chemin.is_some_and(|c| fs::metadata(c).is_ok_and(|i| i.is_file()));
-        let Some(choisi) = choisi.filter(|c| la(c.get("path").and_then(Value::as_str))) else {
+        let Some(choisi) = self.choisie(&modele) else {
             return self.ajuste(livre, false);
         };
+        let la = |chemin: Option<&str>| chemin.is_some_and(|c| Path::new(c).is_file());
         let second = choisi
             .get("companion")
             .filter(|c| la(c.get("path").and_then(Value::as_str)))

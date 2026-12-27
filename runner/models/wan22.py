@@ -24,6 +24,9 @@ the tokens as they enter the model. That part is written after VideoX-Fun
 `videox_fun/models/wan_camera_adapter.py`, and where `videox_fun/models/wan_transformer3d.py`,
 Copyright 2024-2025 The Alibaba Wan Team Authors, adds its result). A file that has it is another
 model than Wan 2.2 image to video: each is refused where the other is asked for.
+
+Wan 2.2 text to video (T2V-A14B, `wan/text2video.py`, `wan/configs/wan_t2v_A14B.py`) is two models of this shape too,
+whose sequence carries the 16 channels of the latents alone: no image is given. The second takes over at 0.875.
 """
 
 import re
@@ -41,6 +44,8 @@ TEXT_TOKENS = 512
 PATCH = (1, 2, 2)
 # The noise level under which the « low noise » model takes over (wan/configs/wan_i2v_A14B.py).
 BOUNDARY = 0.9
+# (wan/configs/wan_t2v_A14B.py)
+TEXT_BOUNDARY = 0.875
 # Fun Camera: the tensors of its adapter in a file, and what the adapter reads: the six numbers of a
 # line of sight for each of the four frames of a latent frame, at the size of the picture, which it
 # first brings to the size of the latents (a pixel of latents is 8 x 8 of the picture).
@@ -49,8 +54,9 @@ CAMERA_CHANNELS = 24
 CAMERA_SHRINK = 8
 
 
-def architecture():
-    """The empty model: one of the two transformers (both have this shape)."""
+def architecture(channels=STREAM_CHANNELS):
+    """The empty model: one of the two transformers (both have this shape). `channels` is what its sequence
+    carries: LATENT_CHANNELS for a model that is given no image."""
     from accelerate import init_empty_weights
     from diffusers import WanTransformer3DModel
 
@@ -59,7 +65,7 @@ def architecture():
             patch_size=PATCH,
             num_attention_heads=HEADS,
             attention_head_dim=DIM // HEADS,
-            in_channels=STREAM_CHANNELS,
+            in_channels=channels,
             out_channels=LATENT_CHANNELS,
             num_layers=LAYERS,
         )
@@ -156,19 +162,21 @@ def names(header):
     return result
 
 
-def validate_layout(header, camera=False):
+def validate_layout(header, camera=False, text=False):
     """The file holds one of the two models, every tensor in its place and of its size; returns
     `names`. Another Wan model is named for what it is (text-to-video takes no image). With
     `camera` the two models are Fun Camera's: the file must have their adapter, and must not
-    without."""
+    without. With `text` they are those of text to video."""
     entry = header.get('patch_embedding.weight')
     if entry is None:
         raise ValueError('Ce fichier n’est pas un modèle Wan 2.2 : il n’a pas la couche d’entrée attendue.')
     channels = entry['shape'][1] if len(entry['shape']) == 5 else None
-    if channels != STREAM_CHANNELS:
-        kind = {16: 'texte vers vidéo (T2V)', 48: 'le petit modèle 5B (TI2V)'}.get(channels, f'{channels} canaux')
+    kinds = {16: 'texte vers vidéo (T2V 14B)', 36: 'image vers vidéo (I2V 14B)', 48: 'le petit modèle 5B (TI2V)'}
+    expected = LATENT_CHANNELS if text else STREAM_CHANNELS
+    if channels != expected:
+        kind = kinds.get(channels, f'{channels} canaux')
         raise ValueError(
-            f'Ce fichier n’est pas un modèle Wan 2.2 image vers vidéo (I2V 14B) : son entrée est celle de {kind}.'
+            f'Ce fichier n’est pas un modèle Wan 2.2 {kinds[expected]} : son entrée est celle de {kind}.'
         )
     if any(key.startswith('img_emb.') for key in header):
         raise ValueError('Ce fichier est un modèle Wan 2.1 image vers vidéo (il a un encodeur d’image), pas Wan 2.2.')
@@ -193,11 +201,11 @@ def validate_layout(header, camera=False):
         for key, shape in wanted.items():
             if held[key] != shape:
                 raise ValueError('Unexpected Wan 2.2 Fun Camera tensor size: ' + key)
-    found, model = names(header), architecture()
+    found, model = names(header), architecture(expected)
     wanted = {name: tuple(parameter.shape) for name, parameter in model.named_parameters()}
     missing = sorted(wanted.keys() - found.keys())
     if missing:
-        raise ValueError('Not a Wan 2.2 I2V model: missing ' + missing[0])
+        raise ValueError('Not a Wan 2.2 14B model: missing ' + missing[0])
     extra = sorted(found.keys() - wanted.keys())
     if extra:
         raise ValueError('Unsupported Wan 2.2 tensor: ' + found[extra[0]][1])
@@ -253,7 +261,7 @@ def positions(model, shape):
 def forward(model, latents, timestep, text, condition, rotary=None, camera=None):
     """The model's prediction for the latents, [batch, 16, frames, height, width].
 
-    `condition` is the result of `given`; `text` holds 512 tokens of the text encoder. `rotary`
+    `condition` is the result of `given`, None for a model that is given no image; `text` holds 512 tokens of the text encoder. `rotary`
     takes the result of `positions` when it is kept from one step to the next. `camera` is the
     result of `seen` for a model of Fun Camera: added to the tokens before the first block.
     """
@@ -263,7 +271,7 @@ def forward(model, latents, timestep, text, condition, rotary=None, camera=None)
         raise ValueError('Wan 2.2 reads 512 text tokens')
     batch, _, frames, height, width = latents.shape
     dtype = model.patch_embedding.weight.dtype
-    stream = torch.cat([latents, condition], dim=1).to(dtype)
+    stream = (latents if condition is None else torch.cat([latents, condition], dim=1)).to(dtype)
     if rotary is None:
         rotary = positions(model, stream.shape)
     tokens = model.patch_embedding(stream)

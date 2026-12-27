@@ -895,9 +895,6 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     };
     est_lue.recv().await.unwrap();
     assert!(service.demarre());
-    // Il démarre : attendu, mais pas plus que ce qui est permis.
-    service.attendre_son_demarrage(Duration::from_millis(20)).await;
-    assert!(service.demarre());
     *choisie.lock().unwrap() = "GPU-b".into();
     assert!(!service.changer_de_carte().await, "pas prêt : rien à redémarrer");
     feu_vert.add_permits(1);

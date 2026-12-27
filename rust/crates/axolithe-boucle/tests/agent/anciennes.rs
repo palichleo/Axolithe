@@ -78,12 +78,36 @@ fn aujourd_hui() -> String {
     axolithe_store::recherche::passages::jour(&axolithe_store::instants::maintenant())
 }
 
-/// Mémoire éteinte, historique d'une seule conversation : la même demande qu'avant ce lot, à l'octet près, l'Agent allumé ou non.
+/// Une autre conversation commence entre deux messages, puis s'en va : la liste des outils ne change pas d'un signe. Le modèle la lit
+/// avant la conversation, et relirait tout (27/12, 7 517 jetons après une image).
 #[tokio::test(flavor = "multi_thread")]
-async fn sans_memoire_ou_sans_autre_conversation_la_demande_ne_change_pas() {
+async fn une_autre_conversation_qui_vient_ou_s_en_va_ne_change_pas_les_outils() {
+    for allume in [true, false] {
+        let monde = monde_avec(mots_seuls(3), Vec::new(), Arc::new(SansCreations), allume);
+        un_tour(&monde, "Bonjour").await;
+        deposer(&monde, LOGO, json!([{"role": "user", "content": "Un logo ?"}])).await;
+        un_tour(&monde, "Merci").await;
+        let effacer =
+            |c: &mut rusqlite::Connection| axolithe_store::conversations::effacer(c, LOGO, "user", "effacée", "");
+        monde.services.base.faire(effacer).await.unwrap();
+        un_tour(&monde, "Encore").await;
+        let recus = recus(&monde);
+        assert_eq!(recus.len(), 3);
+        assert_eq!(outils(&recus[0]).last(), Some(&"recall"));
+        for suite in recus.windows(2) {
+            assert_eq!(outils(&suite[0]), outils(&suite[1]));
+            assert_eq!(suite[0]["tools"].to_string(), suite[1]["tools"].to_string());
+        }
+    }
+}
+
+/// Mémoire éteinte : la même demande, à l'octet près, qu'il y ait d'autres conversations ou non, l'Agent allumé ou non. Allumée sans
+/// autre conversation : `recall` en plus, et rien d'autre.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_memoire_la_demande_ne_change_pas_et_sans_autre_conversation_rien_n_est_dit() {
     for allume in [true, false] {
         let mut demandes = Vec::new();
-        for (passe, memoire) in [(false, true), (false, false), (true, false)] {
+        for (passe, memoire) in [(false, false), (true, false), (false, true)] {
             let monde = monde_avec(mots_seuls(1), Vec::new(), Arc::new(SansCreations), allume);
             regler_la_memoire(&monde, memoire).await;
             if passe {
@@ -91,7 +115,19 @@ async fn sans_memoire_ou_sans_autre_conversation_la_demande_ne_change_pas() {
             }
             un_tour(&monde, DEMANDE).await;
             let lieu = monde.workspace.path().to_string_lossy().into_owned();
-            let recu = recus(&monde)[0].to_string();
+            let mut recu = recus(&monde)[0].clone();
+            assert_eq!(outils(&recu).last() == Some(&"recall"), memoire);
+            if memoire {
+                let siens = recu["tools"].as_array_mut().unwrap();
+                siens.pop();
+                if siens.is_empty() {
+                    // Sans la capacité Agent, il était seul : rien d'autre ne dit qu'il y a des outils.
+                    for cle in ["tools", "tool_choice", "parallel_tool_calls"] {
+                        recu.as_object_mut().unwrap().remove(cle);
+                    }
+                }
+            }
+            let recu = recu.to_string();
             let recu = recu.replace(&json!(lieu).to_string().replace('"', ""), "ICI");
             assert!(
                 !recu.contains("recall") && !recu.contains("Added by Axolithe"),

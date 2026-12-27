@@ -127,6 +127,64 @@ class Krea2Tests(unittest.TestCase):
                 base,
             )
 
+    def test_a_lora_and_a_model_may_each_have_the_names_of_krea_or_those_of_diffusers(self):
+        from runner.models.krea2_headers import called
+        from runner.models.lora_keys import lora_pairs
+
+        # Each weight by its two names, with its size in each.
+        weights = (
+            ('blocks.0.attn.wq.weight', [4, 8], 'transformer_blocks.0.attn.to_q.weight', [4, 8]),
+            ('txtfusion.refiner_blocks.1.mlp.up.weight', [4, 8], 'text_fusion.refiner_blocks.1.ff.up.weight', [4, 8]),
+            ('last.linear.weight', [4, 8], 'final_layer.linear.weight', [4, 8]),
+            ('blocks.0.prenorm.scale', [6], 'transformer_blocks.0.norm1.weight', [6]),
+            ('blocks.0.mod.lin', [36], 'transformer_blocks.0.scale_shift_table', [6, 6]),
+        )
+        for krea, _size, diffusers, _other in weights:
+            self.assertEqual((called()(krea), called()(diffusers)), (diffusers, diffusers))
+
+        def lora(place, prefix, ends, kept, flat=False):
+            """The pairs of a LoRA that names these weights as Krea (place 0) or as diffusers (place 2) does."""
+            held, stems = {}, []
+            for weight in kept:
+                stem = weight[place].removesuffix('.weight')
+                stem = prefix + (stem.replace('.', '_') if flat else stem)
+                rows, columns = weight[1] if len(weight[1]) == 2 else (weight[1][0], 1)
+                held[stem + ends[0]], held[stem + ends[1]] = {'shape': [1, columns]}, {'shape': [rows, 1]}
+                stems.append(stem + ends[0])
+            return held, stems
+
+        peft, kohya = ('.lora_A.weight', '.lora_B.weight'), ('.lora_down.weight', '.lora_up.weight')
+        for model in (0, 2):
+            header = {weight[model]: {'shape': weight[model + 1]} for weight in weights}
+            for names in (0, 2):
+                for prefix, ends, kept, flat in (
+                    ('diffusion_model.', peft, weights, False),
+                    ('transformer.', kohya, weights, False),
+                    ('', peft, weights, False),
+                    # (Written with '_', a LoRA names layers only.)
+                    ('lora_unet_', kohya, weights[:3], True),
+                ):
+                    with self.subTest(model=model, names=names, prefix=prefix):
+                        entries, stems = lora(names, prefix, ends, kept, flat)
+                        validate_lora(entries, header, called())
+                        pairs, left = lora_pairs(entries, header, called())
+                        self.assertFalse(left)
+                        # Each pair goes to the weight it names, by the name the file of the model has for it.
+                        expected = {weight[model]: stem for weight, stem in zip(kept, stems, strict=True)}
+                        self.assertEqual({target: down for target, (down, *_) in pairs.items()}, expected)
+            # Of another size, or of another model: refused as before.
+            for layer, columns, reason in (('blocks.0.attn.wq', 9, 'target/pair'), ('blocks.0.attn1.k', 8, 'another')):
+                entries = {layer + peft[0]: {'shape': [2, columns]}, layer + peft[1]: {'shape': [4, 2]}}
+                with self.assertRaisesRegex(ValueError, reason):
+                    validate_lora(entries, header, called())
+
+    def test_a_file_with_one_weight_under_its_two_names_is_refused(self):
+        from runner.models.krea2_headers import validate_signature
+
+        held = {'first.weight': {'shape': [6144, 64]}, 'img_in.weight': {'shape': [6144, 64]}}
+        with self.assertRaisesRegex(ValueError, 'two names'):
+            validate_signature('model', held)
+
     def test_architecture_preflight_imports_never_initialize_cuda(self):
         code = '''import sys
 sys.path.insert(0,sys.argv[1])

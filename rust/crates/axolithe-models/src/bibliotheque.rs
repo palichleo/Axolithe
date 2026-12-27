@@ -22,7 +22,10 @@ use crate::arbre;
 use crate::contexte;
 use crate::familles::Familles;
 use crate::gguf::nature::{Nature, fiche};
+use crate::lab::chat::dossier::decrit;
+use crate::lab::chat::poids::langage;
 use crate::reglages;
+use crate::reunis::{self, Modele};
 use crate::sortie::Sortie;
 
 pub mod fichiers;
@@ -128,9 +131,24 @@ pub fn nom_du_modele(chemin: &str) -> String {
 }
 
 /// Un nom qui ne dit pas quel modèle c'est, sa quantification mise à part.
-fn de_tout_le_monde(nom: &str) -> bool {
-    const MOTS: [&str; 10] = [
-        "model", "modele", "modèle", "ggml", "gguf", "main", "merged", "output", "unsloth", "weights",
+pub(crate) fn de_tout_le_monde(nom: &str) -> bool {
+    const MOTS: [&str; 16] = [
+        "model",
+        "modele",
+        "modèle",
+        "ggml",
+        "gguf",
+        "main",
+        "merged",
+        "output",
+        "unsloth",
+        "weights",
+        "diffusion",
+        "pytorch",
+        "safetensors",
+        "consolidated",
+        "checkpoint",
+        "original",
     ];
     let quantification = crate::faits::quantification(Path::new(nom), &Map::new()).to_lowercase();
     nom.to_lowercase()
@@ -760,6 +778,31 @@ impl Bibliotheque {
             noms.extend(famille.components.values().map(|spec| spec.folder.to_lowercase()));
         }
         noms
+    }
+
+    /// Les dossiers où l'on cherche des LLM, ceux qui en sont un ou en rangent un dedans : `<modèles>/LLMs`, `<modèles>` hors ceux
+    /// de la génération, et les autres dossiers cherchés.
+    fn dossiers_de_llm(&self, familles: &Familles) -> Vec<PathBuf> {
+        let generation = Self::dossiers_de_generation(familles);
+        let mut siens = Vec::new();
+        for parent in self.dossiers().iter().filter(|dossier| dossier_ordinaire(dossier)) {
+            let entrees = fs::read_dir(parent).into_iter().flatten().flatten();
+            siens.extend(entrees.filter_map(|entree| {
+                let nom = entree.file_name().to_string_lossy().to_lowercase();
+                let dossier = entree.file_type().is_ok_and(|genre| genre.is_dir());
+                (dossier && !(*parent == self.dossier && generation.contains(&nom))).then(|| entree.path())
+            }));
+        }
+        siens
+    }
+
+    /// Les modèles de langage livrés en dossier entier, tels que leur auteur les publie : llama.cpp ne les ouvre pas, le Lab en fait
+    /// des GGUF.
+    pub fn en_dossier(&self, familles: &Familles) -> Vec<Modele> {
+        let siens = self.dossiers_de_llm(familles);
+        // Un modèle publié en dossier a de quoi parler à côté de lui : ailleurs, aucun en-tête n'est lu.
+        let modeles = siens.iter().flat_map(|dossier| reunis::parmi(dossier, decrit));
+        modeles.filter(langage).collect()
     }
 
     /// Cherche les LLM (`scan`) dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers cherchés qui existent : un

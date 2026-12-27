@@ -1,5 +1,6 @@
 //! La conversion d'un modèle que le moteur ne lit pas tel quel : un GGUF déplié et réécrit en INT8
-//! (`runner/convert.py`), dans un fichier à côté de l'original. Une à la fois.
+//! (`runner/convert.py`), ou un modèle de chat réécrit par llama.cpp (`lab::chat`), dans un fichier à côté de l'original. Une à
+//! la fois.
 //!
 //! - L'original n'est que lu, et aucun fichier n'est remplacé.
 //! - La place est vérifiée avant, avec 2 Gio laissés libres.
@@ -19,6 +20,8 @@ use serde_json::Value;
 
 use crate::bibliotheque::{self, fichiers::Garde};
 use crate::fichiers::decrire;
+use crate::origine;
+use crate::reunis;
 use crate::telechargements::{EtatTache, Futur, PlaceDe, octets_lisibles};
 
 /// La place laissée libre sur le disque après une conversion.
@@ -27,6 +30,8 @@ const MARGE: u64 = 2 * 1024 * 1024 * 1024;
 const PLEIN: u64 = 64 * 1024 * 1024;
 /// Entre deux lectures de ce qui est écrit.
 const PAS: Duration = Duration::from_millis(500);
+/// Les essais d'effacer un fichier encore tenu : dix secondes.
+const PATIENCE: usize = 20;
 /// Ce que porte un fichier pas encore entier.
 const EN_COURS: &str = ".conversion";
 
@@ -34,12 +39,24 @@ const EN_COURS: &str = ".conversion";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
     pub de: PathBuf,
+    /// Les autres morceaux du même modèle, quand il en a.
+    pub suite: Vec<PathBuf>,
     pub vers: PathBuf,
     pub octets: u64,
+    /// Ce qu'il faut d'abord écrire, puis effacer (`passage`) : 0 quand il s'écrit d'un coup.
+    pub passage: u64,
 }
 
-/// Écrit le second fichier d'après le premier (`runner/convert.py`) ; arrêté si on l'annule.
-pub type Convertisseur = dyn Fn(PathBuf, PathBuf, Annulation) -> Futur<Result<(), Probleme>> + Send + Sync;
+impl Piece {
+    /// Tout ce qu'elle écrit sur le disque, et la place qu'il lui faut.
+    fn ecrit(&self) -> u64 {
+        self.octets.saturating_add(self.passage)
+    }
+}
+
+/// Écrit un fichier d'après ceux d'un modèle, le premier d'abord ; arrêté si on l'annule. Ce qu'il écrit porte `.part` tant qu'il n'est pas entier :
+/// l'avancée y est lue.
+pub type Convertisseur = dyn Fn(Vec<PathBuf>, PathBuf, Annulation) -> Futur<Result<(), Probleme>> + Send + Sync;
 
 /// Où en est la conversion, tel que la page le lit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,6 +90,15 @@ impl Etat {
     }
 }
 
+/// Ce qui est converti : chacun a sa vitesse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sorte {
+    Creation,
+    Chat,
+    /// Un modèle de chat livré en dossier, écrit deux fois.
+    Dossier,
+}
+
 struct Tache {
     etat: Etat,
     annulation: Option<Annulation>,
@@ -94,11 +120,18 @@ struct Interieur {
     vitesse: OnceLock<PathBuf>,
 }
 
-/// Le fichier que donnera `source` : à côté de lui, son nom, puis son format.
+/// Le fichier que donnera `source` : à côté de lui, son nom, puis son format. Un morceau donne celui de son modèle. Jamais celui
+/// qu'un autre original a donné : il prend alors le nom suivant.
 pub fn cible(source: &Path) -> PathBuf {
-    let mut nom = source.file_stem().unwrap_or_default().to_os_string();
-    nom.push("-int8.safetensors");
-    source.with_file_name(nom)
+    let (premier, nom) = match reunis::morceau(source) {
+        true => reunis::identite(source),
+        false => {
+            let nom = source.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            (source.to_path_buf(), nom)
+        }
+    };
+    let voulue = source.with_file_name(format!("{}-int8.safetensors", reunis::en_fichier(&nom)));
+    origine::place(voulue, |faite| !origine::d_un_autre(faite, &premier))
 }
 
 /// La place qu'une conversion demande sur le disque : ce qu'elle écrit, la marge, et ce qu'un téléchargement doit encore.
@@ -112,18 +145,40 @@ fn avec_suffixe(chemin: &Path, suffixe: &str) -> PathBuf {
     PathBuf::from(nom)
 }
 
-/// Le fichier pas encore entier, et celui que le moteur écrit d'abord à côté de lui.
-fn en_cours(vers: &Path) -> [PathBuf; 2] {
-    let ici = avec_suffixe(vers, EN_COURS);
-    [avec_suffixe(&ici, ".part"), ici]
+/// Le fichier de passage d'une conversion en deux temps, à côté de celui qu'elle écrit (`ici`).
+pub fn passage(ici: &Path) -> PathBuf {
+    avec_suffixe(ici, ".passage")
 }
 
-fn effacer(chemin: &Path) {
-    if let Err(erreur) = fs::remove_file(chemin)
-        && erreur.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!("conversion, {} : {erreur}", chemin.display());
+/// Le fichier pas encore entier, celui que le moteur écrit d'abord à côté de lui, et celui de passage.
+fn en_cours(vers: &Path) -> [PathBuf; 3] {
+    let ici = avec_suffixe(vers, EN_COURS);
+    [avec_suffixe(&ici, ".part"), passage(&ici), ici]
+}
+
+/// Efface ce fichier ; faux s'il résiste.
+fn effacer(chemin: &Path) -> bool {
+    match fs::remove_file(chemin) {
+        Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!("conversion, {} : {erreur}", chemin.display());
+            false
+        }
+        Ok(()) | Err(_) => true,
     }
+}
+
+/// Efface ce qu'une conversion a commencé ; faux s'il en reste. Sous Windows, un programme tout juste arrêté tient encore son fichier
+/// un instant : on insiste (vu le 27/12, 9 Go restés sur le disque après un arrêt).
+async fn effacer_les_restes(pieces: &[Piece]) -> bool {
+    let mut restes: Vec<PathBuf> = pieces.iter().flat_map(|piece| en_cours(&piece.vers)).collect();
+    for _ in 0..PATIENCE {
+        restes.retain(|chemin| chemin.exists() && fs::remove_file(chemin).is_err());
+        if restes.is_empty() {
+            return true;
+        }
+        tokio::time::sleep(PAS).await;
+    }
+    restes.iter().filter(|chemin| !effacer(chemin)).count() == 0
 }
 
 impl Conversions {
@@ -157,9 +212,15 @@ impl Conversions {
         self.0.verrou().etat.clone()
     }
 
-    /// La vitesse d'écriture de la dernière conversion réussie ici, en octets par seconde ; rien avant la première.
+    /// La vitesse d'écriture de la dernière conversion d'un modèle de création réussie ici, en octets par seconde ; rien avant la
+    /// première.
     pub fn vitesse(&self) -> Option<f64> {
-        let texte = fs::read(self.0.vitesse.get()?).ok()?;
+        self.vitesse_de(Sorte::Creation)
+    }
+
+    /// La même, pour ce genre de modèle.
+    pub fn vitesse_de(&self, sorte: Sorte) -> Option<f64> {
+        let texte = fs::read(self.0.vitesse_dans(sorte)?).ok()?;
         serde_json::from_slice::<f64>(&texte)
             .ok()
             .filter(|vitesse| *vitesse > 0.0)
@@ -169,14 +230,36 @@ impl Conversions {
     pub fn nettoyer(&self) {
         let Ok(texte) = fs::read(&self.0.note) else { return };
         let notes: Vec<PathBuf> = serde_json::from_slice(&texte).unwrap_or_default();
-        for vers in notes {
-            en_cours(&vers).iter().for_each(|chemin| effacer(chemin));
+        let restes = notes.iter().flat_map(|vers| en_cours(vers));
+        // Tous essayés, même après un qui résiste.
+        if restes.filter(|chemin| !effacer(chemin)).count() == 0 {
+            effacer(&self.0.note);
         }
-        effacer(&self.0.note);
     }
 
     /// Commence. `reserve` : ce qu'un téléchargement en cours a encore à écrire sur le même disque.
     pub fn commencer(&self, pieces: Vec<Piece>, reserve: u64) -> Result<Etat, Probleme> {
+        self.lancer(Sorte::Creation, pieces, reserve, self.0.convertir.clone())
+    }
+
+    /// Commence celle d'un modèle de chat, que `convertir` écrit.
+    pub fn commencer_un_chat(
+        &self,
+        sorte: Sorte,
+        pieces: Vec<Piece>,
+        reserve: u64,
+        convertir: Arc<Convertisseur>,
+    ) -> Result<Etat, Probleme> {
+        self.lancer(sorte, pieces, reserve, convertir)
+    }
+
+    fn lancer(
+        &self,
+        sorte: Sorte,
+        pieces: Vec<Piece>,
+        reserve: u64,
+        convertir: Arc<Convertisseur>,
+    ) -> Result<Etat, Probleme> {
         let mut tache = self.0.verrou();
         if tache.etat.state == EtatTache::Running {
             return Err(Probleme::new(Code::ConversionEnCours));
@@ -184,10 +267,13 @@ impl Conversions {
         let Some(premiere) = pieces.first() else {
             return Err(Probleme::new(Code::ConversionInutile));
         };
-        if let Some(deja) = pieces.iter().find(|piece| piece.vers.exists()) {
+        // Deux pièces au même endroit : la seconde effacerait la première.
+        let prise = |rang: usize, piece: &Piece| pieces.iter().take(rang).any(|autre| autre.vers == piece.vers);
+        let mut rangees = pieces.iter().enumerate();
+        if let Some((_, deja)) = rangees.find(|(rang, piece)| piece.vers.exists() || prise(*rang, piece)) {
             return Err(Probleme::new(Code::ConversionDejaFaite).avec("fichier", nom(&deja.vers)));
         }
-        let total: u64 = pieces.iter().map(|piece| piece.octets).sum();
+        let total: u64 = pieces.iter().map(Piece::ecrit).sum();
         let dossier = premiere.vers.parent().unwrap_or(&premiere.vers);
         let libre = (self.0.place)(dossier).map_err(Probleme::interne)?.libre;
         let voulu = place_voulue(total, reserve);
@@ -212,7 +298,9 @@ impl Conversions {
         let annulation = Annulation::new();
         tache.annulation = Some(annulation.clone());
         let interieur = self.0.clone();
-        tache.fin = Some(tokio::spawn(async move { interieur.faire(pieces, annulation).await }));
+        tache.fin = Some(tokio::spawn(async move {
+            interieur.faire(sorte, pieces, &*convertir, annulation).await
+        }));
         let etat = tache.etat.clone();
         drop(tache);
         (self.0.dire)(&etat);
@@ -259,24 +347,34 @@ impl Interieur {
         (self.dire)(&etat);
     }
 
-    async fn faire(&self, pieces: Vec<Piece>, annulation: Annulation) {
+    /// Où est gardée la vitesse de ce genre de modèle.
+    fn vitesse_dans(&self, sorte: Sorte) -> Option<PathBuf> {
+        let fichier = self.vitesse.get()?;
+        Some(match sorte {
+            Sorte::Creation => fichier.clone(),
+            Sorte::Chat => fichier.with_extension("chat.json"),
+            Sorte::Dossier => fichier.with_extension("dossier.json"),
+        })
+    }
+
+    async fn faire(&self, sorte: Sorte, pieces: Vec<Piece>, convertir: &Convertisseur, annulation: Annulation) {
         let debut = Instant::now();
-        let mut fait = self.ecrire(&pieces, &annulation).await;
+        let mut fait = self.ecrire(&pieces, convertir, &annulation).await;
         if fait.is_ok() {
             fait = poser(&pieces);
         }
-        for piece in &pieces {
-            en_cours(&piece.vers).iter().for_each(|chemin| effacer(chemin));
-        }
-        effacer(&self.note);
         let secondes = debut.elapsed().as_secs_f64();
-        if let Some(fichier) = self.vitesse.get()
+        // Un reste qui résiste garde sa note : le prochain lancement l'effacera.
+        if effacer_les_restes(&pieces).await {
+            effacer(&self.note);
+        }
+        if let Some(fichier) = self.vitesse_dans(sorte)
             && fait.is_ok()
             && secondes > 0.0
         {
-            let ecrit: u64 = pieces.iter().map(|piece| piece.octets).sum();
+            let ecrit: u64 = pieces.iter().map(Piece::ecrit).sum();
             let vitesse = (ecrit as f64 / secondes).to_string();
-            if let Err(erreur) = axolithe_core::fichiers::ecrire_entier(fichier, vitesse.as_bytes()) {
+            if let Err(erreur) = axolithe_core::fichiers::ecrire_entier(&fichier, vitesse.as_bytes()) {
                 tracing::warn!("conversion, vitesse non notée : {erreur}");
             }
         }
@@ -295,19 +393,28 @@ impl Interieur {
         });
     }
 
-    async fn ecrire(&self, pieces: &[Piece], annulation: &Annulation) -> Result<(), Probleme> {
+    async fn ecrire(
+        &self,
+        pieces: &[Piece],
+        convertir: &Convertisseur,
+        annulation: &Annulation,
+    ) -> Result<(), Probleme> {
         let debut = Instant::now();
         let mut avant = 0;
         for piece in pieces {
-            let [part, ici] = en_cours(&piece.vers);
+            let [part, passage, ici] = en_cours(&piece.vers);
             // Un reste du même nom : le moteur refuserait d'écrire dessus.
             effacer(&ici);
-            let mut travail = (self.convertir)(piece.de.clone(), ici.clone(), annulation.clone());
+            let siens = std::iter::once(&piece.de).chain(&piece.suite).cloned().collect();
+            let mut travail = convertir(siens, ici.clone(), annulation.clone());
             loop {
                 tokio::select! {
                     fini = &mut travail => break fini.map_err(|probleme| self.dite(probleme, piece))?,
                     () = tokio::time::sleep(PAS) => {
-                        let ecrit = fs::metadata(&part).map_or(0, |infos| infos.len()).min(piece.octets);
+                        let pese = |chemin: &Path, au_plus: u64| {
+                            fs::metadata(chemin).map_or(0, |infos| infos.len()).min(au_plus)
+                        };
+                        let ecrit = pese(&part, piece.octets) + pese(&passage, piece.passage);
                         self.changer(|etat| {
                             etat.written = etat.written.max(avant + ecrit);
                             let reste = etat.total.saturating_sub(etat.written) as f64;
@@ -321,7 +428,8 @@ impl Interieur {
                 return Err(Probleme::new(Code::OperationAnnulee));
             }
             verifier(&ici, piece)?;
-            avant += piece.octets;
+            effacer(&passage);
+            avant += piece.ecrit();
             self.changer(|etat| etat.written = avant);
         }
         Ok(())
@@ -348,19 +456,30 @@ impl Interieur {
     }
 }
 
-/// Efface les originaux dont la version convertie est là (`chemins`), et rend la place libérée. Rien n'est effacé si l'un
-/// d'eux n'est pas converti, est un lien ou a un autre nom ailleurs (la place ne serait pas rendue).
+/// Efface les originaux dont la version convertie est là (`chemins`), tous leurs morceaux avec eux, et rend la place libérée. Rien
+/// n'est effacé si la version de l'un d'eux ne vient pas de lui à coup sûr (`origine`).
 pub fn effacer_originaux(chemins: &[PathBuf]) -> Result<u64, Probleme> {
-    let fichiers: Vec<_> = chemins
-        .iter()
-        .map(|chemin| bibliotheque::fichiers::seul(chemin))
-        .collect();
-    let retenu = chemins
-        .iter()
-        .zip(&fichiers)
-        .find(|(chemin, fichier)| !cible(chemin).is_file() || fichier.keep != Garde::Aucune);
-    if let Some((_, fichier)) = retenu {
-        return Err(Probleme::new(Code::ConversionOriginalGarde).avec("fichier", &fichier.name));
+    let mut tous = Vec::new();
+    for chemin in chemins {
+        let (version, siens) = (cible(chemin), reunis::de(chemin).fichiers);
+        if !version.is_file() {
+            return Err(Probleme::new(Code::ConversionOriginalGarde).avec("fichier", nom(chemin)));
+        }
+        if !origine::vient_de(&version, &siens) {
+            return Err(origine::doute(&version, chemin));
+        }
+        tous.extend(siens);
+    }
+    effacer_tous(&tous)
+}
+
+/// Efface ces fichiers, dont une version vérifiée est là. Aucun si l'un d'eux est un lien ou a un autre nom ailleurs : la place ne
+/// serait pas rendue.
+pub fn effacer_tous(chemins: &[PathBuf]) -> Result<u64, Probleme> {
+    let seul = |chemin: &PathBuf| bibliotheque::fichiers::seul(chemin);
+    let fichiers: Vec<_> = chemins.iter().map(seul).collect();
+    if let Some(retenu) = fichiers.iter().find(|fichier| fichier.keep != Garde::Aucune) {
+        return Err(Probleme::new(Code::ConversionOriginalGarde).avec("fichier", &retenu.name));
     }
     Ok(bibliotheque::fichiers::effacer(&fichiers)?.freed)
 }
@@ -370,7 +489,8 @@ fn verifier(ici: &Path, piece: &Piece) -> Result<(), Probleme> {
     let rate = || Probleme::new(Code::ConversionRatee).avec("fichier", nom(&piece.de));
     let taille = fs::metadata(ici).map_err(|erreur| rate().cause(erreur))?.len();
     let decrit = decrire(ici, false).map_err(|refus| rate().cause(refus.0))?;
-    if taille < piece.octets || decrit.get("container").and_then(Value::as_str) != Some("safetensors") {
+    let genre = piece.vers.extension().and_then(|genre| genre.to_str());
+    if taille < piece.octets || decrit.get("container").and_then(Value::as_str) != genre {
         return Err(rate());
     }
     fs::OpenOptions::new()
@@ -384,14 +504,16 @@ fn verifier(ici: &Path, piece: &Piece) -> Result<(), Probleme> {
 fn poser(pieces: &[Piece]) -> Result<(), Probleme> {
     let mut poses: Vec<&Path> = Vec::new();
     for piece in pieces {
-        let [_, ici] = en_cours(&piece.vers);
+        let [.., ici] = en_cours(&piece.vers);
         let fait = if piece.vers.exists() {
             Err(Probleme::new(Code::ConversionDejaFaite).avec("fichier", nom(&piece.vers)))
         } else {
             fs::rename(&ici, &piece.vers).map_err(Probleme::interne)
         };
         if let Err(probleme) = fait {
-            poses.iter().for_each(|chemin| effacer(chemin));
+            for chemin in poses {
+                effacer(chemin);
+            }
             return Err(probleme);
         }
         poses.push(&piece.vers);

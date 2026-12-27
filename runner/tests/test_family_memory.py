@@ -77,6 +77,7 @@ COUNTED = {
     'minimax_h3': h3,
     'wan22': lambda: wan('wan22'),
     'wan22_camera': lambda: wan('wan22_camera'),
+    'wan22_text': lambda: wan('wan22_text'),
     'wan_scail2': segments,
     'seedvr2': enlarged,
 }

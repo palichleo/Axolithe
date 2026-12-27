@@ -34,8 +34,10 @@ def stamp(path):
             for name in sorted(names)
             if (Path(folder) / name).is_file()
         ]
-    status = path.stat()
-    return [str(path.resolve()), status.st_size, status.st_mtime_ns]
+    from runner.models import pieces
+
+    # (A model in several files: the first stands for them all.)
+    return [str(path.resolve()), *pieces.stamp(path)]
 
 
 def _feed(digest, value):

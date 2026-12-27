@@ -28,6 +28,8 @@ UNTOLD = {'act_quant_kwargs', 'reduce_range', 'mm_config', 'kernel_preference', 
 ROTATION = 'convrot_hadamard_v1'
 ROTATED = ('activation_rotation', 'activation_rotation_group', 'activation_rotation_fqns')
 TURNED = ('rotat', 'convrot', 'hadamard')
+# What the same tool puts before the name of a weight that is in no layer (LTX 2.5: `unsloth_root::scale_shift_table`).
+ROOT = 'unsloth_root::'
 
 
 def refused(kind, layer):
@@ -120,7 +122,7 @@ def arranged(held):
     metadata['_quantization_metadata'] = json.dumps({'format_version': '1.0', 'layers': notes})
     result = {}
     for name, value in held.items():
-        ours = names.get(name, name)
+        ours = names.get(name, name).removeprefix(ROOT)
         if ours in result or ours != name and ours in held:
             raise refused('en double', ours)
         result[ours] = value

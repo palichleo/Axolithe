@@ -13,13 +13,15 @@ use std::time::Duration;
 
 use axolithe_core::file::{File, Lieu};
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_models::lab::chat::EnDossier;
+use axolithe_models::origine;
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
 use super::environnement::{
-    Environnement, EtatPreparation, OptionsEnvironnement, Os, Systeme, bibliotheques_de_torch, dossier_ordinaire,
-    environnement_verifie, variables,
+    Environnement, EtatPreparation, OptionsEnvironnement, Os, Sortie, Systeme, bibliotheques_de_torch,
+    dossier_ordinaire, environnement_verifie, variables,
 };
 use super::etat::{EtatMoteur, EtatMoteurCreation};
 use super::materiel::{InterrogerNvidia, Materiel, materiel, nvidia_smi, selon_le_systeme};
@@ -139,6 +141,15 @@ const REPONSE: Duration = Duration::from_secs(1);
 #[derive(Clone)]
 pub struct MoteurPython(Arc<Interieur>);
 
+/// Ce qu'une version dira de son original (`origine`), lu hors du fil des demandes.
+async fn dire_l_original(
+    fichiers: Vec<PathBuf>,
+    lire: impl FnOnce(&[PathBuf]) -> std::io::Result<String> + Send + 'static,
+) -> Result<String, Probleme> {
+    let lue = tokio::task::spawn_blocking(move || lire(&fichiers)).await;
+    lue.map_err(Probleme::interne)?.map_err(Probleme::interne)
+}
+
 impl MoteurPython {
     /// `file` : la file de travail du serveur, où une création prend sa place.
     pub fn new(options: OptionsMoteurPython, file: Arc<File>) -> Self {
@@ -185,13 +196,6 @@ impl MoteurPython {
     /// Un démarrage est en cours (son environnement préparé, ou le moteur lancé) : sa carte est déjà lue.
     pub fn demarre(&self) -> bool {
         self.0.demarrage.try_lock().is_err()
-    }
-
-    /// Attend la fin d'un démarrage en cours, `au_plus` ce temps ; rien pendant une installation, qui prend des minutes.
-    pub async fn attendre_son_demarrage(&self, au_plus: Duration) {
-        if self.demarre() && self.etat().state != EtatMoteur::Installing {
-            let _ = tokio::time::timeout(au_plus, self.0.demarrage.lock()).await;
-        }
     }
 
     pub fn environnement(&self) -> &Environnement {
@@ -599,19 +603,69 @@ impl MoteurPython {
         let arguments = [images.as_os_str(), sortie.as_os_str()];
         self.a_part("runner.video.guide", &arguments, Code::MaquetteSansMoteur, annulation)
             .await
+            .map(|_| ())
     }
 
-    /// Un modèle que le moteur ne lit pas, réécrit en INT8 dans `sortie` (runner/convert.py) : dans une commande à part,
-    /// sur le processeur, la carte laissée à qui la tient.
-    pub async fn convertir(&self, source: &Path, sortie: &Path, annulation: Annulation) -> Result<(), Probleme> {
-        let arguments = [
-            source.as_os_str(),
-            sortie.as_os_str(),
-            "--device".as_ref(),
-            "cpu".as_ref(),
-        ];
+    /// Un modèle que le moteur ne lit pas, réécrit en INT8 dans `sortie` (runner/convert.py), tous ses morceaux ensemble : dans
+    /// une commande à part, sur le processeur, la carte laissée à qui la tient.
+    pub async fn convertir(&self, sources: &[PathBuf], sortie: &Path, annulation: Annulation) -> Result<(), Probleme> {
+        // Un morceau rangé à côté du premier se dit par son seul nom : cent chemins entiers feraient une commande trop longue.
+        let dossier = sources.first().and_then(|premier| premier.parent());
+        let court = |source: &'_ PathBuf| {
+            dossier
+                .and_then(|dossier| source.strip_prefix(dossier).ok())
+                .map(Path::to_path_buf)
+        };
+        let suite: Vec<PathBuf> = sources
+            .iter()
+            .skip(1)
+            .map(|source| court(source).unwrap_or(source.clone()))
+            .collect();
+        let premier = sources.first().map(|premier| premier.as_os_str());
+        let mut arguments: Vec<&OsStr> = premier
+            .into_iter()
+            .chain(suite.iter().map(|un| un.as_os_str()))
+            .collect();
+        arguments.extend([sortie.as_os_str(), "--device".as_ref(), "cpu".as_ref()]);
+        // La version saura de quel original elle vient, et tel qu'il est maintenant.
+        let preuve = dire_l_original(sources.to_vec(), origine::preuve).await?;
+        arguments.extend([OsStr::new("--print"), preuve.as_ref()]);
         self.a_part("runner.convert", &arguments, Code::ConversionSansMoteur, annulation)
             .await
+            .map(|_| ())
+    }
+
+    /// Un modèle de chat livré en dossier, écrit en GGUF par le convertisseur de llama.cpp (runner/to_gguf.py) : lui dans `modele`,
+    /// ce qui lui fait voir les images dans `vision` ; rien : cette part ne s'écrit pas. `creux` : leurs en-têtes seulement. Rend
+    /// s'il voit.
+    pub async fn en_gguf(
+        &self,
+        de: &EnDossier,
+        modele: Option<&Path>,
+        vision: Option<&Path>,
+        creux: bool,
+        annulation: Annulation,
+    ) -> Result<bool, Probleme> {
+        let vers = |chemin: Option<&Path>| chemin.map_or(OsString::from("-"), OsString::from);
+        let (modele, vision) = (vers(modele), vers(vision));
+        let noms = de
+            .morceaux
+            .iter()
+            .map(|un| un.strip_prefix(&de.dossier).unwrap_or(un).as_os_str());
+        let mut arguments: Vec<&OsStr> = vec![de.dossier.as_os_str(), &modele, &vision];
+        arguments.extend(noms);
+        arguments.extend(creux.then_some(OsStr::new("--outline")));
+        let empreinte = dire_l_original(de.morceaux.clone(), origine::empreinte).await?;
+        arguments.extend([OsStr::new("--print"), empreinte.as_ref()]);
+        let dit = self
+            .a_part("runner.to_gguf", &arguments, Code::ConversionSansMoteur, annulation)
+            .await?;
+        if let Some(ligne) = dit.sortie.lines().find(|ligne| ligne.starts_with("Sa vision")) {
+            tracing::warn!("{} : {ligne}", de.dossier.display());
+        }
+        let derniere = dit.sortie.lines().last().unwrap_or_default();
+        let lu: Value = serde_json::from_str(derniere).map_err(Probleme::interne)?;
+        Ok(lu.get("vision") == Some(&Value::Bool(true)))
     }
 
     /// Un Python est là pour une commande à part.
@@ -629,7 +683,13 @@ impl MoteurPython {
         })
     }
 
-    async fn a_part(&self, module: &str, dits: &[&OsStr], sans: Code, annulation: Annulation) -> Result<(), Probleme> {
+    async fn a_part(
+        &self,
+        module: &str,
+        dits: &[&OsStr],
+        sans: Code,
+        annulation: Annulation,
+    ) -> Result<Sortie, Probleme> {
         let Some(python) = self.interprete() else {
             return Err(Probleme::new(sans));
         };
@@ -643,7 +703,6 @@ impl MoteurPython {
             annulation,
         })
         .await
-        .map(|_| ())
     }
 
     /// Le moteur n'a pas pu importer une de ses bibliothèques. Si ce démarrage avait pris l'environnement pour

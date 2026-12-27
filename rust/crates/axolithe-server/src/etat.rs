@@ -57,6 +57,8 @@ pub struct Interieur {
     pub dossier_modeles: crate::routes::dossier_modeles::Veille,
     /// La conversion des modèles que le moteur ne lit pas tels quels.
     pub conversions: axolithe_models::conversion::Conversions,
+    /// Le Lab des modèles de chat : ce que le moteur a dit de chaque original.
+    pub lab_chat: crate::routes::lab_chat::LabChat,
     /// La machine : l'ordinateur en direct (axolithe-machine).
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (axolithe-models).

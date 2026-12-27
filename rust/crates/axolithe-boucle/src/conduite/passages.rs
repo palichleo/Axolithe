@@ -363,6 +363,7 @@ impl Conduite {
                 sortie.mesure.entree,
                 sortie.mesure.repris,
             );
+            let outils = self.suivi.outils(std::mem::take(&mut sortie.outils));
             self.garder_le_suivi();
             tracing::info!(
                 "Contexte, passage {} de la conversation {} : {}",
@@ -371,8 +372,10 @@ impl Conduite {
                 sortie.mesure.ligne()
             );
             if let Some((relus, cause)) = relu {
+                let outils = Some(outils).filter(|dits| !dits.is_empty());
+                let outils = outils.map_or_else(String::new, |dits| format!(" ({dits})"));
                 tracing::info!(
-                    "Contexte de la conversation {} : {relus} jetons déjà lus ont été relus ; changé depuis la demande d'avant : {cause}.",
+                    "Contexte de la conversation {} : {relus} jetons déjà lus ont été relus ; changé depuis la demande d'avant : {cause}{outils}.",
                     self.vivant.conversation
                 );
             }

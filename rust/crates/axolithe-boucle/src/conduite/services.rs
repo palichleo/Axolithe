@@ -88,6 +88,10 @@ pub trait Modeles: Send + Sync {
     fn ouvrir_demanderait_windows(&self) -> bool {
         false
     }
+    /// Axolithe se ferme : aucune réponse ne part toute seule, ce qui l'aurait lancée attend le prochain message.
+    fn se_ferme(&self) -> bool {
+        false
+    }
     /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants, ou en écrivant plusieurs
     /// réponses à la fois ? Il se rouvrira sans : la réponse coupée se refait.
     fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {

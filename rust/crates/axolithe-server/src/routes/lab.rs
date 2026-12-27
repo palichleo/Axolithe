@@ -6,10 +6,13 @@ use std::path::{Path, PathBuf};
 
 use axolithe_core::{Code, Probleme};
 use axolithe_models::conversion::{Piece, cible, effacer_originaux};
-use axolithe_models::lab::{Fiche, couches, fiche, prevoir};
+use axolithe_models::fichiers::octets_convertis;
+use axolithe_models::lab::{Fiche, Methode, couches, de_modele, du_dossier, fiche, prevoir};
+use axolithe_models::reunis;
 use axolithe_models::telechargements::EtatTache;
 use axolithe_models::versions::{meme, originaux};
 use axolithe_models::workflows::Workflow;
+use axolithe_models::workflows::travail::DemandeFichier;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
@@ -18,6 +21,7 @@ use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
 use super::catalogue::{hors_du_fil, liste_actuelle, rafraichir};
+use super::lab_chat;
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
@@ -124,7 +128,7 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
         .and_then(|v| v.get("companion"))
         .and_then(|c| texte(c, "path"))
         .map(PathBuf::from);
-    let dite = hors_du_fil(move || {
+    let mut dite = hors_du_fil(move || {
         let mut dite = fiche(&chemin, &suivi.catalogue.familles.manifestes, famille.as_deref())?;
         if let Some(second) = second {
             dite.avec_second(&second);
@@ -133,6 +137,26 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
     })
     .await?;
     let modele = modele.or_else(|| modeles.iter().find(|m| Some(&m.famille) == dite.family.as_ref()));
+    if let Some(modele) = modele {
+        let (suivi, livre, chemin) = (etat.clone(), modele.livre.clone(), PathBuf::from(&dite.path));
+        dite = hors_du_fil(move || {
+            let versions = &suivi.catalogue.versions;
+            // La moitié d'une paire se convertit, mais ne sert pas ici.
+            dite.missing = versions.manque_un_second(&livre, &chemin).map(|manque| manque.texte());
+            dite.runs &= dite.missing.is_none();
+            if seule && let Some(second) = versions.second_de(&livre, &chemin) {
+                dite.avec_second(&second);
+            }
+            Ok(dite)
+        })
+        .await?;
+    }
+    if dite.kind.is_none()
+        && let Some(famille) = famille_du_dossier(etat, Path::new(&dite.path)).await?
+        && let Some(manifeste) = etat.catalogue.familles.manifestes.get(&famille)
+    {
+        dite.morceau_de(manifeste);
+    }
     Ok(Nomme {
         fiche: dite,
         modele,
@@ -140,9 +164,48 @@ async fn nommer<'a>(etat: &Etat, modeles: &'a [Modele], chemin: &Path) -> Result
     })
 }
 
+/// La famille dont un modèle livré en dossier (TRELLIS) tient ce fichier.
+async fn famille_du_dossier(etat: &Etat, chemin: &Path) -> Result<Option<String>, Probleme> {
+    let listes = liste_actuelle(etat).await?;
+    let (suivi, chemin) = (etat.clone(), chemin.to_path_buf());
+    hors_du_fil(move || {
+        let catalogue = &suivi.catalogue;
+        let tient = |workflow: &Workflow| {
+            let famille = workflow.pipeline();
+            let specs = catalogue.familles.manifestes.get(famille)?.get("components")?;
+            workflow.composants().iter().find_map(|(role, composant)| {
+                (specs.get(role)?.get("format")?.as_str()? == "folder").then_some(())?;
+                let demande = DemandeFichier {
+                    sorte: role,
+                    famille,
+                    fichier: texte(composant, "file"),
+                    encodeur: None,
+                };
+                let dossier = catalogue
+                    .registre
+                    .resoudre(texte(composant, "asset")?, demande)
+                    .ok()?
+                    .path;
+                chemin
+                    .ancestors()
+                    .any(|parent| meme(parent, &dossier))
+                    .then(|| famille.to_string())
+            })
+        };
+        Ok(listes
+            .into_iter()
+            .filter_map(|workflow| serde_json::from_value::<Workflow>(workflow).ok())
+            .find_map(|workflow| tient(&workflow)))
+    })
+    .await
+}
+
 fn dite(fiche: &Fiche, modele: Option<&Modele>, utilisee: bool) -> Result<Value, Probleme> {
     let mut dite = serde_json::to_value(fiche).map_err(Probleme::interne)?;
     dite["used"] = json!(utilisee);
+    if fiche.kind.as_deref() == Some("llm") {
+        dite["analysis"] = Value::Null;
+    }
     if let Some(modele) = modele {
         dite["workflowId"] = json!(modele.id);
     }
@@ -150,7 +213,7 @@ fn dite(fiche: &Fiche, modele: Option<&Modele>, utilisee: bool) -> Result<Value,
 }
 
 /// La mémoire de la carte qu'« Automatique » prend, en octets : la première.
-async fn carte(etat: &Etat) -> Option<u64> {
+pub(super) async fn carte(etat: &Etat) -> Option<u64> {
     let memoire = etat.moteurs.cartes.memoire_de_la_premiere().await?;
     Some(memoire as u64)
 }
@@ -161,6 +224,7 @@ async fn fichiers(State(etat): State<Etat>) -> Resultat {
     let modeles = modeles(&etat).await?;
     let donnees = super::modeles::llm_connus(&etat).await;
     let chats = super::modeles::llm_trouves(&etat, &donnees).await;
+    let en_dossier = super::modeles::llm_en_dossier(&etat).await;
     let suivi = etat.clone();
     let files = hors_du_fil(move || {
         let mut vus: Vec<PathBuf> = Vec::new();
@@ -186,8 +250,14 @@ async fn fichiers(State(etat): State<Etat>) -> Resultat {
             let Ok(fiche) = fiche(&chemin, &suivi.catalogue.familles.manifestes, None) else {
                 continue;
             };
-            files.push(dite(&fiche, None, false)?);
+            let utilisee = meme(&chemin, Path::new(&donnees.en_usage.0));
+            files.push(dite(&fiche, None, utilisee)?);
             vus.push(chemin);
+        }
+        for modele in &en_dossier {
+            if let Ok(fiche) = de_modele(modele, &suivi.catalogue.familles.manifestes, None) {
+                files.push(dite(&fiche, None, false)?);
+            }
         }
         Ok(files)
     })
@@ -214,11 +284,33 @@ fn octets_de(demande: &Map<String, Value>, cle: &str) -> Option<u64> {
 }
 
 /// `POST /api/lab/preview` `{path, go?, libre?}` (en Go) : `{ file, forecast, layers }`. `go` : une taille
-/// choisie ; sinon sa première carte. `forecast.sizes` dit chaque taille d'un coup : la glissière ne redemande rien.
+/// choisie ; sinon sa première carte. `forecast.sizes` dit chaque taille d'un coup : la glissière ne redemande rien. `path` peut
+/// être un dossier : `{ choices }` quand il tient plusieurs modèles, à redemander avec le `path` de l'un d'eux.
 async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let (chemin, demande) = demande(&entetes, corps).await?;
+    let (mut chemin, demande) = demande(&entetes, corps).await?;
+    if chemin.is_dir() {
+        let (suivi, dossier) = (etat.clone(), chemin.clone());
+        let fiches = hors_du_fil(move || du_dossier(&dossier, &suivi.catalogue.familles.manifestes)).await?;
+        match fiches.as_slice() {
+            [seule] => chemin = PathBuf::from(&seule.path),
+            plusieurs => {
+                let choix: Result<Vec<Value>, _> = plusieurs.iter().map(|fiche| dite(fiche, None, false)).collect();
+                return Ok(json(StatusCode::OK, &json!({ "choices": choix? })));
+            }
+        }
+    }
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
+    if nomme.fiche.method == Some(Methode::Gguf) {
+        let chemin = PathBuf::from(&nomme.fiche.path);
+        let mut prevue = lab_chat::prevision(&etat, &chemin, &demande).await?;
+        let mut prendre = |cle: &str| prevue.as_object_mut().and_then(|prevue| prevue.remove(cle));
+        let (max, vision) = (prendre("contextMax"), prendre("vision"));
+        prevue["file"] = dite(&nomme.fiche, None, lab_chat::en_usage(&etat, &chemin).await?)?;
+        prevue["file"]["contextMax"] = json!(max);
+        prevue["file"]["vision"] = json!(vision);
+        return Ok(json(StatusCode::OK, &prevue));
+    }
     let visee = match octets_de(&demande, "go") {
         Some(taille) => Some(taille),
         None => carte(&etat).await,
@@ -251,25 +343,47 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
 /// `POST /api/lab/convert` `{path}` (la cible de la prévision en plus, pour les méthodes qui la liront) : commence, à côté de
 /// l'original. Suivie et arrêtée par `/api/generation/conversion`.
 async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let (chemin, _) = demande(&entetes, corps).await?;
+    let (chemin, demande) = demande(&entetes, corps).await?;
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
-    let Some(octets) = nomme.fiche.converted_bytes else {
+    if nomme.fiche.method == Some(Methode::Gguf) {
+        let commencee = lab_chat::convertir(&etat, Path::new(&nomme.fiche.path), &demande).await?;
+        return Ok(json(StatusCode::ACCEPTED, &commencee));
+    }
+    if nomme.fiche.converted_bytes.is_none() {
         return Err(nomme.fiche.refus().into());
-    };
+    }
     let pieces = match nomme.modele.filter(|_| nomme.version) {
         Some(modele) => {
             let (suivi, livre, fichier) = (etat.clone(), modele.livre.clone(), chemin.clone());
             hors_du_fil(move || suivi.catalogue.versions.a_convertir(&livre, &fichier)).await?
         }
-        None => vec![Piece {
-            vers: cible(&chemin),
-            de: chemin.clone(),
-            octets,
-        }],
+        None => {
+            let livre = nomme.modele.map(|modele| modele.livre.clone());
+            let (suivi, premier) = (etat.clone(), chemin.clone());
+            hors_du_fil(move || {
+                let versions = &suivi.catalogue.versions;
+                let second = livre.and_then(|livre| versions.second_de(&livre, &premier));
+                let second = second.filter(|second| !cible(second).exists());
+                let piece = |un: PathBuf| {
+                    let mut siens = reunis::de(&un).fichiers;
+                    let octets = octets_convertis(&siens)?;
+                    let de = siens.remove(0);
+                    Some(Piece {
+                        vers: cible(&de),
+                        de,
+                        suite: siens,
+                        octets,
+                        passage: 0,
+                    })
+                };
+                Ok(std::iter::once(premier).chain(second).filter_map(piece).collect())
+            })
+            .await?
+        }
     };
     if !pieces.is_empty() && !etat.moteur_python.a_un_python() {
         return Err(Probleme::new(Code::ConversionSansMoteur).into());
@@ -285,7 +399,12 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
 /// fichier choisi hors des dossiers devient d'abord l'un des siens.
 async fn utiliser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     super::catalogue::libre(&etat)?;
-    let (chemin, _) = demande(&entetes, corps).await?;
+    let (chemin, demande) = demande(&entetes, corps).await?;
+    // Une version nommée : celle d'un modèle de chat, qui en a une par taille.
+    if demande.contains_key("target") {
+        let prise = lab_chat::utiliser(&etat, &chemin, &demande).await?;
+        return Ok(json(StatusCode::OK, &prise));
+    }
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
     let convertie = match cible(&chemin) {
@@ -297,6 +416,11 @@ async fn utiliser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let Some(modele) = nomme.modele else {
         return Err(nomme.fiche.refus().into());
     };
+    let (suivi, livre, voulue) = (etat.clone(), modele.livre.clone(), convertie.clone());
+    let manque = hors_du_fil(move || Ok(suivi.catalogue.versions.manque_un_second(&livre, &voulue))).await?;
+    if let Some(manque) = manque {
+        return Err(manque.into());
+    }
     if !nomme.version {
         let (suivi, famille, fichier) = (etat.clone(), modele.famille.clone(), chemin.clone());
         hors_du_fil(move || suivi.catalogue.versions.ajouter(&famille, &fichier)).await?;
@@ -356,8 +480,13 @@ async fn supprimer_original(State(etat): State<Etat>, entetes: HeaderMap, corps:
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
     // Seul un original de modèle qui se convertit s'efface ici.
-    if nomme.fiche.method.is_none() {
-        return Err(nomme.fiche.refus().into());
+    match nomme.fiche.method {
+        Some(Methode::Int8) => {}
+        Some(Methode::Gguf) => {
+            let freed = lab_chat::supprimer_original(&etat, Path::new(&nomme.fiche.path)).await?;
+            return Ok(json(StatusCode::OK, &json!({ "freed": freed })));
+        }
+        None => return Err(nomme.fiche.refus().into()),
     }
     let chemins = match nomme.modele.filter(|_| nomme.version) {
         Some(modele) => originaux(modele.liste.iter().filter_map(Value::as_object), &chemin),

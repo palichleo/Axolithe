@@ -139,7 +139,8 @@ async fn chaque_demande_commence_par_celle_d_avant_avec_des_souvenirs() {
     assert!(!gardes.contains("Axolithe") && !gardes.contains("rappelle"), "{gardes}");
 }
 
-/// Aucun souvenir, ou la mémoire coupée : la demande est la même, entière, et rien n'y parle de la mémoire.
+/// Aucun souvenir, ou la mémoire coupée : la demande est la même, entière, et rien n'y parle de la mémoire. Allumée, elle donne
+/// `recall`, et lui seul.
 #[tokio::test(flavor = "multi_thread")]
 async fn sans_souvenir_la_demande_part_comme_avant() {
     let mut demandes = Vec::new();
@@ -153,6 +154,14 @@ async fn sans_souvenir_la_demande_part_comme_avant() {
         assert!(!vue.to_string().contains("rappelle"), "{vue}");
         un_tour(&monde, nouveau("Deux ?")).await;
         demandes.push(recus(&monde));
+    }
+    for demande in &mut demandes[0] {
+        let outils = demande["tools"].take();
+        assert_eq!(outils.as_array().map(Vec::len), Some(1), "{outils}");
+        assert_eq!(outils[0]["function"]["name"], "recall");
+        for cle in ["tools", "tool_choice", "parallel_tool_calls"] {
+            demande.as_object_mut().unwrap().remove(cle);
+        }
     }
     assert_eq!(demandes[0], demandes[1]);
     let tout = json!(demandes).to_string();

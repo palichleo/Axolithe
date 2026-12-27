@@ -28,12 +28,16 @@
       "naming": { "prefixes": ["model.diffusion_model.", "diffusion_model."] },
       "signature": [
         {
-          "key": "^first\\.weight$",
-          "shape": [6144, 64]
-        },
-        {
-          "key": "^blocks\\.\\d+\\.attn\\.wq\\.weight$",
-          "shape": [6144, 6144]
+          "any": [
+            [
+              { "key": "^first\\.weight$", "shape": [6144, 64] },
+              { "key": "^blocks\\.\\d+\\.attn\\.wq\\.weight$", "shape": [6144, 6144] }
+            ],
+            [
+              { "key": "^img_in\\.weight$", "shape": [6144, 64] },
+              { "key": "^transformer_blocks\\.\\d+\\.attn\\.to_q\\.weight$", "shape": [6144, 6144] }
+            ]
+          ]
         }
       ]
     },

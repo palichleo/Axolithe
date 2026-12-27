@@ -722,7 +722,8 @@ export function setupModelsUI(kit) {
       change.title = `${others.length + 1} versions de ce modèle`;
       actions.push(change);
     }
-    return line('Version', shown || '—', actions, { mono: true });
+    const kept = used?.version?.kept;
+    return line('Version', kept || shown || '—', actions, { mono: !kept });
   }
   function filesGroup(entry, record, state, parts) {
     const { downloads } = kit.get(),

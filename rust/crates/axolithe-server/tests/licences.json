@@ -21,6 +21,26 @@
       "restricted": false
     }
   ],
+  "53bad547-395e-55da-9a84-864ace32407e": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 (Wan-AI/Wan2.2-T2V-A14B, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur d’Axolithe.",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Kijai/WanVideo_comfy ne déclare pas de licence propre ; ses fichiers sont des conversions de fichiers sous Apache-2.0.",
+      "restricted": false
+    }
+  ],
   "5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85": [
     {
       "name": "BSD-3-Clause",

@@ -226,6 +226,22 @@ def decode_groups(vae, latents, generator):
         del group
 
 
+def fit_windows(vae):
+    """Let the decoder read a grid smaller than its window: 9 frames where the last stage looks at 11, or a side
+    under 224 pixels where the first looks at 7 cells of 32. diffusers refuses it, though its own mask and the kernels
+    both take the whole axis then, as they already take the nearest positions at a border. Everywhere else the window
+    is the model's: nothing changes."""
+    from diffusers.models.autoencoders.ltx2_diffusion_decoder import LTX2VideoVaeNeighborhoodAttention
+
+    def fit(attn, given):
+        attn.kernel_size = tuple(min(size, length) for size, length in zip(attn.window, given[0].shape[1:4]))
+
+    for module in vae.modules():
+        if isinstance(module, LTX2VideoVaeNeighborhoodAttention) and not hasattr(module, 'window'):
+            module.window = module.kernel_size
+            module.register_forward_pre_hook(fit)
+
+
 def fuse(vae):
     """Give the decoder's attentions the processor above. False, and nothing is changed, when
     comfy-kitchen lacks its kernels: diffusers' FlexAttention then computes them."""

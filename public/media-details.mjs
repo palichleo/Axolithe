@@ -125,6 +125,7 @@ const SETTINGS = {
   minimax_h3: ['stage', 'steps', 'fps', 'audio'],
   wan22: ['steps', 'cfg', 'shift', 'fps'],
   wan22_camera: ['steps', 'cfg', 'shift', 'fps'],
+  wan22_text: ['steps', 'cfg', 'shift', 'fps'],
   wan_scail2: ['steps', 'shift', 'subject', 'reference_subject', 'audio'],
   moss_sfx: ['steps', 'guidance_scale', 'shift'],
   acestep15: ['language', 'steps', 'guidance_scale', 'shift'],

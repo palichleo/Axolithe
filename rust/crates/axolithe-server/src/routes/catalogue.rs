@@ -295,6 +295,32 @@ fn capacites(etat: &Etat, active: bool) -> Capacites {
     capacites
 }
 
+/// Les mêmes, pour qui va créer : un moteur préparé, arrêté ou qui démarre, démarre avec la création. Ce qu'il fera se dit donc comme
+/// s'il était prêt ; sinon la liste des outils du chat change quand il l'est, et le modèle relit toute la conversation.
+fn capacites_pour_creer(etat: &Etat, active: bool) -> Capacites {
+    let moteur = &etat.moteur_python;
+    let peut = active && moteur.impossible().is_none() && !moteur.pas_encore_prepare();
+    let actuel = moteur.etat();
+    peut.then(|| prevues(actuel.state, actuel.capabilities, &etat.catalogue.familles))
+        .flatten()
+        .unwrap_or_else(|| capacites(etat, active))
+}
+
+/// Ce que saura faire un moteur qui n'a plus qu'à démarrer : ce qu'il a déjà dit de chaque famille, sinon toutes. Rien pour les autres.
+fn prevues(etat: EtatMoteur, mut dites: Capacites, familles: &Familles) -> Option<Capacites> {
+    match etat {
+        EtatMoteur::Stopped | EtatMoteur::Starting | EtatMoteur::Stopping => {}
+        EtatMoteur::Ready | EtatMoteur::Unavailable | EtatMoteur::Installing => return None,
+    }
+    for (nom, manifeste) in &familles.manifestes {
+        if !dites.contains_key(nom) {
+            let media = manifeste.get("mediaType").cloned().unwrap_or(Value::Null);
+            dites.insert(nom.clone(), json!({ "ready": true, "mediaType": media, "reason": "" }));
+        }
+    }
+    Some(dites)
+}
+
 /// Les dossiers qu'un téléchargement d'avant a mis un niveau trop bas, remis (`#repairFolders`), dit au journal.
 fn reparer_les_dossiers(etat: &Etat, livres: Option<&Livres>) {
     let Some(livres) = livres else {
@@ -511,7 +537,7 @@ pub async fn version_a_telecharger(etat: &Etat, id: &str) -> Result<Option<Workf
 pub async fn liste_actuelle(etat: &Etat) -> Result<Vec<Value>, Probleme> {
     let generation = rafraichir(etat).await?;
     let active = config(generation.as_ref()).get("enabled") != Some(&Value::Bool(false));
-    let capacites = capacites(etat, active);
+    let capacites = capacites_pour_creer(etat, active);
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
     let suivi = etat.clone();
     d_un_seul_regard(move || {
@@ -933,4 +959,37 @@ async fn prereglage(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
     reponse.insert("workflow".into(), workflow);
     reponse.insert("preset".into(), preset);
     Ok(json(StatusCode::OK, &Value::Object(reponse)))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Du lancement à la première création, le chat lit la même liste : le moteur arrêté, qui démarre, puis prêt.
+    #[test]
+    fn un_moteur_qui_n_a_plus_qu_a_demarrer_fait_deja_ce_qu_il_fera() {
+        let familles = Familles {
+            manifestes: Map::from_iter([
+                ("krea2".to_string(), json!({ "mediaType": "image" })),
+                ("ltx25".to_string(), json!({ "mediaType": "video" })),
+            ]),
+            ..Familles::default()
+        };
+        let pret = json!({ "ready": true, "mediaType": "image", "reason": "" });
+        for etat in [EtatMoteur::Stopped, EtatMoteur::Starting, EtatMoteur::Stopping] {
+            let dites = prevues(etat, Map::new(), &familles).unwrap();
+            assert_eq!(dites.len(), 2);
+            assert_eq!(dites["krea2"], pret);
+            assert_eq!(dites["ltx25"]["ready"], json!(true));
+        }
+        // Ce qu'il a déjà dit ne pas savoir faire reste dit.
+        let sans = json!({ "ready": false, "mediaType": "video", "reason": "Il manque une bibliothèque." });
+        let connues = Map::from_iter([("ltx25".to_string(), sans.clone())]);
+        let dites = prevues(EtatMoteur::Stopped, connues, &familles).unwrap();
+        assert_eq!((&dites["krea2"], &dites["ltx25"]), (&pret, &sans));
+        // Prêt, il le dit lui-même ; en panne ou pendant qu'il s'installe, il ne fait rien.
+        for etat in [EtatMoteur::Ready, EtatMoteur::Unavailable, EtatMoteur::Installing] {
+            assert!(prevues(etat, Map::new(), &familles).is_none());
+        }
+    }
 }

@@ -58,6 +58,28 @@ fn une_demande_qui_ne_fait_qu_ajouter_a_la_fin_se_reconnait() {
     assert_eq!(empreintes(&avant), empreintes(&avant.clone()));
 }
 
+/// Le journal nomme les outils qui ont changé, sans rien recopier de ce qu'ils disent.
+#[test]
+fn les_outils_qui_changent_se_nomment() {
+    let demande = |siens: &[(&str, &str)]| {
+        let tous = siens
+            .iter()
+            .map(|(nom, dit)| json!({"type": "function", "function": {"name": nom, "description": dit}}));
+        outils(&json!({"tools": tous.collect::<Vec<_>>()}))
+    };
+    let avant = demande(&[("create_image", "Krea"), ("read", "Lit"), ("task", "Confie")]);
+    assert_eq!(outils_changes(&avant, &avant), "");
+    let apres = demande(&[("create_image", "Krea, secret"), ("read", "Lit"), ("recall", "Cherche")]);
+    assert_eq!(
+        outils_changes(&avant, &apres),
+        "ajoutés : recall ; retirés : task ; dits autrement : create_image"
+    );
+    assert_eq!(
+        outils_changes(&avant, &outils(&json!({}))),
+        "retirés : create_image, read, task"
+    );
+}
+
 /// Quand le moteur relit tout, le journal dit quelle partie a changé, sans rien en recopier.
 #[test]
 fn la_cause_d_une_relecture_se_dit_sans_un_mot_de_la_conversation() {

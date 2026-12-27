@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::familles::Familles;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Trouve, chemin_reel};
 use crate::workflows::{Workflow, identifiant_valide};
-use crate::{fichiers, pickle, rangement, reseaux, torchao};
+use crate::{fichiers, pickle, rangement, reseaux, reunis, torchao};
 
 mod regard;
 pub use regard::d_un_regard;
@@ -123,6 +123,16 @@ impl Fichier {
         Value::Object(objet)
     }
 
+    /// Lui seul, ou tous ses morceaux.
+    fn fichiers(&self) -> Vec<PathBuf> {
+        let siens = self.inspection.as_ref().map(morceaux_de).unwrap_or_default();
+        if siens.is_empty() {
+            vec![self.path.clone()]
+        } else {
+            siens
+        }
+    }
+
     fn trouve(&self) -> Trouve {
         Trouve {
             chemin: self.path.clone(),
@@ -132,6 +142,7 @@ impl Fichier {
                 .as_ref()
                 .and_then(|inspection| inspection.get("vocabulary"))
                 .and_then(|v| json::entier(Some(v))),
+            morceaux: self.inspection.as_ref().map(morceaux_de).unwrap_or_default(),
         }
     }
 }
@@ -292,6 +303,15 @@ pub fn ecart_tokenizer(vocabulaire: i64, lignes: Option<i64>) -> Option<Probleme
             .avec("vocabulaire", vocabulaire)
             .avec("lignes", lignes),
     )
+}
+
+/// Les fichiers d'un modèle en plusieurs, d'après son inspection ; aucun d'un fichier seul.
+fn morceaux_de(inspection: &Value) -> Vec<PathBuf> {
+    crate::workflows::liste_de(inspection.get("pieces"))
+        .iter()
+        .filter_map(Value::as_str)
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// L'état d'un fichier, pour reconnaître qu'il n'a pas changé : sa taille et sa date, ou `-` s'il manque.
@@ -865,24 +885,43 @@ impl Registre {
             fichier.kind,
             empreinte_de(std::slice::from_ref(&chemin))
         );
-        if let Some(inspection) = verrou(&self.connus).lire(&cle) {
-            return Ok(Fichier {
-                path: chemin,
-                inspection: Some(inspection),
-                ..fichier
-            });
+        // (Un modèle en plusieurs fichiers : l'état de chacun est gardé à côté.)
+        let cle_des_morceaux = format!("{cle}|morceaux");
+        let connu = verrou(&self.connus).lire(&cle);
+        if let Some(inspection) = connu {
+            let siens = morceaux_de(&inspection);
+            let memes =
+                siens.is_empty() || verrou(&self.connus).lire(&cle_des_morceaux) == Some(json!(empreinte_de(&siens)));
+            if memes {
+                return Ok(Fichier {
+                    path: siens.into_iter().next().unwrap_or(chemin),
+                    inspection: Some(inspection),
+                    ..fichier
+                });
+            }
         }
-        let mut ouvert = fs::File::open(&chemin).map_err(du_systeme)?;
-        let infos = ouvert.metadata().map_err(du_systeme)?;
-        if !infos.is_file() || infos.len() < 10 {
-            return Err(refuse(refus("Asset must be a regular model file")));
-        }
+        let mut octets = taille_d_un_modele(&chemin)?;
+        let mut morceaux = Vec::new();
         let entete = if format == "safetensors" {
-            torchao::arranger(entete_verifie(&mut ouvert, infos.len())?)
-                .map_err(|format| refuse(format_non_lu(&format)))?
+            let seul = entete_des(std::slice::from_ref(&chemin))?;
+            if reunis::morceau(&chemin) || juger(spec, "", &fichier.kind, &seul).is_err() {
+                let modele = reunis::pour(spec, &chemin);
+                if let Some(defaut) = &modele.defaut {
+                    return Err(refuse(defaut.probleme()));
+                }
+                if modele.fichiers.len() > 1 {
+                    octets = modele.octets;
+                    morceaux = modele.fichiers;
+                }
+            }
+            if morceaux.is_empty() {
+                seul
+            } else {
+                entete_des(&morceaux)?
+            }
         } else {
             // Un pickle : ce qu'il tient est lu sans rien en exécuter.
-            pickle::lire(&mut ouvert)
+            pickle::lire(&mut fs::File::open(&chemin).map_err(du_systeme)?)
                 .map_err(|refus| {
                     refuse(match refus {
                         pickle::Refus::Programme(nom) => Probleme::new(Code::PthAvecProgramme).avec("nom", nom),
@@ -902,19 +941,26 @@ impl Registre {
         // Le modèle lui-même : dans un format que le moteur ne lit pas, il serait refusé à la première création.
         if format == "safetensors"
             && spec.contains_key("reads")
-            && let Ok(decrit) = fichiers::decrire(&chemin, false)
+            && let Ok(decrit) = match morceaux.as_slice() {
+                [] => fichiers::decrire(&chemin, false),
+                plusieurs => fichiers::decrire_tous(plusieurs, false),
+            }
             && let Some(range) = decrit.get("format").and_then(Value::as_str)
             && !fichiers::LUS.contains(&range)
         {
             return Err(refuse(format_non_lu(range)));
         }
         let tenseurs = entete.keys().filter(|cle| cle.as_str() != "__metadata__").count();
-        let inspection = verrou(&self.connus).garder(
-            cle,
-            json!({ "format": format, "tensors": tenseurs, "bytes": infos.len() }),
-        );
+        let mut inspection = json!({ "format": format, "tensors": tenseurs, "bytes": octets });
+        if !morceaux.is_empty() {
+            let noms: Vec<_> = morceaux.iter().map(|un| un.to_string_lossy()).collect();
+            inspection["pieces"] = json!(noms);
+            verrou(&self.connus).garder(cle_des_morceaux, json!(empreinte_de(&morceaux)));
+        }
+        let inspection = verrou(&self.connus).garder(cle, inspection);
         Ok(Fichier {
-            path: chemin,
+            // Le premier de ses morceaux vaut pour tous, quel que soit celui choisi.
+            path: morceaux.into_iter().next().unwrap_or(chemin),
             inspection: Some(inspection),
             ..fichier
         })
@@ -986,6 +1032,11 @@ impl Registre {
     /// sa famille distingue du sien (`fingerprint`). Rien n'est enregistré : le dossier décide à chaque fois.
     pub fn choisir(&self, sorte: &str, famille: &str, voulu: &str, encodeur: Option<&Path>) -> Option<Fichier> {
         let spec = declaration(&self.familles, famille, sorte)?;
+        // La moitié d'une paire ne se remplace pas seule : les deux viendraient de deux modèles, ou du même fichier.
+        let manifeste = self.familles.manifestes.get(famille);
+        if manifeste.is_some_and(|manifeste| fichiers::va_par_deux(manifeste, sorte)) {
+            return None;
+        }
         let dossiers: Vec<PathBuf> = self
             .dossiers(famille, sorte)
             .into_iter()
@@ -1062,7 +1113,7 @@ impl Registre {
                     let trouve = self.automatique(&chemin, sorte, famille).ok().filter(|fichier| {
                         let empreinte = spec.get("fingerprint");
                         crate::workflows::liste_de(empreinte).is_empty()
-                            || entete_brut(&fichier.path).is_ok_and(|entete| {
+                            || entete_des(&fichier.fichiers()).is_ok_and(|entete| {
                                 rangement::renommes(spec, &entete)
                                     .is_some_and(|entete| rangement::manque(&entete, empreinte).is_none())
                             })
@@ -1224,6 +1275,34 @@ impl Registre {
             }
         }
     }
+}
+
+/// Les octets d'un fichier de modèle, ou pourquoi il n'en est pas un.
+fn taille_d_un_modele(chemin: &Path) -> Result<u64, EchecFichier> {
+    let infos = fs::metadata(chemin).map_err(du_systeme)?;
+    if !infos.is_file() || infos.len() < 10 {
+        return Err(refuse(refus("Asset must be a regular model file")));
+    }
+    Ok(infos.len())
+}
+
+/// L'en-tête d'un safetensors, ou de tous ceux d'un modèle comme s'il n'en faisait qu'un, chacun vérifié.
+fn entete_des(chemins: &[PathBuf]) -> Result<Map<String, Value>, EchecFichier> {
+    let (mut tous, mut dit) = (Map::new(), Map::new());
+    for chemin in chemins {
+        let taille = taille_d_un_modele(chemin)?;
+        let mut entete = entete_verifie(&mut fs::File::open(chemin).map_err(du_systeme)?, taille)?;
+        if let Some(Value::Object(sien)) = entete.remove("__metadata__") {
+            for (cle, valeur) in sien {
+                dit.entry(cle).or_insert(valeur);
+            }
+        }
+        tous.extend(entete);
+    }
+    if !dit.is_empty() {
+        tous.insert("__metadata__".into(), Value::Object(dit));
+    }
+    torchao::arranger(tous).map_err(|format| refuse(format_non_lu(&format)))
 }
 
 /// L'en-tête JSON d'un safetensors, sans autre vérification que sa taille (`safetensorsHeader`).

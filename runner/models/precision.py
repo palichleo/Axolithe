@@ -11,7 +11,7 @@ What is not read is refused with its reason: computed as something else, it gave
 
 import json
 
-from runner.models import naming, residency
+from runner.models import naming, pieces, residency
 
 # The scale of a weight, under its two names: what the file stores is the weight divided by it.
 SCALES = ('.weight_scale', '.scale_weight')
@@ -71,11 +71,14 @@ def in_half(model, compute):
 def read_file(path):
     """Every weight of a safetensors file, as `safetensors.torch.load_file` gives them, those in 8 bits
     as the bfloat16 they stand for."""
-    from safetensors import safe_open
-
-    with safe_open(str(path), framework='pt', device='cpu') as store:
+    joined = pieces.joined(path)
+    with residency.opened(path) as store:
         notes = Notes(store)
+        # (Those of a model in several files are views of them, that nobody may write in: copied.)
         held = {key: notes.stored(key) for key in store.keys() if not beside(key)}
+        held = {key: value.clone() for key, value in held.items()} if joined else held
+    if joined:
+        return held
     return naming.renamed(naming.rule_of(path), held)
 
 
@@ -85,7 +88,7 @@ class _Listed:
 
     def __init__(self, path):
         self.header, self.base = residency._header(path)
-        self.file = open(path, 'rb')
+        self.file = pieces.opened(path)
 
     def keys(self):
         return [key for key in self.header if key != '__metadata__']

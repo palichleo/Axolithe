@@ -548,6 +548,10 @@ impl Modeles for ModelesDuServeur {
         self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
     }
 
+    fn se_ferme(&self) -> bool {
+        self.etat().map_or(true, |etat| etat.arret.est_annulee())
+    }
+
     fn ouvrir_demanderait_windows(&self) -> bool {
         self.etat().is_ok_and(|etat| {
             let chat = &etat.moteurs.chat;
@@ -687,9 +691,6 @@ pub(crate) fn cases_du_chat(etat: &Etat) -> Vec<(Lieu, Acces)> {
     vec![(Lieu::ModeleChat, Acces::Parmi(cases))]
 }
 
-/// Ce qu'une réponse attend au plus du moteur des créations qui démarre (une à trois secondes, plus sur un disque occupé).
-const DEMARRAGE_ATTENDU: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// Ce que le catalogue des créations donne aux outils du chat : les workflows, les réglages de la génération, la
 /// table des modèles quand l'utilisateur a choisi quelque chose ; rien d'offert quand la Création est éteinte.
 pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
@@ -697,10 +698,6 @@ pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Pr
     // La capacité Création éteinte (Paramètres) : aucun outil de création n'est offert au modèle du chat.
     let creation = outils_d_agent::creation_allumee(reglages::lire(&etat.base, Cle::Agent).await?.as_ref());
     let offertes = creation && generation.get("enabled") != Some(&Value::Bool(false));
-    // Un message écrit pendant que le moteur des créations démarre : attendu, sinon le modèle n'aurait aucun outil pour créer.
-    if offertes {
-        etat.moteur_python.attendre_son_demarrage(DEMARRAGE_ATTENDU).await;
-    }
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
     // Rien de choisi et aucun compte cloud qui crée (`#idle`) : les outils restent ceux d'avant. Sinon la table telle
     // que les catalogues la gardent, sans attendre le réseau (`state({ wait: false })`).

@@ -15,6 +15,9 @@ use serde_json::{Map, Number, Value, json};
 
 use lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
 
+use crate::fichiers::nom_du_type;
+use crate::lab::chat::types::du_nom;
+
 pub const MIO: u64 = 1024 * 1024;
 
 /// Les fichiers d'un modèle : lui-même, ou chaque morceau d'un modèle coupé (`nom-00001-of-00003.gguf`, comme
@@ -39,7 +42,7 @@ pub fn morceaux(chemin: &Path) -> Vec<PathBuf> {
 }
 
 /// `tige-NNNNN-of-NNNNN.gguf` (sans tenir compte de la casse de `.gguf`) : la tige et le total.
-fn decouper_nom(nom: &str) -> Option<(&str, &str)> {
+pub(crate) fn decouper_nom(nom: &str) -> Option<(&str, &str)> {
     let longueur = nom.len();
     if longueur < 20 || !nom.is_char_boundary(longueur - 5) {
         return None;
@@ -151,6 +154,8 @@ struct Lue {
     tenseurs: BTreeMap<String, u64>,
     /// Un tenseur commence après la fin du fichier : il en manque un bout.
     coupe: bool,
+    /// Chacun y finit, à son type : rien ne manque. Faux aussi d'un type qui n'est pas connu ici.
+    entier: bool,
 }
 
 /// Ce qu'une disposition dit d'un modèle : ce qu'il est, et les octets de chaque tenseur.
@@ -184,15 +189,24 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     }
     let mut metadonnees = Map::new();
     lire_paires(&mut curseur, paires, &mut metadonnees)?;
-    let mut listes = Vec::new();
+    let (mut listes, mut fins) = (Vec::new(), Vec::new());
     for _ in 0..nombre {
         let nom = curseur.texte()?;
         let dimensions = curseur.u32()?;
         if dimensions > 8 {
             return Err(Faute::Invalide);
         }
-        curseur.avancer(u64::from(dimensions) * 8 + 4)?;
-        listes.push((nom, curseur.u64()?));
+        let mut forme = Vec::new();
+        for _ in 0..dimensions {
+            forme.push(curseur.u64()?);
+        }
+        let genre = curseur.u32()?;
+        let position = curseur.u64()?;
+        let valeurs = forme.iter().fold(1u64, |total, cote| total.saturating_mul(*cote));
+        let ligne = forme.first().copied().unwrap_or(1);
+        let pese = du_nom(&nom_du_type(genre)).and_then(|genre| genre.octets(valeurs, ligne));
+        fins.push(pese.map(|pese| position.saturating_add(pese)));
+        listes.push((nom, position));
     }
     // Un alignement nul ou négatif (aucun fichier réel) : celui par défaut.
     let alignement = metadonnees
@@ -207,6 +221,9 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     let coupe = listes
         .last()
         .is_some_and(|(_, position)| donnees.saturating_add(*position) >= taille_fichier);
+    let entier = fins
+        .iter()
+        .all(|fin| fin.is_some_and(|fin| donnees.saturating_add(fin) <= taille_fichier));
     // Les octets d'un tenseur : jusqu'au suivant dans le fichier (son remplissage avec, 31 octets au plus).
     for (rang, (nom, position)) in listes.iter().enumerate() {
         let fin = match listes.get(rang + 1) {
@@ -220,6 +237,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         metadonnees,
         tenseurs,
         coupe,
+        entier,
     })
 }
 
@@ -293,6 +311,12 @@ pub fn disposition(chemin: &Path, limite: u64) -> Option<Disposition> {
         taille,
         fichiers,
     })
+}
+
+/// Les métadonnées d'un fichier dont aucun tenseur ne manque ; rien d'un autre.
+pub(crate) fn metadonnees_d_un_entier(chemin: &Path) -> Option<Map<String, Value>> {
+    let (lue, _) = lire_entete_entier(chemin, LIMITE_DISPOSITION).ok()?;
+    lue.entier.then_some(lue.metadonnees)
 }
 
 /// La limite ordinaire d'un en-tête lu pour la disposition.

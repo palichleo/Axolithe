@@ -21,7 +21,7 @@ COMPUTED = 'a table computed again from the sizes of the model'
 # {what the file is: ((names, reason), …)}. A name matches when the pattern is found in it.
 LEFT = {
     'ltx25 model': (
-        (r'(^|\.)(video|audio)_embeddings_connector\.', 'read when the prompt is new, not when its reading was kept'),
+        (r'(^|\.)(video|audio)_(embeddings_connector|connector|text_proj_in)\.', 'read when the prompt is new, not when its reading was kept'),
     ),
     'ltx25 text encoder': (
         (r'^(vision_model|multi_modal_projector|audio_projector)\.', TEXT_ALONE),
@@ -73,12 +73,12 @@ _read, _built, _said = {}, {}, set()
 
 def _file(path):
     """One version of a file: another put in its place is another file."""
-    path = Path(path)
+    from runner.models import pieces
+
     try:
-        stat = path.stat()
+        return str(Path(path)), *pieces.stamp(path)
     except OSError:
-        return str(path), 0, 0
-    return str(path), stat.st_size, stat.st_mtime_ns
+        return str(Path(path)), 0, 0
 
 
 def reading(path):

@@ -14,13 +14,32 @@ PROMPT_LEVELS = {'prompt_adaln_single.': 'prompt_adaln.', 'audio_prompt_adaln_si
 
 def reads_prompt_levels(headers):
     """Whether the file has those layers: a version of the model may come without them."""
-    return any('.prompt_adaln_single.' in '.' + key for key in headers.get('model', {}))
+    names = [f'.{name}' for name in (*PROMPT_LEVELS, *PROMPT_LEVELS.values())]
+    return any(name in '.' + key for key in headers.get('model', {}) for name in names)
+
+
+# What links the text to the video and to the sound, as the file of the model names it and as diffusers does, which
+# keeps it in a file of its own, the reading of the text included.
+LINKS = {'video_embeddings_connector.': 'video_connector.', 'audio_embeddings_connector.': 'audio_connector.'}
+READINGS = ('video_text_proj_in.', 'audio_text_proj_in.')
+
+
+def linked(key):
+    """The name diffusers has for a weight of the connectors, None for another one."""
+    if key.startswith((*LINKS.values(), *READINGS)):
+        return key
+    theirs = next((name for name in LINKS if key.startswith(name)), None)
+    if theirs is None:
+        return None
+    ours = LINKS[theirs] + key.removeprefix(theirs)
+    ours = ours.replace('.transformer_1d_blocks.', '.transformer_blocks.')
+    return ours.replace('.q_norm.', '.norm_q.').replace('.k_norm.', '.norm_k.')
 
 
 def has_bias(headers, feed):
     """Whether the feed-forwards `feed` of the blocks have a bias in the file (the sound's do)."""
     ours = re.compile(r'(^|\.)transformer_blocks\.\d+\.' + feed + r'\.net\..*\.bias$')
-    return any(ours.search(key) for key in headers.get('model', {}))
+    return any(ours.search(key) for key in headers.get('model', {}) if not linked(key))
 
 
 def text_config(header):
@@ -120,26 +139,18 @@ def mappings(headers):
     )
 
     model = convert_ltx2_transformer_to_diffusers(
-        {key: ('model', key, None) for key in headers['model'] if key != '__metadata__'}
+        {key: ('model', key, None) for key in headers['model'] if key != '__metadata__' and linked(key) is None}
     )
     for theirs, ours in PROMPT_LEVELS.items():
         for key in [key for key in model if key.startswith(theirs)]:
             model[ours + key.removeprefix(theirs)] = model.pop(key)
-    connectors = {
-        key.replace('video_embeddings_connector.', 'video_connector.')
-        .replace('audio_embeddings_connector.', 'audio_connector.')
-        .replace('.transformer_1d_blocks.', '.transformer_blocks.')
-        .replace('.q_norm.', '.norm_q.')
-        .replace('.k_norm.', '.norm_k.'): ('model', key, None)
-        for key in headers['model']
-        if 'embeddings_connector.' in key
-    }
+    connectors = {linked(key): ('model', key, None) for key in headers['model'] if linked(key)}
     for modality in ('video', 'audio'):
         for suffix in ('weight', 'bias'):
-            connectors[modality + '_text_proj_in.' + suffix] = (
-                'textEncoder',
-                'text_embedding_projection.' + modality + '_aggregate_embed.' + suffix,
-                None,
+            # (Those that came with the connectors are the ones they were made with.)
+            connectors.setdefault(
+                modality + '_text_proj_in.' + suffix,
+                ('textEncoder', 'text_embedding_projection.' + modality + '_aggregate_embed.' + suffix, None),
             )
     vae = {}
     for key in headers['vae']:
@@ -180,7 +191,7 @@ def mappings(headers):
 def validate_layout(headers, roles=None):
     models = architectures(headers, roles)
     names = mappings(headers)
-    if 'connectors' in models and not any('embeddings_connector.' in key for key in headers['model']):
+    if 'connectors' in models and not any(linked(key) for key in headers['model']):
         # (diffusers keeps them in a file of their own, and so do the files made from its folder.)
         raise ValueError(
             'Il manque à ce fichier les couches qui relient le texte à la vidéo (« connectors ») : '

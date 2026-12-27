@@ -62,7 +62,7 @@
       "recipes": [
         {
           "id": "pair",
-          "companion": { "role": "modelLow", "named": "(?:^|[^a-z])low(?:[^a-z]|$)" }
+          "companion": { "role": "modelLow", "named": "(?:^|[^a-z])low(?:[ _-]?noise)?(?:[^a-z]|$)" }
         }
       ],
       "note": "Wan 2.2 image vers vidéo 14B, le premier de ses deux fichiers (« high noise ») : il dessine la composition et le mouvement, pendant les premières étapes.",

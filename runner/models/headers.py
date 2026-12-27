@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import struct
 
-from runner.models import naming
+from runner.models import naming, pieces
 from runner.said import about
 
 DTYPES = {
@@ -94,9 +94,12 @@ def unique_object(pairs):
 
 
 def header(path):
-    """The header of a file, its weights under the names of the engine (runner.models.naming)."""
+    """The header of a file, or of a model in several (runner.models.pieces), its weights under the names of the
+    engine (runner.models.naming)."""
     with about(path):
-        return naming.renamed(naming.rule_of(path), _header(path))
+        parts = pieces.of(path)
+        held = _header(path) if len(parts) == 1 else pieces.told([_header(part) for part in parts])
+        return naming.renamed(naming.rule_of(path), held)
 
 
 _COUNTED = {}
@@ -104,8 +107,7 @@ _COUNTED = {}
 
 def parameters_of(path):
     """How many weights a file's layers hold (each file once, as long as it stays the same)."""
-    status = Path(path).stat()
-    key = str(path), status.st_size, status.st_mtime_ns
+    key = str(path), *pieces.stamp(path)
     if key not in _COUNTED:
         shapes = [entry['shape'] for name, entry in header(path).items() if name != '__metadata__']
         _COUNTED[key] = sum(math.prod(shape) for shape in shapes if len(shape) > 1)

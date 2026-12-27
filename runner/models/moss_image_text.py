@@ -69,9 +69,9 @@ def chat(prompt):
 
 
 def _identity(path):
-    path = Path(path).resolve()
-    stat = path.stat()
-    return (str(path), stat.st_size, stat.st_mtime_ns)
+    from runner.models import pieces
+
+    return (str(Path(path).resolve()), *pieces.stamp(path))
 
 
 def table(store, listed, key, device, dtype):

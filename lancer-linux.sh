@@ -10,6 +10,6 @@ cat <<'FIN'
     git checkout v0.6.947
 
   Vos conversations, vos créations et vos modèles n'ont pas bougé.
-  Compiler Axolithe soi-même : README.md, « Compiler soi-même ».
+  Compiler Axolithe soi-même : README.fr.md, « Compiler soi-même ».
 
 FIN

@@ -11,9 +11,12 @@
  * Le logo a des ressorts, du hasard et une traînée : ce qu'il montre dépend de tout ce qui précède. Il avance donc par
  * pas égaux, comptés depuis le lancement ; posé en retard, il refait d'abord les pas passés (`vivant`).
  *
- * Rien n'y suit une durée fixe : les durées prévues sont les médianes des derniers lancements de cet ordinateur
+ * Le logo suit la vraie avancée : les durées prévues sont les médianes des derniers lancements de cet ordinateur
  * (data/demarrage.json, notés par la fenêtre ; estimer). Les morceaux de l'accueil viennent quand il reste SEUIL
- * prévues ; la page utilisable, le logo finit en FIN au plus, puis s'efface : l'animation ne fait jamais attendre.
+ * prévues. La page utilisable, il finit de deux façons :
+ * - POSE, au lancement, quand elle l'est en moins de LONG (Léo, 27/12) : on a le temps de le voir s'allumer et de lire
+ *   son nom, environ deux secondes en tout. Une touche, un clic passe tout de suite à la page (presser) ;
+ * - COURTE, un démarrage plus long, une page rechargée : FIN au plus, il ne fait pas attendre davantage.
  * Les fondus de la fin sont joués par la carte graphique (Web Animations) sur l'horloge commune : la page, qui
  * travaille encore, ne les retient pas.
  */
@@ -25,17 +28,23 @@
   // Sa décision (4/12) : les morceaux de l'accueil viennent quand il reste environ 1,3 s prévues (plus tôt si la page
   // est utilisable avant).
   const SEUIL = 1300;
-  // La page utilisable : le logo finit de s'allumer (en ALLUME s'il restait tout), puis un reflet passe, VITE fois plus
-  // vite que d'ordinaire ; il s'efface FIN au plus après elle (démarrage rapide), FIN_COURTE au moins (il ne restait
-  // presque rien). Le reflet le quitte dans le fondu.
+  // La page utilisable, le logo finit de s'allumer (en `allume` s'il restait tout ; pas avant `entier`), puis un reflet
+  // passe, `vite` fois plus vite que d'ordinaire, et le quitte dans le fondu. Il s'efface FIN au plus après elle (il
+  // restait tout), FIN_COURTE au moins (presque rien) ; et jamais avant que son nom soit resté `lecture` en entier.
   const FIN = 550;
   const FIN_COURTE = 130;
-  const ALLUME = 280;
-  const VITE = 2.8;
-  // Le nom se dévoile en NOM : fini à l'heure prévue si le démarrage est long, sinon dès la page utilisable.
+  const COURTE = { allume: 280, vite: 2.8, entier: 0, lecture: -Infinity };
+  // `entier` et NOM_TOT comptent les 0,3 s que la fenêtre met à paraître : vus, le logo prend 0,7 s et le nom suit.
+  const POSE = { allume: 600, vite: 1.8, entier: 1000, lecture: 500 };
+  const LONG = 2000;
+  // Le nom se dévoile en NOM : fini à l'heure prévue si le démarrage est long, sinon dès la page utilisable ; au
+  // lancement, jamais commencé avant NOM_TOT, quand le logo se finit.
   const NOM = 450;
+  const NOM_TOT = 900;
   // Il s'efface, avant que la saisie ne vienne à sa place ; le fond, un peu après.
+  // Pressé, il laisse la place d'un coup : la saisie vient aussitôt, il ne passe pas par-dessus ce qu'on écrit.
   const EFFACE = 340;
+  const EFFACE_PRESSE = 100;
   const FOND = { retard: 100, duree: 600 };
   // Après son départ : la saisie, puis les récentes ; l'exemple qui s'écrit et son icône, EXEMPLE après la saisie.
   const SAISIE = 220;
@@ -131,22 +140,31 @@
   }
 
   // ---------------------------------------------------------------- ce que la scène montre à un instant
+  /** La façon de finir : posée au lancement, si la page est utilisable en moins de LONG. */
+  const facon = (utilisable, court) => (court || utilisable >= LONG ? COURTE : POSE);
   /**
    * L'avancée du logo à `t` (ms depuis le départ), de 0 à 1, jamais en arrière : vers ATTENTE sur le temps prévu, où
    * elle attend la page si c'est plus long ; la page utilisable, jusqu'au bout.
    */
   function avancee(t, prevu, utilisable, court) {
     const debut = court ? DEBUT_COURT : 0,
-      avant = debut + (ATTENTE - debut) * lisse(Math.min(t, utilisable) / Math.max(prevu.utilisable, 1));
-    return Math.min(1, avant + Math.max(0, t - utilisable) / ALLUME);
+      attendu = Math.max(prevu.utilisable, court ? 1 : POSE.entier),
+      avant = debut + (ATTENTE - debut) * lisse(Math.min(t, utilisable) / attendu);
+    if (t <= utilisable) return avant;
+    const { allume, entier } = facon(utilisable, court),
+      duree = Math.max((1 - avant) * allume, entier - utilisable);
+    return avant + (1 - avant) * borne((t - utilisable) / duree);
   }
-  /** Le départ du logo : FIN au plus après la page utilisable, selon ce qui lui restait à allumer ; sans elle, jamais. */
+  /** Le nom commence : pour finir à l'heure prévue, au plus tard à `signal` (la page utilisable, l'échec). */
+  const debutNom = (prevu, signal, court) => Math.max(Math.min(prevu.utilisable - NOM, signal), court ? -Infinity : NOM_TOT);
+  /** Le nom dévoilé, de 0 à 1. */
+  const nomDe = (t, prevu, signal, court) => lisse((t - debutNom(prevu, signal, court)) / NOM);
+  /** Le départ du logo : selon ce qui lui restait à allumer, et une fois son nom lu ; sans page utilisable, jamais. */
   function envolDe(utilisable, prevu, court) {
-    const reste = 1 - avancee(utilisable, prevu, utilisable, court);
-    return utilisable + Math.round(FIN_COURTE + (FIN - FIN_COURTE) * reste);
+    const reste = 1 - avancee(utilisable, prevu, utilisable, court),
+      lu = debutNom(prevu, utilisable, court) + NOM + facon(utilisable, court).lecture;
+    return Math.max(utilisable + Math.round(FIN_COURTE + (FIN - FIN_COURTE) * reste), lu);
   }
-  /** Le nom dévoilé, de 0 à 1 : fini à l'heure prévue, commencé au plus tard à `signal` (la page utilisable, l'échec). */
-  const nomDe = (t, prevu, signal) => lisse((t - Math.min(prevu.utilisable - NOM, signal)) / NOM);
   /**
    * Ce qui peut se montrer de l'accueil à `t` : la barre, la capsule et le fil quand il reste SEUIL prévues (ou dès la
    * page utilisable) ; la saisie SAISIE après le départ du logo, les récentes ensuite, l'exemple EXEMPLE après la
@@ -211,7 +229,7 @@
         axo.part = avancee(quand, prevu, utilisable, court);
         axo.tb += (CHERCHE * PAS) / 1000;
         axo.muet = fait < but;
-        axo.pas(((fini ? VITE : 1) * PAS) / 1000);
+        axo.pas(((fini ? facon(utilisable, court).vite : 1) * PAS) / 1000);
         if (dessine(fait) && quand > but * PAS - TRAINE) AXO.peindre(toile, taille, axo);
       }
       return fait * PAS;
@@ -318,11 +336,12 @@
       // (Une minuterie peut sonner un rien trop tôt.)
       if (parti || finie || depuis() < envol - 2) return;
       parti = true;
-      const debut = depart + envol;
-      jouer(avant.hote, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], debut, EFFACE);
+      const debut = depart + envol,
+        efface = presse ? EFFACE_PRESSE : EFFACE;
+      jouer(avant.hote, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], debut, efface);
       jouer(fond.hote, [{ opacity: 1 }, { opacity: 0 }], debut + FOND.retard, FOND.duree);
       o.envol?.(debut);
-      quandOn(envol + EFFACE, () => o.calme?.());
+      quandOn(envol + efface, () => o.calme?.());
       for (const delai of [SAISIE, RECENTES, SAISIE + EXEMPLE]) quandOn(envol + delai, () => regarderMontres());
       // (Finie, elle laisse tout se montrer : pas avant l'heure de l'exemple.)
       quandOn(envol + Math.max(FOND.retard + FOND.duree, SAISIE + EXEMPLE), terminer);
@@ -354,7 +373,7 @@
       const taille = tailler();
       regarderMontres(t);
       if (logo) {
-        const part = nomDe(logo(t, taille), prevu, Math.min(utilisable, rate)),
+        const part = nomDe(logo(t, taille), prevu, Math.min(utilisable, rate), court),
           bord = part * 118;
         mot.style.maskImage = part >= 1 ? 'none' : `linear-gradient(90deg, #000 ${bord - 17}%, transparent ${bord}%)`;
       }
@@ -378,7 +397,7 @@
         if (ETAPES.includes(nom) && Number.isFinite(Number(quand)) && !Number.isFinite(faites[nom]))
           faites[nom] = Number(quand);
       },
-      /** La page utilisable : le logo finit, puis part, FIN au plus après. Vrai la première fois. */
+      /** La page utilisable : le logo finit, puis part (envolDe). Vrai la première fois. */
       utilisable() {
         if (utilisable < Infinity || rate < Infinity || finie) return false;
         utilisable = depuis();
@@ -505,8 +524,13 @@
         };
         new MutationObserver(garderSalle).observe(racine, { attributes: true, attributeFilter: ['data-room'] });
         garderSalle();
-        // Une touche, un clic avant la fin : plus rien n'attend.
-        const presser = () => scene?.presser();
+        // Une touche, un clic avant la fin : plus rien n'attend. La touche s'écrit dans la saisie, même encore cachée
+        // (la page garde ce qui y est écrit avant qu'elle soit prête : `ecritAuDepart`), sauf si un autre a le clavier.
+        const presser = geste => {
+          if (geste.type === 'keydown' && geste.key !== 'Tab' && document.activeElement === document.body)
+            document.getElementById('prompt')?.focus({ preventScroll: true });
+          scene?.presser();
+        };
         addEventListener('keydown', presser, { capture: true, passive: true });
         addEventListener('pointerdown', presser, { capture: true, passive: true });
         // La scène partie, et tous les morceaux là : la page redevient la page de tous les jours.
@@ -571,6 +595,6 @@
 
   // (Pour les essais : tests/ouverture.mjs.)
   const calculs = { estimer, avancee, envolDe, nomDe, montres, ligne, vivant, estUtilisable };
-  const reglages = { FIN, FIN_COURTE, VITE, NOM, EFFACE, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, FONDU, ATTENTE, DEBUT_COURT, PAS, TRAINE, PRUDENT };
+  const reglages = { FIN, FIN_COURTE, POSE, LONG, NOM, NOM_TOT, EFFACE, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, FONDU, ATTENTE, DEBUT_COURT, PAS, TRAINE, PRUDENT };
   globalThis.axolitheScene = { poser, dansLaPage, calculs, reglages };
 })();

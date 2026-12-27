@@ -202,6 +202,141 @@ fn la_version_utilisee_se_reconnait_derriere_un_lien() {
     );
 }
 
+/// Un dépôt entier posé dans le dossier des modèles : son modèle est coupé en trois, aux noms de diffusers.
+#[test]
+fn un_modele_en_morceaux_est_une_seule_version_et_sert_tel_quel() {
+    let m = monde();
+    let ici = m.modeles.join("Krea-2-Turbo").join("transformer");
+    fs::create_dir_all(&ici).unwrap();
+    let index = json!({ "transformer": ["diffusers", "Krea2Transformer2DModel"] });
+    fs::write(
+        m.modeles.join("Krea-2-Turbo").join("model_index.json"),
+        index.to_string(),
+    )
+    .unwrap();
+    let morceau = |rang: usize| ici.join(format!("diffusion_pytorch_model-0000{rang}-of-00003.safetensors"));
+    let couche = |rang: usize| (format!("transformer_blocks.{rang}.attn.to_q.weight"), vec![6144, 6144]);
+    let ecrire = |rang: usize, siens: Vec<(String, Vec<u64>)>| {
+        let siens: Vec<(&str, Vec<u64>)> = siens.iter().map(|(nom, forme)| (nom.as_str(), forme.clone())).collect();
+        poids(&morceau(rang), &siens, "BF16", None);
+    };
+    ecrire(1, vec![couche(0), couche(1)]);
+    ecrire(2, vec![couche(2)]);
+    let krea = livre("krea2");
+    // Un morceau n'est pas encore là : rien à utiliser, et le fichier qui manque est nommé.
+    assert_eq!(bref(&m.versions.liste(&krea, None).unwrap()), []);
+    let choisir = |rang: usize| {
+        m.versions.registre.enregistrer(&AEnregistrer {
+            path: morceau(rang).to_string_lossy().into(),
+            kind: "model".into(),
+            family: "krea2".into(),
+            ..AEnregistrer::default()
+        })
+    };
+    let refus = choisir(2).unwrap_err().en_probleme().texte();
+    assert_eq!(refus, "Il manque diffusion_pytorch_model-00003-of-00003.safetensors.");
+    // Le dernier arrive, l'entrée du modèle dedans.
+    ecrire(3, vec![("img_in.weight".into(), vec![6144, 64]), couche(3)]);
+    let liste = m.versions.liste(&krea, None).unwrap();
+    let version = &liste["versions"][0];
+    assert_eq!(liste["versions"].as_array().unwrap().len(), 1, "{liste}");
+    let octets: u64 = (1..=3).map(|rang| fs::metadata(morceau(rang)).unwrap().len()).sum();
+    assert_eq!(
+        (&version["pieces"], &version["how"], &version["bytes"]),
+        (&json!(3), &json!("direct"), &json!(octets))
+    );
+    assert_eq!(version["name"], "Turbo", "le nom du dépôt, pas celui de ses fichiers");
+    assert_eq!(version["path"], json!(morceau(1).to_string_lossy()));
+    // N'importe quel morceau choisi donne le modèle entier, son premier d'abord.
+    let choisi = choisir(2).unwrap();
+    let premier = chemin_reel(&morceau(1)).unwrap();
+    assert_eq!((&choisi.path, choisir(3).unwrap().id), (&premier, choisi.id.clone()));
+    let inspection = choisi.inspection.unwrap();
+    assert_eq!(
+        (&inspection["bytes"], &inspection["pieces"][0]),
+        (&json!(octets), &json!(premier.to_string_lossy()))
+    );
+    assert_eq!(inspection["pieces"].as_array().unwrap().len(), 3);
+    let choisie = m.versions.utiliser(&krea, &morceau(1)).unwrap().unwrap();
+    assert_eq!(choisie["versions"][0]["used"], true, "{choisie}");
+    // Et il se convertit en un seul fichier.
+    let pieces = m.versions.a_convertir(&krea, &morceau(1)).unwrap();
+    assert_eq!(
+        (pieces.len(), pieces[0].suite.as_slice()),
+        (1, [morceau(2), morceau(3)].as_slice())
+    );
+    // Un morceau repart : la version aussi.
+    fs::remove_file(morceau(2)).unwrap();
+    assert_eq!(bref(&m.versions.liste(&krea, None).unwrap()), []);
+    assert!(choisir(1).is_err());
+}
+
+/// diffusers range à part les couches qui relient le texte à la vidéo : le fichier d'Unsloth est entier avec elles.
+#[test]
+fn les_couches_de_liaison_de_ltx_se_trouvent_a_cote_du_modele() {
+    let m = monde();
+    let depot = m.modeles.join("LTX-2.5-FP8");
+    let modele = depot.join("LTX-2.5-INT8.safetensors");
+    let liaisons = |dossier: &str| {
+        let ici = depot.join(dossier);
+        fs::create_dir_all(&ici).unwrap();
+        let nom = |rang: usize| ici.join(format!("diffusion_pytorch_model-0000{rang}-of-00002.safetensors"));
+        poids(
+            &nom(1),
+            &[("video_connector.learnable_registers", vec![128, 4096])],
+            "BF16",
+            None,
+        );
+        poids(
+            &nom(2),
+            &[("audio_connector.learnable_registers", vec![128, 2048])],
+            "BF16",
+            None,
+        );
+        [nom(1), nom(2)]
+    };
+    fs::create_dir_all(&depot).unwrap();
+    let sien = [
+        ("time_embed.linear.weight", vec![36864, 4096]),
+        ("transformer_blocks.47.attn1.to_q.weight", vec![4096, 4096]),
+        ("transformer_blocks.47.audio_attn1.to_q.weight", vec![2048, 2048]),
+        ("audio_proj_in.weight", vec![2048, 128]),
+    ];
+    poids(&modele, &sien, "I8", None);
+    let choisir = || {
+        m.versions.registre.enregistrer(&AEnregistrer {
+            path: modele.to_string_lossy().into(),
+            kind: "model".into(),
+            family: "ltx25".into(),
+            ..AEnregistrer::default()
+        })
+    };
+    let refus = choisir().unwrap_err().en_probleme().texte();
+    assert!(refus.contains("les couches qui relient le texte à la vidéo"), "{refus}");
+    // Leur dossier arrive : les trois fichiers, le modèle d'abord.
+    let siennes = liaisons("connectors");
+    let inspection = choisir().unwrap().inspection.unwrap();
+    let attendus: Vec<String> = [&modele, &siennes[0], &siennes[1]]
+        .iter()
+        .map(|un| chemin_reel(un).unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(inspection["pieces"], json!(attendus));
+    assert_eq!(bref(&m.versions.liste(&livre("ltx25"), None).unwrap()).len(), 1);
+    // De deux versions, rien ne dit laquelle va avec lui : aucune n'est prise.
+    let autres = liaisons("connectors-v2");
+    let mut change = fs::OpenOptions::new().write(true).open(&autres[0]).unwrap();
+    std::io::Seek::seek(&mut change, std::io::SeekFrom::End(-1000)).unwrap();
+    change.write_all(&[7; 1000]).unwrap();
+    drop(change);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&modele)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now())
+        .unwrap();
+    assert!(choisir().is_err());
+}
+
 #[test]
 fn la_version_livree_sert_une_version_choisie_est_gardee_et_son_fichier_parti_rend_la_livree() {
     let m = monde();
@@ -349,6 +484,186 @@ fn un_gguf_se_convertit_avec_son_second_fichier_puis_les_deux_convertis_servent_
     assert_eq!(
         fait.composant("referenceModel").unwrap()["file"],
         json!(pieces[1].vers.file_name().unwrap().to_string_lossy())
+    );
+}
+
+/// La forme d'un modèle de vidéo en deux fichiers, à `canaux` entrées : les deux ont la même, seul leur nom les distingue.
+fn en_deux(canaux: u64) -> Vec<(&'static str, Vec<u64>)> {
+    vec![
+        ("patch_embedding.weight", vec![5120, canaux, 1, 2, 2]),
+        ("blocks.39.self_attn.q.weight", vec![5120, 5120]),
+        ("head.head.weight", vec![64, 5120]),
+        // Trois couches qui se réécrivent en INT8.
+        ("blocks.0.ffn.0.weight", vec![512, 256]),
+        ("blocks.1.ffn.0.weight", vec![512, 256]),
+        ("blocks.2.ffn.0.weight", vec![512, 256]),
+    ]
+}
+
+/// (27/12) Un modèle d'une autre génération, d'un seul fichier, a la même forme : pris pour le premier de la paire, il faisait
+/// la vidéo avec le second fichier livré, sans rien dire.
+#[test]
+fn un_fichier_seul_n_est_jamais_pris_pour_la_moitie_d_une_paire() {
+    for (famille, canaux, sorte) in [("wan22_text", 16, "t2v"), ("wan22", 36, "i2v")] {
+        let m = monde();
+        let livre = livre(famille);
+        let ecrire = |nom: &str, genre: &str| {
+            let chemin = m.modeles.join(nom);
+            poids(&chemin, &en_deux(canaux), genre, None);
+            chemin
+        };
+        let fichier = |role: &str| livre.composant(role).unwrap()["file"].as_str().unwrap().to_string();
+        let seul = ecrire(&format!("wan2.1_{sorte}_14B_bf16.safetensors"), "BF16");
+        let refuse = |chemin: &Path| {
+            let refus = m.versions.utiliser(&livre, chemin).unwrap_err();
+            assert!(
+                refus.texte().contains("Modèle (bruit faible)"),
+                "{famille} : {}",
+                refus.texte()
+            );
+            assert!(m.versions.faite(&livre, chemin).is_err(), "{famille}");
+            assert_eq!(m.versions.applique(&livre), livre, "{famille} : rien ne change");
+        };
+        refuse(&seul);
+        // Le second fichier livré est là : il n'est pas le sien.
+        ecrire(&fichier("modelLow"), "I8");
+        refuse(&seul);
+        let liste = m.versions.liste(&livre, None).unwrap();
+        assert!(liste["versions"][0].get("companion").is_none(), "{liste}");
+        // Le premier livré n'est pas là : le fichier seul n'en tient pas lieu, ni le second.
+        assert_eq!(
+            (&liste["used"], &liste["versions"][0]["used"]),
+            (&Value::Null, &json!(false))
+        );
+        // La paire livrée sert, chacun avec le sien.
+        let premier = ecrire(&fichier("model"), "I8");
+        m.versions.utiliser(&livre, &premier).unwrap();
+        assert_eq!(m.versions.applique(&livre), livre);
+        refuse(&seul);
+    }
+}
+
+#[test]
+fn les_deux_fichiers_d_une_paire_se_reconnaissent_a_leur_nom() {
+    let m = monde();
+    let texte = livre("wan22_text");
+    let ecrire = |nom: &str, genre: &str| {
+        let chemin = nom.split('/').fold(m.modeles.clone(), |ici, mot| ici.join(mot));
+        fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+        poids(&chemin, &en_deux(16), genre, None);
+        chemin
+    };
+    ecrire(texte.composant("modelLow").unwrap()["file"].as_str().unwrap(), "I8");
+    let premier = ecrire("mien/Wan22-T2V-Cinema-v20High-fp16.safetensors", "F16");
+    let autre = ecrire("mien/Wan22-T2V-Cinema-v19Low-fp16.safetensors", "F16");
+    assert!(
+        m.versions.utiliser(&texte, &premier).is_err(),
+        "le second d'une autre version"
+    );
+    let second = ecrire("mien/Wan22-T2V-Cinema-v20Low-fp16.safetensors", "F16");
+    m.versions.utiliser(&texte, &premier).unwrap();
+    let nom = |chemin: &Path| json!(chemin.file_name().unwrap().to_string_lossy());
+    let fait = m.versions.applique(&texte);
+    assert_eq!(
+        (
+            &fait.composant("model").unwrap()["file"],
+            &fait.composant("modelLow").unwrap()["file"]
+        ),
+        (&nom(&premier), &nom(&second))
+    );
+    // Les deux se convertissent, et l'INT8 du premier prend celui du second.
+    let pieces = m.versions.a_convertir(&texte, &premier).unwrap();
+    assert_eq!(
+        pieces.iter().map(|piece| &piece.de).collect::<Vec<_>>(),
+        [&premier, &second]
+    );
+    for piece in &pieces {
+        poids(&piece.vers, &en_deux(16), "I8", None);
+    }
+    m.versions.utiliser(&texte, &pieces[0].vers).unwrap();
+    let fait = m.versions.applique(&texte);
+    assert_eq!(fait.composant("modelLow").unwrap()["file"], nom(&pieces[1].vers));
+    // Son second parti : la paire n'est plus entière, le modèle livré revient.
+    for parti in [&second, &pieces[1].vers] {
+        fs::remove_file(parti).unwrap();
+    }
+    assert_eq!(m.versions.applique(&texte), texte);
+    assert!(autre.is_file());
+}
+
+/// Un auteur ne refait parfois que l'un des deux : la paire que l'utilisateur garde reste, et sa ligne le dit.
+#[test]
+fn une_paire_deja_choisie_reste_meme_si_ses_noms_different() {
+    let m = monde();
+    let livre = livre("wan22");
+    let ecrire = |nom: &str| {
+        let chemin = m.modeles.join(nom);
+        poids(&chemin, &en_deux(36), "I8", None);
+        chemin
+    };
+    let premier = ecrire("mien_i2v_high_noise_4step_1030.safetensors");
+    let second = ecrire("mien_i2v_low_noise_4step.safetensors");
+    assert!(
+        m.versions.utiliser(&livre, &premier).is_err(),
+        "rien ne dit qu'ils vont ensemble"
+    );
+    // Choisie avant cette règle.
+    let asset = |chemin: &Path, sorte: &str| {
+        let dit = chemin.to_string_lossy();
+        m.versions.enregistrer(&dit, sorte, "wan22").unwrap()
+    };
+    let garde = json!({
+        "path": premier.to_string_lossy(),
+        "asset": asset(&premier, "model"),
+        "companion": { "role": "modelLow", "asset": asset(&second, "modelLow"), "path": second.to_string_lossy() },
+    });
+    let garder = |etat: &mut Map<String, Value>| {
+        etat["used"]["wan22"] = garde.clone();
+        Ok(true)
+    };
+    m.versions.changer(garder).unwrap();
+    let fait = m.versions.applique(&livre);
+    let fichiers = ["model", "modelLow"].map(|role| fait.composant(role).unwrap()["file"].clone());
+    assert_eq!(fichiers, [&premier, &second].map(|un| json!(nom_de(un))));
+    let liste = m.versions.liste(&livre, None).unwrap();
+    let sienne = &liste["versions"][0];
+    assert_eq!(
+        (&sienne["used"], sienne.get("missing")),
+        (&json!(true), None),
+        "{liste}"
+    );
+    assert_eq!(sienne["companion"]["path"], json!(second.to_string_lossy()));
+    assert_eq!(
+        sienne["kept"],
+        "Avec mien_i2v_low_noise_4step.safetensors, comme vous l’aviez choisi : leurs noms ne disent pas qu’ils vont ensemble."
+    );
+    assert!(m.versions.manque_un_second(&livre, &premier).is_none());
+    // La reprendre ne la casse pas.
+    m.versions.utiliser(&livre, &premier).unwrap();
+    assert_eq!(m.versions.applique(&livre), fait);
+    // Son second parti, elle n'est plus entière.
+    fs::remove_file(&second).unwrap();
+    assert_eq!(m.versions.applique(&livre), livre);
+}
+
+/// Choisis hors des dossiers des modèles : le second est cherché à côté du premier.
+#[test]
+fn une_paire_rangee_ailleurs_sert_avec_son_second_a_cote() {
+    let (m, ailleurs) = (monde(), tempfile::tempdir().unwrap());
+    let texte = livre("wan22_text");
+    let [premier, second] = ["high", "low"].map(|bruit| {
+        let chemin = ailleurs
+            .path()
+            .join(format!("essai_t2v_{bruit}_noise_fp16.safetensors"));
+        poids(&chemin, &en_deux(16), "F16", None);
+        chemin
+    });
+    m.versions.ajouter("wan22_text", &premier).unwrap();
+    let liste = m.versions.liste(&texte, None).unwrap();
+    assert_eq!(liste["versions"].as_array().unwrap().len(), 1, "{liste}");
+    assert_eq!(
+        liste["versions"][0]["companion"]["path"],
+        json!(second.to_string_lossy())
     );
 }
 
@@ -672,7 +987,7 @@ fn chaque_officiel_est_un_int8_qu_axolithe_telecharge() {
             assert!(livre_avec || nomme, "{famille} {fichier}");
         }
     }
-    assert_eq!(vus, 8);
+    assert_eq!(vus, 9);
 }
 
 /// Un original de Krea 2 en 16 bits : trois blocs qui se réécrivent en INT8, et ce qui reste en 16 bits.

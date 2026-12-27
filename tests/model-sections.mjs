@@ -106,6 +106,22 @@ test('MiniMax H3 holds its versions here, the one to download, and pi H3: each w
   );
 });
 
+test('a version whose second file is not here is not one to take: what it lacks is said (27/12)', () => {
+  const missing = 'seul.safetensors ne sert pas seul : il lui manque « Modèle (bruit faible) ».',
+    alone = version('Seul', 'seul.safetensors', { how: 'direct', missing }),
+    parts = partsOf(sectionOf(minimax([version('Omni', OMNI, { used: true }), alone]), pi), [record('mm')], { offers: {}, job: {} }),
+    part = parts.find(({ name, label }) => (name ?? label ?? '').includes('Seul'));
+  assert.deepEqual([part.kind, part.state, part.serves, part.held], ['refused', 'refused', false, missing]);
+});
+
+test('une paire gardée par l’utilisateur sert, et sa ligne dit que les noms ne vont pas ensemble (28/12)', () => {
+  const kept = 'Avec bas.safetensors, comme vous l’aviez choisi : leurs noms ne disent pas qu’ils vont ensemble.',
+    versions = [version('Haut', 'haut.safetensors', { used: true, how: 'direct', kept }), version('Omni', OMNI, { source: 'provided' })],
+    parts = partsOf(sectionOf(minimax(versions), pi), [record('mm')], { offers: {}, job: {} }),
+    part = parts.find(({ version: sienne }) => sienne?.kept);
+  assert.deepEqual([part.kind, part.serves, part.note], ['used', true, kept]);
+});
+
 test('both versions here: the one Axolithe ships first, the other one to take, greyed until it is (0.6.481)', () => {
   const workflows = [record('mm', { customized: true }), record('pi', { pipeline: 'pi_h3', enabled: false })],
     // The server sends the one used first: the section keeps its order, the one Axolithe ships first.

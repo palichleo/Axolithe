@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "53bad547-395e-55da-9a84-864ace32407e",
+  "enabled": true,
+  "pipeline": "wan22_text",
+  "mediaType": "video",
+  "name": "Wan 2.2 Texte",
+  "description": "Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début : Wan 2.2 en anime une ; LTX 2.5 et MiniMax H3 font aussi le son.",
+  "components": {
+    "model": {
+      "policy": "fixed",
+      "asset": "137890f5-34f8-50bf-9515-0a127afb7a20",
+      "file": "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors"
+    },
+    "modelLow": {
+      "policy": "fixed",
+      "asset": "20b18209-458c-5b5f-99f4-e42306165447",
+      "file": "wan2.2_t2v_low_noise_14B_int8_convrot.safetensors"
+    },
+    "textEncoder": {
+      "policy": "fixed",
+      "asset": "63437af6-1bd5-5cbc-a5c2-9813d2c51d21",
+      "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+    },
+    "vae": {
+      "policy": "fixed",
+      "asset": "05981d05-8520-5b7f-aa4f-3e7475af6ac9",
+      "file": "Wan2_1_VAE_bf16.safetensors"
+    },
+    "stepLora": {
+      "policy": "fixed",
+      "asset": "1016272d-de7a-5be4-9a19-40f14814b9d8",
+      "file": "wan2.2_t2v_lightning_4steps_rank64_high_noise.safetensors"
+    },
+    "stepLoraLow": {
+      "policy": "fixed",
+      "asset": "6d889867-1dc1-5358-be12-81deb7dfd05b",
+      "file": "wan2.2_t2v_lightning_4steps_rank64_low_noise.safetensors"
+    }
+  },
+  "parameters": {
+    "prompt": {
+      "policy": "model",
+      "type": "string",
+      "maxLength": 8000
+    },
+    "negative_prompt": {
+      "policy": "fixed",
+      "value": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+    },
+    "seed": {
+      "policy": "random",
+      "type": "integer"
+    },
+    "width": {
+      "policy": "fixed",
+      "value": 768
+    },
+    "height": {
+      "policy": "fixed",
+      "value": 448
+    },
+    "steps": {
+      "policy": "fixed",
+      "value": 4
+    },
+    "cfg": {
+      "policy": "fixed",
+      "value": 1
+    },
+    "shift": {
+      "policy": "fixed",
+      "value": 5
+    },
+    "step_lora_strength": {
+      "policy": "fixed",
+      "value": 1
+    },
+    "frames": {
+      "policy": "model",
+      "type": "integer",
+      "choices": [33, 49, 65, 81],
+      "default": 81,
+      "description": "Longueur du clip (16 i/s) : de 33 (2 s) à 81 images (5 s)."
+    },
+    "fps": {
+      "policy": "fixed",
+      "value": 16
+    }
+  },
+  "loras": [],
+  "references": []
+}

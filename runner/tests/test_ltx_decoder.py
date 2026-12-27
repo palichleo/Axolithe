@@ -70,7 +70,8 @@ class DecodeRoomTests(unittest.TestCase):
     WEIGHTS, REPEATED = int(0.78 * 1024**3), int(0.7 * 1024**3)
 
     def planned(self, width, height, frames, free):
-        """(the tiles planned with `free` GiB free, the video memory they hold with the weights kept, in GiB)"""
+        """(the tiles planned with `free` GiB free, the video memory they hold with the weights kept, in GiB, the
+        shape of the video)"""
         from diffusers.models.autoencoders.ltx2_diffusion_decoder import LTX2VideoDiffusionDecoderModel
 
         with torch.device('meta'):
@@ -86,9 +87,20 @@ class DecodeRoomTests(unittest.TestCase):
             torch.inference_mode(),
             held,
         ):
+            made = []
             for group in ltx25_decoder.decode_groups(vae, torch.empty(shape, device='meta', dtype=torch.bfloat16), None):
+                made.append(group.shape)
                 del group
-        return plan, (held.peak + max(kept, min(self.WEIGHTS, RECENT))) / self.GIB
+        video = (sum(size[2] for size in made), *made[0][3:])
+        return plan, (held.peak + max(kept, min(self.WEIGHTS, RECENT))) / self.GIB, video
+
+    def test_every_length_and_size_that_can_be_asked_is_decoded(self):
+        # (27/12) 9 frames were sampled to their end, then refused by the decoder, whose window is of 11 frames. A side
+        # under 224 pixels was too: its first window is of 7 cells of 32 pixels.
+        for frames in (9, 17, 25):
+            for width, height in ((64, 64), (96, 512), (512, 192), (224, 224), (1344, 768)):
+                with self.subTest(size=f'{width} x {height} x {frames}'):
+                    self.assertEqual(self.planned(width, height, frames, 22.4)[2], (frames, height, width))
 
     def test_the_tiles_planned_fit_on_any_card(self):
         # (width, height, frames, GiB free), from cards of 8 GiB to 48.
@@ -103,12 +115,12 @@ class DecodeRoomTests(unittest.TestCase):
         )
         for width, height, frames, free in cases:
             with self.subTest(size=f'{width} x {height} x {frames}', free=free):
-                _plan, held = self.planned(width, height, frames, free)
+                _plan, held, _video = self.planned(width, height, frames, free)
                 # The engine gives the decode what is free but 1 GiB (runner.engine, VRAM_MARGIN).
                 self.assertLessEqual(held, free - 1)
 
     def test_the_room_of_a_large_card_is_used(self):
-        plan, _held = self.planned(1344, 768, 145, 22.4)
+        plan, _held, _video = self.planned(1344, 768, 145, 22.4)
         self.assertLessEqual(math.prod(axis['tiles'] for axis in plan.values()), 4)
 
 
@@ -147,6 +159,22 @@ class NeighborhoodKernelsTests(unittest.TestCase):
                     self.assertTrue(torch.equal(processor(attn, hidden), got))
                 finally:
                     ltx25_decoder.ROPE_TOKENS = original
+
+    def test_a_grid_smaller_than_the_window_is_read_whole(self):
+        attn = self.attention()
+        holder = torch.nn.Module()
+        holder.attn = attn
+        with torch.no_grad():
+            hidden = torch.randn(1, 2, 3, 4, 128, device='cuda', dtype=torch.bfloat16)
+            query, key, value = (part.flatten(1, 3).transpose(1, 2) for part in attn.project_qkv(hidden))
+            expected = torch.nn.functional.scaled_dot_product_attention(query, key, value, scale=1.0)
+            expected = attn.to_out[0](expected.transpose(1, 2).reshape(1, 2, 3, 4, 128))
+            ltx25_decoder.fit_windows(holder)
+            self.assertTrue(ltx25_decoder.fuse(holder))
+            self.assertLess(relative(attn(hidden), expected), 2e-3)
+            # A larger grid afterwards: the window of the model again.
+            attn(torch.randn(1, 6, 9, 7, 128, device='cuda', dtype=torch.bfloat16))
+            self.assertEqual(attn.kernel_size, (3, 5, 5))
 
     def test_the_rotations_follow_each_axis_of_the_grid(self):
         attn = self.attention()

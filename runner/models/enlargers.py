@@ -19,11 +19,11 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from runner.models import residency
+from runner.models import residency, trial
 
 NETWORKS = Path(__file__).parents[1] / 'networks.json'
 # How far from the picture given the one enlarged may be, brought back to its size (the mean of what differs, of 1).
-# For the picture of `_picture`, a plain colour is 0.16 away at the least, noise 0.30, and its red and blue exchanged
+# For the picture of runner.models.trial, a plain colour is 0.16 away at the least, noise 0.30, and its red and blue exchanged
 # 0.21. What the true models give is to be measured.
 FAR = 0.08
 
@@ -123,18 +123,10 @@ def load(weights):
     return Enlarger(found).eval()
 
 
-def _picture(side=64):
-    """A small picture of soft colours and one disc, always the same."""
-    line = torch.linspace(0, 1, side)
-    rows, columns = torch.meshgrid(line, line, indexing='ij')
-    disc = ((rows - 0.5) ** 2 + (columns - 0.4) ** 2 < 0.06).float()
-    return torch.stack([0.15 + 0.7 * columns, 0.8 - 0.6 * rows, 0.2 + 0.5 * disc])[None]
-
-
 @torch.inference_mode()
 def faithful(model):
     """Refuses a model that does not give back what it is given, only larger."""
-    given = _picture()
+    given = trial.picture()
     made = model(given.to(next(model.parameters()).dtype)).float()
     back = F.interpolate(made, size=given.shape[-2:], mode='area')
     # (« not under »: a picture of no numbers is refused as well.)

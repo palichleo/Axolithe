@@ -161,7 +161,7 @@ def validate_job(job):
         'loras',
         'references',
     )
-    fields(job, (*required, 'promptExpansion', 'outputName', 'beside'), required, label='resolved job')
+    fields(job, (*required, 'promptExpansion', 'outputName', 'beside', 'pieces'), required, label='resolved job')
     if 'beside' in job:
         # What it may take beside a chat model that stays open (runner.beside).
         fields(job['beside'], ('vramGiB', 'lockedGiB', 'ramGiB', 'awaySeconds'), label='room beside the chat model')
@@ -190,6 +190,14 @@ def validate_job(job):
     fields(job['components'], components, [k for k, v in components.items() if v.get('required')], 'components')
     for name, value in job['components'].items():
         absolute(value, name)
+    if 'pieces' in job:
+        # The files of a component in several, the one it names first (runner.models.pieces).
+        fields(job['pieces'], job['components'], (), label='pieces')
+        for name, paths in job['pieces'].items():
+            if not isinstance(paths, list) or not 1 < len(paths) <= 10_000:
+                raise ValueError('Invalid pieces of ' + name)
+            for path in paths:
+                absolute(path, 'a piece of ' + name)
 
     loras = manifest.get('loras', {'max': 0})
     if not isinstance(job['loras'], list) or len(job['loras']) > loras['max']:

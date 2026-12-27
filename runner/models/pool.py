@@ -133,9 +133,12 @@ class WeightPool:
     the order in which the model asks for its streamed layers, and from then on copies the next
     ones on a stream of their own while the GPU computes, up to that many GiB ahead. Copied from
     page-locked RAM, they then cost nothing; without it the GPU waited for each.
+
+    `called` is for a model whose layers go under two names (runner.models.naming.through): a LoRA
+    may then have either.
     """
 
-    def __init__(self, stores, limit_gib=0, adapters=(), ahead_gib=0):
+    def __init__(self, stores, limit_gib=0, adapters=(), ahead_gib=0, called=None):
         import torch, comfy_kitchen
 
         self.torch = torch
@@ -154,6 +157,7 @@ class WeightPool:
         self.adapted = {}
         # Each LoRA file's pairs for the layers of the model, read once (see lora_layers).
         self.lora_cache = {}
+        self.called = called
         # The keys of each store, listed once (see keys), and what it says of its precisions.
         self.listed = {}
         self.noted = {}
@@ -551,7 +555,7 @@ class WeightPool:
             from runner.models.lora_keys import lora_pairs
 
             targets = {key.removeprefix('model.diffusion_model.') for key in self.stores['model'].keys()}
-            found = self.lora_cache[source] = lora_pairs(self.stores[source].keys(), targets)[0]
+            found = self.lora_cache[source] = lora_pairs(self.stores[source].keys(), targets, self.called)[0]
         return found
 
     def applied(self):

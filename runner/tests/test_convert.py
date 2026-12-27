@@ -61,7 +61,7 @@ class ConvertTests(unittest.TestCase):
             'layer.weight': torch.ones(3, 3).to(torch.float8_e4m3fn),
             'layer.weight_scale': torch.tensor([2., 4., 8.]),
         })
-        stored = convert._Safetensors(str(source))
+        stored = convert._Safetensors([str(source)])
         try:
             torch.testing.assert_close(
                 stored.plain('layer.weight', 'cpu'), torch.tensor([2., 4., 8.])[:, None].expand(3, 3)
@@ -237,6 +237,30 @@ class ConvertTests(unittest.TestCase):
                 self.assertIn('écart moyen', said[-4])
                 self.assertEqual(len([line for line in said if line.startswith('  ')]), 3)
 
+    def test_a_model_in_pieces_is_written_as_if_it_were_one_file(self):
+        tensors = self._original(torch.bfloat16)
+        names = list(tensors)
+        whole, pieces = self.folder / 'whole.safetensors', []
+        _safetensors(whole, tensors)
+        for at in range(3):
+            pieces.append(self.folder / f'model-0000{at + 1}-of-00003.safetensors')
+            _safetensors(pieces[-1], {name: tensors[name] for name in names[at::3]})
+        targets = [self.folder / name for name in ('one.safetensors', 'joined.safetensors')]
+        convert.convert(str(whole), str(targets[0]), device='cpu', report=lambda said: None)
+        convert.main([*map(str, pieces), str(targets[1]), '--device', 'cpu'])
+        (_, one), (_, joined) = map(_read, targets)
+        self.assertEqual(one, joined)
+        # The print of its source stays with a result, and not that of another file.
+        marked, plain = self.folder / 'marked.safetensors', self.folder / 'plain.safetensors'
+        convert.main([str(whole), str(marked), '--device', 'cpu', '--print', 'abc'])
+        self.assertEqual(_read(marked)[0]['__metadata__']['converted_print'], 'abc')
+        _safetensors(whole, tensors, {'converted_print': 'of another'})
+        convert.main([str(whole), str(plain), '--device', 'cpu'])
+        self.assertNotIn('converted_print', _read(plain)[0]['__metadata__'])
+        # The same weight in two pieces: nothing says which is right.
+        with self.assertRaisesRegex(SystemExit, 'même poids'):
+            convert.main([str(pieces[0]), str(pieces[0]), str(self.folder / 'twice.safetensors')])
+
     def test_a_file_already_quantised_keeps_the_16_bits_its_author_left(self):
         source, target = self.folder / 'model-fp8.safetensors', self.folder / 'model-int8.safetensors'
         tensors = self._original()
@@ -310,14 +334,14 @@ class ConvertTests(unittest.TestCase):
 
         asked = []
 
-        def noted(source, target, device=None):
-            asked.append((source, target, device))
+        def noted(sources, target, device=None, origin=None):
+            asked.append((*sources, target, device))
 
         with mock.patch.object(convert, 'convert', noted):
             convert.main(['a.safetensors', 'b.safetensors'])
             convert.main(['a.safetensors', 'b.safetensors', '--device', 'cpu'])
             convert.main(['--device', 'cuda', 'a.safetensors', 'b.safetensors'])
-            for wrong in (['a', 'b', '--device'], ['a', 'b', '--device', 'tpu'], ['a'], ['a', 'b', 'c']):
+            for wrong in (['a', 'b', '--device'], ['a', 'b', '--device', 'tpu'], ['a'], []):
                 with self.assertRaises(SystemExit, msg=wrong):
                     convert.main(wrong)
         self.assertEqual([device for _, _, device in asked], [None, 'cpu', 'cuda'])

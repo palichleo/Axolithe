@@ -21,6 +21,7 @@ use axolithe_models::dossiers::{DossiersModeles, Racines};
 use axolithe_models::familles::Familles;
 use axolithe_models::gguf::dflash;
 use axolithe_models::reglages::{self as reglages_du_llm, Dflash};
+use axolithe_models::reunis::Modele;
 use axolithe_models::sources::{self, licences_par_workflow};
 use axolithe_models::telechargements::{AbsentPour, DossierDe, Telechargements};
 use axolithe_models::workflows::{self, Origine, Workflow};
@@ -240,6 +241,16 @@ pub fn nom_du_llm(liste: &[Llm], config: &Value) -> String {
 pub(crate) async fn llm_trouves(etat: &Etat, donnees: &Donnees) -> Vec<Llm> {
     let trouves = async { chercher(&la_bibliotheque(etat).await?, donnees, &etat.modeles.familles).await };
     trouves.await.map(|trouves| trouves.detected).unwrap_or_default()
+}
+
+/// Les modèles de langage livrés en dossier entier, que seul le Lab sait lire.
+pub(crate) async fn llm_en_dossier(etat: &Etat) -> Vec<Modele> {
+    let Ok(bibliotheque) = la_bibliotheque(etat).await else {
+        return Vec::new();
+    };
+    let familles = etat.modeles.familles.clone();
+    let lus = tokio::task::spawn_blocking(move || bibliotheque.en_dossier(&familles)).await;
+    lus.unwrap_or_default()
 }
 
 /// La recherche lit les dossiers des modèles : hors du fil des demandes.
@@ -600,6 +611,59 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     Ok(json(StatusCode::OK, &reponse))
 }
 
+/// Le LLM `choisi` devient celui du chat ; `reprend` : il reprend aussi le chat au modèle distant. Rend config.json, s'il a changé.
+async fn prendre(
+    etat: &Etat,
+    donnees: &Donnees,
+    choisi: &Llm,
+    config: &Value,
+    reprend: bool,
+) -> Result<Option<Value>, Probleme> {
+    let suivante = Bibliotheque::config_choisie(donnees, choisi, config);
+    let change = serde_json::to_string(&suivante).ok() != serde_json::to_string(config).ok();
+    if change {
+        reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
+    }
+    if reprend && let Err(probleme) = etat.distants.modele.utiliser(None).await {
+        if change {
+            reglages::ecrire(&etat.base, Cle::Config, config).await?;
+        }
+        return Err(probleme);
+    }
+    if !change {
+        return Ok(None);
+    }
+    let lu = |cle: &str| suivante.get(cle).and_then(Value::as_str).unwrap_or_default();
+    if !meme_paire(lu("modelPath"), lu("projectorPath"), config) {
+        etat.moteurs.chat.arreter_pour(Raison::AutreModele).await;
+    }
+    Ok(Some(suivante))
+}
+
+/// La `version` qu'une conversion a faite d'un `original` (rien : il n'est pas dans la liste) : ajoutée aux LLM avec sa `vision`
+/// (vide : aucune) et ses réglages, à ce contexte, et prise pour le chat.
+pub(super) async fn prendre_une_version(
+    etat: &Etat,
+    original: Option<&Llm>,
+    version: &Path,
+    vision: String,
+    contexte: u32,
+) -> Result<Llm, Probleme> {
+    let _tenu = tenir_le_chat(etat, Code::OperationEnCours).await?;
+    let bibliotheque = la_bibliotheque(etat).await?;
+    let mut donnees = lire_donnees(etat, &bibliotheque).await?;
+    let entree = json!({ "modelPath": version.to_string_lossy(), "projectorPath": vision });
+    let (llm, _) = bibliotheque.ajouter(&mut donnees, entree.as_object().unwrap_or(&Map::new()))?;
+    let config = config(etat).await?;
+    let modele = original.map_or(llm.id.as_str(), |original| original.id.as_str());
+    let mut memoire = Bibliotheque::memoire(&donnees, modele, &config);
+    memoire["contextSize"] = json!(contexte);
+    Bibliotheque::retenir(&mut donnees, &json!({ llm.id.as_str(): memoire }), &config)?;
+    ecrire_donnees(etat, &donnees).await?;
+    prendre(etat, &donnees, &llm, &config, true).await?;
+    Ok(llm)
+}
+
 /// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé). Un autre
 /// LLM qui tournait quitte la carte, comme quand un modèle distant est choisi : le choisi part au prochain message
 /// (jusqu'ici, l'ancien restait chargé et répondait encore). `chat` : il reprend aussi le chat au modèle distant qui répond,
@@ -616,27 +680,12 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     let donnees = lire_donnees(&etat, &bibliotheque).await?;
     let choisi = Bibliotheque::obtenir(&donnees, entree.get("id").unwrap_or(&Value::Null))?;
     let config = config(&etat).await?;
-    let suivante = Bibliotheque::config_choisie(&donnees, &choisi, &config);
-    let change = serde_json::to_string(&suivante).ok() != serde_json::to_string(&config).ok();
-    if change {
-        reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
-    }
-    if reprend && let Err(probleme) = etat.distants.modele.utiliser(None).await {
-        if change {
-            reglages::ecrire(&etat.base, Cle::Config, &config).await?;
-        }
-        return Err(probleme.into());
-    }
-    if !change {
+    let Some(suivante) = prendre(&etat, &donnees, &choisi, &config, reprend).await? else {
         return Ok(json(
             StatusCode::OK,
             &json!({ "config": config, "modelName": choisi.name, "status": crate::routes::systeme::statut(&etat) }),
         ));
-    }
-    let lu = |cle: &str| suivante.get(cle).and_then(Value::as_str).unwrap_or_default();
-    if !meme_paire(lu("modelPath"), lu("projectorPath"), &config) {
-        etat.moteurs.chat.arreter_pour(Raison::AutreModele).await;
-    }
+    };
     Ok(json(
         StatusCode::OK,
         &json!({

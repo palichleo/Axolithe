@@ -9,6 +9,7 @@ import sys
 import time
 
 from runner import hardware, placement, speeds
+from runner.models import pieces
 from runner.registry import fields, number, pipeline, text, validate_job
 
 GiB = 1024**3
@@ -84,6 +85,7 @@ def place(params, config):
     fields(params, ('job', 'cards', 'chat'), label='place request')
     job, cards, chat = params['job'], params['cards'], params['chat']
     validate_job(job)
+    pieces.declare(job['components'], job.get('pieces'))
     if not isinstance(cards, list) or not cards:
         raise ValueError('Invalid cards')
     for card in cards:

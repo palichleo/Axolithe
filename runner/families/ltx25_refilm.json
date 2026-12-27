@@ -39,11 +39,16 @@
           "key": "^transformer_blocks\\.\\d+\\.audio_attn1\\."
         },
         {
-          "key": "^video_embeddings_connector\\.",
-          "part": "les couches qui relient le texte à la vidéo (« connectors »)"
+          "key": "^video_(?:embeddings_)?connector\\.",
+          "part": "les couches qui relient le texte à la vidéo (« connectors »)",
+          "apart": [
+            { "only": "^(?:video|audio)_(?:connector|text_proj_in)\\." },
+            { "key": "^video_connector\\." },
+            { "key": "^audio_connector\\." }
+          ]
         },
         {
-          "key": "^audio_patchify_proj\\.weight$"
+          "key": "^audio_(?:patchify_proj|proj_in)\\.weight$"
         }
       ]
     },

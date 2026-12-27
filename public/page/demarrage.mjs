@@ -63,14 +63,19 @@ export function demarrage(axolithe) {
       if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
     });
   }
-  /** Ce qui a été écrit pendant le démarrage est encore dans la saisie, et le message envoyé part. */
-  function partirDeCeQuiEstEcrit() {
+  /** Pendant le démarrage, ce qui y est déjà écrit revient dans une saisie remise à neuf (une conversation rouverte). */
+  function rendreCeQuiEstEcrit() {
     const saisie = $('prompt'),
       ecrit = state.ecritAuDepart ?? '';
-    if (ecrit.trim() && !saisie.value.includes(ecrit)) {
+    if (ecrit.trim() && !saisie.value.endsWith(ecrit)) {
       saisie.value = [saisie.value, ecrit].filter(texte => texte.trim()).join('\n');
       saisie.dispatchEvent(new Event('input', { bubbles: true }));
     }
+  }
+  /** Le démarrage passé : ce qui a été écrit est dans la saisie, et le message envoyé part. */
+  function partirDeCeQuiEstEcrit() {
+    rendreCeQuiEstEcrit();
+    state.ecritAuDepart = '';
     if (state.envoiAttendu) $('chat-form').requestSubmit();
   }
   /** « Vos LLM » lus une fois la page dessinée et au repos. */
@@ -181,7 +186,7 @@ export function demarrage(axolithe) {
     }
   }
   return {
-    screensDone, ecouterLesConversations, partirDeCeQuiEstEcrit, lireLesLLMEnAvance, screensReady, piecesReady, recentReady,
+    screensDone, ecouterLesConversations, rendreCeQuiEstEcrit, partirDeCeQuiEstEcrit, lireLesLLMEnAvance, screensReady, piecesReady, recentReady,
     firstScreens,
   };
 }

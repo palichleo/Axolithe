@@ -101,7 +101,7 @@ function notes(version, dossier) {
     paquet: `axolithe-${version}-windows-x86_64.zip`,
     taille: `${Math.round(octets.length / 2 ** 20)} Mo`,
     empreinte: createHash('sha256').update(octets).digest('hex'),
-    readme: 'https://github.com/palichleo/Moodix-AI#readme',
+    readme: `https://github.com/palichleo/Moodix-AI/blob/v${version}/README.fr.md`,
     // Sans la clé de signature, cette version n'acceptera aucune mise à jour : c'est dit.
     'mises-a-jour': signee
       ? 'Ensuite, Axolithe se met à jour tout seul, quand vous le lui dites.'

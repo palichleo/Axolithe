@@ -121,19 +121,21 @@ fn refus(texte: impl Into<String>) -> Refus {
     Refus(texte.into())
 }
 
-/// Un tenseur lu : son type, sa forme (ordre de PyTorch), ses octets, où ils commencent (safetensors).
+/// Un tenseur lu : son type, sa forme (ordre de PyTorch), ses octets, où ils commencent (safetensors), et dans lequel des
+/// fichiers de son modèle.
 #[derive(Debug, Clone, PartialEq)]
-struct Tenseur {
-    genre: String,
+pub(crate) struct Tenseur {
+    pub genre: String,
     forme: Value,
-    octets: u64,
-    debut: u64,
+    pub octets: u64,
+    pub debut: u64,
+    pub piece: usize,
 }
 
 /// Les formes des tenseurs par leur nom, dans l'ordre du fichier.
 type Tenseurs = Map<String, Value>;
 /// Les tenseurs lus, dans l'ordre du fichier.
-type Liste = Vec<(String, Tenseur)>;
+pub(crate) type Liste = Vec<(String, Tenseur)>;
 
 /// Un même nom deux fois : le dernier, à la place du premier.
 fn tenseurs_vers_liste(tenseurs: Vec<(String, Tenseur)>) -> Liste {
@@ -151,11 +153,15 @@ fn tenseurs_vers_liste(tenseurs: Vec<(String, Tenseur)>) -> Liste {
     liste
 }
 
-/// L'en-tête d'un safetensors.
-struct Entete {
-    tenseurs: Liste,
+/// L'en-tête d'un safetensors, ou de tous les fichiers d'un même modèle.
+pub(crate) struct Entete {
+    pub tenseurs: Liste,
+    /// Où finit son dernier poids : la taille du fichier entier.
+    pub fin: u64,
     /// Ce que le fichier dit de lui (`__metadata__`), textes courts.
     metadonnees: Map<String, Value>,
+    /// Ce qu'une conversion y a écrit de son original (`converted_…`).
+    pub origine: Map<String, Value>,
     /// Ce qu'il y note de ses couches (`couches_de`).
     couches: Map<String, Value>,
 }
@@ -177,6 +183,10 @@ fn safetensors(fichier: &mut File) -> Result<Entete, Refus> {
     let Value::Object(entete) = entete else {
         return Err(refus("Invalid safetensors header"));
     };
+    let fins = entete
+        .values()
+        .filter_map(|tenseur| tenseur.pointer("/data_offsets/1")?.as_u64());
+    let fin = fins.max().unwrap_or(0).saturating_add(8 + longueur);
     let entete = torchao::arranger(entete).map_err(refus)?;
     let metadonnees: Map<String, Value> = entete
         .get("__metadata__")
@@ -189,6 +199,12 @@ fn safetensors(fichier: &mut File) -> Result<Entete, Refus> {
                 .collect()
         })
         .unwrap_or_default();
+    let dit = entete.get("__metadata__").and_then(Value::as_object);
+    let origine = dit
+        .into_iter()
+        .flatten()
+        .filter(|(cle, _)| cle.starts_with("converted_"));
+    let origine = origine.map(|(cle, valeur)| (cle.clone(), valeur.clone())).collect();
     let couches = couches_de(&entete);
     let mut tenseurs = Vec::new();
     for (nom, tenseur) in &entete {
@@ -216,13 +232,69 @@ fn safetensors(fichier: &mut File) -> Result<Entete, Refus> {
                 forme: forme.clone(),
                 octets: (a - de) as u64,
                 debut: (8 + longueur).saturating_add(de as u64),
+                piece: 0,
             },
         ));
     }
     Ok(Entete {
         tenseurs: tenseurs_vers_liste(tenseurs),
+        fin,
         metadonnees,
+        origine,
         couches,
+    })
+}
+
+/// L'en-tête du safetensors à `chemin`.
+pub(crate) fn entete(chemin: &Path) -> Result<Entete, Refus> {
+    safetensors(&mut File::open(chemin).map_err(|e| refus(e.to_string()))?)
+}
+
+/// Les en-têtes des fichiers d'un même modèle n'en font qu'un. Un poids que deux d'entre eux tiennent est refusé : rien ne dit
+/// lequel est le bon.
+fn reunis(fichiers: &mut [File], lire: impl Fn(&mut File) -> Result<Entete, Refus>) -> Result<Entete, Refus> {
+    let mut tout: Option<Entete> = None;
+    for (piece, fichier) in fichiers.iter_mut().enumerate() {
+        let mut sien = lire(fichier)?;
+        sien.tenseurs.iter_mut().for_each(|(_, tenseur)| tenseur.piece = piece);
+        let Some(tout) = &mut tout else {
+            tout = Some(sien);
+            continue;
+        };
+        tout.tenseurs.append(&mut sien.tenseurs);
+        for (cle, valeur) in sien.metadonnees {
+            tout.metadonnees.entry(cle).or_insert(valeur);
+        }
+        tout.couches.append(&mut sien.couches);
+    }
+    let tout = tout.ok_or_else(|| refus("No model file"))?;
+    let mut vus = HashSet::new();
+    match tout.tenseurs.iter().find(|(nom, _)| !vus.insert(nom.as_str())) {
+        Some((nom, _)) => Err(refus(format!("Duplicate tensor: {nom}"))),
+        None => Ok(tout),
+    }
+}
+
+/// Ouvre les fichiers d'un modèle, et dit si ce sont des GGUF : son premier le dit pour tous.
+fn ouvrir(chemins: &[impl AsRef<Path>]) -> Result<(Vec<File>, bool), Refus> {
+    let ouvrir = |chemin: &_| File::open(AsRef::<Path>::as_ref(chemin)).map_err(|e| refus(e.to_string()));
+    let mut fichiers: Vec<File> = chemins.iter().map(ouvrir).collect::<Result<_, _>>()?;
+    let mut magie = [0u8; 4];
+    let lus = match fichiers.first_mut() {
+        Some(premier) => lire_tout(premier, &mut magie).map_err(|e| refus(e.to_string()))?,
+        None => 0,
+    };
+    Ok((fichiers, lus == 4 && &magie == b"GGUF"))
+}
+
+/// Un GGUF ne dit rien de lui-même ici.
+fn entete_gguf(fichier: &mut File) -> Result<Entete, Refus> {
+    Ok(Entete {
+        tenseurs: tenseurs_vers_liste(gguf(fichier)?),
+        fin: 0,
+        metadonnees: Map::new(),
+        origine: Map::new(),
+        couches: Map::new(),
     })
 }
 
@@ -353,13 +425,14 @@ fn tenseurs_gguf(octets: &[u8]) -> Result<Vec<(String, Tenseur)>, Lecture> {
                 forme: json!(forme),
                 octets: u64::try_from(octets).unwrap_or(u64::MAX),
                 debut: 0,
+                piece: 0,
             },
         ));
     }
     Ok(tenseurs)
 }
 
-fn nom_du_type(numero: u32) -> String {
+pub(crate) fn nom_du_type(numero: u32) -> String {
     GGUF_LUS
         .iter()
         .chain(GGUF_NON_LUS.iter())
@@ -460,6 +533,7 @@ pub(crate) fn format_d_un_entete(entete: &Map<String, Value>, note: Option<&Valu
                     forme,
                     octets,
                     debut: 0,
+                    piece: 0,
                 },
             )
         })
@@ -483,9 +557,12 @@ fn couches_de(entete: &Map<String, Value>) -> Map<String, Value> {
 /// `{ container, format, kinds, tensors }`, et `scheme`, `rotated` (safetensors), `unread` (GGUF), `shapes` et
 /// `metadata` avec `formes`.
 pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
-    let mut fichier = File::open(chemin).map_err(|e| refus(e.to_string()))?;
-    let mut magie = [0u8; 4];
-    let lus = lire_tout(&mut fichier, &mut magie).map_err(|e| refus(e.to_string()))?;
+    decrire_tous(&[chemin], formes)
+}
+
+/// La même chose d'un modèle en plusieurs fichiers (`reunis::Modele::fichiers`), comme s'il n'en faisait qu'un.
+pub fn decrire_tous(chemins: &[impl AsRef<Path>], formes: bool) -> Result<Value, Refus> {
+    let (mut fichiers, blocs) = ouvrir(chemins)?;
     let nommes = |tenseurs: &[(String, Tenseur)], metadonnees: Map<String, Value>, objet: &mut Map<String, Value>| {
         if formes {
             let formes: Tenseurs = tenseurs.iter().map(|(nom, t)| (nom.clone(), t.forme.clone())).collect();
@@ -501,8 +578,8 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
                 .collect::<Vec<_>>()
         )
     };
-    if lus == 4 && &magie == b"GGUF" {
-        let tenseurs = tenseurs_vers_liste(gguf(&mut fichier)?);
+    if blocs {
+        let Entete { tenseurs, .. } = reunis(&mut fichiers, entete_gguf)?;
         let parts = parts(&tenseurs, |_| false);
         let principal = parts.first().map(|(genre, _)| genre.as_str()).unwrap_or_default();
         let court = principal
@@ -528,7 +605,8 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
         tenseurs,
         metadonnees,
         couches,
-    } = safetensors(&mut fichier)?;
+        ..
+    } = reunis(&mut fichiers, safetensors)?;
     if tenseurs.is_empty() {
         return Err(refus("Safetensors header contains no tensors"));
     }
@@ -537,7 +615,9 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
         note,
         schema,
         format,
-    } = quantifie(&tenseurs, &couches, |note| lire_note(&mut fichier, note));
+    } = quantifie(&tenseurs, &couches, |note| {
+        lire_note(fichiers.get_mut(note.piece)?, note)
+    });
     let mut objet = Map::new();
     objet.insert("container".into(), json!("safetensors"));
     objet.insert("format".into(), json!(format));
@@ -567,17 +647,12 @@ pub struct Converti {
 /// 16 bits, le reste tel quel. D'un GGUF, les matrices quantifiées ; d'un original en 16 ou 32 bits, celles de ses blocs
 /// (`matrices_des_blocs`). Dans l'ordre où elle les écrit. Rien pour un fichier illisible, ni pour un safetensors qui n'est
 /// pas un tel original.
-pub fn convertis(chemin: &Path) -> Option<Vec<Converti>> {
+pub fn convertis(chemins: &[impl AsRef<Path>]) -> Option<Vec<Converti>> {
     const NOTE: u64 = 72;
-    let mut fichier = File::open(chemin).ok()?;
-    let mut magie = [0u8; 4];
-    let gguf_ = lire_tout(&mut fichier, &mut magie).ok()? == 4 && &magie == b"GGUF";
-    let mut tenseurs = tenseurs_vers_liste(if gguf_ {
-        gguf(&mut fichier).ok()?
-    } else {
-        safetensors(&mut fichier).ok()?.tenseurs
-    });
-    tenseurs.sort_by_key(|(_, tenseur)| tenseur.debut);
+    let (mut fichiers, gguf_) = ouvrir(chemins).ok()?;
+    let lire: fn(&mut File) -> Result<Entete, Refus> = if gguf_ { entete_gguf } else { safetensors };
+    let mut tenseurs = reunis(&mut fichiers, lire).ok()?.tenseurs;
+    tenseurs.sort_by_key(|(_, tenseur)| (tenseur.piece, tenseur.debut));
     let blocs = if gguf_ {
         None
     } else {
@@ -610,8 +685,8 @@ pub fn convertis(chemin: &Path) -> Option<Vec<Converti>> {
 }
 
 /// Ce qu'écrit la conversion en INT8, en octets (`convertis`).
-pub fn octets_convertis(chemin: &Path) -> Option<u64> {
-    let tenseurs = convertis(chemin)?;
+pub fn octets_convertis(chemins: &[impl AsRef<Path>]) -> Option<u64> {
+    let tenseurs = convertis(chemins)?;
     Some(tenseurs.iter().fold(0u64, |total, un| total.saturating_add(un.apres)))
 }
 
@@ -622,7 +697,7 @@ fn plain(genre: &str) -> bool {
     matches!(genre, "F32" | "F16" | "BF16")
 }
 
-fn tailles(tenseur: &Tenseur) -> Vec<u64> {
+pub(crate) fn tailles(tenseur: &Tenseur) -> Vec<u64> {
     tenseur
         .forme
         .as_array()
@@ -696,6 +771,23 @@ pub fn composant_des_versions(manifeste: &Value) -> Option<(&str, &Value)> {
         .iter()
         .find(|(_, spec)| spec.get("reads").is_some_and(Value::is_array))
         .map(|(role, spec)| (role.as_str(), spec))
+}
+
+/// Une recette du modèle est en deux fichiers dont aucun ne sert sans l'autre : le rôle du second, et ce qui l'annonce
+/// (`companion`). Un second facultatif (`required` faux) n'en fait pas une paire.
+pub fn seconds_requis(manifeste: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    let recettes = composant_des_versions(manifeste).and_then(|(_, spec)| spec.get("recipes"));
+    liste_de(recettes).iter().filter_map(|recette| {
+        let role = recette.get("companion")?.get("role")?.as_str()?;
+        let requis = manifeste.get("components")?.get(role)?.get("required") == Some(&Value::Bool(true));
+        requis.then_some((role, recette))
+    })
+}
+
+/// Un fichier de ce rôle ne sert-il qu'avec celui d'un autre ? Aucun autre fichier, trouvé seul, n'en tient alors lieu.
+pub fn va_par_deux(manifeste: &Value, role: &str) -> bool {
+    let premier = composant_des_versions(manifeste).is_some_and(|(sien, _)| sien == role);
+    seconds_requis(manifeste).any(|(second, _)| premier || second == role)
 }
 
 /// Les tenseurs (`formes` : leur forme par nom) sont-ils ce que `entrees` décrit, sous les noms que `spec` leur donne

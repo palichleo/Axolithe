@@ -5,7 +5,7 @@
 use super::budget::Connu;
 use crate::dites::Dites;
 
-use super::rythme::{Rythme, ajout_seul, cause_d_une_relecture};
+use super::rythme::{Rythme, ajout_seul, cause_d_une_relecture, outils_changes};
 
 /// Le suivi d'une conversation.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,6 +20,8 @@ pub struct Suivi {
     pub dites: Dites,
     /// Les empreintes de la dernière demande, et le rythme de l'allègement.
     empreintes: Vec<u64>,
+    /// Ses outils, par leur nom (`rythme::outils`).
+    outils: Vec<(String, u64)>,
     /// Ses jetons, comptés par le modèle.
     lus: Option<u64>,
     rythme: Rythme,
@@ -50,6 +52,12 @@ impl Suivi {
         self.empreintes = empreintes;
         let relus = lus.or(entree)?.saturating_sub(repris?);
         cause.map(|cause| (relus, cause))
+    }
+
+    /// Les outils de la demande qui vient de partir : ce qui y a changé depuis celle d'avant (`rythme::outils_changes`).
+    pub fn outils(&mut self, outils: Vec<(String, u64)>) -> String {
+        let avant = std::mem::replace(&mut self.outils, outils);
+        outils_changes(&avant, &self.outils)
     }
 
     /// Le niveau 1 est appliqué à chaque passage (le moteur relit tout de toute façon).

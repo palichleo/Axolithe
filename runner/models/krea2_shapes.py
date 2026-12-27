@@ -52,10 +52,9 @@ def validate_shapes(headers):
             if role == 'textEncoder' and key == 'lm_head.weight':
                 continue
             stored = state.get(key)
-            if stored is None or stored.numel() != parameter.numel():
+            if stored is None:
                 raise ValueError('Incompatible ' + role + ' tensor: ' + key)
-            # Krea2 stores modulation tensors flattened; its converter deliberately retains that shape.
-            if role != 'model' and stored.shape != parameter.shape:
+            if stored.shape != parameter.shape:
                 raise ValueError('Incompatible ' + role + ' shape: ' + key)
         # A weight the model has no place for is another model's: left out, its pictures would be wrong in silence.
         # (The encoder and the VAE come with parts this engine does not read, a vision tower for one.)

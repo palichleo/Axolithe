@@ -1,6 +1,6 @@
 """A model's file written again as INT8 ConvRot, the format this engine computes fastest with.
 
-    python -s -m runner.convert SOURCE TARGET.safetensors [--device cpu]
+    python -s -m runner.convert SOURCE [SOURCE ...] TARGET.safetensors [--device cpu]
 
 On an RTX 4070 SUPER a linear layer of LTX 2.5 computes three times faster from INT8 weights
 (comfy-kitchen's kernel: a product of 8-bit integers) than from weights that are turned back
@@ -9,7 +9,8 @@ layer, and a whole step of LTX 2.5 in 1.25 s from the official INT8 file against
 « fp8 scaled » one (measured on 19 November 2026). The conversion itself costs
 nothing at each step: it is the product that differs.
 
-SOURCE is a safetensors file (an original in 16 or 32-bit floats; 8-bit floats, « fp8 scaled » or not) or a
+Several SOURCEs are the pieces of one safetensors model, given in order by the application, which joined them
+(`axolithe_models::reunis`): they are read as one file. SOURCE is a safetensors file (an original in 16 or 32-bit floats; 8-bit floats, « fp8 scaled » or not) or a
 GGUF file (Q8_0, Q4_K... or plain floats: see runner.models.gguf). What is rewritten is what the source itself
 stores quantised, its matrices whose rows are a multiple of 256 wide; of an original, those of its blocks (see
 `_original`: no name is listed). Each is turned back into plain weights, rotated
@@ -129,13 +130,23 @@ class _Safetensors:
     sets aside as much memory as the file is long. The original of LTX 2.5 (39 GiB) could be opened once
     on a computer of 32 GiB, not twice (27/12)."""
 
-    def __init__(self, path):
-        self.tensors, self.metadata = _safetensors_header(path)
+    def __init__(self, paths):
+        # The pieces of a model as one file: each tensor where it is once they are put end to end.
+        self.tensors, self.metadata, self.pieces, before = {}, {}, [], 0
+        for path in paths:
+            header, metadata = _safetensors_header(path)
+            for key, entry in header.items():
+                if key in self.tensors:
+                    raise ValueError(f'Deux morceaux de ce modèle tiennent le même poids ({key}).')
+                self.tensors[key] = entry | {'data_offsets': [before + at for at in entry['data_offsets']]}
+            self.metadata = metadata | self.metadata
+            handle = open(path, 'rb')
+            start = 8 + header_size(handle.read(8))
+            self.pieces.append((before, start, handle))
+            before += os.path.getsize(path) - start
         # (A file of torchao is read as the others are: runner.models.torchao.)
         self.tensors = torchao.arranged(self.tensors | {'__metadata__': self.metadata})
         self.metadata = self.tensors.pop('__metadata__')
-        self.handle = open(path, 'rb')
-        self.start = 8 + header_size(self.handle.read(8))
         # Each scale stored beside a matrix, by the matrix: it is not written again as it is.
         self.scales = {}
         for key in self.tensors:
@@ -173,8 +184,9 @@ class _Safetensors:
     def raw(self, key):
         begin, end = self.tensors[key]['data_offsets']
         data = bytearray(end - begin)
-        self.handle.seek(self.start + begin)
-        if self.handle.readinto(data) != len(data):
+        before, start, handle = next(piece for piece in reversed(self.pieces) if piece[0] <= begin)
+        handle.seek(start + begin - before)
+        if handle.readinto(data) != len(data):
             raise ValueError('Ce fichier est incomplet : téléchargez-le à nouveau.')
         return data
 
@@ -207,7 +219,8 @@ class _Safetensors:
         return self.tensors[key]['dtype'], self.raw(key)
 
     def close(self):
-        self.handle.close()
+        for _, _, handle in self.pieces:
+            handle.close()
 
 
 class _Gguf:
@@ -248,8 +261,10 @@ class _Gguf:
         self.reader.close()
 
 
-def convert(source_path, target_path, device=None, report=print):
-    """Writes `target_path` from `source_path`; returns what was done, in numbers."""
+def convert(source_path, target_path, device=None, report=print, origin=None):
+    """Writes `target_path` from `source_path`, a file or the list of its pieces; returns what was done, in numbers.
+    `origin` is the print the application took of the source: the result keeps it, and the application erases a source
+    only when a result says it was made from that very one (`axolithe_models::origine`)."""
     import torch
 
     from runner.models import gguf
@@ -257,7 +272,8 @@ def convert(source_path, target_path, device=None, report=print):
     if os.path.exists(target_path):
         raise ValueError('Le fichier de destination existe déjà : ' + target_path)
     device = device or ('cuda' if torch.cuda.is_available() else 'cpu')
-    source = _Gguf(source_path) if gguf.is_gguf(source_path) else _Safetensors(source_path)
+    pieces = [source_path] if isinstance(source_path, (str, os.PathLike)) else list(source_path)
+    source = _Gguf(pieces[0]) if gguf.is_gguf(pieces[0]) else _Safetensors(pieces)
     try:
         # What each tensor becomes: an INT8 ConvRot layer (three tensors), 16-bit floats (a
         # quantised tensor that is no such matrix), or itself.
@@ -313,7 +329,10 @@ def convert(source_path, target_path, device=None, report=print):
         # (A GGUF of plain floats has none either: written again as it is, the engine reads it.)
         if not layers and not isinstance(source, _Gguf):
             raise ValueError('Ce fichier ne contient aucune couche à convertir.')
-        metadata = dict(source.metadata, converted_from=os.path.basename(source_path), converted_to='int8 convrot 256')
+        metadata = dict(source.metadata, converted_from=os.path.basename(pieces[0]), converted_to='int8 convrot 256')
+        metadata.pop('converted_print', None)
+        if origin:
+            metadata['converted_print'] = origin
         left = {stem: said for stem, said in source.declared.items() if not (
             stem + '.weight' in source.tensors and matrix(stem + '.weight')
         )}
@@ -394,10 +413,18 @@ def main(arguments=None):
             raise SystemExit('usage: python -s -m runner.convert SOURCE TARGET.safetensors [--device cpu]')
         device = arguments[at + 1]
         del arguments[at : at + 2]
-    if len(arguments) != 2 or device not in (None, 'cpu', 'cuda'):
-        raise SystemExit('usage: python -s -m runner.convert SOURCE TARGET.safetensors [--device cpu]')
+    origin = None
+    if '--print' in arguments[:-1]:
+        at = arguments.index('--print')
+        origin = arguments[at + 1]
+        del arguments[at : at + 2]
+    if len(arguments) < 2 or device not in (None, 'cpu', 'cuda'):
+        raise SystemExit('usage: python -s -m runner.convert SOURCE [SOURCE ...] TARGET.safetensors [--device cpu]')
+    # (A piece beside the first is given by its name alone: a hundred whole paths are too long for a command.)
+    beside = os.path.dirname(arguments[0])
+    sources = arguments[:1] + [os.path.join(beside, name) for name in arguments[1:-1]]
     try:
-        convert(*arguments, device=device)
+        convert(sources, arguments[-1], device=device, origin=origin)
     except Exception as error:
         # The application shows what goes to the error output: the user's words there, what failed beside.
         traceback.print_exc(file=sys.stdout)

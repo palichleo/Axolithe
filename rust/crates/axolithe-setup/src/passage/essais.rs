@@ -1,5 +1,4 @@
 use super::*;
-use axolithe_core::ancien_nom::avant;
 
 use crate::disposition::ACTUELLE;
 use crate::entretien::desinstaller;
@@ -174,6 +173,52 @@ async fn l_ancien_lanceur_reste_tant_qu_une_epingle_le_vise() {
     chez.passer();
     chez.verifier(false);
     desinstaller(&chez.disposition, true, true).unwrap();
+}
+
+/// L'épingle d'avant garde son fichier, à l'octet près, et dit le nom neuf ; celle d'un autre programme garde le sien.
+#[cfg(windows)]
+#[tokio::test]
+async fn l_epingle_d_avant_dit_le_nom_neuf_sans_changer_de_fichier() {
+    const NOMS: &str = "\r\n[LocalizedFileNames]\r\nFile Explorer.lnk=@%SystemRoot%\\system32\\shell32.dll,-22067\r\n";
+    let en_paires = |texte: &str| -> Vec<u8> { texte.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let nom = avant("Axolithe.lnk");
+    for (paires, notre) in [(false, true), (true, true), (false, false)] {
+        let chez = d_avant().await;
+        let [ancien_lanceur, _] = chez.disposition.anciennes_places();
+        let epingles = chez.ici.path().join("Epingles");
+        let barre = epingles.join("User Pinned").join("TaskBar");
+        fs::create_dir_all(&barre).unwrap();
+        // L'ancien lanceur reste de toute façon, pour un raccourci fait à la main.
+        fs::write(epingles.join("a-moi.lnk"), ancien_lanceur.to_string_lossy().as_bytes()).unwrap();
+        let cible = match notre {
+            true => ancien_lanceur.to_string_lossy().into_owned(),
+            false => format!(r"C:\Ailleurs\{}", ancien_lanceur.file_name().unwrap().to_string_lossy()),
+        };
+        fs::write(barre.join(&nom), &cible).unwrap();
+        let ecrit = |texte: &str| match paires {
+            true => [vec![0xff, 0xfe], en_paires(texte)].concat(),
+            false => texte.as_bytes().to_vec(),
+        };
+        let noms = barre.join("desktop.ini");
+        fs::write(&noms, ecrit(NOMS)).unwrap();
+        // Caché, comme celui de Windows.
+        let cache = std::process::Command::new("attrib")
+            .args(["+h", "+s"])
+            .arg(&noms)
+            .status();
+        assert!(cache.unwrap().success());
+        let voulu = match notre {
+            true => NOMS.replace("Names]\r\n", &format!("Names]\r\n{nom}=Axolithe\r\n")),
+            false => NOMS.to_string(),
+        };
+        // Une seule fois, même relancé.
+        for _ in 0..2 {
+            chez.passer();
+            assert_eq!(fs::read(&noms).unwrap(), ecrit(&voulu));
+        }
+        assert_eq!(fs::read(barre.join(&nom)).unwrap(), cible.as_bytes());
+        desinstaller(&chez.disposition, true, true).unwrap();
+    }
 }
 
 /// Un raccourci jeté par l'utilisateur ne revient pas sous le nom neuf.

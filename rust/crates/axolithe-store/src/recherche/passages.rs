@@ -269,13 +269,3 @@ pub fn conversations(connexion: &Connection, saisie: &str, combien: usize) -> Re
     }
     Ok(trouvees)
 }
-
-/// S'il y a une autre conversation que `sauf` où chercher.
-pub fn une_autre(connexion: &Connection, sauf: &str) -> Result<bool, Probleme> {
-    connexion
-        .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM conversations WHERE corbeille_le IS NULL AND parent IS NULL AND id <> ?1)",
-        )
-        .and_then(|mut requete| requete.query_row(params![sauf], |ligne| ligne.get(0)))
-        .sql()
-}

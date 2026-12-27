@@ -132,9 +132,9 @@ def fits_base(model, adapter, key='blocks.0.adaln_proj.linear.weight'):
     FastH3 Omni have the same shapes and another basis for their curve table: -0.69 to -0.83 (measured
     on 26 November 2026). Nothing else tells them apart, and the adapter turns their modulations upside
     down. Two tensors of 1.5 MB are read."""
-    from safetensors import safe_open
+    from runner.models.residency import opened
 
-    with safe_open(str(model), framework='pt') as base, safe_open(str(adapter), framework='pt') as tuned:
+    with opened(model) as base, opened(adapter) as tuned:
         ours, theirs = base.get_tensor(key).float().flatten(), tuned.get_tensor(key).float().flatten()
     return ours.shape == theirs.shape and float(F.cosine_similarity(ours, theirs, dim=0)) > 0.9
 

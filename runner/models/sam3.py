@@ -238,15 +238,15 @@ def validate_layout(header, wanted=None):
 def load(path, dtype=None):
     """The detector on the GPU, in half precision unless another is asked."""
     import torch
-    from safetensors import safe_open
 
     from runner.models.headers import header
+    from runner.models.residency import opened
 
     model = architecture()
     wanted = {name: tuple(value.shape) for name, value in model.state_dict().items()}
     found = validate_layout(header(path), wanted)
     state = {}
-    with safe_open(path, framework='pt') as source:
+    with opened(path) as source:
         stored = {}
         for name, (key, third) in found.items():
             if key not in stored:

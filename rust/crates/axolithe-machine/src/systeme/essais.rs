@@ -61,7 +61,7 @@ fn un_choix_abandonne_ne_rend_rien_un_mauvais_fichier_est_refuse() {
     }
     assert_eq!(
         code(verifier_choix(Genre::Original, "C:\\a.zip", "win32")),
-        Err(Code::LabIllisible)
+        Err(Code::LabFormat)
     );
     assert_eq!(
         code(verifier_choix(Genre::Tokenizer, "C:\\a.txt", "win32")),

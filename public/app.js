@@ -175,6 +175,8 @@ const state = {
   savingHistory: false,
   historyDirty: false,
   loadingHistory: false,
+  // Le démarrage est passé (à la fin de ce fichier) ; d'ici là, ce qui est écrit dans la saisie est tenu (ecritAuDepart).
+  demarree: false,
   clearingHistory: false,
   // The Studio's controls, once set up: the message box asks it whether a proposal waits there.
   studio: null,
@@ -204,7 +206,7 @@ for (const partie of [
 const {
   notice, oublierAvis, tokenKnown, api, serverRestarted, applyModelLibrary, localModelName, holderOf, shownHere, titleOf,
   workHeld, payingJob, turnOf, answering, leModeleRepond, asideOf, allAsides, beginWork, endWork, chatTake, backHere,
-  updateControls, dossierDesModeles, refreshStatus, writeReference, ecouterLesFichiers, remettreDansLaSaisie,
+  updateControls, relireLesLLM, dossierDesModeles, refreshStatus, writeReference, ecouterLesFichiers, remettreDansLaSaisie,
   rendreLesMessages, brouillonDuProjetRetire, historiqueEcrit, setConversationTitle, refreshHistory, changePreferences,
   persistConversation, readAgain, mayBeginBeside, scrollToBottom, renderText, userMessage, dossierDuProjet,
   reponseDuSousAgent, ecriteAuServeur, rerender, keepLLMMemory, keepSetting, settingsRefused,
@@ -213,7 +215,7 @@ const {
   accountPageChanged, agentChanged, changeAgent, creationLocaleSeule, setCreationLocale, confirmHistoryDeletion,
   clearHistory, putInBin, tokenSaved, requestSettingsClose, openSettings, parametresFermes, openFound, paintGraphicsCards, openCloudLit,
   ecouterLocaliser, creationsPerdues, projectTakes, garderLeResultat, modeleQuiManque, gesteDuFil, ecouterLesConversations,
-  partirDeCeQuiEstEcrit, lireLesLLMEnAvance, screensReady, piecesReady, recentReady, firstScreens, chatRequest,
+  rendreCeQuiEstEcrit, partirDeCeQuiEstEcrit, lireLesLLMEnAvance, screensReady, piecesReady, recentReady, firstScreens, chatRequest,
   suivreLeSousAgent, addLLM, welcomeInLastProject, loadConversation, sendAfterDictation, dicteeGardee,
   dictatedAway, couverte, openChat, closeChat, sayHead, sayPill, asksYou, hostChat, takeOpened, coin, showLibrary,
   toBobine, showBobine, openBobine, bobineFromArchives, tabLine, backFromLibrary, openInFace, afterMove, revealStudio,
@@ -426,6 +428,8 @@ $('prompt').addEventListener('input', () => {
   axolithe.tabsUI.ecrit($('prompt').value);
   if (!state.demarree) state.ecritAuDepart = $('prompt').value;
 });
+// (Écrit pendant l'ouverture, avant que cette page ne soit lue : scene.js. Sans le clavier, c'est le navigateur qui l'a remis.)
+if (document.activeElement === $('prompt')) state.ecritAuDepart = $('prompt').value;
 // Les maquettes du Chat (chat/apercu/) : leur image dans le fil, vivantes dans la vue des prises.
 state.maquettes = maquettesDuChat({
   api,
@@ -895,8 +899,8 @@ state.lab = setupLab({
   avance: $('settings-lab-amount'),
   api,
   choisir: async () => (await (await api('files/choose', { kind: 'original' })).json()).path || '',
-  // Un modèle a pris sa version convertie : la page « Création » le relit.
-  change: () => void workflowsUI.refresh({ settings: false }).catch(() => {}),
+  // Un modèle a pris sa version convertie : la page « Création » le relit, ou « Vos LLM ».
+  change: genre => void (genre === 'llm' ? relireLesLLM() : workflowsUI.refresh({ settings: false })).catch(() => {}),
 });
 /** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
 state.llmAdd = setupLlmAdd({

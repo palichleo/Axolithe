@@ -84,6 +84,30 @@ pub fn empreintes(charge: &Value) -> Vec<u64> {
     toutes
 }
 
+/// Les outils d'une demande, chacun par son nom et son empreinte.
+pub fn outils(charge: &Value) -> Vec<(String, u64)> {
+    let outils = charge.get("tools").and_then(Value::as_array).into_iter().flatten();
+    let nom = |outil: &Value| outil["function"]["name"].as_str().unwrap_or_default().to_string();
+    outils.map(|outil| (nom(outil), empreinte(outil))).collect()
+}
+
+/// Ce qui a changé de la liste d'outils d'`avant`, pour le journal : des noms, jamais ce qu'ils disent. Vide : rien.
+pub fn outils_changes(avant: &[(String, u64)], apres: &[(String, u64)]) -> String {
+    let nommes = |quoi: &str, ici: &[(String, u64)], change: &dyn Fn(&(String, u64)) -> bool| {
+        let noms: Vec<&str> = ici.iter().filter(|o| change(o)).map(|(nom, _)| nom.as_str()).collect();
+        (!noms.is_empty()).then(|| format!("{quoi} : {}", noms.join(", ")))
+    };
+    let dans = |liste: &[(String, u64)], nom: &str| liste.iter().find(|(sien, _)| sien == nom).map(|(_, e)| *e);
+    let dits = [
+        nommes("ajoutés", apres, &|(nom, _)| dans(avant, nom).is_none()),
+        nommes("retirés", avant, &|(nom, _)| dans(apres, nom).is_none()),
+        nommes("dits autrement", apres, &|(nom, e)| {
+            dans(avant, nom).is_some_and(|a| a != *e)
+        }),
+    ];
+    dits.into_iter().flatten().collect::<Vec<_>>().join(" ; ")
+}
+
 /// La demande `apres` ne fait-elle qu'ajouter à la fin de `avant` (le début inchangé, la réflexion demandée à part) ?
 pub fn ajout_seul(avant: &[u64], apres: &[u64]) -> bool {
     !avant.is_empty() && apres.len() >= avant.len() && apres[1..avant.len()] == avant[1..]

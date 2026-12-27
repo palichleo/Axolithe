@@ -23,7 +23,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from runner.models import forgotten, naming
+from runner.models import forgotten, naming, pieces
 from runner.models.headers import header_size
 
 GiB = 1024**3
@@ -72,10 +72,13 @@ _DTYPES = {
 
 def _header(path):
     """(the header of a file, its weights under the names of the engine; where its data begins)."""
-    with open(path, 'rb') as handle:
-        length = header_size(handle.read(8))
-        header = json.loads(handle.read(length))
-    return naming.renamed(naming.rule_of(path), header), 8 + length
+    found = []
+    for piece in pieces.of(path):
+        with open(piece, 'rb') as handle:
+            length = header_size(handle.read(8))
+            found.append(json.loads(handle.read(length)))
+    header, base = (found[0], 8 + length) if len(found) == 1 else (pieces.told(found), 0)
+    return naming.renamed(naming.rule_of(path), header), base
 
 
 # What was read of the files, and the time it took: (bytes, seconds), for the speed of the disk (runner.speeds).
@@ -90,23 +93,23 @@ def _fill(path, view, spans, readers=None):
     spent its time on the pages of the new buffer as much as on the file: 12.6 GiB already in
     the system's cache took 4.4 s with one, 2.1 s with four and 1.8 s with eight (17/11),
     and a disk that answers several requests at once is asked for several."""
-    pieces = [
+    parts = [
         (source + done, target + done, min(CHUNK, length - done))
         for source, target, length in spans
         for done in range(0, length, CHUNK)
     ]
-    turn, failures, began = iter(pieces), [], time.perf_counter()
+    turn, failures, began = iter(parts), [], time.perf_counter()
     lock = threading.Lock()
 
     def read():
         try:
-            with open(path, 'rb', buffering=0) as handle:
+            with pieces.opened(path) as handle:
                 while not failures:
                     with lock:
-                        piece = next(turn, None)
-                    if piece is None:
+                        part = next(turn, None)
+                    if part is None:
                         return
-                    source, target, length = piece
+                    source, target, length = part
                     handle.seek(source)
                     done = 0
                     while done < length:
@@ -117,7 +120,7 @@ def _fill(path, view, spans, readers=None):
         except BaseException as failure:  # noqa: BLE001 - raised again by the caller's thread
             failures.append(failure)
 
-    count = max(1, min(READERS if readers is None else readers, len(pieces)))
+    count = max(1, min(READERS if readers is None else readers, len(parts)))
     workers = [threading.Thread(target=read, daemon=True) for _ in range(count - 1)]
     for worker in workers:
         worker.start()
@@ -126,7 +129,7 @@ def _fill(path, view, spans, readers=None):
         worker.join()
     if failures:
         raise failures[0]
-    READ[0] += sum(length for _source, _target, length in pieces)
+    READ[0] += sum(length for _source, _target, length in parts)
     READ[1] += time.perf_counter() - began
 
 
@@ -287,8 +290,7 @@ class Residency:
     @staticmethod
     def _stamp(path):
         # (With the rule its weights are named by: an arena holds their names, see runner.models.naming.)
-        status = os.stat(path)
-        return status.st_size, status.st_mtime_ns, naming.rule_of(path)
+        return (*pieces.stamp(path), naming.rule_of(path), pieces.of(path)[1:])
 
     def arena(self, path, reserve=None, evict=True, pin=True):
         """The file's arena, loading it if RAM allows; None to fall back to the mapping.
@@ -313,7 +315,7 @@ class Residency:
             if found:
                 self._discard(self.arenas.pop(path))
             header, base = _header(path)
-            size = stamp[0] - base
+            size = pieces.places(path)[-1][1] if pieces.joined(path) else stamp[0] - base
             if self._hopeless(size, reserve) or not self._make_room(size, reserve, evict):
                 self.stats['skipped'] += 1
                 return None
@@ -714,14 +716,21 @@ class Mapped:
 
         self.path = path
         self.header, self.base = _header(path)
-        self.safe = self.storage = None
-        if any(info['dtype'] not in _DTYPES for name, info in self.header.items() if name != '__metadata__'):
+        self.safe = self.storages = None
+        joined = pieces.joined(path)
+        unknown = any(info['dtype'] not in _DTYPES for name, info in self.header.items() if name != '__metadata__')
+        if unknown and not joined:
             from safetensors import safe_open
 
             self.safe = safe_open(path, framework='pt')
             return
         names = [name for name in self.header if name != '__metadata__']
-        view = _read_only(path)
+        # (where its data begins in the model, where it ends, its mapping, where they begin in it)
+        if joined:
+            views = [(first, last, _read_only(piece), base) for first, last, piece, base in pieces.places(path)]
+        else:
+            view = _read_only(path)
+            views = [(0, len(view) - self.base, view, self.base)]
         # What safe_open checks as it opens the file: one tensor after the other from the start of the data,
         # each as long as its shape and type make it, the last one ending the file (1.6 ms for 7 229 tensors).
         sizes, reached = {name: getattr(torch, kind).itemsize for name, kind in _DTYPES.items()}, 0
@@ -730,10 +739,12 @@ class Mapped:
             start, end = info['data_offsets']
             if start != reached or end < start:
                 raise _refused(f'invalid offset for tensor `{name}`')
+            if info['dtype'] not in _DTYPES:
+                raise _refused(f'unknown type for tensor `{name}`')
             if end - start != math.prod(info['shape']) * sizes[info['dtype']]:
                 raise _refused('invalid shape, data type, or offset for tensor')
             reached = end
-        if self.base + reached != len(view):
+        if reached != views[-1][1]:
             raise _refused('incomplete metadata, file not fully covered')
         # Listed in the order safe_open lists them.
         self.names = sorted(names)
@@ -742,8 +753,16 @@ class Mapped:
         with warnings.catch_warnings():
             # (torch warns that the buffer cannot be written: nothing writes there.)
             warnings.simplefilter('ignore', UserWarning)
-            # Each tensor's slice holds this storage, which holds the mapping.
-            self.storage = torch.frombuffer(view, dtype=torch.uint8).untyped_storage()
+            # Each tensor's slice holds its storage, which holds the mapping.
+            self.storages = [
+                (first, last, torch.frombuffer(view, dtype=torch.uint8).untyped_storage(), base)
+                for first, last, view, base in views
+            ]
+
+    @property
+    def storage(self):
+        """That of its (first) file."""
+        return self.storages[0][2] if self.storages else None
 
     def keys(self):
         return self.safe.keys() if self.safe is not None else list(self.names)
@@ -762,17 +781,31 @@ class Mapped:
 
             raise SafetensorError(f'File does not contain tensor {key}')
         start, end = info['data_offsets']
-        raw = torch.empty(0, dtype=torch.uint8, device=self.cpu).set_(self.storage[self.base + start : self.base + end])
+        for first, last, storage, base in self.storages:
+            if end <= last:
+                break
+        start, end = base + start - first, base + end - first
+        raw = torch.empty(0, dtype=torch.uint8, device=self.cpu).set_(storage[start:end])
         return raw.view(getattr(torch, _DTYPES[info['dtype']])).reshape(info['shape'])
 
     def get_slice(self, key):
         return self.safe.get_slice(key) if self.safe is not None else _Copied(self.get_tensor(key))
 
+    def __enter__(self):
+        return self
+
     def __exit__(self, *_):
         # (Never mmap.close(): see above.)
         if self.safe is not None:
             self.safe.__exit__(None, None, None)
-        self.safe = self.storage = None
+        self.safe = self.storages = None
+
+
+def opened(path):
+    """`safe_open` for a file read once, or a model in several (runner.models.pieces)."""
+    from safetensors import safe_open
+
+    return Mapped(path) if pieces.joined(path) else safe_open(str(path), framework='pt', device='cpu')
 
 
 # What a read past the system's cache is aligned on, in the file and in memory: a multiple of the sector of
@@ -880,9 +913,9 @@ class Reader:
         self.direct = threading.Lock()
         # The caller's own handle (a tensor asked for out of turn), and whether the file is read past the
         # system's cache: by several threads then, by one through the cache otherwise.
-        first = _unbuffered(path)
+        first = None if pieces.joined(path) else _unbuffered(path)
         self.unbuffered = first is not None
-        self.handle = first or open(path, 'rb', buffering=0)
+        self.handle = first or pieces.opened(path)
         if readers is None:
             readers = READERS if self.unbuffered else 1
         count = max(1, min(readers, len(self.order)))
@@ -895,7 +928,7 @@ class Reader:
 
     def _open(self):
         """A handle of a thread's own: past the system's cache when the file is read so."""
-        return (_unbuffered(self.path, probe=False) if self.unbuffered else None) or open(self.path, 'rb', buffering=0)
+        return (_unbuffered(self.path, probe=False) if self.unbuffered else None) or pieces.opened(self.path)
 
     def _read(self, handle, offset, size):
         import torch
@@ -1287,7 +1320,8 @@ class Prefetch:
 
     def __init__(self, plan, chunk=32 * 1024**2, window=None, lead=None):
         """`plan`: [(path, [(start, end), ...]), ...] with sorted, non-overlapping ranges."""
-        self.plan, self.chunk, self.window, self.lead = plan, chunk, window, lead
+        self.plan = [part for path, ranges in plan for part in pieces.spread(path, ranges)]
+        self.chunk, self.window, self.lead = chunk, window, lead
         self.bytes, self.seconds, self.error = 0, 0.0, None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name='prefetch', daemon=True)

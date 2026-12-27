@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::Serialize;
 
 use crate::fichiers::Converti;
+use crate::reunis::numerotee;
 
 /// Une couche de moins ne se dessine pas : un modèle en a trois au moins.
 const COUCHES: usize = 3;
@@ -46,21 +47,6 @@ pub struct Couches {
     /// Le poids entier de chaque couche une fois convertie, ses petites parties comprises.
     #[serde(skip)]
     pub converties: Vec<u64>,
-}
-
-/// « blocks.12.attn.wq.weight » : ce qui la précède, son numéro, ce qui la suit.
-fn numerotee(nom: &str) -> Option<(&str, usize, &str)> {
-    let (mut debut, mut reste) = (0, nom);
-    loop {
-        let point = reste.find('.')?;
-        let suite = &reste[point + 1..];
-        let chiffres = suite.find('.')?;
-        if let (true, Ok(numero)) = (debut + point > 0, suite[..chiffres].parse()) {
-            return Some((&nom[..debut + point], numero, &suite[chiffres + 1..]));
-        }
-        debut += point + 1;
-        reste = suite;
-    }
 }
 
 /// La place de chaque couche lue à l'envers en binaire (0, 32, 16, 8…) : quel qu'en soit le nombre gardé, elles sont

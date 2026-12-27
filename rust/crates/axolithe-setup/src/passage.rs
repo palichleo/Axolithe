@@ -4,13 +4,13 @@
 //! retiré ensuite : coupé n'importe où, le lancement suivant finit.
 //!
 //! L'ancien lanceur reste, remplacé par le nôtre, tant qu'un raccourci le vise : une épingle de la barre des tâches est à
-//! l'utilisateur, et ne se change pas à sa place.
+//! l'utilisateur, et ne se change pas à sa place. Seul le nom que Windows en montre devient le nôtre (`nommer_l_epingle`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use axolithe_core::ancien_nom::{peut_passer, sous_l_ancien_nom};
+use axolithe_core::ancien_nom::{avant, peut_passer, sous_l_ancien_nom};
 use axolithe_core::{Probleme, chemins};
 
 use crate::disposition::{self, Actuelle, Disposition, Installation, Integration};
@@ -58,6 +58,9 @@ pub fn passer(disposition: &Disposition) -> Result<(), Probleme> {
         let notre = version.join(disposition::outil_lanceur());
         if !memes_octets(&notre, &ancien_lanceur) {
             installation::poser_outil(&notre, &ancien_lanceur)?;
+        }
+        if let Some(epingles) = epingles(&installation) {
+            nommer_l_epingle(&epingles.join("User Pinned").join("TaskBar"), &ancien_lanceur);
         }
     } else {
         sur::retirer_fichier(&ancien_lanceur).map_err(paquet::ecriture)?;
@@ -138,18 +141,57 @@ fn memes_octets(un: &Path, autre: &Path) -> bool {
     matches!((fs::read(un), fs::read(autre)), (Ok(un), Ok(autre)) if un == autre)
 }
 
+/// Le dossier des épingles de l'utilisateur. Un essai a les siennes dans sa racine, comme le reste.
+fn epingles(installation: &Installation) -> Option<PathBuf> {
+    match installation.configuration.as_deref().and_then(Path::parent) {
+        Some(essai) => Some(essai.join("Epingles")),
+        None => std::env::var_os("APPDATA")
+            .map(|dossier| PathBuf::from(dossier).join(r"Microsoft\Internet Explorer\Quick Launch")),
+    }
+}
+
+/// L'épingle d'avant, dans la barre des tâches (`barre`), dit « Axolithe » au passage de la souris. Windows la retrouve par le nom de
+/// son fichier : renommé, elle partirait de la barre. Le nom montré, lui, se dit dans le `desktop.ini` que Windows tient déjà là
+/// (il y traduit l'Explorateur) ; il le relit à l'ouverture de la session. Ni l'épingle ni la base de registre ne changent.
+fn nommer_l_epingle(barre: &Path, ancien_lanceur: &Path) {
+    const NOTRE: &str = "Axolithe.lnk";
+    let (epingle, noms) = (avant(NOTRE), barre.join("desktop.ini"));
+    if !nomme(&barre.join(&epingle), ancien_lanceur) {
+        return;
+    }
+    let Ok(mut octets) = fs::read(&noms) else { return };
+    let paires = octets.starts_with(&[0xff, 0xfe]);
+    let ecrit = |texte: &str| -> Vec<u8> {
+        match paires {
+            true => texte.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+            false => texte.as_bytes().to_vec(),
+        }
+    };
+    let partie = ecrit("[LocalizedFileNames]\r\n");
+    let place = octets
+        .windows(partie.len())
+        .position(|morceau| morceau.eq_ignore_ascii_case(&partie));
+    let (Some(place), false) = (place, contient(&octets, &ecrit(&format!("\n{epingle}=")))) else {
+        return;
+    };
+    let ici = place + partie.len();
+    octets.splice(ici..ici, ecrit(&format!("{epingle}=Axolithe\r\n")));
+    // Le fichier est caché : ouvert tel qu'il est, jamais refait (Windows le refuserait). Il ne fait que s'allonger.
+    let fait = fs::OpenOptions::new()
+        .write(true)
+        .open(&noms)
+        .and_then(|mut fichier| std::io::Write::write_all(&mut fichier, &octets));
+    if let Err(erreur) = fait {
+        tracing::warn!("nom de l'épingle : {erreur}");
+    }
+}
+
 /// Un raccourci de l'utilisateur vise encore `lanceur` : une épingle, ou un raccourci qu'il a fait lui-même.
 fn vise(lanceur: &Path, installation: &Installation) -> bool {
     if !lanceur.is_file() {
         return false;
     }
-    // Un essai a ses épingles dans sa racine, comme le reste.
-    let epingles = match installation.configuration.as_deref().and_then(Path::parent) {
-        Some(essai) => Some(essai.join("Epingles")),
-        None => std::env::var_os("APPDATA")
-            .map(|dossier| PathBuf::from(dossier).join(r"Microsoft\Internet Explorer\Quick Launch")),
-    };
-    if epingles.is_some_and(|epingles| un_raccourci_vise(&epingles, lanceur, 3)) {
+    if epingles(installation).is_some_and(|epingles| un_raccourci_vise(&epingles, lanceur, 3)) {
         return true;
     }
     let e = emplacements_de(installation);

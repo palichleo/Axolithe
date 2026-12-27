@@ -76,12 +76,13 @@ def pieces(job, free_gib):
     """What a video asks of its card, for its time to be calculated (runner.placement). None for one that reads more
     than pictures: what its clips add is not counted here."""
     from runner.models.headers import parameters_of
+    from runner.models.pieces import size as weigh
     from runner.placement import Piece, work
 
     files, asked = job['components'], job['parameters']
     if not pictures_only(job['references']):
         return None
-    weights = lambda role: os.path.getsize(files[role]) / 1024**3  # noqa: E731
+    weights = lambda role: weigh(files[role]) / 1024**3  # noqa: E731
     parameters, frames = parameters_of(files['model']), (asked['frames'] - 1) // 8 + 1
     first, size = first_pass_size(asked, files), (asked['width'], asked['height'])
     sizes = [(first, len(DISTILLED_SIGMAS)), (size, len(REFINE_SIGMAS))] if first else [(size, len(DISTILLED_SIGMAS))]
@@ -1118,8 +1119,9 @@ def configure_decode(vae, shape, available, weights, repeated_weights, fallback=
     import torch
     import torch.nn.attention.flex_attention as flex
     from diffusers.models.autoencoders import ltx2_diffusion_decoder as library
-    from runner.models.ltx25_decoder import fuse
+    from runner.models.ltx25_decoder import fit_windows, fuse
 
+    fit_windows(vae)
     # Eager attention AND eager mask construction materialize quadratic matrices.
     fused = fuse(vae)
     if not fused and not getattr(configure_decode, 'compiled', False):

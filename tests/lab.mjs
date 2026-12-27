@@ -5,14 +5,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { setupLab } from '../public/parametres/lab.mjs';
-import { attendre, poserPage } from './fixtures/page.mjs';
+import { GO, REPOS, lu, monter as laPage } from './fixtures/lab.mjs';
+import { attendre } from './fixtures/page.mjs';
 
-const GO = 2 ** 30,
-  ORIGINAL = 'F:\\Modeles\\ltx-2.5-bf16.safetensors',
-  FAITE = 'F:\\Modeles\\ltx-2.5-bf16-int8.safetensors',
-  /** Une espace insécable se lit comme une autre. */
-  lu = element => element.textContent.replaceAll('\u00a0', ' ');
+const ORIGINAL = 'F:\\Modeles\\ltx-2.5-bf16.safetensors',
+  FAITE = 'F:\\Modeles\\ltx-2.5-bf16-int8.safetensors';
 
 const place = (go, plus = {}) => ({ fits: go >= 8, ram: go < 28 && go >= 8 ? (28 - go) * GO : 0, already: go >= 46, layers: go < 8 ? null : go < 28 ? 2 : 4, quality: go < 8 ? 0 : 3, made: null, ...plus });
 /** Ce que `POST /api/lab/preview` répond : une vidéo de 39,1 Go, qui en fera 20, sur une carte de 12. */
@@ -39,38 +36,7 @@ const prevue = ({ carte = 12, tout = {}, forecast = {}, file = {} } = {}) => ({
     ...forecast,
   },
 });
-const REPOS = { state: 'idle', written: 0, total: 0, error: '' };
-
-/** La page, et un serveur qui répond ce qu'on lui a mis. */
-function monter(t, { reponse = prevue(), choisi = ORIGINAL, fichiers } = {}) {
-  poserPage(t);
-  const page = document.createElement('div'),
-    avance = document.createElement('span'),
-    appels = [],
-    f = { page, avance, appels, reponse, choisi, refus: {}, travail: REPOS, changes: 0, choix: 0 };
-  document.body.append(page, avance);
-  f.fichiers = fichiers ?? [f.reponse.file];
-  f.lab = setupLab({
-    page,
-    avance,
-    async api(route, demande) {
-      appels.push([route, demande]);
-      if (f.refus[route]) throw new Error(f.refus[route]);
-      const rend = { lab: { card: 12 * GO, files: f.fichiers }, 'lab/preview': f.reponse, 'generation/conversion': f.travail, 'lab/convert': { ...REPOS, state: 'running', path: ORIGINAL, total: 20 * GO }, 'lab/original': { freed: 39.1 * GO } }[route];
-      return { json: async () => structuredClone(rend ?? {}) };
-    },
-    choisir: async () => (f.choix++, f.choisi),
-    change: () => f.changes++,
-  });
-  f.un = selecteur => page.querySelector(selecteur);
-  f.bouton = mot => page.querySelectorAll('button').find(un => lu(un) === mot);
-  f.resultat = () => {
-    const bloc = f.un('.lab-phrase');
-    return { titre: lu(bloc.querySelector('.lab-titre')), dit: lu(bloc.querySelector('.lab-dit')), gestes: bloc.querySelectorAll('button').map(lu) };
-  };
-  f.demandes = route => appels.filter(([sienne, demande]) => sienne === route && demande).map(([, demande]) => demande);
-  return f;
-}
+const monter = (t, { reponse = prevue(), ...plus } = {}) => laPage(t, { reponse, original: ORIGINAL, ...plus });
 
 test('la page existe entre « Création » et « Cloud », avec sa fiole, et se trouve en cherchant', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
@@ -170,6 +136,12 @@ test('un modèle qu’Axolithe ne sait pas faire tourner : son poids et ses couc
   assert.equal(lu(f.un('.lab-dit')), 'Nouveau pour Axolithe · 39,1 Go · 16 bits');
   assert.deepEqual(f.resultat(), { titre: 'Il pèsera 20 Go', dit: 'au lieu de 39,1 GoComme l’originalestimation', gestes: ['Convertir'] });
   assert.equal(f.page.querySelectorAll('.lab-couche').length, 4);
+  // Quand le serveur sait pourquoi (la moitié d'une paire), c'est lui qui le dit.
+  const bulle = () => f.page.querySelectorAll('.lab-dit span').find(un => lu(un) === 'estimation').dataset.tip;
+  assert.match(bulle(), /ne sait pas encore faire tourner/);
+  f.reponse = prevue({ tout: muet, file: { runs: false, missing: 'Il lui manque son second fichier.' } });
+  await f.lab.prendre(ORIGINAL);
+  assert.equal(bulle(), 'D’après ses poids. Il lui manque son second fichier.');
   f.reponse = prevue({ tout: { ...muet, made: FAITE }, file: neuf });
   await f.lab.prendre(ORIGINAL);
   assert.deepEqual([f.resultat().titre, f.resultat().gestes], ['tout-neuf-14b est prêt', ['Ouvrir le dossier']]);
@@ -254,6 +226,20 @@ test('déposer : un fichier de ses dossiers se reconnaît, un autre se choisit p
   f.un('.lab-modele').dire('drop', { dataTransfer: { files: [{ name: 'ltx-2.5-bf16.safetensors', size: 39.1 * GO }] } });
   await attendre();
   assert.deepEqual([f.choix, f.demandes('lab/preview').at(-1)], [1, { path: ORIGINAL }]);
+});
+
+test('déposer un dossier entier : celui de ses dossiers se reconnaît, un autre se choisit par le système', async t => {
+  const f = monter(t);
+  f.fichiers.push({ ...f.fichiers[0], name: 'Grand-4B', file: 'model-00001-of-00033.safetensors', path: 'D:\\LLMs\\Grand-4B\\model-00001-of-00033.safetensors', pieces: 33 });
+  await f.lab.montrer();
+  const deposer = nom =>
+    f.un('.lab-depot').dire('drop', { dataTransfer: { files: [{ name: nom, size: 0 }], items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }] } });
+  deposer('Un-Autre');
+  await attendre();
+  assert.equal(f.choix, 1);
+  deposer('Grand-4B');
+  await attendre();
+  assert.deepEqual([f.choix, f.demandes('lab/preview').at(-1).path], [1, f.fichiers.at(-1).path]);
 });
 
 test('la page ouverte pendant une conversion montre son modèle, où elle en est', async t => {

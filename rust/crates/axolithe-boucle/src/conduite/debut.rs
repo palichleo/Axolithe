@@ -70,6 +70,10 @@ async fn commencer_dedans(
         );
     }
     let mut gardes = remise::vivants_libres(&services, &vivants, &nouveau.conversation).await;
+    // Lue sous ce verrou : une réponse partie juste avant le signal est parmi celles que `Boucle::fermer` arrête.
+    if boite.is_some() && services.modeles.se_ferme() {
+        return Err(Probleme::new(Code::ApplicationFermeture));
+    }
     let suite = boite.as_ref().and_then(|boite| boite.suite.clone());
     if let Some(suite) = &suite {
         let occupee = une_reponse_en_cours(&gardes, &nouveau.conversation);

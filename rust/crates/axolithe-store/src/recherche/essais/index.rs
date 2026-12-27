@@ -98,10 +98,8 @@ fn la_corbeille_un_sous_agent_et_la_conversation_en_cours_ne_sortent_jamais() {
                 .is_empty()
         );
         assert_eq!(passages::ouvrir(&connexion, numero, UNE).unwrap(), None);
-        assert!(!passages::une_autre(&connexion, UNE).unwrap());
         assert!(conversations::mettre_a_la_corbeille(&connexion, UNE, Raison::Utilisateur, "").unwrap());
         assert_eq!(passages::ouvrir(&connexion, numero, "").unwrap(), None);
-        assert!(!passages::une_autre(&connexion, DEUX).unwrap());
     }
     assert_eq!(lieu.trouver("phare"), []);
     // Rendue, elle revient, sous le même numéro.
@@ -118,7 +116,6 @@ fn la_corbeille_un_sous_agent_et_la_conversation_en_cours_ne_sortent_jamais() {
     assert_eq!(lieu.trouver("consigne"), []);
     lieu.ecrire(DEUX, &[lui("consigne"), axolithe("rapport")]);
     assert_eq!(lieu.trouver("rapport"), []);
-    assert!(!passages::une_autre(&lieu.base.tenir(), UNE).unwrap());
 }
 
 /// Ni passage, ni mot, ni indice ; et le fichier de la base ne porte plus le mot nulle part dans l'index.

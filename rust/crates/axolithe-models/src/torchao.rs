@@ -35,6 +35,8 @@ const SANS_EFFET: [&str; 6] = [
 /// La rotation qu'Unsloth note pour le fichier entier (« INT8-ConvRot ») : celle du moteur.
 const ROTATION: &str = "convrot_hadamard_v1";
 const TOURNE: [&str; 3] = ["rotat", "convrot", "hadamard"];
+/// Ce que le même outil met devant le nom d'un poids qui n'est dans aucune couche.
+const RACINE: &str = "unsloth_root::";
 
 /// Pourquoi un en-tête n'est pas lu : le format qu'il a, tel qu'un refus le dit.
 pub type Refus = String;
@@ -217,7 +219,10 @@ pub fn arranger(entete: Map<String, Value>) -> Result<Map<String, Value>, Refus>
     }
     let mut sortie: Map<String, Value> = entete
         .into_iter()
-        .map(|(nom, tenseur)| (noms.remove(&nom).unwrap_or(nom), tenseur))
+        .map(|(nom, tenseur)| {
+            let nom = noms.remove(&nom).unwrap_or(nom);
+            (nom.strip_prefix(RACINE).map(str::to_string).unwrap_or(nom), tenseur)
+        })
         .collect();
     sortie.insert("__metadata__".into(), Value::Object(metadonnees));
     Ok(sortie)

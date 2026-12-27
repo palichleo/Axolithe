@@ -5,6 +5,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from runner import hardware
+from runner.models import pieces
 from runner.models.precision import SCALES
 
 # The conditioning of the last prompts, kept in RAM between images (the worker outlives a job):
@@ -17,9 +18,7 @@ TEXT_ROOM_GIB = 1.3
 
 
 def _identity(path):
-    path = Path(path).resolve()
-    stat = path.stat()
-    return (str(path), stat.st_size, stat.st_mtime_ns)
+    return (str(Path(path).resolve()), *pieces.stamp(path))
 
 
 class Held:

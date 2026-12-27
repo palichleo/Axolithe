@@ -36,7 +36,7 @@ pub enum Ouverture {
 }
 
 /// Le programme de llama.cpp de ce nom rangé à côté du moteur.
-fn a_cote(moteur: &Path, programme: &str) -> Option<PathBuf> {
+pub(super) fn a_cote(moteur: &Path, programme: &str) -> Option<PathBuf> {
     let suffixe = if cfg!(windows) { ".exe" } else { "" };
     let chemin = moteur.parent()?.join(format!("{programme}{suffixe}"));
     chemin.is_file().then_some(chemin)
@@ -258,7 +258,7 @@ pub async fn ouvre(moteur: &Path, modele: &Path, architecture: Option<&str>, var
 }
 
 /// Pourquoi ce moteur, qui a fini en erreur, ne lit pas le modèle.
-fn refus(moteur: &Path, architecture: Option<&str>, sortie: &str) -> Ouverture {
+pub(super) fn refus(moteur: &Path, architecture: Option<&str>, sortie: &str) -> Ouverture {
     if let Some(manque) = ce_qui_manque(sortie) {
         return Ouverture::Non(manque);
     }

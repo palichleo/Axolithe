@@ -425,6 +425,117 @@ fn poids(chemin: &Path, genre: &str, tenseurs: &[(&str, Vec<u64>)]) {
         .unwrap();
 }
 
+/// Ce que `runner/convert.py` écrit de ces originaux (leur corps est fait de zéros) ; `de` : celui dont il dit venir. Sans `preuve`, comme
+/// la 0.7.370.
+fn convertir(originaux: &[PathBuf], vers: &Path, de: &str, preuve: bool) {
+    let mut entete = serde_json::Map::new();
+    let mut dit = json!({ "converted_from": de });
+    if preuve {
+        dit["converted_print"] = json!(axolithe_models::origine::preuve(originaux).unwrap());
+    }
+    entete.insert("__metadata__".into(), dit);
+    let mut place = 0;
+    let mut poser = |nom: String, genre: &str, forme: Value, octets: u64| {
+        let dit = json!({ "dtype": genre, "shape": forme, "data_offsets": [place, place + octets] });
+        entete.insert(nom, dit);
+        place += octets;
+    };
+    for un in axolithe_models::fichiers::convertis(originaux).unwrap() {
+        let valeurs: u64 = un.forme.iter().product();
+        if un.en_entiers {
+            let couche = un.nom.trim_end_matches(".weight").to_string();
+            poser(un.nom.clone(), "I8", json!(un.forme), valeurs);
+            poser(
+                format!("{couche}.weight_scale"),
+                "F32",
+                json!([un.forme[0], 1]),
+                un.forme[0] * 4,
+            );
+            poser(format!("{couche}.comfy_quant"), "U8", json!([72]), 72);
+        } else {
+            poser(un.nom.clone(), "BF16", json!(un.forme), un.apres);
+        }
+    }
+    let texte = Value::Object(entete).to_string().into_bytes();
+    let octets = [&(texte.len() as u64).to_le_bytes()[..], &texte].concat();
+    fs::write(vers, &octets).unwrap();
+    let ecrit = fs::OpenOptions::new().write(true).open(vers).unwrap();
+    ecrit.set_len(octets.len() as u64 + place).unwrap();
+}
+
+/// Un modèle que personne ne connaît, en deux morceaux.
+fn en_deux(dossier: &Path, tige: &str) -> Vec<PathBuf> {
+    let morceaux: Vec<PathBuf> = (1..=2)
+        .map(|n| dossier.join(format!("{tige}-0000{n}-of-00002.safetensors")))
+        .collect();
+    let bloc = |n: usize| format!("bloc.{n}.up.weight");
+    let noms = [bloc(0), bloc(1), bloc(2), "entree.weight".to_string()];
+    let forme = |cote: u64| vec![512, cote];
+    poids(&morceaux[0], "BF16", &[(&noms[0], forme(256)), (&noms[1], forme(256))]);
+    poids(&morceaux[1], "BF16", &[(&noms[2], forme(256)), (&noms[3], forme(64))]);
+    morceaux
+}
+
+#[tokio::test]
+async fn deux_modeles_en_morceaux_dans_un_meme_dossier_ne_se_prennent_pas_l_un_pour_l_autre() {
+    use axolithe_models::conversion::cible;
+    let essai = Essai::nouveau().await;
+    let ici = essai.racine.path().join("ailleurs");
+    let a = en_deux(&ici, "modele-A");
+    let nom_de = async |chemin: &Path| {
+        let vue = essai.post("/api/lab/preview", json!({ "path": chemin })).await.corps;
+        (vue["file"]["name"].clone(), vue["file"]["converted"].clone())
+    };
+    let (seul, _) = nom_de(&a[0]).await;
+    let version = cible(&a[0]);
+    let b = en_deux(&ici, "modele-B");
+    // Un voisin arrive : rien ne change pour le premier, et ils ne partagent rien.
+    assert_eq!((nom_de(&a[1]).await.0, cible(&a[1])), (seul.clone(), version.clone()));
+    assert_ne!(nom_de(&b[0]).await.0, seul);
+    assert_ne!(cible(&b[0]), version);
+    convertir(&a, &version, "modele-A-00001-of-00002.safetensors", false);
+    assert_eq!(nom_de(&a[0]).await.1, json!(version));
+    assert_eq!(nom_de(&b[0]).await.1, Value::Null, "jamais converti");
+    let garde = essai.post("/api/lab/original", json!({ "path": b[0] })).await;
+    assert_eq!(garde.corps["code"], "conversion-original-garde", "{}", garde.corps);
+    assert!(b.iter().all(|un| un.exists()));
+    // Même en le forçant à porter le nom de sa version, celui d'un autre n'autorise rien.
+    let prise = cible(&b[0]);
+    convertir(&a, &prise, "modele-B-00001-of-00002.safetensors", true);
+    let forme = fs::read(&b[1]).unwrap();
+    fs::write(&b[1], [&forme[..forme.len() - 4], &[1, 2, 3, 4]].concat()).unwrap();
+    let mut milieu = fs::read(&b[1]).unwrap();
+    let long = milieu.len();
+    milieu[long - 512 * 64..].fill(7);
+    fs::write(&b[1], milieu).unwrap();
+    let garde = essai.post("/api/lab/original", json!({ "path": b[0] })).await;
+    assert_eq!(garde.corps["code"], "conversion-pas-sa-version", "{}", garde.corps);
+    assert!(b.iter().all(|un| un.exists()));
+    // La sienne, faite par une version d'avant : elle sert, mais ne prouve rien.
+    let garde = essai.post("/api/lab/original", json!({ "path": a[0] })).await;
+    assert_eq!(garde.corps["code"], "conversion-pas-sa-version", "{}", garde.corps);
+    assert!(a.iter().all(|un| un.exists()));
+    // Refaite, puis coupée : pas mieux. Entière : l'original part, tous ses morceaux, et lui seul.
+    convertir(&a, &version, "modele-A-00001-of-00002.safetensors", true);
+    let entiere = fs::metadata(&version).unwrap().len();
+    let couper = |longueur: u64| {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&version)
+            .unwrap()
+            .set_len(longueur)
+            .unwrap()
+    };
+    couper(entiere - 10);
+    let garde = essai.post("/api/lab/original", json!({ "path": a[0] })).await;
+    assert_eq!(garde.corps["code"], "conversion-pas-sa-version", "{}", garde.corps);
+    couper(entiere);
+    let pese: u64 = a.iter().map(|un| fs::metadata(un).unwrap().len()).sum();
+    let efface = essai.post("/api/lab/original", json!({ "path": a[1] })).await;
+    assert_eq!(efface.corps["freed"], json!(pese), "{}", efface.corps);
+    assert!(!a.iter().any(|un| un.exists()) && version.exists() && b.iter().all(|un| un.exists()));
+}
+
 /// La fiche que `GET /api/lab` donne du fichier `nom`.
 async fn du_lab(essai: &Essai, nom: &str) -> Value {
     let lab = demander(&essai.lance, "GET /api/lab", b"").await;
@@ -520,6 +631,84 @@ async fn le_lab_dit_les_fichiers_et_ce_que_donnerait_leur_conversion() {
     assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
 }
 
+/// Un modèle de langage de `couches` couches, en-tête seul, en deux morceaux.
+fn langage(dossier: &Path, couches: usize) {
+    let noms: Vec<String> = (0..couches).map(|n| format!("model.layers.{n}.up.weight")).collect();
+    let (debut, fin) = noms.split_at(couches / 2);
+    let en_couches = |noms: &'_ [String]| noms.iter().map(|nom| (nom.clone(), vec![256, 256])).collect::<Vec<_>>();
+    let table = vec![("model.embed.weight".to_string(), vec![40_000, 256])];
+    for (rang, siens) in [[table, en_couches(debut)].concat(), en_couches(fin)]
+        .iter()
+        .enumerate()
+    {
+        let siens: Vec<(&str, Vec<u64>)> = siens.iter().map(|(nom, forme)| (nom.as_str(), forme.clone())).collect();
+        poids(
+            &dossier.join(format!("model-0000{}-of-00002.safetensors", rang + 1)),
+            "BF16",
+            &siens,
+        );
+    }
+    let morceau = |rang: usize| json!(format!("model-0000{}-of-00002.safetensors", rang + 1));
+    let mut annonces: serde_json::Map<String, Value> = noms
+        .iter()
+        .enumerate()
+        .map(|(n, nom)| (nom.clone(), morceau(usize::from(n >= couches / 2))))
+        .collect();
+    annonces.insert("model.embed.weight".into(), morceau(0));
+    let index = json!({ "weight_map": annonces }).to_string();
+    fs::write(dossier.join("model.safetensors.index.json"), index).unwrap();
+    fs::write(dossier.join("config.json"), "{\"vocab_size\": 40000}").unwrap();
+    fs::write(dossier.join("tokenizer.json"), "{}").unwrap();
+}
+
+#[tokio::test]
+async fn le_lab_lit_un_modele_livre_en_dossier_entier() {
+    let essai = Essai::nouveau().await;
+    cartes(&essai, &[8]);
+    let dossier = essai.donnees().join("models").join("LLMs").join("Grand-4B");
+    langage(&dossier, 4);
+    // Une ligne : le nom de son dossier, le poids de tous ses morceaux.
+    let fiche = du_lab(&essai, "model-00001-of-00002.safetensors").await;
+    let tout: u64 = fs::read_dir(&dossier)
+        .unwrap()
+        .map(|un| un.unwrap())
+        .filter(|un| un.file_name().to_string_lossy().ends_with(".safetensors"))
+        .map(|un| un.metadata().unwrap().len())
+        .sum();
+    assert_eq!(
+        (&fiche["name"], &fiche["kind"]),
+        (&json!("Grand-4B"), &json!("llm")),
+        "{fiche}"
+    );
+    assert_eq!(
+        (&fiche["bytes"], &fiche["pieces"]),
+        (&json!(tout), &json!(2)),
+        "{fiche}"
+    );
+    // Le dossier de deux modèles les donne à choisir ; celui d'un seul est ce modèle.
+    let depot = essai.racine.path().join("depot");
+    for (partie, nom) in [
+        ("un", "krea2_bf16.safetensors"),
+        ("deux", "krea2_turbo_bf16.safetensors"),
+    ] {
+        krea(&depot.join(partie).join(nom), "BF16");
+    }
+    let deux = essai.post("/api/lab/preview", json!({ "path": depot })).await.corps;
+    assert_eq!(deux["choices"].as_array().map(Vec::len), Some(2), "{deux}");
+    let un = essai
+        .post("/api/lab/preview", json!({ "path": depot.join("un") }))
+        .await
+        .corps;
+    assert_eq!(un["file"]["path"], deux["choices"][1]["path"], "{un}");
+    assert!(un["forecast"]["bytes"].is_u64(), "{un}");
+    fs::create_dir_all(depot.join("vide")).unwrap();
+    let vide = essai
+        .post("/api/lab/preview", json!({ "path": depot.join("vide") }))
+        .await
+        .corps;
+    assert_eq!(vide["code"], "lab-dossier-vide", "{vide}");
+}
+
 #[tokio::test]
 async fn le_lab_prend_la_premiere_carte_et_n_ouvre_que_le_dossier_d_un_modele() {
     let essai = Essai::nouveau().await;
@@ -541,10 +730,43 @@ async fn le_lab_prend_la_premiere_carte_et_n_ouvre_que_le_dossier_d_un_modele() 
     }
     // Le dossier d'un fichier qui n'est pas un modèle, ou qui n'est plus là, ne s'ouvre pas.
     fs::write(ici.join("notes.txt"), b"a").unwrap();
-    for nom in ["notes.txt", "partie.safetensors"] {
+    for (nom, code) in [("notes.txt", "lab-format"), ("partie.safetensors", "version-absente")] {
         let dit = essai.post("/api/lab/folder", json!({ "path": ici.join(nom) })).await;
-        assert_eq!(dit.corps["code"], "version-absente", "{nom} : {}", dit.corps);
+        assert_eq!(dit.corps["code"], code, "{nom} : {}", dit.corps);
     }
+}
+
+#[tokio::test]
+async fn le_lab_nomme_un_morceau_d_un_modele_garde_en_dossier() {
+    let essai = Essai::nouveau().await;
+    let bloc = |rang: usize| (format!("blocks.{rang}.mlp.up.weight"), vec![512u64, 256]);
+    let tenseurs: Vec<(String, Vec<u64>)> = (0..3).map(bloc).collect();
+    let tenseurs: Vec<(&str, Vec<u64>)> = tenseurs
+        .iter()
+        .map(|(nom, forme)| (nom.as_str(), forme.clone()))
+        .collect();
+    let range = essai.donnees().join("models").join("3d").join("TRELLIS.2-4B");
+    let (dedans, ailleurs) = (
+        range.join("ckpts").join("forme.safetensors"),
+        essai.racine.path().join("forme.safetensors"),
+    );
+    poids(&dedans, "BF16", &tenseurs);
+    poids(&ailleurs, "BF16", &tenseurs);
+    fs::write(range.join("pipeline.json"), b"{}").unwrap();
+    let dit = |chemin: PathBuf| essai.post("/api/lab/preview", json!({ "path": chemin }));
+    let file = dit(dedans).await.corps["file"].clone();
+    assert_eq!(
+        (&file["name"], &file["kind"], &file["version"], &file["runs"]),
+        (&json!("TRELLIS.2"), &json!("object"), &json!("forme"), &json!(false)),
+        "{file}"
+    );
+    // Le même fichier hors de son dossier est nouveau pour Axolithe.
+    let file = dit(ailleurs).await.corps["file"].clone();
+    assert_eq!(
+        (&file["name"], &file["kind"]),
+        (&json!("forme"), &Value::Null),
+        "{file}"
+    );
 }
 
 #[tokio::test]
@@ -567,7 +789,12 @@ async fn le_lab_fait_prendre_la_version_convertie_puis_supprime_l_original() {
         let garde = essai.post("/api/lab/original", chemin.clone()).await;
         assert_eq!(garde.corps["code"], "conversion-original-garde", "{}", garde.corps);
         let convertie = axolithe_models::conversion::cible(original);
-        krea(&convertie, "I8");
+        convertir(
+            std::slice::from_ref(original),
+            &convertie,
+            &original.file_name().unwrap().to_string_lossy(),
+            true,
+        );
         let prise = essai.post("/api/lab/use", chemin.clone()).await;
         assert_eq!(prise.statut, 200, "{}", prise.corps);
         let nom = convertie.file_name().unwrap().to_string_lossy().into_owned();

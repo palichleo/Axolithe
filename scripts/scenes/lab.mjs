@@ -1,6 +1,6 @@
 /**
  * Paramètres › Lab, dans chacun de ses états (maquette du 27/12, notes/deuxieme-front/maquettes/lab/vues). Le serveur d'essai n'a pas de
- * modèle : ses réponses sont celles de routes/lab.rs pour LTX 2.5, 48 couches, 39,1 Go.
+ * modèle : ses réponses sont celles de routes/lab.rs pour LTX 2.5, 48 couches, 39,1 Go, et de routes/lab_chat.rs pour un modèle de chat.
  *   node scripts/cote-a-cote.mjs lab --taille 1280x720 --sans-maquette
  */
 const GO = 2 ** 30,
@@ -45,10 +45,10 @@ const prevue = ({ carte = 24, faite = false, libre = 4000, secondes = 350, plus 
   },
 });
 /** Les Paramètres sur le Lab, le serveur répondant ainsi. */
-async function ouvrir(a, { reponse = prevue(), travail = { state: 'idle', written: 0, total: 0, error: '' }, prendre = ORIGINAL } = {}) {
+async function ouvrir(a, { reponse = prevue(), travail = { state: 'idle', written: 0, total: 0, error: '' }, prendre = ORIGINAL, fichiers = [fichier, image, convertie] } = {}) {
   await a.remplacer('/api/lab/preview', reponse);
   await a.remplacer('/api/generation/conversion', travail);
-  await a.remplacer('/api/lab', { card: 24 * GO, files: [fichier, image, convertie] });
+  await a.remplacer('/api/lab', { card: 24 * GO, files: fichiers });
   await a.clic('#settings-open');
   await a.clic('#settings-tab-lab');
   await a.pause(300);
@@ -57,6 +57,40 @@ async function ouvrir(a, { reponse = prevue(), travail = { state: 'idle', writte
   await a.clic('.menu-lignes [role^="menuitem"]');
   await a.attendre(`document.querySelector('.lab-depot').hidden`, 3000);
 }
+/** Un modèle de chat de 30 Go, 32 couches : ce que donnent une taille et un contexte, à la même précision partout. */
+const CHAT = 'D:\\LLMs\\Qwen3.5-16B-BF16.gguf',
+  K = 1024,
+  CONTEXTES = [32, 64, 128, 256, 512, 1024].map(k => k * K),
+  prend = contexte => (contexte / (128 * K)) * 2.4,
+  [CHAT_AVANT, HORS] = [30, 1.2],
+  PARTAGES = [[8.5, 0.952], [6.6, 0.93], [5.5, 0.87], [4.5, 0.78], [3.4, 0.55]],
+  pese = bits => (CHAT_AVANT * bits) / 16;
+function donne(go, contexte, faite) {
+  const libre = go - Math.max(0.5, go / 20) - prend(contexte) - 0.7,
+    [bits, height] = PARTAGES.find(([bits]) => pese(bits) <= libre) ?? PARTAGES.at(-1),
+    version = CHAT.replace('-BF16.gguf', `-${go}Go-${contexte / K}K-estimation.gguf`);
+  return { fits: pese(bits) <= libre, already: CHAT_AVANT <= libre, ram: Math.max(0, pese(bits) - libre) * GO, bytes: pese(bits) * GO, basis: 'estimate', same: null, height, bits: Array(32).fill(bits), made: faite ? version : null };
+}
+const discussion = ({ go = 24, contexte = 128 * K, faite = false, max = 256 * K } = {}) => {
+  const choisi = donne(go, contexte, faite),
+    bits = Math.floor(choisi.bits[0]),
+    parts = ['attn_k', 'attn_output', 'attn_q', 'attn_v', 'ffn_down', 'ffn_gate', 'ffn_up'];
+  return {
+    file: { path: CHAT, file: 'Qwen3.5-16B-BF16.gguf', name: 'Qwen3.5-16B', version: null, kind: 'llm', precision: '16\u00a0bits', bytes: CHAT_AVANT * GO, size: CHAT_AVANT * GO, method: 'gguf', runs: true, why: null, used: false, vision: null, analysis: null, contextMax: max },
+    layers: { count: 32, parts: parts.map(name => ({ name })), cells: Array(32).fill(parts.map(() => 1e8)), rest: { bytes: HORS * GO } },
+    contexts: CONTEXTES.map(tokens => (tokens <= max ? { tokens, bytes: prend(tokens) * GO, available: true } : { tokens, bytes: null, available: false, why: 'Ce modèle s’arrête à 256\u00a0K.' })),
+    grid: CONTEXTES.filter(tokens => tokens <= max).map(context => ({ context, sizes: Array.from({ length: 43 }, (_, i) => ({ go: i + 6, ...donne(i + 6, context, faite && i + 6 === go && context === contexte) })) })),
+    forecast: {
+      ...choisi, method: 'gguf', card: go * GO, go, context: contexte, contextBytes: prend(contexte) * GO, keep: 1.2 * GO, quality: null, seconds: 240,
+      cells: Array(32).fill(parts.map(() => bits)),
+      written: Array.from({ length: 32 }, (_, i) => choisi.bytes * (0.05 + (0.95 * (i + 1)) / 32)),
+      advised: choisi.fits ? null : { go: 10 },
+      disk: { needed: choisi.bytes + 2 * GO, free: 400 * GO, enough: true },
+    },
+  };
+};
+/** Le même, choisi dans la liste ; le détail d'un autre choix est demandé au serveur, qui répond `reponse`. */
+const parler = (a, reponse = discussion(), plus = {}) => ouvrir(a, { reponse, fichiers: [reponse.file, { path: reponse.forecast.made, name: 'Qwen3.5-16B', bytes: reponse.forecast.bytes, method: null, used: false }], ...plus });
 const marque = (a, go) => a.js(`[...document.querySelectorAll('.lab-marque')].find(un => un.textContent === '${go}').click()`);
 
 const scenes = {
@@ -71,6 +105,24 @@ const scenes = {
     await a.clic('.lab-nombre');
   },
   'lab-2-jamais-vu': a => ouvrir(a, { reponse: prevue({ file: { name: 'modele-tout-neuf-14b', kind: null, runs: false }, plus: { fits: null, ram: 0, layers: null, already: false } }) }),
+  'lab-chat-1-choisi': a => parler(a),
+  'lab-chat-2-tailles': async a => {
+    await parler(a);
+    await a.clic('.lab-nombre');
+  },
+  'lab-chat-2-contextes': async a => {
+    await parler(a);
+    await a.js(`document.querySelectorAll('.lab-nombre')[1].click()`);
+  },
+  'lab-chat-3-petit': async a => {
+    await parler(a);
+    await a.remplacer('/api/lab/preview', discussion({ go: 8 }));
+    await marque(a, 8);
+    await a.pause(500);
+  },
+  'lab-chat-4-en-cours': a =>
+    parler(a, discussion(), { travail: { state: 'running', path: CHAT, target: CHAT.replace('-BF16.gguf', '-24Go-128K-estimation.gguf'), written: 0.44 * 16 * GO, total: 16 * GO, remaining: 130, error: '' } }),
+  'lab-chat-5-pret': a => parler(a, discussion({ faite: true })),
   'lab-3-taille-choisie': async a => {
     await ouvrir(a);
     await marque(a, 12);

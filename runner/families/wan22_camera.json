@@ -64,7 +64,7 @@
       "recipes": [
         {
           "id": "pair",
-          "companion": { "role": "modelLow", "named": "(?:^|[^a-z])low(?:[^a-z]|$)" }
+          "companion": { "role": "modelLow", "named": "(?:^|[^a-z])low(?:[ _-]?noise)?(?:[^a-z]|$)" }
         }
       ],
       "note": "Wan 2.2 Fun Camera 14B, le premier de ses deux fichiers (« high noise ») : Wan 2.2 image vers vidéo entraîné à suivre une caméra, avec son adaptateur (control_adapter).",

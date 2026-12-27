@@ -11,9 +11,11 @@
 //! - `effort` : la force de réflexion des modèles dont le gabarit lit `reasoning_effort`.
 //! - `reglages` : les mots devinés et le tirage (température, top P, top K), réglés pour un LLM.
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
+//! - `reunis` : un modèle en plusieurs fichiers, ou livré en dossier entier, réuni en un seul.
 //! - `rangement` : les noms qu'un fichier donne à ses poids, ramenés à ceux du moteur, et ce qu'une fiche en attend.
 //! - `reseaux` : les agrandisseurs que le moteur lit par une bibliothèque, reconnus aux noms de leurs poids.
 //! - `torchao` : le rangement des fichiers quantifiés par torchao, ramené à celui du moteur.
+//! - `origine` : de quel original vient une version convertie.
 //! - `pickle` : ce qu'un fichier `.pth` tient, lu sans rien exécuter.
 //! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
 //! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
@@ -50,6 +52,7 @@ pub mod leger;
 pub mod llama;
 pub mod moe;
 pub mod noms;
+pub mod origine;
 pub mod pickle;
 pub mod placement;
 pub mod profils;
@@ -58,6 +61,7 @@ pub mod rangement;
 pub mod registre;
 pub mod reglages;
 pub mod reseaux;
+pub mod reunis;
 pub mod sortie;
 pub mod sources;
 pub mod telechargements;

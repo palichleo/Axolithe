@@ -144,7 +144,8 @@ export function commandes(axolithe) {
     // Grisé, il dit pourquoi, à la place de ce qu'il joint.
     const joindre = busy && !proposing ? 'Joindre attend la fin de la réponse.' : 'Joindre une image (PNG, JPEG) ou une vidéo (MP4, WebM)';
     if ($('attach').dataset && $('attach').dataset.tip !== joindre) $('attach').dataset.tip = joindre;
-    $('prompt').disabled = state.loadingHistory;
+    // (Pas au démarrage : ce qui s'y écrit serait perdu.)
+    $('prompt').disabled = state.loadingHistory && state.demarree !== false;
     // (Axolithe répond ici : sa ligne, dans le fil, dit ce qu'il fait ; la carte restée prise aussi, avec de quoi la libérer.)
     $('compose-state').textContent = held
       ? ''

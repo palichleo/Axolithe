@@ -304,6 +304,32 @@ par leur forme). « Automatique » prend la première carte (port PCI). Ce qu'un
 le poids final et s'il tient en entier. Le temps annoncé vient de la dernière
 conversion réussie (`conversion-vitesse.json`).
 
+Le Lab convertit aussi tout GGUF en 16 ou 32 bits qui n'est pas d'une famille de création (`axolithe_models::lab::chat`, `routes/lab_chat.rs`) : aucun
+nom de modèle ni d'architecture n'y est écrit. `llama-quantize --dry-run` dit les tenseurs et ceux qu'il sait arrondir, les couches sont la suite numérotée la
+plus lourde, un refus porte les mots de llama.cpp. Le type de chaque tenseur est choisi chez nous et donné à `llama-quantize` un par un
+(`--tensor-type-file`) : ce que la page montre est ce qui est écrit. Le même choix que `--target-size`, comparé dans les essais (12 tailles, 201 tenseurs).
+`llama-fit-params` compte la place de chaque contexte, en 8 bits. Les deux outils tournent carte cachée, sans attendre une création. Ce qu'ils disent est
+gardé par l'empreinte du fichier (`lab/<empreinte>/etude.json` des données). Une version se nomme `<original>-<taille>Go-<contexte>.gguf`, à côté de l'original.
+La page (`public/parametres/lab.mjs`, 329c) suit ses deux glissières dans `grid` et ne redemande la prévision qu'une fois le choix posé, pour son détail
+(`forecast` : parties, durée, disque, et `written`, où finit chaque couche dans le fichier que `llama-quantize` écrit : le reste d'abord, puis les couches en ordre).
+Un morceau d'un modèle qu'Axolithe garde en dossier (TRELLIS) prend le nom et le genre de ce modèle, d'après la place du fichier.
+**Un modèle est un ou plusieurs fichiers dont on réunit les en-têtes** (`axolithe_models::reunis`, 27/12) : `de(morceau)`, `dans(dossier)`, `avec(fichiers)`.
+Ses fichiers sont ceux de son index, sinon d'une même série numérotée, sinon ceux dont les couches se suivent sans trou ni double. Un morceau absent, coupé,
+illisible, un poids en double ou annoncé et absent : nommé, et rien ne se convertit. Deux copies se reconnaissent à leurs formes et à quelques valeurs, jamais à leurs
+noms. Son nom ne dépend que de ses propres fichiers, jamais d'un voisin : le début de sa série quand il dit quelque chose, son dossier quand il dit « model ».
+Personne d'autre ne réunit : le moteur Python reçoit la liste des morceaux dans l'ordre.
+**Un original ne s'efface que devant une version qui vient de lui** (`axolithe_models::origine`, 27/12) : entière, et portant l'empreinte de ses poids
+(`converted_print` d'un INT8, `axolithe.original` d'un GGUF, avec la taille et le contexte visés). Un INT8 d'avant est comparé poids par poids. Au moindre doute,
+l'original reste, et la raison est dite. Un nom déjà pris par la version d'un autre original donne le suivant (« -2 »).
+**Un modèle de chat livré en dossier** (`lab/chat/dossier.rs`, 27/12) se convertit en deux temps : le convertisseur de llama.cpp, copié tel quel dans
+`runner/llama_cpp` et lancé par `runner/to_gguf.py`, l'écrit en GGUF 16 bits, puis `llama-quantize` le réduit. Le premier fichier, `<version>.conversion.passage`, part
+toujours : fini, raté, arrêté, ou au lancement suivant. Sa place est comptée avant de commencer. Pour prévoir, le convertisseur n'écrit que l'en-tête, suivi d'un trou à
+la place des poids (quelques Mo) : le moteur en dit autant que du fichier entier. Ce qui lui fait voir les images s'écrit une fois à côté (`mmproj-<nom>-16bits.gguf`).
+Aucun code livré avec un modèle ne s'exécute, sans réglage pour passer outre : les 14 endroits où le convertisseur le permettrait sont essayés avec un piège
+(`runner/tests/test_to_gguf.py`). Un refus se dit avant tout calcul.
+Un modèle de langage en safetensors se reconnaît, tous ses morceaux en une ligne, à sa table des tokens (`lab/chat/poids.rs`), par le `vocab_size` du
+`config.json` posé à côté, sinon par sa forme (autant de lignes que rien d'autre, larges comme ses couches, sans biais) ; vérifié sur 39 vrais fichiers le 27/12.
+
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
 (`axolithe-agent/src/film/plans.rs`) puis annoncé. Le serveur et la page écrivent dans la même bobine : `bobines::changer`
@@ -812,7 +838,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   indice, ou les donner sans indice ni identifiant. Les résultats d'une réponse repartent à la suite, avant toute image
   lue : Claude l'exige. Essais : `axolithe-boucle/tests/services.rs` (les trois services, par un faux service HTTP).
 - Les anciennes conversations (25/12, `anciennes.rs`) : l'outil `recall`, dernier de la liste, dans toute conversation de
-  l'utilisateur, l'Agent allumé ou non, quand la mémoire est allumée et qu'il y a une autre conversation ; jamais à un sous-agent.
+  l'utilisateur, l'Agent allumé ou non, quand la mémoire est allumée ; jamais à un sous-agent. La toute première conversation l'a
+  aussi (27/12) : venu avec la deuxième, il changeait la liste des outils, et la première relisait tout à son message suivant.
   L'indice, une ligne à la fin du message qui reprend les mots rares d'une ancienne conversation (`recherche/rarete.rs`), cherché
   une fois au départ du message, gardé dans `indices`, posé dans la demande seulement : chaque demande commence par la précédente, à
   l'octet près. En ligne au niveau « Toujours demander », `recall` se demande une fois par réponse et l'indice ne part pas.
@@ -1118,7 +1145,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   l'allègement ; un allègement, un autre modèle ou une fermeture font tout redire une fois. Quand la place manque, ces ajouts
   partent les premiers. Les outils qui partent d'une prise sont là dès le départ tant qu'ils prennent un vingtième de la fenêtre au
   plus et que le modèle peut créer (27/12, `corps::PART_AVANT_LA_PREMIERE`) : un appel qui nomme une prise absente est refusé, et le
-  dit. Dans une plus petite, ils attendent la première prise du projet, et tout est alors relu une fois. Mesuré dans un projet vide,
+  dit. Dans une plus petite, ils attendent la première prise du projet, et tout est alors relu une fois. Le moteur des créations
+  préparé mais arrêté, ou qui démarre, compte comme prêt (27/12, `catalogue::capacites_pour_creer`) : la création le démarre, et la
+  liste des modèles dite au chat ne change pas quand il est là. Mesuré dans un projet vide,
   pour 5 000 jetons de plus : Qwen 4 et Qwen3.5 9B, 59 réponses justes sur 60 avant comme après ; Glimmer, 18 puis 20 sur 20. À la
   première image, Qwen 4 relit 395 jetons au lieu de 18 266. Font encore relire, exprès : une création ratée, le
   résultat d'une création laissée à la file quand il arrive. Essais : `axolithe-boucle/tests/agent/dites.rs`, qui nomment la partie
@@ -1178,7 +1207,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - **Arrêt propre** (Ctrl+C, SIGTERM/SIGHUP, `POST /api/shutdown`, la fenêtre) : plus d'écoute ; signal d'arrêt à ce
   qui peut s'arrêter, les programmes de l'agent d'abord (aucun ne tourne encore quand le serveur suivant, qui ne le
   reconnaîtrait pas, prend la place) ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
-  fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `axolithe.instance` retiré.
+  fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `axolithe.instance` retiré. Dès le
+  signal, aucune réponse ne part toute seule (`Modeles::se_ferme`) : un avis ou un message qui attendait l'aurait lancée ; il attend encore.
 - **Une seule instance par dossier de données** : `axolithe.verrou` tenu (verrou du système, rendu même si le serveur
   plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`, aussitôt si le serveur d'`axolithe.instance`
   répond, sinon après l'avoir attendu 10 s (un serveur qui s'arrête ferme son port d'abord et rend le verrou en dernier :
@@ -1374,6 +1404,15 @@ routes et les phrases ne changent pas.
   Le rangement de torchao (Unsloth) est ramené une fois à celui du moteur, des deux côtés (`torchao.rs`, `runner/models/torchao.py`) :
   un type, un réglage ou une rotation qu'il ne connaît pas est refusé, jamais deviné. Les tailles d'un modèle se lisent dans son
   fichier ; là où elles ne disent pas tout du calcul (les échelles de RIFE), seules les versions connues sont prises.
+  **Une recette en deux fichiers ne se prend qu'entière** (27/12) : quand le second est requis (`required`), il doit porter le même nom que le premier à
+  un mot près, format à part (`versions::du_meme_modele`), dans les dossiers des modèles ou à côté de lui. Sinon le modèle est refusé et le second nommé ;
+  aucun fichier trouvé seul ne tient lieu d'une moitié (`fichiers::va_par_deux`). Le Lab convertit quand même un fichier seul, sans le dire prêt à servir.
+  **Une variante de plus se prouve avant de servir** (27/12) : une image connue passe par le VAE, un bruit connu s'y ajoute, et le modèle doit
+  retrouver le chemin de l'une à l'autre (`runner/models/trial.py`), une fois par fichier. Wan 2.2 Texte (`wan22_text`) est la première.
+  Un modèle de création en plusieurs fichiers sert tel quel : `reunis::pour` les réunit pour un composant (un morceau rangé à part est dit par `apart`, dans
+  la signature de la famille, et cherché dans son dossier seulement), le registre les garde (`inspection.pieces`), le travail les donne au moteur
+  (`pieces`), qui lit le premier comme s'il les tenait tous (`runner/models/pieces.py`). De deux morceaux possibles, aucun n'est pris.
+  Krea 2 se lit aussi aux noms de diffusers, modèle et LoRA, par la table de diffusers (`naming.through`), jamais par une liste à nous.
 - **Les agrandisseurs autres que Real-ESRGAN** (27/12) : par la bibliothèque spandrel, reconnus des deux côtés à la même liste de noms
   (`runner/networks.json`, `reseaux.rs`). Le fichier est lu par notre lecteur, jamais par le sien. Avant de servir, le modèle agrandit
   une petite image connue : si elle ne revient pas, il est refusé.
@@ -1427,7 +1466,9 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   la page, elle doit y être identique au même instant : le logo avance par pas égaux comptés depuis le lancement, et une vue en retard
   refait les pas passés. Rien n'y lit donc l'heure, le hasard ou la vue où il est ; `tests/ouverture.mjs` le tient. Son dessin est celui de
   la page (`public/vivant/axo.js`), donné aux deux par la fenêtre (`mod.rs`, `LOGO`) : jamais de copie dans `dist/`.
-  30 images par seconde pendant le démarrage, 60 pour la fin.
+  30 images par seconde pendant le démarrage, 60 pour la fin. Un démarrage de moins de deux secondes laisse le temps de voir le logo et de
+  lire son nom (Léo, 27/12 ; avant, elle ne faisait jamais attendre) : il part 1,85 s après le lancement au plus tôt. Une touche ou un clic
+  passe tout de suite à la page, et la touche s'écrit dans la saisie.
 - Coupures du chat avec de faux moteurs : compiler `axolithe` et `axolithe-juge-relais` en mise au point, puis
   `node rust/juge/coupures.mjs` depuis la racine.
 - Un essai asynchrone prend son dossier avec `axolithe_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne
@@ -1472,8 +1513,8 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - **Le début commun** (`llama/debut.rs`, 24/12) : les outils que toute conversation lit avant son premier mot (les consignes avec, quand
   le gabarit les écrit devant : Glimmer, Mistral) sont lus une seule fois. llama.cpp ne les partage qu'avec une place qui répond, et
   les oublie en se fermant ; Axolithe les garde donc dans le même dossier et les rend à chaque place vide avant qu'elle serve, et à la
-  première dès l'ouverture. Absents, le modèle les lit quand personne ne lui demande rien, et lâche dès que quelqu'un arrive. Trois
-  fichiers au plus, le plus ancien part ; leur somme est vérifiée pendant l'ouverture (llama.cpp accepte un fichier abîmé et n'écrit
+  première dès l'ouverture. Absents, le modèle les lit quand personne ne lui demande rien, et lâche dès que quelqu'un arrive. Les trois
+  derniers servis restent, et le dernier de chaque modèle, huit au plus : passer d'un modèle à l'autre ne fait rien relire ; leur somme est vérifiée pendant l'ouverture (llama.cpp accepte un fichier abîmé et n'écrit
   plus que des « G »). Coupés à un multiple de 512 jetons, là où le moteur coupe ses calculs : la réponse ne change pas d'un mot. Ceux
   qui tiennent des consignes ne sont pas gardés sans historique, et partent avec toute conversation supprimée.
 - Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,

@@ -122,11 +122,11 @@ def _qwen(held):
     qwen_image.validate_layout(held, '2509')
 
 
-def _wan22(camera):
+def _wan22(**which):
     def check(held):
         from runner.models import wan22
 
-        wan22.validate_layout(held, camera=camera)
+        wan22.validate_layout(held, **which)
 
     return check
 
@@ -209,9 +209,11 @@ CHECKS = {
     'realesrgan_video.upscaler': _upscaler,
     'rife.interpolator': _network(_rife),
     'seedvr2.model': _seedvr2,
-    'wan22.model': _wan22(False),
-    'wan22.modelLow': _wan22(False),
-    'wan22_camera.model': _wan22(True),
+    'wan22.model': _wan22(),
+    'wan22.modelLow': _wan22(),
+    'wan22_camera.model': _wan22(camera=True),
+    'wan22_text.model': _wan22(text=True),
+    'wan22_text.modelLow': _wan22(text=True),
     'wan_scail2.model': _scail2,
 }
 

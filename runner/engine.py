@@ -13,7 +13,7 @@ from runner.beside import Lesson, Short, room
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
-from runner.models import forgotten, naming, precision
+from runner.models import forgotten, naming, pieces, precision
 from runner.models.headers import whole
 from runner.models.ladder import short
 from runner.models.pool import NoRoom
@@ -70,7 +70,9 @@ def _preflight(job, config):
     # is unloaded.
     hardware.confirm(manifest['label'], manifest.get('hardware'))
     naming.declare(manifest, job['components'])
-    for path in [*job['components'].values(), *(item['path'] for item in job['loras'])]:
+    pieces.declare(job['components'], job.get('pieces'))
+    files = [piece for path in job['components'].values() for piece in pieces.of(path)]
+    for path in [*files, *(item['path'] for item in job['loras'])]:
         if str(path).lower().endswith('.safetensors') and Path(path).is_file():
             whole(path)
     # The model itself, where its family says the formats it reads: told now, not once the chat model is unloaded.

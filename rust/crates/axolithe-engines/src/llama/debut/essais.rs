@@ -338,8 +338,44 @@ async fn abime_refuse_ou_sans_place_tout_est_relu_sans_un_mot() {
     assert!(!fichier.exists());
 }
 
+/// Quatre modèles tour à tour : aucun ne relit ses outils. Avant, le quatrième faisait partir le premier.
+#[test]
+fn le_dernier_debut_de_chaque_modele_reste() {
+    let noms = |liste: &[&str]| {
+        liste
+            .iter()
+            .map(|nom| format!("debut-{nom}-somme.bin"))
+            .collect::<Vec<_>>()
+    };
+    let maintenant = SystemTime::now();
+    let servis = |noms: Vec<String>| noms.into_iter().map(|nom| (maintenant, nom)).collect::<Vec<_>>();
+    let trier = |noms: Vec<String>| super::trier(servis(noms), maintenant);
+    let (restent, partent) = trier(noms(&["a-1", "a-2", "b-1", "a-3", "c-1", "b-2", "d-1"]));
+    assert_eq!(restent, noms(&["a-1", "a-2", "b-1", "c-1", "d-1"]));
+    assert_eq!(partent, noms(&["a-3", "b-2"]));
+    let dix: Vec<String> = (0..10).map(|n| format!("debut-m{n}-1-somme.bin")).collect();
+    assert_eq!(trier(dix.clone()), (dix[..MODELES].to_vec(), dix[MODELES..].to_vec()));
+}
+
+/// Même parmi les trois derniers, même seul de son modèle.
+#[test]
+fn un_debut_qui_n_a_pas_servi_depuis_trente_jours_part() {
+    let maintenant = SystemTime::now();
+    let jours = |n: u64| maintenant - Duration::from_secs(n * 24 * 3600);
+    let nom = |modele: &str| format!("debut-{modele}-1-somme.bin");
+    let demain = maintenant + Duration::from_secs(24 * 3600);
+    let fichiers = vec![
+        (demain, nom("a")),
+        (jours(29), nom("b")),
+        (jours(31), nom("c")),
+        (jours(400), nom("d")),
+    ];
+    let attendu = (vec![nom("a"), nom("b")], vec![nom("c"), nom("d")]);
+    assert_eq!(super::trier(fichiers, maintenant), attendu);
+}
+
 #[tokio::test]
-async fn trois_au_plus_et_le_plus_ancien_part() {
+async fn trois_au_plus_d_un_modele_et_le_plus_ancien_part() {
     let dossier = tempfile::tempdir().unwrap();
     let banc = Banc::new(dossier.path(), false, false).await;
     let mut vus = BTreeSet::new();

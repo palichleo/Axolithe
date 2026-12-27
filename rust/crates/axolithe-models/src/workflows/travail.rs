@@ -40,6 +40,8 @@ pub struct Trouve {
     pub automatique: bool,
     /// Le nombre de jetons d'un tokenizer (`inspection.vocabulary`).
     pub vocabulaire: Option<i64>,
+    /// Tous ses fichiers, `chemin` le premier, quand il en a plusieurs (`inspection.pieces`).
+    pub morceaux: Vec<PathBuf>,
 }
 
 /// Pourquoi un fichier n'a pas été trouvé.
@@ -501,6 +503,14 @@ fn chemin_texte(chemin: &Path) -> Value {
     Value::String(chemin.to_string_lossy().into_owned())
 }
 
+/// Les fichiers d'un composant qui en a plusieurs, dans l'ordre où le moteur les lit (`runner/models/pieces.py`).
+fn noter_les_morceaux(morceaux: &mut Map<String, Value>, role: &str, trouve: &Trouve) {
+    if trouve.morceaux.len() > 1 {
+        let siens = trouve.morceaux.iter().map(|un| chemin_texte(un)).collect();
+        morceaux.insert(role.to_string(), Value::Array(siens));
+    }
+}
+
 /// Le travail que le moteur reçoit pour ce workflow et ces arguments (`resolveNativeWorkflow`).
 pub fn travail(
     entree: &Value,
@@ -636,6 +646,7 @@ pub fn travail(
     let specs_composants = objet_de(manifeste.get("components"));
     let pipeline = workflow.pipeline();
     let mut composants = Map::new();
+    let mut morceaux = Map::new();
     let mut chemins: Vec<(String, PathBuf)> = Vec::new();
     let chemin_de = |chemins: &[(String, PathBuf)], role: Option<&str>| -> Option<PathBuf> {
         role.and_then(|role| {
@@ -691,6 +702,7 @@ pub fn travail(
         }
         let trouve = fichiers.resoudre(&id, demande).map_err(EchecFichier::en_probleme)?;
         composants.insert(role.clone(), chemin_texte(&trouve.chemin));
+        noter_les_morceaux(&mut morceaux, role, &trouve);
         chemins.push((role.clone(), trouve.chemin));
     }
     // Un composant requis que le workflow ne fixe pas : les dossiers des réglages en répondent.
@@ -702,6 +714,7 @@ pub fn travail(
         let encodeur = chemin_de(&chemins, vocabulaire_de(specs_composants, role));
         let trouve = composant_non_fixe(fichiers, spec, role, pipeline, encodeur.as_deref())?;
         composants.insert(role.clone(), chemin_texte(&trouve.chemin));
+        noter_les_morceaux(&mut morceaux, role, &trouve);
         chemins.push((role.clone(), trouve.chemin));
     }
     let ids_loras: Vec<&str> = workflow
@@ -972,6 +985,9 @@ pub fn travail(
     let enrichi = vrai(parametres.get("expandPrompt"));
     travail.insert("parameters".into(), Value::Object(parametres));
     travail.insert("components".into(), Value::Object(composants));
+    if !morceaux.is_empty() {
+        travail.insert("pieces".into(), Value::Object(morceaux));
+    }
     travail.insert("loras".into(), Value::Array(loras));
     travail.insert("references".into(), Value::Array(entrees));
     if enrichi {

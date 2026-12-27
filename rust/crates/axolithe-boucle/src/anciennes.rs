@@ -1,8 +1,9 @@
 //! Les anciennes conversations données au modèle : l'outil `recall`, qui les cherche, et l'indice, une ligne à la fin d'un
 //! message qui semble en reprendre une (`axolithe_store::recherche`).
 //!
-//! La mémoire éteinte, l'historique éteint, ou aucune autre conversation : ni l'un ni l'autre, et la demande est celle d'avant,
-//! à l'octet près. L'indice porte des noms de conversations : il n'est dit que là où `recall` est libre.
+//! La mémoire éteinte ou l'historique éteint : ni l'un ni l'autre, et la demande est celle d'avant, à l'octet près. Sans autre
+//! conversation, `recall` est là quand même : venu avec la deuxième, il changerait la liste des outils, que le modèle lit avant la
+//! conversation, et tout serait relu. L'indice porte des noms de conversations : il n'est dit que là où `recall` est libre.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -54,7 +55,7 @@ pub async fn donner(services: &Services, ici: (&str, &str), boite: Option<Boite>
     }
 }
 
-/// L'outil, une boîte vide pour lui seul, et ce que le tour sait ; rien : nulle part où chercher.
+/// L'outil, une boîte vide pour lui seul, et ce que le tour sait ; rien : la mémoire est éteinte.
 async fn lire(
     services: &Services,
     (projet, conversation): (&str, &str),
@@ -64,7 +65,7 @@ async fn lire(
         .base
         .faire(move |connexion| {
             let preferences = reglages::lire_dans(connexion, Cle::Preferences)?.unwrap_or(Value::Null);
-            if !se_souvient(&preferences) || !passages::une_autre(connexion, &ici)? {
+            if !se_souvient(&preferences) {
                 return Ok(None);
             }
             Ok(Some((

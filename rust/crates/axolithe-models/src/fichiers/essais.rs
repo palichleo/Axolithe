@@ -397,10 +397,10 @@ fn un_gguf_dit_les_blocs_de_la_plupart_de_ses_octets_et_ceux_que_le_moteur_ne_de
         ],
     ));
     assert_eq!(
-        octets_convertis(&matrice),
+        octets_convertis(&[&matrice]),
         Some((512 * 64 + 64 * 4 + 72) + 32 * 64 * 2 + 20)
     );
-    assert_eq!(octets_convertis(&dossier.ecrire(b"autre chose")), None);
+    assert_eq!(octets_convertis(&[dossier.ecrire(b"autre chose")]), None);
     let quatre = dossier
         .lire(&gguf(2, &[], &[("a", vec![300], 12), ("b", vec![16], 0)]))
         .unwrap();
@@ -609,6 +609,7 @@ fn un_fichier_est_la_version_d_un_seul_modele_par_ce_qu_il_tient() {
             ("control_adapter.residual_blocks.0.conv1.weight", &[5120, 5120, 3, 3]),
         ],
     );
+    let wan22_text = avec(&wan22, &[("patch_embedding.weight", &[5120, 16, 1, 2, 2])]);
     let qwen_edit = formes(&[
         ("img_in.weight", &[3072, 64]),
         ("txt_in.weight", &[3072, 3584]),
@@ -631,6 +632,7 @@ fn un_fichier_est_la_version_d_un_seul_modele_par_ce_qu_il_tient() {
             "seedvr2",
             "wan22",
             "wan22_camera",
+            "wan22_text",
             "wan_scail2"
         ]
     );
@@ -668,12 +670,20 @@ fn un_fichier_est_la_version_d_un_seul_modele_par_ce_qu_il_tient() {
         ("wan_scail2", &scail),
         ("wan22", &wan22),
         ("wan22_camera", &wan22_camera),
+        ("wan22_text", &wan22_text),
         ("qwen_image_edit", &qwen_edit),
     ] {
         assert_eq!(quel(formes), [famille], "{famille}");
     }
     let rien: [&str; 0] = [];
     assert_eq!(quel(&avec(&wan22, &[("control_adapter.conv.bias", &[5120])])), rien);
+    assert_eq!(
+        quel(&avec(
+            &wan22_text,
+            &[("vace_blocks.0.after_proj.weight", &[5120, 5120])]
+        )),
+        rien
+    );
     assert_eq!(
         quel(&avec(&wan22, &[("control_adapter.conv.weight", &[5120, 384, 2, 2])])),
         rien
@@ -1000,7 +1010,7 @@ fn un_fichier_de_modele_abime_au_hasard_ne_fait_rien_tomber() {
             }
             fs::write(&chemin, &octets).unwrap();
             lus += usize::from(decrire(&chemin, true).is_ok());
-            octets_convertis(&chemin);
+            octets_convertis(&[&chemin]);
             lecteurs::defaut(&chemin);
             lecteurs::entete(&chemin, lecteurs::LIMITE_ENTETE);
             nature::fiche(&chemin);

@@ -14,6 +14,7 @@
 mod ajustement;
 mod arguments;
 mod arret;
+pub mod atelier;
 mod carnet;
 pub mod carte;
 pub mod choix;

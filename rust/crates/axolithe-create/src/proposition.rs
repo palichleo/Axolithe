@@ -194,7 +194,12 @@ impl Proposition {
             infos.is_file().then_some(infos.len())
         };
         let composants = self.travail.get("components").and_then(Value::as_object);
-        let modele = composants.and_then(|composants| poids(composants.get("model")?));
+        // (Un modèle en plusieurs fichiers pèse ce qu'ils pèsent tous.)
+        let morceaux = self.travail.pointer("/pieces/model").and_then(Value::as_array);
+        let modele = match morceaux {
+            Some(siens) => Some(siens.iter().filter_map(poids).sum()),
+            None => composants.and_then(|composants| poids(composants.get("model")?)),
+        };
         let octets = modele.or_else(|| composants?.values().filter_map(poids).max());
         Besoin {
             media: self.media,

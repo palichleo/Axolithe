@@ -259,6 +259,8 @@ pub struct Sortie {
     pub trop_plein: Option<u64>,
     /// L'empreinte de chaque partie de la demande (`rythme::empreintes`) : le début a-t-il changé depuis la précédente ?
     pub empreintes: Vec<u64>,
+    /// Ses outils (`rythme::outils`) : le journal nomme ceux qui ont changé.
+    pub outils: Vec<(String, u64)>,
 }
 
 impl Sortie {
@@ -419,6 +421,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     sortie.estime = axolithe_agent::compaction::estimation::charge(&charge);
     sortie.fixe_estime = axolithe_agent::compaction::estimation::fixe(&charge);
     sortie.empreintes = axolithe_agent::compaction::rythme::empreintes(&charge);
+    sortie.outils = axolithe_agent::compaction::rythme::outils(&charge);
     let prise = match &entree.controle {
         Some(controle) => controle.suivi.corrige(sortie.estime),
         None => sortie.estime,

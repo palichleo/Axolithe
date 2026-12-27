@@ -48,6 +48,11 @@ the same image, prompt and seed for every video; the adapter costs 1.2 s as each
 - 20 steps without them, at a guidance of 6 (VideoX-Fun's own recipe takes 50 steps): 326 s, no
   copy, and the camera hardly moves (21 px where the others slide the picture 150 to 175): not
   the way to more steps.
+
+The family `wan22_text` runs here as well: Wan 2.2 text to video (T2V-A14B, Apache-2.0), two models
+of the same shape that are given no image. Its step LoRAs are its own (lightx2v's « Lightning »
+T2V), its official recipe a shift of 12 (`wan/configs/wan_t2v_A14B.py`). A file of it draws a known
+picture before its first video (runner.models.trial).
 """
 
 import gc
@@ -79,6 +84,12 @@ LORA_STRENGTH = 1.0
 # The family whose two models read a camera (runner/families/wan22_camera.json), the movement that
 # reads none, and the speed a job that names none is drawn at.
 CAMERA_FAMILY = 'wan22_camera'
+# The one whose two models are given no image (runner/families/wan22_text.json).
+TEXT_FAMILY = 'wan22_text'
+# The noise level each model is tried at (runner.models.trial), one it draws from in a video.
+TRIED = dict(high=0.9, low=0.5)
+# The clip of a trial: (width, height, frames), and the empty places of a prompt of no words.
+TRIED_CLIP = (256, 256, 5)
 NO_CAMERA = 'none'
 CAMERA_SPEED = 1.0
 # (Twice the speed VideoX-Fun's movements were published at is the fastest tried; beyond four
@@ -127,6 +138,11 @@ def experts(levels, boundary=None):
     return ['high' if level >= limit else 'low' for level in levels[:-1]]
 
 
+def reads_image(job):
+    """Whether the video starts on an image: said by the family of the job."""
+    return job.get('pipeline') != TEXT_FAMILY
+
+
 def reads_camera(job):
     """Whether the two models of a job are Fun Camera's: said by its family."""
     return job.get('pipeline') == CAMERA_FAMILY
@@ -148,7 +164,7 @@ def check(job, family):
         raise ValueError('Wan 2.2 sizes are multiples of 16')
     if p['frames'] % 4 != 1 or p['frames'] < 5:
         raise ValueError('Wan 2.2 draws 4n + 1 frames, 5 at least')
-    if _one(job, 'start_image') is None:
+    if reads_image(job) and _one(job, 'start_image') is None:
         raise ValueError('Wan 2.2 needs one start image')
     asked = camera_of(job)
     if asked:
@@ -179,7 +195,7 @@ def preflight(job, config):
         with about(paths[component]):
             found = header(paths[component])
             # (A file of Fun Camera for Wan 2.2, or the other way round, is said for what it is.)
-            wan22.validate_layout(found, camera=reads_camera(job))
+            wan22.validate_layout(found, camera=reads_camera(job), text=not reads_image(job))
         said = wan22.expert(found, paths[component])
         if said and said != kind:
             # The two files have the same shape: swapped, the clip is drawn all the same, badly.
@@ -199,6 +215,8 @@ def preflight(job, config):
                     f'Le LoRA d’étapes choisi pour le modèle « {SAID[kind]} » de Wan 2.2 est celui du modèle '
                     f'« {SAID[said]} » : échangez les deux fichiers dans les réglages de ce modèle.'
                 )
+    if not reads_image(job):
+        return
     # An image that cannot be read is refused here, before the chat model is unloaded.
     from PIL import Image
 
@@ -300,8 +318,9 @@ class _Expert:
     """One of the two models streamed from its file, opened with a share of its weights on the
     GPU and closed whole."""
 
-    def __init__(self, kind, path, names, lora=None, camera=None):
+    def __init__(self, kind, path, names, lora=None, camera=None, channels=None):
         self.kind, self.path, self.names, self.lora = kind, path, names, lora
+        self.channels = channels
         # dict(cameras, width, height) for a model of Fun Camera asked a movement, and what its
         # adapter makes of it (`seen`), kept on the card while the model is open.
         self.camera, self.seen = camera, None
@@ -334,7 +353,9 @@ class _Expert:
             stores['lora'] = self.stack.enter_context(open_store(self.lora['path']))
             adapters.append(('lora', self.lora['strength']))
         self.pool = WeightPool(stores, budget, adapters=adapters, ahead_gib=AHEAD_GIB)
-        self.model = load_streamed(wan22.architecture(), self.names, self.pool)
+        self.model = load_streamed(
+            wan22.architecture(self.channels or wan22.STREAM_CHANNELS), self.names, self.pool
+        )
         # What a step LoRA adds to the biases and the norms, beside its pairs (runner.models.wan_scail2).
         differences = sum(
             wan_scail2.add_differences(self.model, self.pool, source, strength) for source, strength in adapters
@@ -403,7 +424,7 @@ def generate(job, config, progress):
     import torch
 
     from runner import preview
-    from runner.models import wan22, wan_vae
+    from runner.models import trial, wan22, wan_vae
     from runner.models.headers import header
     from runner.models.pool import require
     from runner.models.residency import RESIDENCY
@@ -443,10 +464,13 @@ def generate(job, config, progress):
         gc.collect()
         torch.cuda.empty_cache()
 
-    fun, asked = reads_camera(job), camera_of(job)
+    fun, asked, starts = reads_camera(job), camera_of(job), reads_image(job)
     names = {
-        kind: wan22.validate_layout(header(paths[component]), camera=fun) for kind, component in COMPONENTS.items()
+        kind: wan22.validate_layout(header(paths[component]), camera=fun, text=not starts)
+        for kind, component in COMPONENTS.items()
     }
+    # The latents of the clip: 16 channels, one frame for four, one value for 8 x 8 pixels.
+    shape = (1, wan22.LATENT_CHANNELS, (frames - 1) // 4 + 1, height // 8, width // 8)
     # The camera of each frame, for the adapter of each of the two models to read as it opens.
     sight = None
     if asked:
@@ -466,8 +490,17 @@ def generate(job, config, progress):
         progress(stage='video prompt encoded', tokens=int(text.shape[1]), kept=kept, read=len(wanted))
 
         # 2. The start image, as the first frame of a video whose other frames are grey.
-        progress(stage='encoding references')
-        vae = None
+        vae = condition = known = None
+        # A model that is given no image is new here: each of its files is tried on a known picture, once.
+        trials = {} if starts else {kind: trial.pending(config, paths[name]) for kind, name in COMPONENTS.items()}
+        if any(trials.values()):
+            encoder = wan_vae.load(paths['vae'])
+            side = trial.picture(TRIED_CLIP[0])[0] * 2 - 1
+            still = side.unsqueeze(1).expand(-1, TRIED_CLIP[2], -1, -1)[None]
+            known = wan_vae.encode(encoder, still)
+            vae = encoder.to('cpu')
+            del encoder
+            free_card()
 
         def encoded():
             nonlocal vae
@@ -478,27 +511,26 @@ def generate(job, config, progress):
             vae = encoder.to('cpu')
             return latents
 
-        found, kept_image = start_latents(
-            config, paths['vae'], _one(job, 'start_image'), (width, height, frames), encoded
-        )
-        condition = wan22.given(found.to(**bf16))
-        del found
-        free_card()
-        progress(stage='references encoded', frames=frames, kept=kept_image)
+        if starts:
+            progress(stage='encoding references')
+            found, kept_image = start_latents(
+                config, paths['vae'], _one(job, 'start_image'), (width, height, frames), encoded
+            )
+            condition = wan22.given(found.to(**bf16))
+            del found
+            free_card()
+            progress(stage='references encoded', frames=frames, kept=kept_image)
 
         # 3. The steps: the « high noise » model, then the « low noise » one.
         levels = scail.sigmas(steps, shift)
-        plan = experts(levels)
+        plan = experts(levels, None if starts else wan22.TEXT_BOUNDARY)
         # (A step LoRA is counted in the share of its model: the pool puts it on the card first.)
         loras = {kind: lora_of(job, kind) for kind in COMPONENTS}
         # (What a camera adds to the tokens stays on the card beside them: as many values, in bfloat16.)
         beside = count * wan22.DIM * 2 / GiB if sight else 0.0
         room = max(0.0, hardware.free_bytes(torch) / GiB - working_gib(count) - AHEAD_GIB - beside)
         state = dict(budget=min(config.get('cacheGiB', 16), room), open=None, rotary=None)
-        noise = torch.randn(
-            [1, wan22.LATENT_CHANNELS, condition.shape[2], height // 8, width // 8],
-            generator=torch.manual_seed(p['seed']),
-        ).cuda()
+        noise = torch.randn(shape, generator=torch.manual_seed(p['seed'])).cuda()
         opened = []
 
         def close_expert():
@@ -513,12 +545,32 @@ def generate(job, config, progress):
                 current = None
             if current is None:
                 kind = plan[index]
-                current = state['open'] = _Expert(kind, paths[COMPONENTS[kind]], names[kind], loras[kind], sight)
+                current = state['open'] = _Expert(
+                    kind,
+                    paths[COMPONENTS[kind]],
+                    names[kind],
+                    loras[kind],
+                    sight,
+                    None if starts else wan22.LATENT_CHANNELS,
+                )
             if current.model is None:
                 progress(stage='loading video model', expert=current.kind)
                 progress(stage='sampling video', **current.open(state['budget']).facts)
+                if trials.get(current.kind):
+                    words = torch.zeros(1, wan22.TEXT_TOKENS, text.shape[-1], **bf16)
+                    current.facts['trial'] = trial.tried(
+                        config,
+                        trials[current.kind],
+                        current.path,
+                        lambda latents, level: wan22.forward(
+                            current.model, latents, torch.tensor([level * 1000], device='cuda'), words, None
+                        ),
+                        known,
+                        TRIED[current.kind],
+                    )
+                    trials[current.kind] = None
                 opened.append(dict(current.facts))
-                state['rotary'] = wan22.positions(current.model, condition.shape)
+                state['rotary'] = wan22.positions(current.model, shape)
             return current
 
         def direction(latents, index):
@@ -564,7 +616,7 @@ def generate(job, config, progress):
             # The card is the decoder's.
             if state['open'] is not None:
                 close_expert()
-        del noise, condition, text, avoided
+        del noise, condition, text, avoided, known
         free_card()
         progress(stage='decoding video')
         # (Not loaded yet when the start image was kept from an earlier generation.)

@@ -18,6 +18,7 @@ A family (`runner/families/*.json`) describes a model: its components, its setti
 | Wan 2.1 SCAIL-2 | a character replaced in a video; the character of an image animated by a video (`mode: animate`, 0.6.185: the engine only, not asked by the application yet) | yes |
 | Wan 2.2 | an image animated (image to video, two models) | yes |
 | Wan 2.2 Caméra (`wan22_camera`; shipped since 0.6.223, its two files converted to INT8 on the user's computer once downloaded) | an image animated along a camera movement that is named: Wan 2.2 Fun Camera, the two models of Wan 2.2 with an adapter that reads where the camera is at each frame (`runner/video/camera.py`) | yes |
+| Wan 2.2 Texte (`wan22_text`; its two files converted to INT8 on the user's computer once downloaded) | a video from a text alone, without sound: the two models of Wan 2.2 that are given no image, each tried on a known picture before its first video (`runner/models/trial.py`) | yes |
 | Changer la caméra (`ltx25_refilm`; 0.6.242, asked by hand in the Studio only) | a video made filmed again from another camera, its scene, gestures and sound kept: the depth of each frame by MoGe-2 (`runner/models/moge2.py`), the clip drawn from the new camera (`runner/video/camera_warp.py`), then LTX 2.5 with the CrossView-Warp IC-LoRA and its two reference videos (`runner/video/refilm.py`) | yes |
 | SeedVR2 | image upscaling and restoration | yes |
 | Real-ESRGAN (image, video) | upscaling | no |
@@ -43,6 +44,10 @@ For a release that changes the libraries, update `pyproject.toml`, regenerate `u
 
 The worker starts offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`) and with `-s`, apart from the user's own Python packages. It downloads nothing: model files are downloaded by the server, and only when the user asks.
 
+## A language model published as a folder
+
+`python -s -m runner.to_gguf` writes such a folder as a GGUF, on the processor: the converter is llama.cpp's own (`runner/llama_cpp`, whose `README.md` says how to renew it), closed to the code of a model and to the network. With `--outline` it writes the headers alone, which is enough for llama.cpp to say what it can do with the model.
+
 ## Diagnosis
 
 Each stage of a generation (time, video memory, what failed) is appended to `data/generation-journal.jsonl` as it happens, so a generation that hangs, fails or is cancelled can be read afterwards; the file keeps the recent ones. `data/runner-errors.log` keeps the tracebacks.
@@ -56,6 +61,10 @@ The distilled LTX 2.5 pipeline takes 8 steps, CFG 1, dimensions divisible by 32 
 ## Formats of a model file
 
 The same weights go under several names, one tool after another. What a family takes is written in its manifest: `naming` of a component gives the prefixes to take off (`prefixes`), how the names begin and how they begin for the engine (`renames`, `{}` being a number), and the tables a `.pth` keeps its weights in (`inside`). The engine (`runner/models/naming.py`) and the application (`rust/crates/axolithe-models/src/rangement.rs`) read the same rule, so neither takes a file the other refuses; every weight must then find its place at its size. `runner/tests/fixtures/modeles/` holds the headers of public files, and `modeles-verdicts.json` what both must answer of them.
+
+A model in several files is read as one. The application joins them (`axolithe_models::reunis`: an index, a series, a part kept in a file of its own, which the signature of the family describes under `apart`) and gives them with the job, in order (`pieces`); the first stands for them all in the engine (`runner/models/pieces.py`), and nothing is written or copied. Such a file is read by one thread where a whole one is read by several, when it finds no room in RAM.
+
+A model saved by diffusers names its weights its own way (Krea 2: `img_in` for `first`). Where the engine builds the model from the table diffusers has for it, both names are read, in the model and in its LoRAs, by that table (`runner.models.naming.through`): no list of names is kept here, but the two or three by which the application knows the family.
 
 A file quantised by torchao (Unsloth's) keeps the same numbers under other names, and says what they are in its header: it is told once as the others are, for every family (`runner/models/torchao.py`), its rotation included. Integers of 8 bits and 8-bit floats are read, with one scale a row or one for the matrix; any other type, block, setting or rotation is refused with its name. A file in the layout of diffusers may also lack a part (the « connectors » of LTX 2.5): the refusal says so.
 

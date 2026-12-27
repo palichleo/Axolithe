@@ -83,6 +83,10 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "moteur-reponses.json",
     "conversion.json",
     "conversion-vitesse.json",
+    "conversion-vitesse.chat.json",
+    "conversion-vitesse.dossier.json",
+    // Ce que le Lab a mesuré d’un modèle : des nombres, jamais un texte.
+    "lab",
     // À l'utilisateur, hors de la conversation.
     "resources",
     "montages",

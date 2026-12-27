@@ -220,6 +220,52 @@ async fn la_fin_d_une_lecture_rappelle_le_modele() {
     assert_eq!(reste(&monde).await, 0);
 }
 
+/// Axolithe se ferme, et un programme finit à ce moment-là : personne n'est rappelé, même pour un avis qui le demande. L'avis attend, et
+/// part avec le message suivant, Axolithe rouvert.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_fin_d_un_programme_ne_relance_rien_pendant_la_fermeture() {
+    for rappelle in [false, true] {
+        let monde = monde(vec![
+            vec![texte("Lancé."), fin("stop")],
+            vec![texte("Oui, il est fini."), fin("stop")],
+        ]);
+        monde.modele.rappele.store(true, Ordering::SeqCst);
+        un_tour(&monde, "Construis le site.").await;
+        monde.modele.se_ferme.store(true, Ordering::SeqCst);
+        monde.boucle.fermer().await;
+        let depot = move |c: &mut _| axolithe_store::arrivees::deposer_un_avis(c, CONVERSATION, 1, AVIS, rappelle);
+        monde.services.base.faire(depot).await.unwrap();
+        monde.boucle.programme_fini(CONVERSATION.into()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 1, "une réponse est repartie");
+        monde.modele.se_ferme.store(false, Ordering::SeqCst);
+        un_tour(&monde, "Alors ?").await;
+        let lus = lus(&monde, 1);
+        let fin: Vec<&str> = lus.iter().rev().take(2).map(|(_, texte)| texte.as_str()).collect();
+        assert_eq!(fin, ["Alors ?", AVIS]);
+        assert_eq!(reste(&monde).await, 0);
+    }
+}
+
+/// Une réponse qui finit pendant la fermeture ne lance pas celle du message écrit entre-temps : il attend, à modifier ou à renvoyer.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_en_attente_ne_part_pas_pendant_la_fermeture() {
+    let monde = monde(vec![
+        vec![json!({"attendre": true}), texte("Voilà."), fin("stop")],
+        vec![texte("En bleu."), fin("stop")],
+    ]);
+    let vue = monde.boucle.commencer(nouveau("Construis le site.")).await.unwrap();
+    attendre_la_demande(&monde, 0).await;
+    // Le modèle a commencé sa réponse, plus rien ne la fera lire ce message : il partirait après elle.
+    monde.boucle.commencer(nouveau("Et en bleu.")).await.unwrap();
+    monde.modele.se_ferme.store(true, Ordering::SeqCst);
+    monde.modele.porte.notify_one();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1, "une réponse est repartie");
+    assert_eq!(reste(&monde).await, 1);
+}
+
 /// Un carnet qui ne garde rien : seules les descriptions comptent ici.
 struct SansCarnet;
 

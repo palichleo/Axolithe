@@ -110,6 +110,8 @@ struct FauxModele {
     rappele: std::sync::atomic::AtomicBool,
     /// L'ouvrir ferait demander Visual C++ à Windows (`Modeles::ouvrir_demanderait_windows`).
     sans_visual_cpp: std::sync::atomic::AtomicBool,
+    /// Axolithe se ferme (`Modeles::se_ferme`).
+    se_ferme: std::sync::atomic::AtomicBool,
     /// Les conversations reparties d'un message (« Régénérer », « Modifier »).
     reparties: std::sync::Mutex<Vec<String>>,
     /// Sa mémoire est pleine jusqu'à ce que ceci soit ouvert (`Modeles::accueillir`), et les sous-agents qui l'ont rendue.
@@ -334,6 +336,10 @@ impl Modeles for ModelesAgent {
 
     fn ouvrir_demanderait_windows(&self) -> bool {
         self.modele.sans_visual_cpp.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn se_ferme(&self) -> bool {
+        self.modele.se_ferme.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn repond_a_la_fin_d_un_programme(&self) -> bool {
@@ -2927,7 +2933,8 @@ async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_cr
             "move",
             "shell",
             "todowrite",
-            "task"
+            "task",
+            "recall"
         ]
     );
     // La note dit que les outils de création sont partis et que les autres restent, jamais « aucun outil ».
@@ -4058,7 +4065,7 @@ async fn un_outil_inconnu_rend_l_erreur_exacte_au_modele_qui_se_corrige_et_la_re
     assert_eq!(fini["texte"], "Il dit bonjour.");
     assert_eq!(
         note_interne_relue(&monde, 1),
-        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, move, shell, todowrite, task."
+        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, move, shell, todowrite, task, recall."
     );
     assert_eq!(resultats_relus(&monde, 2), ["1: bonjour\n\n(End - 1 lines in total)"]);
     // La conversation s'enregistre : l'appel inconnu n'y est pas gardé comme un appel, la frise ne dit que la lecture.

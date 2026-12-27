@@ -167,13 +167,13 @@ def video_vae(path, part):
     import torch
     from accelerate import init_empty_weights
     from diffusers import AutoencoderKLMiniMaxH3
-    from safetensors import safe_open
 
     from runner.models import forgotten
     from runner.models.precision import Notes, beside
+    from runner.models.residency import opened
 
     fused = part == 'decoder'
-    with safe_open(path, framework='pt') as store:
+    with opened(path) as store:
         meta = json.loads(store.metadata()['minimax_h3_video_vae'])
         notes = Notes(store)
         mapping = video_names([key for key in store.keys() if not beside(key)], fused=fused)
@@ -204,12 +204,12 @@ def audio_vae(path, *, decoder_only=False):
     """The float32 audio VAE. Sound generation uses only the decoder and its input projection."""
     import torch
     from accelerate import init_empty_weights
-    from safetensors import safe_open
 
     from runner.models import forgotten
+    from runner.models.residency import opened
 
     omitted = ('encoder', 'pre_block', 'mean_proj', 'logs_proj') if decoder_only else ()
-    with safe_open(path, framework='pt') as store:
+    with opened(path) as store:
         meta = json.loads(store.metadata()['minimax_h3_audio_vae'])
         tensors = {
             key: store.get_tensor(key)

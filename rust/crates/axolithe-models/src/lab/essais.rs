@@ -48,11 +48,11 @@ const KREA: [(&str, [u64; 2]); 5] = [
 
 /// Un GGUF d'un modèle de chat, en-tête seul.
 fn chat(chemin: &Path) {
-    gguf(chemin, Some("llama"));
+    gguf(chemin, Some("llama"), 12);
 }
 
-/// Un GGUF en Q4_K, en-tête seul, de cette architecture.
-fn gguf(chemin: &Path, architecture: Option<&str>) {
+/// Un GGUF, en-tête seul, de cette architecture ; `genre` : le type de son tenseur (12 : Q4_K, 1 : F16).
+fn gguf(chemin: &Path, architecture: Option<&str>, genre: u32) {
     let mot = |octets: &mut Vec<u8>, texte: &str| {
         octets.extend((texte.len() as u64).to_le_bytes());
         octets.extend(texte.as_bytes());
@@ -74,7 +74,7 @@ fn gguf(chemin: &Path, architecture: Option<&str>) {
     );
     octets.extend(1u32.to_le_bytes());
     octets.extend(256u64.to_le_bytes());
-    octets.extend(12u32.to_le_bytes());
+    octets.extend(genre.to_le_bytes());
     octets.extend(0u64.to_le_bytes());
     fs::write(chemin, octets).unwrap();
 }
@@ -101,6 +101,186 @@ fn un_original_en_16_bits_dit_son_genre_ses_bits_et_ce_que_sa_conversion_ecrirai
     assert!(fiche.why.is_none() && fiche.converted.is_none());
 }
 
+/// Quelle que soit son architecture : seul llama.cpp dit s'il sait l'ouvrir.
+#[test]
+fn tout_gguf_en_16_bits_se_convertit_tous_ses_morceaux_comptes() {
+    let dossier = tempfile::tempdir().unwrap();
+    for (tige, architecture) in [("m-BF16", Some("llama")), ("neuf", None)] {
+        let ici = |rang: u32| dossier.path().join(format!("{tige}-0000{rang}-of-00002.gguf"));
+        gguf(&ici(1), architecture, 1);
+        fs::write(ici(2), vec![0; 1000]).unwrap();
+        let fiche = fiche(&ici(1), &manifestes(), None).unwrap();
+        assert_eq!(
+            (fiche.kind.as_deref(), fiche.method),
+            (Some("llm"), Some(Methode::Gguf))
+        );
+        assert_eq!((fiche.pieces, fiche.context_max), (Some(2), Some(crate::contexte::MAX)));
+        assert_eq!(fiche.bytes, fs::metadata(ici(1)).unwrap().len() + 1000);
+        assert_eq!(fiche.name, tige.trim_end_matches("-BF16"));
+        assert!(fiche.why.is_none() && fiche.converted.is_none() && fiche.runs);
+    }
+}
+
+/// Un modèle d'image en morceaux, comme son auteur le publie : une ligne, un nom, un poids, et sa conversion en un seul fichier.
+#[test]
+fn un_modele_de_creation_en_morceaux_se_convertit_en_entier() {
+    let racine = tempfile::tempdir().unwrap();
+    let ici = racine.path().join("Belle-Image").join("transformer");
+    fs::create_dir_all(&ici).unwrap();
+    fs::write(
+        ici.with_file_name("model_index.json"),
+        "{\"transformer\": [\"x\", \"Y\"]}",
+    )
+    .unwrap();
+    let morceaux = [1, 2, 3].map(|rang| ici.join(format!("diffusion_pytorch_model-0000{rang}-of-00003.safetensors")));
+    poids(&morceaux[0], &KREA[..2], "BF16");
+    poids(&morceaux[1], &KREA[2..4], "BF16");
+    poids(&morceaux[2], &KREA[4..], "BF16");
+    let rang = |place: usize| nom_de(&morceaux[[0, 0, 1, 1, 2][place]]);
+    let annonces: Map<String, Value> = (0..5)
+        .map(|place| (KREA[place].0.to_string(), json!(rang(place))))
+        .collect();
+    let index = json!({ "weight_map": annonces }).to_string();
+    fs::write(ici.join("diffusion_pytorch_model.safetensors.index.json"), index).unwrap();
+    let entier = racine.path().join("entier.safetensors");
+    poids(&entier, &KREA, "BF16");
+    let manifestes = manifestes();
+    let (coupe, seul) = (
+        fiche(&morceaux[1], &manifestes, None).unwrap(),
+        fiche(&entier, &manifestes, None).unwrap(),
+    );
+    let tout: u64 = morceaux.iter().map(|un| fs::metadata(un).unwrap().len()).sum();
+    assert_eq!(
+        (coupe.path.as_str(), coupe.bytes),
+        (&*morceaux[0].to_string_lossy(), tout)
+    );
+    assert_eq!((coupe.pieces, coupe.family.as_deref()), (Some(3), Some("krea2")));
+    assert_eq!(
+        (coupe.method, coupe.converted_bytes),
+        (Some(Methode::Int8), seul.converted_bytes)
+    );
+    // (Le moteur lit ses morceaux : il sert aussi tel quel.)
+    assert_eq!((coupe.version.as_deref(), coupe.sert), (Some("Belle Image"), true));
+    assert_eq!(couches(&morceaux[2]), couches(&entier));
+    let convertie = ici.join("Belle-Image-transformer-int8.safetensors");
+    assert!(morceaux.iter().all(|morceau| cible(morceau) == convertie));
+    // Son dossier le donne aussi, une fois.
+    let du_dossier = du_dossier(&racine.path().join("Belle-Image"), &manifestes).unwrap();
+    assert_eq!(du_dossier, [coupe]);
+    // Converti, ses morceaux partent tous ensemble.
+    let effacer = || crate::conversion::effacer_originaux(&morceaux[..1]);
+    assert_eq!(effacer().unwrap_err().code, Code::ConversionOriginalGarde);
+    // Un fichier de ce nom n'est pas une preuve.
+    fs::write(&convertie, b"rien").unwrap();
+    assert_eq!(effacer().unwrap_err().code, Code::ConversionPasSaVersion);
+    // Une version qui porte l'empreinte de cet original, entière.
+    poids(&convertie, &KREA, "I8");
+    let marquer = |empreinte: &str| {
+        let octets = fs::read(&convertie).unwrap();
+        let long = u64::from_le_bytes(octets[..8].try_into().unwrap()) as usize;
+        let mut entete: Value = serde_json::from_slice(&octets[8..8 + long]).unwrap();
+        entete["__metadata__"] = json!({ "converted_from": nom_de(&morceaux[0]), "converted_print": empreinte });
+        let texte = entete.to_string().into_bytes();
+        let neufs = [&(texte.len() as u64).to_le_bytes()[..], &texte, &octets[8 + long..]].concat();
+        fs::write(&convertie, neufs).unwrap();
+    };
+    marquer("celle d'un autre");
+    assert_eq!(effacer().unwrap_err().code, Code::ConversionPasSaVersion);
+    marquer(&crate::origine::empreinte(&morceaux).unwrap());
+    assert_eq!(effacer().unwrap_err().code, Code::ConversionPasSaVersion);
+    marquer(&crate::origine::preuve(&morceaux).unwrap());
+    assert_eq!(effacer().unwrap(), tout);
+    assert!(!morceaux.iter().any(|morceau| morceau.exists()) && convertie.exists());
+    // Il en manque un : dit, et jamais converti à moitié.
+    poids(&morceaux[0], &KREA[..2], "BF16");
+    let perdu = fiche(&morceaux[0], &manifestes, None).unwrap();
+    assert_eq!(
+        (perdu.method, perdu.why.unwrap().title.as_str()),
+        (
+            None,
+            "Il manque 2 fichiers, dont diffusion_pytorch_model-00002-of-00003.safetensors"
+        )
+    );
+}
+
+/// Un modèle de langage dont les noms ne disent rien, en deux morceaux : sa table est dans le premier, ses couches dans les deux.
+fn langage(dossier: &Path, table: [u64; 2]) -> [PathBuf; 2] {
+    let ici = [1, 2].map(|rang| dossier.join(format!("grand-0000{rang}-of-00002.safetensors")));
+    poids(
+        &ici[0],
+        &[("zorg", table), ("e.0.k", [128, 128]), ("e.1.k", [128, 128])],
+        "BF16",
+    );
+    poids(&ici[1], &[("e.2.k", [128, 128]), ("e.2.v", [512, 128])], "BF16");
+    ici
+}
+
+#[test]
+fn un_modele_de_langage_se_reconnait_a_sa_forme_et_se_lit_en_entier() {
+    let dit = |dossier: &Path, chemin: &Path| {
+        let fiche = fiche(chemin, &manifestes(), None).unwrap();
+        assert!(fiche.path.starts_with(&*dossier.to_string_lossy()));
+        (fiche.kind, fiche.pieces, fiche.file, fiche.bytes)
+    };
+    // Sans rien à côté : sa table a plus de lignes que tout le reste. Chaque morceau dit la même chose.
+    let dossier = tempfile::tempdir().unwrap();
+    let siens = langage(dossier.path(), [20_000, 128]);
+    let tout: u64 = siens.iter().map(|un| fs::metadata(un).unwrap().len()).sum();
+    let attendu = (
+        Some("llm".into()),
+        Some(2),
+        "grand-00001-of-00002.safetensors".to_string(),
+        tout,
+    );
+    for morceau in &siens {
+        assert_eq!(dit(dossier.path(), morceau), attendu);
+    }
+    // Un petit vocabulaire ne se voit pas seul ; le `config.json` le dit, même dans une de ses parties.
+    let petit = tempfile::tempdir().unwrap();
+    let siens = langage(petit.path(), [900, 128]);
+    assert_eq!(dit(petit.path(), &siens[1]).0, None);
+    let config = json!({ "texte": { "vocab_size": 900 } });
+    fs::write(petit.path().join("config.json"), config.to_string()).unwrap();
+    assert_eq!(dit(petit.path(), &siens[1]).0.as_deref(), Some("llm"));
+    // Un `config.json` sans vocabulaire : ce n'en est pas un, si grande que soit sa table.
+    let autre = tempfile::tempdir().unwrap();
+    let siens = langage(autre.path(), [20_000, 128]);
+    fs::write(autre.path().join("config.json"), "{\"patch_size\": 2}").unwrap();
+    assert_eq!(dit(autre.path(), &siens[0]).0, None);
+    // Une matrice qui règle les couches d'un modèle d'image est aussi grande, mais elle a son biais.
+    let image = tempfile::tempdir().unwrap();
+    let chemin = image.path().join("image.safetensors");
+    let couches = [("e.0.k", [128, 128]), ("e.1.k", [128, 128]), ("e.2.k", [128, 128])];
+    let [un, deux, trois] = couches;
+    let entete = |biais: u64| {
+        let modulation = [("m.weight", [20_000, 128]), un, deux, trois];
+        poids(&chemin, &modulation, "BF16");
+        let mut octets = fs::read(&chemin).unwrap();
+        let longueur = u64::from_le_bytes(octets[..8].try_into().unwrap()) as usize;
+        let mut lue: Value = serde_json::from_slice(&octets[8..8 + longueur]).unwrap();
+        lue["m.bias"] = json!({ "dtype": "BF16", "shape": [biais], "data_offsets": [0, 0] });
+        let texte = lue.to_string().into_bytes();
+        octets.splice(
+            ..8 + longueur,
+            [&(texte.len() as u64).to_le_bytes()[..], &texte].concat(),
+        );
+        fs::write(&chemin, octets).unwrap();
+        dit(image.path(), &chemin).0
+    };
+    assert_eq!(entete(20_000), None);
+    assert_eq!(entete(3).as_deref(), Some("llm"));
+    // Des morceaux aux noms sans suite : leur index les réunit.
+    let index = tempfile::tempdir().unwrap();
+    let siens = langage(index.path(), [20_000, 128]);
+    let noms = ["a.safetensors", "b.safetensors"].map(|nom| index.path().join(nom));
+    for (de, vers) in siens.iter().zip(&noms) {
+        fs::rename(de, vers).unwrap();
+    }
+    let carte = json!({ "weight_map": { "zorg": "a.safetensors", "e.2.k": "b.safetensors" } });
+    fs::write(index.path().join("m.safetensors.index.json"), carte.to_string()).unwrap();
+    assert_eq!(dit(index.path(), &noms[1]).1, Some(2));
+}
+
 #[test]
 fn ce_qui_ne_se_convertit_pas_dit_pourquoi() {
     let dossier = tempfile::tempdir().unwrap();
@@ -109,18 +289,22 @@ fn ce_qui_ne_se_convertit_pas_dit_pourquoi() {
     chat(&ici("chat.gguf"));
     poids(
         &ici("llm.safetensors"),
-        &[("model.layers.0.self_attn.q_proj.weight", [64, 64])],
+        &[
+            ("t", [20_000, 64]),
+            ("l.0.q", [64, 64]),
+            ("l.1.q", [64, 64]),
+            ("l.2.q", [64, 64]),
+        ],
         "BF16",
     );
     poids(&ici("autre.safetensors"), &[("x.weight", [64, 64])], "BF16");
     fs::write(ici("casse.safetensors"), b"rien").unwrap();
-    gguf(&ici("gguf.gguf"), None);
+    gguf(&ici("gguf.gguf"), None, 12);
     let manifestes = manifestes();
     for (nom, genre, pourquoi) in [
         ("deja.safetensors", Some("image"), "déjà en 8\u{a0}bits"),
-        ("chat.gguf", Some("llm"), "modèles de chat"),
-        ("llm.safetensors", Some("llm"), "modèles de chat"),
-        ("gguf.gguf", None, "déjà en 4\u{a0}bits"),
+        ("chat.gguf", Some("llm"), "déjà en 4\u{a0}bits"),
+        ("gguf.gguf", Some("llm"), "déjà en 4\u{a0}bits"),
         ("autre.safetensors", None, "rien à convertir dans autre"),
         ("casse.safetensors", None, "ne se lit pas"),
     ] {
@@ -131,17 +315,34 @@ fn ce_qui_ne_se_convertit_pas_dit_pourquoi() {
         // Un titre et sa suite : pas de point au premier, une phrase entière dessous.
         assert!(!why.title.ends_with('.') && why.said.ends_with('.'), "{nom} : {why:?}");
     }
-    // Ni un autre genre de fichier, ni un chemin relatif, ni un fichier absent.
-    fs::write(ici("notes.txt"), b"a").unwrap();
-    for chemin in [
-        ici("notes.txt"),
-        ici("absent.safetensors"),
-        PathBuf::from("a.safetensors"),
+    // Un modèle de chat en safetensors se convertit : son convertisseur dira, une fois choisi, s'il le connaît.
+    let llm = || fiche(&ici("llm.safetensors"), &manifestes, None).unwrap();
+    assert_eq!(llm().method, None, "des poids seuls sont une partie d'un autre modèle");
+    fs::write(ici("config.json"), "{\"vocab_size\": 20000}").unwrap();
+    fs::write(ici("tokenizer.json"), "{}").unwrap();
+    let llm = llm();
+    assert_eq!((llm.kind.as_deref(), llm.method), (Some("llm"), Some(Methode::Gguf)));
+    // Ni un autre genre de fichier, ni un chemin relatif, ni un fichier absent : un fichier qui est bien là n'est pas dit absent.
+    for nom in ["agrandisseur.pth", "poids.bin", "notes.txt", "sans-extension"] {
+        fs::write(ici(nom), b"a").unwrap();
+    }
+    for (chemin, code) in [
+        (ici("agrandisseur.pth"), Code::LabFormat),
+        (ici("poids.bin"), Code::LabFormat),
+        (ici("notes.txt"), Code::LabFormat),
+        (ici("sans-extension"), Code::LabFormat),
+        (ici("absent.pth"), Code::VersionAbsente),
+        (ici("absent.safetensors"), Code::VersionAbsente),
+        (PathBuf::from("a.safetensors"), Code::VersionAbsente),
     ] {
-        assert!(
-            super::fiche(&chemin, &manifestes, None).is_err(),
+        let refus = super::fiche(&chemin, &manifestes, None).unwrap_err();
+        assert_eq!(refus.code, code, "{}", chemin.display());
+        let nom = chemin.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            refus.texte().contains(&nom),
+            code == Code::LabFormat,
             "{}",
-            chemin.display()
+            refus.texte()
         );
     }
 }
@@ -221,7 +422,7 @@ fn les_couches_se_trouvent_par_leur_forme_et_se_repartissent_comme_dans_le_moteu
     assert_eq!(couches.cells, vec![vec![512 * 512 * 2, 1024 * 512 * 2]; 6]);
     // L'autre suite et l'entrée sont hors des couches ; rien ne se perd.
     assert_eq!(couches.rest.bytes, 512 * 64 * 2 + 3 * 256 * 256 * 2);
-    let tout: u64 = convertis(&chemin).unwrap().iter().map(|un| un.apres).sum();
+    let tout: u64 = convertis(&[&chemin]).unwrap().iter().map(|un| un.apres).sum();
     assert_eq!(couches.rest.converted + couches.converties.iter().sum::<u64>(), tout);
     // Écrites l'une après l'autre, l'entrée avant, l'autre suite après.
     let apres = |couches_: u64| 512 * 64 * 2 + couches_ * couches.converties[0];
@@ -323,7 +524,7 @@ fn chaque_taille_de_la_glissiere_est_dite_d_un_coup() {
     let chemin = dossier.path().join("jamais-vu.safetensors");
     etage(&chemin, 6);
     let couches = couches(&chemin);
-    let converti: u64 = convertis(&chemin).unwrap().iter().map(|un| un.apres).sum();
+    let converti: u64 = convertis(&[&chemin]).unwrap().iter().map(|un| un.apres).sum();
     let fiche = Fiche {
         converted_bytes: Some(converti),
         loaded_bytes: Some(converti),

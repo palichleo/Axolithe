@@ -2459,14 +2459,16 @@ try {
     for (const source of sources)
       set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
     const shown = selector => `getComputedStyle(document.querySelector(${JSON.stringify(selector)})).opacity === '1'`;
+    const emptyBox = () =>
+      js(`(() => {
+        const box = document.getElementById('prompt');
+        box.value = '';
+        box.dispatchEvent(new Event('input'));
+        return true;
+      })()`);
     // From the first frame: two layers after <body>, the page marked, said drawn to the window by its title. (The
     // message box emptied first: nothing to leave, nothing asked.)
-    await js(`(() => {
-      const box = document.getElementById('prompt');
-      box.value = '';
-      box.dispatchEvent(new Event('input'));
-      return true;
-    })()`);
+    await emptyBox();
     await run(
       'démarrage : la scène dès la première image',
       () => send('Page.reload').then(() => wait(100)),
@@ -2499,7 +2501,7 @@ try {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
           document.title.includes(' · utilisable') && performance.getEntriesByName('axolithe:utilisable').length === 1 &&
-          ${shown('.barre-lieux')} && ${shown('.barre-vers')} && ${shown('#top')} && ${shown('.onglets')} && ${shown('.composer-region')};
+          ${shown('.barre-lieux')} && ${shown('.barre-vers')} && ${shown('#top')} && ${shown('.onglets')} && ${shown('.workspace .petit-tete')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
     );
@@ -2512,16 +2514,19 @@ try {
         !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
       { within: 9000 },
     );
-    // (The real try of 5/12.) Never a wait: the logo gone 0.55 s at most after the page is usable; the box 0.22 s
-    // after it leaves (it is under it), its example 0.5 s after the box (« axolithe:envol » at its time planned).
+    // (Léo, 27/12) Time to see the logo and to read its name, about two seconds from the launch; a page usable later than
+    // that: gone 0.55 s at most after it. The box 0.22 s after it leaves (it is under it), its example 0.5 s after the box
+    // (« axolithe:envol » at its time planned).
     const moment = name => `(performance.getEntriesByName('axolithe:${name}')[0]?.startTime ?? NaN)`;
     await run(
-      'démarrage : jamais d’attente, la saisie après le départ du logo',
+      'démarrage : le temps de lire le nom, pas plus ; la saisie après le départ du logo',
       () => true,
       asked(`(() => {
         const usable = ${moment('utilisable')}, leaves = ${moment('envol')}, box = ${moment('montre-saisie')},
-          example = ${moment('montre-exemple')};
-        return leaves - usable <= 550 + 50 && box - leaves >= 220 - 1 && example - leaves >= 720 - 1;
+          example = ${moment('montre-exemple')}, launch = ${options.depart} - performance.timeOrigin,
+          long = usable - launch >= 2000;
+        return (long ? leaves - usable <= 550 + 50 : leaves - launch >= 1850 - 50 && leaves - Math.max(usable, launch + 900) <= 950 + 50) &&
+          box - leaves >= 220 - 1 && example - leaves >= 720 - 1;
       })()`),
       { within: 3000 },
     );
@@ -2540,7 +2545,8 @@ try {
         !document.documentElement.dataset.scene`),
       { within: 9000 },
     );
-    // A key pressed before the end: nothing waits any more, the whole home as soon as the page is usable.
+    // A key pressed before the end: nothing waits any more, the whole home as soon as the page is usable, and what is
+    // typed is in the box (it was lost: nothing had the keyboard yet).
     await run(
       'démarrage : une touche avant la fin',
       async () => {
@@ -2548,16 +2554,18 @@ try {
         // The scene of the new page (the title of the page before was still there just after the reload).
         await until(asked(`!!document.querySelector('axolithe-scene') && document.title.startsWith('Axolithe · scène')`), 4000);
         await js(`performance.mark('axolithe:touche')`).catch(() => {});
-        await key('Shift', 'ShiftLeft', 16);
+        await press('b', 'KeyB', 66, 'b');
         return true;
       },
       asked(`(() => {
         const pressed = ${moment('touche')}, usable = ${moment('utilisable')},
           example = ${moment('montre-exemple')};
-        return example - Math.max(pressed, usable) < 250 && !document.querySelector('axolithe-scene');
+        return example - Math.max(pressed, usable) < 250 && !document.querySelector('axolithe-scene') &&
+          document.getElementById('prompt').value === 'b';
       })()`),
       { within: 6000 },
     );
+    await emptyBox();
     // Fewer animations asked: the logo still, then gone in place.
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await run(

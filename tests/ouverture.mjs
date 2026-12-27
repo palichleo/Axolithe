@@ -36,7 +36,7 @@ globalThis.AXO = { ...AXO, Axo: class extends AXO.Axo { constructor(o) { super(o
 await import('../rust/crates/axolithe-app/dist/scene.js');
 const { calculs, reglages } = globalThis.axolitheScene,
   { estimer, avancee, envolDe, nomDe, montres, ligne, vivant, estUtilisable } = calculs,
-  { FIN, FIN_COURTE, NOM, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, ATTENTE, PRUDENT } = reglages,
+  { FIN, FIN_COURTE, POSE, LONG, NOM, NOM_TOT, EFFACE, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, ATTENTE, PRUDENT } = reglages,
   JAMAIS = Infinity,
   prevoir = utilisable => ({ serveur: 300, page: 500, utilisable });
 
@@ -88,27 +88,56 @@ test('elle attend, vivante : les dernières cases cherchent encore', () => {
   assert.ok(vivre({ fin: 6000 }).peint !== vivre({ fin: 6200 }).peint);
 });
 
-test('la page utilisable : le logo part 550 ms après au plus, entier, son nom dévoilé, son reflet passé dans le fondu', () => {
-  for (const court of [false, true])
-    for (const [attendu, utilisable] of [[5000, 250], [2000, 700], [1400, 1200], [1500, 1500], [2000, 9000]]) {
-      const prevu = prevoir(attendu),
-        envol = envolDe(utilisable, prevu, court),
-        cas = `prévu ${attendu}, utilisable à ${utilisable}${court ? ', en court' : ''}`;
-      assert.ok(envol - utilisable >= FIN_COURTE && envol - utilisable <= FIN, cas);
-      assert.ok(nomDe(envol, prevu, utilisable) > 0.8 && nomDe(envol + 100, prevu, utilisable) > 0.98, cas);
-      const depart = vivre({ prevu, court, utilisable, rythme: 400, fin: envol }).logo;
-      assert.equal(depart.e, 'ouverture', cas + ' : la face est entière, le reflet passe');
-      // Le premier tiers du fondu : on le voit encore.
-      assert.ok(vivre({ prevu, court, utilisable, rythme: 400, fin: envol + 150 }).logo.te > 2.25, cas + ' : le reflet a passé la face');
-    }
-  // Presque rien ne restait : elle part bien plus vite qu'après un démarrage rapide.
-  assert.ok(envolDe(9000, prevoir(2000), false) - 9000 < envolDe(250, prevoir(5000), false) - 250 - 200);
+/** L'instant où le nom est entier : dévoilé jusqu'au bout. */
+const nomEntier = (prevu, utilisable, court) => {
+  for (let t = 0; ; t += 5) if (nomDe(t, prevu, utilisable, court) >= 1) return t;
+};
+const RAPIDES = [[300, 250], [5000, 250], [1100, 600], [2000, 700], [1400, 1200], [1500, 1500], [5000, LONG - 1]],
+  ENTIER = (cas, prevu, court, utilisable, envol) => {
+    const depart = vivre({ prevu, court, utilisable, rythme: 400, fin: envol }).logo;
+    assert.equal(depart.e, 'ouverture', cas + ' : la face est entière, le reflet passe');
+    // Le premier tiers du fondu : on le voit encore.
+    const { logo } = vivre({ prevu, court, utilisable, rythme: 400, fin: envol + 150 });
+    assert.ok(logo.te > 2.25, cas + ' : le reflet a passé la face');
+  };
+
+test('un démarrage rapide : on a le temps de voir le logo s’allumer et de lire son nom, environ deux secondes en tout', () => {
+  for (const [attendu, utilisable] of RAPIDES) {
+    const prevu = prevoir(attendu),
+      envol = envolDe(utilisable, prevu, false),
+      cas = `prévu ${attendu}, utilisable à ${utilisable}`;
+    // Carré par carré : presque rien d'allumé avant que la fenêtre soit à l'écran, tout ne l'est pas avant une seconde.
+    assert.ok(avancee(300, prevu, utilisable, false) < 0.25 && avancee(POSE.entier - 50, prevu, utilisable, false) < 1, cas);
+    assert.ok(nomDe(NOM_TOT, prevu, utilisable, false) === 0, cas + ' : le nom vient après');
+    // Le nom entier reste une demi-seconde avant que rien ne s'efface.
+    assert.ok(envol - nomEntier(prevu, utilisable, false) >= POSE.lecture - 5, cas + ' : le nom se lit');
+    ENTIER(cas, prevu, false, utilisable, envol);
+    // Un rythme, pas une attente : le logo parti 2,2 s après le lancement, ou 1,3 s après une page qui vient plus tard.
+    assert.ok(envol + EFFACE <= Math.max(2200, utilisable + NOM + POSE.lecture + EFFACE), cas);
+  }
 });
 
-test('le nom : fini à l’heure prévue d’un long démarrage, sinon il commence avec la page utilisable', () => {
+test('un démarrage long, une page rechargée : le logo part 550 ms après la page utilisable au plus, comme avant', () => {
+  const longs = [[2000, LONG], [5000, 2500], [2000, 9000]].map(cas => [...cas, false]),
+    recharges = [[5000, 250], [2000, 700], [1400, 1200], [1500, 1500], [2000, 9000]].map(cas => [...cas, true]);
+  for (const [attendu, utilisable, court] of [...longs, ...recharges]) {
+    const prevu = prevoir(attendu),
+      envol = envolDe(utilisable, prevu, court),
+      cas = `prévu ${attendu}, utilisable à ${utilisable}${court ? ', en court' : ''}`;
+    assert.ok(envol - utilisable >= FIN_COURTE && envol - utilisable <= FIN, cas);
+    assert.ok(nomDe(envol, prevu, utilisable, court) > 0.8 && nomDe(envol + 100, prevu, utilisable, court) > 0.98, cas);
+    ENTIER(cas, prevu, court, utilisable, envol);
+  }
+  // Presque rien ne restait : elle part bien plus vite que quand tout reste à allumer.
+  assert.ok(envolDe(9000, prevoir(2000), false) - 9000 < envolDe(LONG, prevoir(9000), false) - LONG - 200);
+});
+
+test('le nom : fini à l’heure prévue d’un long démarrage, sinon il commence avec la page utilisable ; au lancement, après le logo', () => {
   const prevu = prevoir(2000);
   assert.deepEqual([nomDe(2000 - NOM, prevu, JAMAIS), nomDe(2000, prevu, JAMAIS)], [0, 1]);
-  assert.deepEqual([nomDe(700, prevu, 700), nomDe(700 + NOM, prevu, 700)], [0, 1]);
+  assert.deepEqual([nomDe(1200, prevu, 1200), nomDe(1200 + NOM, prevu, 1200)], [0, 1]);
+  assert.deepEqual([nomDe(NOM_TOT, prevu, 700), nomDe(NOM_TOT + NOM, prevu, 700)], [0, 1]);
+  assert.deepEqual([nomDe(700, prevu, 700, true), nomDe(700 + NOM, prevu, 700, true)], [0, 1]);
 });
 
 test('le serveur n’a pas démarré : le logo fait son geste, puis reste entier', () => {

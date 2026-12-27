@@ -16,6 +16,7 @@ reads their header (runner.models.headers, runner.models.residency, runner.model
 names of the engine.
 """
 
+import functools
 import json
 import os
 import re
@@ -43,6 +44,20 @@ def declare(manifest, components):
 def rule_of(path):
     """The rule a file was declared with, None without one."""
     return _rules.get(_key(path)) if _rules else None
+
+
+def through(convert):
+    """The name diffusers has for a weight, from its own table of a model (`convert`, of
+    diffusers.loaders.single_file_utils), whichever of the two names it is given: the table leaves the names of
+    diffusers as they are. So a model known by both is never told by a list of ours."""
+    import torch
+
+    @functools.cache
+    def called(name):
+        # (Six values: a table may cut one in six.)
+        return next(iter(convert({name: torch.empty(6, device='meta')})))
+
+    return called
 
 
 def opened(rule, table):

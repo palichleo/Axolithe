@@ -15,7 +15,7 @@
 //! ouvertures) : 775 jetons relus ; le premier mot de la première conversation vient en 1,3 s au lieu de 5,4, celui de la
 //! suivante en 1,6 s au lieu de 4,1. Rendre 352 Mo prend 0,3 à 0,7 s.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -35,8 +35,11 @@ const PAS: usize = 512;
 /// Il pose un point de reprise à tant de jetons de la fin d'une lecture, et un modèle hybride ne repart que de là : le début
 /// est lu suivi d'autant de jetons qui ne sont à personne.
 const SUITE: usize = 4;
-/// Les débuts gardés, tous modèles compris : le plus anciennement servi part.
+/// Les débuts gardés : les derniers servis, et en plus le dernier de chaque modèle, jusqu’à tant de modèles.
 const GARDES: usize = 3;
+const MODELES: usize = 8;
+/// Au-delà, sans avoir servi, un début part quand même : celui d'un modèle supprimé ne reste pas sur le disque pour toujours.
+const DUREE: Duration = Duration::from_secs(30 * 24 * 3600);
 /// Un caractère fait un quart de jeton, ou moins : une demande plus courte n'a rien à garder.
 const CARACTERES: usize = 4 * (2 * PAS + SUITE);
 /// Ce qu'on laisse au moteur pour rendre un début, tant que sa vitesse de lecture n'est pas connue.
@@ -121,6 +124,21 @@ fn lire_le_nom(fichier: &str) -> Option<(&str, &str)> {
     [OUTILS, CONSIGNES].contains(&sorte).then_some((nom, somme))
 }
 
+/// Les débuts qui restent, et ceux qui partent, du plus récemment servi au plus ancien (`fichiers` : quand, et leur nom). Passer d'un
+/// modèle à l'autre ne fait rien relire.
+fn trier(fichiers: Vec<(SystemTime, String)>, maintenant: SystemTime) -> (Vec<String>, Vec<String>) {
+    let (mut rang, mut modeles) = (0, BTreeSet::new());
+    let (restent, partent): (Vec<_>, Vec<_>) = fichiers.into_iter().partition(|(servi, fichier)| {
+        rang += 1;
+        let premier_du_sien = modeles.insert(fichier.split('-').nth(1).map(str::to_string));
+        // (Une date à venir, après un changement d'heure : il vient de servir.)
+        let ancien = maintenant.duration_since(*servi).is_ok_and(|age| age > DUREE);
+        !ancien && (rang <= GARDES || (premier_du_sien && modeles.len() <= MODELES))
+    });
+    let noms = |liste: Vec<(SystemTime, String)>| liste.into_iter().map(|(_, nom)| nom).collect();
+    (noms(restent), noms(partent))
+}
+
 fn effacer(fichier: &Path) {
     match std::fs::remove_file(fichier) {
         Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => {
@@ -140,8 +158,8 @@ impl Debuts {
         }
     }
 
-    /// Les débuts gardés, le plus récemment servi d'abord.
-    fn fichiers(&self) -> Vec<String> {
+    /// Les débuts gardés, le plus récemment servi d'abord, et quand ils ont servi.
+    fn dates(&self) -> Vec<(SystemTime, String)> {
         let entrees = std::fs::read_dir(&self.dossier).into_iter().flatten().flatten();
         let mut fichiers: Vec<(SystemTime, String)> = entrees
             .filter_map(|entree| {
@@ -151,7 +169,12 @@ impl Debuts {
             })
             .collect();
         fichiers.sort_by(|a, b| b.cmp(a));
-        fichiers.into_iter().map(|(_, nom)| nom).collect()
+        fichiers
+    }
+
+    /// Leurs noms, dans le même ordre.
+    fn fichiers(&self) -> Vec<String> {
+        self.dates().into_iter().map(|(_, nom)| nom).collect()
     }
 
     /// Un modèle s'ouvre, ses places vides : ses débuts sont vérifiés pendant ce temps. Un disque presque plein reprend
@@ -168,14 +191,14 @@ impl Debuts {
         }
         effacer(&self.dossier.join(PROVISOIRE));
         let plein = !(self.place)(&self.dossier).is_ok_and(|place| a_la_place(0.0, place));
-        let mut siens = Vec::new();
-        for (rang, fichier) in self.fichiers().into_iter().enumerate() {
-            if plein || rang >= GARDES {
-                effacer(&self.dossier.join(fichier));
-            } else if modele.as_ref().is_some_and(|modele| fichier.contains(modele.as_str())) {
-                siens.push(fichier);
-            }
+        let (mut siens, mut partis) = trier(self.dates(), SystemTime::now());
+        if plein {
+            partis.append(&mut siens);
         }
+        for fichier in partis {
+            effacer(&self.dossier.join(fichier));
+        }
+        siens.retain(|fichier| modele.as_ref().is_some_and(|modele| fichier.contains(modele.as_str())));
         let debuts = self.clone();
         tokio::spawn(async move {
             for fichier in siens {
@@ -502,7 +525,7 @@ impl Debuts {
             return effacer(&provisoire);
         }
         self.sur(modele.as_deref(), &nom, &fichier);
-        for ancien in self.fichiers().into_iter().skip(GARDES) {
+        for ancien in trier(self.dates(), SystemTime::now()).1 {
             verrou(&self.etat).gardes.retain(|_, garde| *garde != ancien);
             effacer(&self.dossier.join(ancien));
         }

@@ -188,22 +188,43 @@
   background: var(--survol);
 }
 
-/* la taille : sa glissière sous la courbe, et le nombre, qui ouvre sa liste */
-.lab-taille {
+/* la taille et le contexte : le même réglage, de chaque côté du plus. Une glissière sous sa courbe, et le nombre, qui ouvre sa liste. */
+.lab-reglages {
+  display: flex;
   height: var(--lab-taille);
+  padding: 0 18px;
 }
 .lab-reglage {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 26px;
-  height: 100%;
-  padding: 0 18px;
+  min-width: 0;
   transition: opacity var(--d-petit) var(--arrive);
 }
-.lab-taille.fige > .lab-reglage {
+.lab-reglages > .lab-plus ~ .lab-reglage {
+  flex-direction: row-reverse;
+}
+/* (Le plus est à la hauteur des nombres : le bloc qu'ils commandent est centré, un peu au-dessus du milieu.) */
+.lab-plus {
+  flex: none;
+  align-self: center;
+  width: 56px;
+  margin-top: -48px;
+  font: 300 48px / 36px var(--sans);
+  text-align: center;
+}
+.lab-prend {
+  height: 20px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 20px;
+  white-space: nowrap;
+}
+.lab-reglages.fige > * {
   opacity: 0.45;
 }
-.lab-taille.fige button {
+.lab-reglages.fige button {
   cursor: default;
 }
 .lab-regle {
@@ -244,6 +265,9 @@
   stroke-width: 1.5;
   stroke-dasharray: 3 3;
 }
+.lab-courbe.mesuree .ligne {
+  stroke-dasharray: none;
+}
 .lab-courbe > i {
   position: absolute;
   width: 1px;
@@ -280,6 +304,11 @@
 }
 .lab-marque:is(:hover, .ici) {
   color: var(--ivoire);
+}
+.lab-marque[aria-disabled='true'] {
+  color: var(--gris-2);
+  cursor: default;
+  opacity: 0.45;
 }
 .lab-valeur {
   display: flex;
