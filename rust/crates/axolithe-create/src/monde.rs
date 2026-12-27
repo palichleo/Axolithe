@@ -119,8 +119,9 @@ pub trait ModeleDeChat: Send + Sync {
     fn ceder_sans_lui(&self) -> Futur<'_, ()> {
         Box::pin(async {})
     }
-    /// Il laisse la carte, avec la dictée et la voix qui y tournent ; vrai s'il était là.
-    fn ceder(&self) -> Futur<'_, bool>;
+    /// Il laisse la carte, avec la dictée et la voix qui y tournent ; vrai s'il était là. `conversation` : celle qui demande la
+    /// création, à lui garder pour son retour.
+    fn ceder<'a>(&'a self, conversation: &'a str) -> Futur<'a, bool>;
     /// Il revient, s'il était là et que rien d'autre ne l'a remplacé.
     fn reprendre(&self, etait: bool) -> Futur<'_, Result<(), Probleme>>;
     /// Ce qu'il pèse une fois chargé (son fichier et celui de sa vision), en octets.
@@ -139,7 +140,7 @@ impl ModeleDeChat for PasDeModeleLocal {
         true
     }
 
-    fn ceder(&self) -> Futur<'_, bool> {
+    fn ceder<'a>(&'a self, _: &'a str) -> Futur<'a, bool> {
         Box::pin(async { false })
     }
 

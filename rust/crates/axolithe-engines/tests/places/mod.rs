@@ -431,8 +431,8 @@ async fn seule_une_reponse_ecrite_seule_est_gardee() {
 }
 
 /// Une création prend la carte : la conversation gardée est celle de la place dite. Une réponse à une autre place n'y change
-/// rien ; à celle-là, rien n'est gardé. Rouvert, le modèle la reprend à sa place, et dit que les autres sont vides ; à la 0
-/// s'il n'a plus autant de places, et il ne reconnaît alors personne.
+/// rien ; à celle-là, rien n'est gardé. Rouvert, le modèle la reprend à sa place, à la 0 s'il n'en a plus autant ; il dit où, et
+/// que les autres sont vides.
 async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
     let notes = |lieu: &Lieu| -> Vec<Value> {
         let journal = std::fs::read_to_string(lieu.dossier.join("slots.jsonl")).unwrap_or_default();
@@ -441,14 +441,15 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
             .map(|ligne| serde_json::from_str::<Value>(ligne).unwrap());
         notes.map(|note| json!([note["action"], note["place"]])).collect()
     };
-    // La place gardée, celle qui répond encore, ce qui reste sur la carte au retour ; où elle est rendue, et ce qu'il en dit.
+    // La place gardée, celle qui répond encore, ce qui reste sur la carte au retour ; où elle est rendue, et dite.
     let cas = [
-        (2, 0, 9000.0, Some((2, Some(2)))),
-        (0, 2, 9000.0, Some((0, Some(0)))),
-        (2, 0, -2965.0, Some((0, None))),
+        (2, 0, 9000.0, Some(2)),
+        (0, 2, 9000.0, Some(0)),
+        (2, 0, -2965.0, Some(0)),
         (2, 2, 9000.0, None),
     ];
-    for (place, occupee, reste, attendu) in cas {
+    for (place, occupee, reste, rendue) in cas {
+        let elle = |case| Conversation { case, qui: 7, la: true };
         let reglage = json!({
             "aide": format!("{}{}\n--slot-save-path PATH   path to save slot kv cache", faux::AIDE_DFLASH, AIDE_PLACES),
             "mesure": { "q8_0": ["CUDA0 7000 30 300"] },
@@ -479,17 +480,16 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
         poser(&moteur, "bonjour", place).await.bytes().await.unwrap();
         finies(&moteur, 1).await;
         let autre = poser(&moteur, "lent", occupee).await;
-        moteur.ceder(Some(place)).await;
+        moteur.ceder(Ok(elle(place))).await;
         drop(autre);
         *libre.lock().unwrap() = reste;
         moteur.demarrer(lieu.lancement_entier()).await.unwrap();
         pret(&moteur).await;
-        let (rendue, dite) = attendu.unzip();
         let attendues = rendue.map_or(vec![], |rendue| {
             vec![json!(["save", place]), json!(["restore", rendue])]
         });
         assert_eq!(notes(&lieu), attendues, "place {place}, occupée : {occupee}");
-        assert_eq!(*dites.lock().unwrap(), [None, dite.flatten()]);
+        assert_eq!(*dites.lock().unwrap(), [None, rendue.map(elle)]);
         moteur.arreter().await;
         plus_rien(&lieu);
     }

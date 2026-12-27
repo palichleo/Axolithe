@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::carte::EtatCarte;
 use super::patience::{Patience, Signes};
-use super::reprise::Reprise;
 use super::veille::Veille;
 use super::{Moteur, places};
 use crate::etat::EtatModele;
@@ -162,12 +161,9 @@ impl Moteur {
                 () = arret.annulee() => return false,
             };
             if pret {
-                let sa_place = self.reprise.as_ref().and_then(Reprise::place_gardee);
-                let reprise = self.rendre_la_conversation(&arret).await;
-                // (Rendue à une autre place, la 0, celui qui la tenait ne la reconnaîtrait pas.)
-                let rendue = sa_place.filter(|place| reprise && *place < self.verrou().places);
+                let rendue = self.rendre_la_conversation(&arret).await;
                 if let (Some(debuts), Some(porte)) = (&self.debuts, self.porte()) {
-                    let prise = reprise.then(|| rendue.unwrap_or(0));
+                    let prise = rendue.map(|rendue| rendue.case);
                     debuts.au_depart(&porte, prise, self.lecture(), &arret).await;
                 }
                 let effort = self.ecouter(&arret).await;
@@ -183,7 +179,7 @@ impl Moteur {
                 interieur.effort = effort;
                 interieur.vision = vision;
                 drop(interieur);
-                if reprise {
+                if rendue.is_some() {
                     self.ecrire(DIT_REPRISE);
                 }
                 self.ecrire(DIT_PRET);

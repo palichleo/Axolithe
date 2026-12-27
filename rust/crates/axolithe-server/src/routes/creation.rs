@@ -386,7 +386,7 @@ impl ModeleDeChat for ChatDuServeur {
         })
     }
 
-    fn ceder(&self) -> Futur<'_, bool> {
+    fn ceder<'a>(&'a self, conversation: &'a str) -> Futur<'a, bool> {
         Box::pin(async move {
             match self.etat() {
                 Some(etat) => {
@@ -394,7 +394,8 @@ impl ModeleDeChat for ChatDuServeur {
                     let preferences = reglages::lire(&etat.base, Cle::Preferences).await.ok().flatten();
                     let historique =
                         preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false));
-                    etat.moteurs.ceder_la_carte(&etat.file, historique).await
+                    let garder = historique.then_some(conversation);
+                    etat.moteurs.ceder_la_carte(&etat.file, garder).await
                 }
                 None => false,
             }

@@ -158,6 +158,9 @@ pub struct Moteur {
     invites: OnceLock<Invites>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
     reprise: Option<Reprise>,
+    /// La dernière demande de l'utilisateur telle qu'elle est partie, et de quelle conversation : de quoi l'y faire revenir quand
+    /// un autre est passé à sa place. Rien sans historique.
+    derniere: Mutex<Option<(u64, Value)>>,
     /// Ce que toutes ses conversations lisent d'abord.
     debuts: Option<Arc<Debuts>>,
     /// Ce que ses places se partagent, compté avant chaque départ.
@@ -286,6 +289,7 @@ impl Moteur {
             en_vue: Mutex::default(),
             invites: OnceLock::new(),
             reprise,
+            derniere: Mutex::default(),
             debuts,
             reserve,
             client: axolithe_net::client_local().map_err(|probleme| probleme.to_string()),

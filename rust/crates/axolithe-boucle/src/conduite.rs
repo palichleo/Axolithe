@@ -58,6 +58,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::{Mutex as MutexAsync, mpsc, watch};
 
+use axolithe_core::file::Retenue;
+
 use crate::etapes::Carnet;
 use crate::evenement::EvenementTour;
 use crate::tour::Donnees;
@@ -105,6 +107,8 @@ struct Conduite {
     a_revoir: watch::Receiver<()>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
+    /// Une création demandée va prendre la carte du modèle : d'ici la fin du tour, un titre ou un souvenir ne le font pas travailler.
+    questions_retenues: Option<Retenue>,
     /// Où en était la création que l'utilisateur vient d'arrêter, de 0 à 1.
     part: Option<f64>,
     /// La création qui se demande peut être laissée à la file (`Confiee`), avec les résultats de sa série déjà faits : rien
@@ -189,6 +193,7 @@ impl Conduite {
             trop_petit: None,
             a_revoir: vivant.a_revoir.subscribe(),
             apres_creation: false,
+            questions_retenues: None,
             part: None,
             confiable: None,
             agent: None,

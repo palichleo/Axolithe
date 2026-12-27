@@ -7,7 +7,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use axolithe_core::chemins::Dossiers;
-use axolithe_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Rang, Refus};
+use axolithe_core::file::{Acces, Conversation, Demande, File, Genre, Lieu, Politique, Rang, Refus};
 use axolithe_core::{Code, Probleme};
 use axolithe_engines::dictee::{self, Dictee};
 use axolithe_engines::etat::EtatModele;
@@ -175,8 +175,8 @@ impl Moteurs {
                 // Et la file oublie qui était passé dans ses places.
                 places_vides: chat.then(|| {
                     let file = file.clone();
-                    Arc::new(move |sauf: Option<u16>| file.vider(Lieu::ModeleChat, sauf))
-                        as Arc<dyn Fn(Option<u16>) + Send + Sync>
+                    Arc::new(move |sauf: Option<Conversation>| file.vider(Lieu::ModeleChat, sauf))
+                        as Arc<dyn Fn(Option<Conversation>) + Send + Sync>
                 }),
                 ..Options::systeme()
             })
@@ -285,12 +285,18 @@ impl Moteurs {
 
     /// Une création prend la carte : le modèle de chat la rend, sauf tout entier sur d'autres cartes que la sienne
     /// (`chatApart`, alors la création ne l'appelle pas) ; la dictée aussi, sauf sur une carte que la génération
-    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là. `garder` : la conversation où l'utilisateur a
-    /// parlé en dernier, telle que le modèle l'a lue, peut attendre son retour sur le disque.
-    pub async fn ceder_la_carte(&self, file: &File, garder: bool) -> bool {
+    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là. `garder` : la conversation qui demande la
+    /// création (sinon celle où l'utilisateur a parlé en dernier), telle que le modèle l'a lue, attend son retour sur le
+    /// disque ; rien : aucune n'y va.
+    pub async fn ceder_la_carte(&self, file: &File, garder: Option<&str>) -> bool {
         let etait = matches!(self.chat.etat_seul(), EtatModele::Ready | EtatModele::Loading);
-        let sa_place = || file.derniere_conversation(Lieu::ModeleChat).unwrap_or(0);
-        self.chat.ceder(garder.then(sa_place)).await;
+        let garder = match garder {
+            Some(qui) => file
+                .conversation(Lieu::ModeleChat, Some(qui))
+                .ok_or("personne ne lui a parlé depuis son ouverture"),
+            None => Err("les conversations ne se gardent pas (Paramètres)"),
+        };
+        self.chat.ceder(garder).await;
         let dictee = async {
             if !self.cartes.dictee_a_part() {
                 self.dictee.ceder().await;

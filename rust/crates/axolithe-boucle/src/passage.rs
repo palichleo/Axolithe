@@ -112,6 +112,17 @@ impl Demande {
         }
     }
 
+    /// Une création faite sur cet ordinateur : elle prendra la carte.
+    pub(crate) fn prend_la_carte(&self) -> bool {
+        let (Demande::Creation { json, .. } | Demande::Personnage { json, .. }) = self else {
+            return false;
+        };
+        // (Payante, ou un fichier à télécharger d'abord : rien ne s'y fait.)
+        ["cloud", "missing"]
+            .iter()
+            .all(|cle| json.get(cle).is_none_or(Value::is_null))
+    }
+
     /// Les appels que la réponse garde : un seul, sauf des appels d'agent qui se suivent.
     pub fn appels(&self) -> Vec<Value> {
         match self {

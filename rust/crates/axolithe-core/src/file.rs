@@ -235,14 +235,29 @@ struct Etat {
     entrees: Vec<Entree>,
     /// Qui est passé le dernier dans chaque case ; celle qui a servi il y a le plus longtemps d'abord.
     passages: Vec<Passage>,
+    /// Où l'utilisateur a parlé, conversation par conversation, la dernière à la fin ; un autre a pu passer dans sa case depuis.
+    parle: Vec<Passage>,
+    /// Les lieux où les questions que personne n'attend ne commencent pas (`retenir_les_questions`).
+    retenus: Vec<(u64, Lieu)>,
     fermee: bool,
 }
 
+#[derive(Clone)]
 struct Passage {
     lieu: Lieu,
     case: u16,
     rang: Rang,
     qui: Option<String>,
+}
+
+/// La case où l'utilisateur a parlé en dernier dans une conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Conversation {
+    pub case: u16,
+    /// L'empreinte de cette conversation (`Case::qui`).
+    pub qui: u64,
+    /// Elle y est encore ; faux : un autre y est passé depuis.
+    pub la: bool,
 }
 
 pub struct File {
@@ -263,6 +278,10 @@ impl Etat {
     /// La case où `entree` irait sans ceux que `partis` désigne (0 quand son lieu n'a pas de cases) ; sinon le genre de qui
     /// l'en empêche, qui travaille ou attend avant lui.
     fn case_de(&self, entree: &Entree, partis: impl Fn(&Entree) -> bool) -> Result<u16, Genre> {
+        let question = matches!(entree.demande.genre, Genre::Titre | Genre::Memoire);
+        if question && self.retenus.iter().any(|(_, lieu)| entree.veut(*lieu)) {
+            return Err(Genre::Creation);
+        }
         let devant = || {
             self.entrees.iter().filter(|autre| {
                 autre.id != entree.id && (autre.en_cours() || autre.ordre() < entree.ordre()) && !partis(autre)
@@ -376,13 +395,18 @@ impl Etat {
         if entree.neuve() {
             return;
         }
-        self.passages.retain(|un| (un.lieu, un.case) != (lieu, case));
-        self.passages.push(Passage {
+        let passage = Passage {
             lieu,
             case,
             rang: entree.demande.rang,
             qui: entree.demande.qui.clone(),
-        });
+        };
+        if passage.rang == Rang::Utilisateur && passage.qui.is_some() {
+            self.parle.retain(|un| (un.lieu, &un.qui) != (lieu, &passage.qui));
+            self.parle.push(passage.clone());
+        }
+        self.passages.retain(|un| (un.lieu, un.case) != (lieu, case));
+        self.passages.push(passage);
     }
 }
 
@@ -394,6 +418,8 @@ impl File {
                 suivant: 1,
                 entrees: Vec::new(),
                 passages: Vec::new(),
+                parle: Vec::new(),
+                retenus: Vec::new(),
                 fermee: false,
             }),
         })
@@ -518,17 +544,46 @@ impl File {
         self.verrou().entrees.iter().filter(|entree| entree.veut(lieu)).count()
     }
 
-    /// La case où l'utilisateur a parlé en dernier, tant que personne d'autre n'y est passé.
-    pub fn derniere_conversation(&self, lieu: Lieu) -> Option<u16> {
+    /// Où est la conversation `voulue` ; sans elle, ou jamais vue, celle où l'utilisateur a parlé en dernier.
+    pub fn conversation(&self, lieu: Lieu, voulue: Option<&str>) -> Option<Conversation> {
         let etat = self.verrou();
-        let siennes = |un: &&Passage| un.lieu == lieu && un.rang == Rang::Utilisateur && un.qui.is_some();
-        etat.passages.iter().rev().find(siennes).map(|un| un.case)
+        let siennes = || etat.parle.iter().rev().filter(|un| un.lieu == lieu);
+        let elle = siennes().find(|un| voulue.is_some() && un.qui.as_deref() == voulue);
+        let elle = elle.or_else(|| siennes().next())?;
+        let y_est = |un: &Passage| (un.lieu, un.case, &un.qui) == (lieu, elle.case, &elle.qui);
+        Some(Conversation {
+            case: elle.case,
+            qui: empreinte(elle.qui.as_deref()?),
+            la: etat.passages.iter().any(y_est),
+        })
     }
 
-    /// Ce que les cases de `lieu` avaient servi n'y est plus (un modèle rouvert), sauf dans celle-ci.
-    pub fn vider(&self, lieu: Lieu, sauf: Option<u16>) {
-        let garde = |un: &Passage| un.lieu != lieu || Some(un.case) == sauf;
-        self.verrou().passages.retain(garde);
+    /// Ce que les cases de `lieu` avaient servi n'y est plus (un modèle rouvert), sauf la conversation qui vient de lui être
+    /// rendue.
+    pub fn vider(&self, lieu: Lieu, sauf: Option<Conversation>) {
+        let mut etat = self.verrou();
+        let rendue = |un: &Passage| {
+            let sauf = sauf.filter(|sauf| un.lieu == lieu && un.qui.as_deref().map(empreinte) == Some(sauf.qui))?;
+            Some(Passage {
+                case: sauf.case,
+                ..un.clone()
+            })
+        };
+        let rendue = etat.parle.iter().find_map(rendue);
+        etat.parle.retain(|un| un.lieu != lieu);
+        etat.passages.retain(|un| un.lieu != lieu);
+        etat.parle.extend(rendue.clone());
+        etat.passages.extend(rendue);
+    }
+
+    /// Tant que ceci est tenu, aucune question que personne n'attend (un titre, un souvenir) ne commence dans ce lieu : elles
+    /// gardent leur tour.
+    pub fn retenir_les_questions(self: &Arc<Self>, lieu: Lieu) -> Retenue {
+        let mut etat = self.verrou();
+        let id = etat.suivant;
+        etat.suivant += 1;
+        etat.retenus.push((id, lieu));
+        Retenue { file: self.clone(), id }
     }
 
     fn liberer(&self, id: u64) {
@@ -538,6 +593,20 @@ impl File {
         };
         etat.passer(position);
         etat.entrees.remove(position);
+        etat.servir();
+    }
+}
+
+/// Les questions que personne n'attend, retenues : lâchée, elles reprennent leur tour.
+pub struct Retenue {
+    file: Arc<File>,
+    id: u64,
+}
+
+impl Drop for Retenue {
+    fn drop(&mut self) {
+        let mut etat = self.file.verrou();
+        etat.retenus.retain(|(id, _)| *id != self.id);
         etat.servir();
     }
 }
@@ -887,13 +956,17 @@ mod essais {
     async fn un_modele_rouvert_oublie_ses_cases_sauf_la_derniere_conversation() {
         for (sauf, trois, une) in [(true, 2, 0), (false, 0, 1)] {
             let file = File::new();
-            assert_eq!(file.derniere_conversation(Lieu::ModeleChat), None);
+            assert_eq!(file.conversation(Lieu::ModeleChat, None), None);
             for (qui, case) in [("une", 0), ("deux", 1), ("trois", 2)] {
                 assert_eq!(passe(&file, 4, Rang::Utilisateur, qui).await, case);
             }
             passe(&file, 4, Rang::Agent, "agent").await;
-            let derniere = file.derniere_conversation(Lieu::ModeleChat);
-            assert_eq!(derniere, Some(2));
+            let derniere = file.conversation(Lieu::ModeleChat, None);
+            assert_eq!(derniere, Some(ici(2, "trois", true)));
+            assert_eq!(
+                file.conversation(Lieu::ModeleChat, Some("deux")),
+                Some(ici(1, "deux", true))
+            );
             file.vider(Lieu::ModeleChat, derniere.filter(|_| sauf));
             assert_eq!(passe(&file, 4, Rang::Utilisateur, "trois").await, trois);
             assert_eq!(passe(&file, 4, Rang::Utilisateur, "une").await, une);
@@ -905,8 +978,55 @@ mod essais {
         drop(premiere);
         passe(&file, 2, Rang::Utilisateur, "deux").await;
         passe(&file, 2, Rang::Agent, "agent").await;
-        assert_eq!(file.derniere_conversation(Lieu::ModeleChat), Some(1));
+        assert_eq!(file.conversation(Lieu::ModeleChat, None), Some(ici(1, "deux", true)));
         assert_eq!(passe(&file, 2, Rang::Utilisateur, "deux").await, 1);
+    }
+
+    fn ici(case: u16, qui: &str, la: bool) -> Conversation {
+        let qui = empreinte(qui);
+        Conversation { case, qui, la }
+    }
+
+    /// Une seule place : ce qui passe après la conversation l'y remplace, et la file le sait. Rendue au modèle rouvert, elle y
+    /// est de nouveau.
+    #[tokio::test]
+    async fn une_conversation_poussee_de_sa_case_se_sait() {
+        let file = File::new();
+        passe(&file, 1, Rang::Utilisateur, "une").await;
+        passe(&file, 1, Rang::Fond, "memoire").await;
+        let elle = file.conversation(Lieu::ModeleChat, Some("une"));
+        assert_eq!(elle, Some(ici(0, "une", false)));
+        file.vider(Lieu::ModeleChat, elle);
+        assert_eq!(file.conversation(Lieu::ModeleChat, None), Some(ici(0, "une", true)));
+        file.vider(Lieu::ModeleChat, None);
+        assert_eq!(file.conversation(Lieu::ModeleChat, Some("une")), None);
+    }
+
+    /// Un tour attend une création qui va prendre la carte : un titre, un souvenir ne commencent pas, et gardent leur tour. Le
+    /// reste passe, une lecture demandée par l'utilisateur comprise.
+    #[tokio::test]
+    async fn les_questions_que_personne_n_attend_attendent_la_creation() {
+        let file = File::new();
+        let demande = |genre| Demande::new(genre, &[(Lieu::ModeleChat, Acces::Parmi(1))], true).de_rang(Rang::Fond);
+        let retenue = file.retenir_les_questions(Lieu::ModeleChat);
+        for genre in [Genre::Memoire, Genre::Titre] {
+            assert!(libre(&file, demande(genre)).await.is_err(), "{genre:?}");
+        }
+        drop(libre(&file, demande(Genre::LectureFichiers)).await.unwrap());
+        let attend = tokio::spawn({
+            let (file, demande) = (file.clone(), demande(Genre::Memoire));
+            async move { file.prendre(demande, Politique::Attendre).await.is_ok() }
+        });
+        passe(&file, 1, Rang::Utilisateur, "une").await;
+        assert!(!attend.is_finished());
+        assert_eq!(file.conversation(Lieu::ModeleChat, None), Some(ici(0, "une", true)));
+        drop(retenue);
+        assert!(
+            tokio::time::timeout(axolithe_essais::AU_PLUS, attend)
+                .await
+                .unwrap()
+                .unwrap()
+        );
     }
 
     /// Ce qui se prépare pour tous ne prend qu'une case qui n'a servi à personne et n'y laisse pas de trace. Qui y serait allé la

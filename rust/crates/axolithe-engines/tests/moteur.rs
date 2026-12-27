@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use axolithe_core::file::{Case, Conversation, Rang};
 use axolithe_engines::etat::EtatModele;
 use axolithe_engines::llama::carte::EtatCarte;
 use axolithe_engines::llama::constats::Constats;
@@ -121,6 +122,9 @@ fn main() -> ExitCode {
         }),
         ("la_conversation_attend_la_fin_d_une_creation", || {
             la_conversation_attend_la_fin_d_une_creation().boxed()
+        }),
+        ("la_conversation_poussee_de_sa_place_y_revient_pour_etre_gardee", || {
+            la_conversation_poussee_de_sa_place_y_revient_pour_etre_gardee().boxed()
         }),
         ("le_debut_commun_n_est_lu_qu_une_fois", || {
             le_debut_commun_n_est_lu_qu_une_fois().boxed()
@@ -1979,16 +1983,56 @@ fn gardees(lieu: &Lieu) -> (Vec<(String, bool)>, bool) {
 
 const REPRISE: &str = "Conversation reprise où elle en était";
 
+/// La conversation que le faux tient à sa place.
+const ELLE: Conversation = Conversation {
+    case: 0,
+    qui: 7,
+    la: true,
+};
+
+/// Une question de fond est passée à la seule place du modèle juste avant la création : le moteur a mis la conversation en
+/// mémoire vive. Elle revient à sa place, et c'est elle qui est gardée, pas la question. Trop oubliée du moteur, ou suivie d'une
+/// autre conversation, rien n'est gardé, et la création n'attend pas.
+async fn la_conversation_poussee_de_sa_place_y_revient_pour_etre_gardee() {
+    for (repris, qui, attendue) in [
+        (4_900, 7, Some("5000")),
+        (3_000, 7, None),
+        (0, 7, None),
+        (4_900, 8, None),
+    ] {
+        let nom = format!("poussee-{repris}-{qui}");
+        let (lieu, moteur, _) = modele_qui_a_lu(&nom, 5_000, json!({ "repris": repris })).await;
+        let corps = json!({ "messages": [{ "role": "user", "content": "Fais-moi un phare." }] });
+        let pour = Pour {
+            conversation: true,
+            historique: true,
+        };
+        let case = Case {
+            numero: 0,
+            qui: Some(qui),
+            rang: Rang::Utilisateur,
+        };
+        moteur
+            .preparer_la_place(case, &corps, pour, &axolithe_core::Annulation::new())
+            .await;
+        demander(&moteur, "fond").await;
+        moteur.ceder(Ok(Conversation { la: false, ..ELLE })).await;
+        assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
+        let gardee = std::fs::read_to_string(lieu.dossier.join("gardee").join("conversation.bin")).ok();
+        assert_eq!(gardee.as_deref(), attendue, "{repris} {qui}");
+    }
+}
+
 /// Une création prend la carte : la conversation attend sur le disque, et le modèle la reprend en revenant. Elle n'y est
 /// plus ensuite.
 async fn la_conversation_attend_la_fin_d_une_creation() {
     let (lieu, moteur, lancement) = modele_qui_a_lu("reprise", 5_000, json!({})).await;
     for tour in 1..=2 {
-        moteur.ceder(Some(0)).await;
+        moteur.ceder(Ok(ELLE)).await;
         assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
         assert!(gardees(&lieu).1, "gardée : {:?}", gardees(&lieu));
         // Une seconde création avant qu'il soit revenu : elle attend toujours.
-        moteur.ceder(Some(0)).await;
+        moteur.ceder(Ok(ELLE)).await;
         assert!(gardees(&lieu).1);
         moteur.demarrer(lancement.clone()).await.unwrap();
         pret(&moteur).await;
@@ -2054,7 +2098,7 @@ async fn le_debut_commun_n_est_lu_qu_une_fois() {
         .preparer_la_place(axolithe_core::file::Case::default(), &corps, pour, &arret)
         .await;
     assert_eq!(actions().len(), 4, "il l'a déjà");
-    moteur.ceder(Some(0)).await;
+    moteur.ceder(Ok(ELLE)).await;
     moteur.demarrer(lancement).await.unwrap();
     pret(&moteur).await;
     assert_eq!(actions()[4..], ["save", "restore"], "la conversation seule");
@@ -2068,14 +2112,14 @@ async fn le_debut_commun_n_est_lu_qu_une_fois() {
 /// et rien n'en reste sur le disque.
 async fn la_conversation_est_relue_sans_un_mot() {
     let (lieu, moteur, _) = modele_qui_a_lu("reprise-courte", 100, json!({})).await;
-    moteur.ceder(Some(0)).await;
+    moteur.ceder(Ok(ELLE)).await;
     assert_eq!(gardees(&lieu), (vec![], false));
     let (lieu, moteur, _) = modele_qui_a_lu("reprise-sans", 5_000, json!({})).await;
-    moteur.ceder(None).await;
+    moteur.ceder(Err("sans historique")).await;
     assert_eq!(gardees(&lieu), (vec![], false));
     let save = ("save".to_string(), true);
     let (lieu, moteur, mut lancement) = modele_qui_a_lu("reprise-autre", 5_000, json!({})).await;
-    moteur.ceder(Some(0)).await;
+    moteur.ceder(Ok(ELLE)).await;
     lancement.contexte = 131_072;
     moteur.demarrer(lancement).await.unwrap();
     pret(&moteur).await;
@@ -2084,12 +2128,12 @@ async fn la_conversation_est_relue_sans_un_mot() {
     moteur.arreter().await;
     let refuse = json!({ "refuseReprise": true });
     let (lieu, moteur, lancement) = modele_qui_a_lu("reprise-refusee", 5_000, refuse).await;
-    moteur.ceder(Some(0)).await;
+    moteur.ceder(Ok(ELLE)).await;
     moteur.demarrer(lancement).await.unwrap();
     pret(&moteur).await;
     assert_eq!(gardees(&lieu), (vec![save, ("restore".to_string(), false)], false));
     assert_eq!((dites(&moteur, REPRISE), moteur.erreur()), (0, String::new()));
-    moteur.ceder(Some(0)).await;
+    moteur.ceder(Ok(ELLE)).await;
     assert!(gardees(&lieu).1);
     moteur.oublier_la_conversation();
     assert!(!lieu.dossier.join("gardee").exists());
@@ -2100,7 +2144,7 @@ async fn sur_un_disque_presque_plein_rien_ne_se_garde() {
     let gabarit = json!({ "gabarit": { "pense": true }, "decoupe": true });
     for (libre, attendu) in [(0.01, false), (0.5, true)] {
         let (lieu, moteur, lancement) = modele_sur_ce_disque(libre, "disque", 5_000, gabarit.clone()).await;
-        moteur.ceder(Some(0)).await;
+        moteur.ceder(Ok(ELLE)).await;
         let (notes, la) = gardees(&lieu);
         assert_eq!(
             (notes.len(), la),

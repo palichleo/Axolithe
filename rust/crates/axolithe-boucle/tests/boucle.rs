@@ -10,6 +10,8 @@
 
 #[path = "boucle/memoire.rs"]
 mod memoire;
+#[path = "boucle/retenue.rs"]
+mod retenue;
 #[path = "boucle/silence.rs"]
 mod silence;
 #[path = "boucle/suite.rs"]

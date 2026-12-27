@@ -4,26 +4,34 @@
 use std::path::Path;
 
 use axolithe_core::Annulation;
-use axolithe_core::file::{Case, empreinte};
+use axolithe_core::file::{Case, Conversation, Rang, empreinte};
 use axolithe_models::effort::Effort;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::porte::Porte;
-use super::reprise::{self, Ouvert};
+use super::reprise::{self, Ouvert, verrou};
 use super::reserve::{Depart, Poids, REPONSE, Voulue};
 use super::{Contexte, Lancement, Moteur, Pour, Raison};
 use crate::etat::EtatModele;
 
 impl Moteur {
-    /// Laisse la carte à une création. Ce que le modèle a lu à la place `garder` est gardé pour son retour quand il y gagne
-    /// (reprise.rs) ; rien : l'utilisateur ne garde pas ses conversations.
-    pub async fn ceder(&self, garder: Option<u16>) {
+    /// Laisse la carte à une création. Cette conversation, que le modèle a lue, est gardée pour son retour quand il y gagne
+    /// (reprise.rs) ; sinon le journal dit pourquoi. `garder` : elle, ou pourquoi il n'y en a pas.
+    pub async fn ceder(&self, garder: Result<Conversation, &str>) {
         let etait_pret = self.etat_seul() == EtatModele::Ready;
-        let gardee = match garder.filter(|_| etait_pret) {
-            Some(place) => self.garder_la_conversation(place).await,
-            None => false,
-        };
+        let mut gardee = false;
+        if etait_pret {
+            let faite = match garder {
+                Ok(elle) => self.garder_la_conversation(elle).await,
+                Err(raison) => Err(raison.to_string()),
+            };
+            gardee = faite.is_ok();
+            match faite {
+                Ok(quoi) => tracing::info!("Conversation gardée pendant la création : {quoi}."),
+                Err(raison) => tracing::info!("Conversation pas gardée pendant la création : {raison}."),
+            }
+        }
         self.arreter_pour(Raison::Creation).await;
         if etait_pret && !gardee {
             self.oublier_la_reprise();
@@ -39,6 +47,7 @@ impl Moteur {
 
     /// Elle, et tout ce que l'utilisateur a écrit : les débuts où sont ses consignes.
     pub fn oublier_la_conversation(&self) {
+        *verrou(&self.derniere) = None;
         self.oublier_la_reprise();
         if let Some(debuts) = &self.debuts {
             debuts.oublier_les_consignes();
@@ -49,6 +58,9 @@ impl Moteur {
     /// et, vide, reçoit le début que le modèle a déjà lu (debut.rs). Ce qui est rendu se garde jusqu'à la fin de la réponse.
     pub async fn preparer_la_place(&self, case: Case, corps: &Value, pour: Pour, arret: &Annulation) -> Option<Depart> {
         let porte = self.porte()?;
+        if let Some(qui) = case.qui.filter(|_| pour.historique && case.rang == Rang::Utilisateur) {
+            *verrou(&self.derniere) = Some((qui, corps.clone()));
+        }
         let depart = self.partir(&porte, case, corps, arret).await;
         if let Some(debuts) = &self.debuts {
             if depart.as_ref().is_some_and(|depart| depart.revient) {
@@ -191,25 +203,31 @@ impl Moteur {
         }
     }
 
-    async fn garder_la_conversation(&self, place: u16) -> bool {
+    /// Ce qui est gardé ; sinon pourquoi rien ne l'est.
+    async fn garder_la_conversation(&self, elle: Conversation) -> Result<String, String> {
         let ouvert = self.verrou().ouvert.clone();
-        let (Some(reprise), Some(ouvert), Some(porte), Some(lecture)) =
-            (&self.reprise, ouvert, self.porte(), self.lecture())
-        else {
-            return false;
-        };
-        reprise.garder(&porte, place, &ouvert, lecture).await
+        let reprise = self.reprise.as_ref().ok_or("aucun dossier où la garder")?;
+        let ouvert = ouvert
+            .ok_or("ce que pèse une conversation de ce modèle n'est pas connu, ou son moteur ne sait pas la garder")?;
+        let porte = self.porte().ok_or("le moteur n'a plus d'adresse")?;
+        let lecture = self
+            .lecture()
+            .ok_or("la vitesse de lecture de ce modèle n'est pas connue")?;
+        if !elle.la {
+            let derniere = verrou(&self.derniere).clone().filter(|(qui, _)| *qui == elle.qui);
+            let (_, demande) = derniere.ok_or("une autre conversation est passée à sa place depuis")?;
+            reprise.ramener(&porte, elle.case, &demande, &ouvert, lecture).await?;
+        }
+        reprise.garder(&porte, elle, &ouvert, lecture).await
     }
 
     /// Avant d'être dit prêt, le modèle qui revient d'une création reprend sa conversation.
-    pub(super) async fn rendre_la_conversation(&self, arret: &Annulation) -> bool {
+    pub(super) async fn rendre_la_conversation(&self, arret: &Annulation) -> Option<Conversation> {
         let (ouvert, places) = {
             let interieur = self.verrou();
             (interieur.ouvert.clone(), interieur.places)
         };
-        let (Some(reprise), Some(porte)) = (&self.reprise, self.porte()) else {
-            return false;
-        };
+        let (reprise, porte) = self.reprise.as_ref().zip(self.porte())?;
         reprise.rendre(&porte, places, ouvert.as_ref(), arret).await
     }
 

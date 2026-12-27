@@ -552,7 +552,11 @@ impl Createur {
     /// La carte du modèle de chat va à la création : la réponse qui s'écrit finit d'abord (jamais coupée), les suivantes de
     /// toutes les conversations attendent la fin de la création, puis reprennent seules. Rend la place tenue, et si le
     /// modèle de chat était là.
-    async fn prendre_la_carte_du_chat(&self, arret: &Annulation) -> Result<(Option<Place>, bool), Probleme> {
+    async fn prendre_la_carte_du_chat(
+        &self,
+        conversation: &str,
+        arret: &Annulation,
+    ) -> Result<(Option<Place>, bool), Probleme> {
         let demande = Demande::new(Genre::Creation, &[(Lieu::ModeleChat, Acces::Seul)], false);
         let place = tokio::select! {
             prise = self.options().file.prendre(demande, Politique::Attendre) => prise.ok(),
@@ -562,7 +566,7 @@ impl Createur {
             return Err(Probleme::new(Code::GenerationArretee));
         }
         let depart = Instant::now();
-        let etait = self.monde().chat().ceder().await;
+        let etait = self.monde().chat().ceder(conversation).await;
         tracing::debug!("création : la carte cédée en {} ms", depart.elapsed().as_millis());
         Ok((place, etait))
     }
@@ -636,7 +640,7 @@ impl Createur {
                 return Err(Probleme::new(Code::GenerationArretee));
             }
             if local && !reste {
-                (place_du_chat, etait) = self.prendre_la_carte_du_chat(&arret).await?;
+                (place_du_chat, etait) = self.prendre_la_carte_du_chat(&proposition.conversation, &arret).await?;
             } else if reste {
                 chat.ceder_sans_lui().await;
             }
@@ -682,7 +686,8 @@ impl Createur {
                         if let Some(t) = self.etat().travail.as_mut() {
                             t.chat_reste = false;
                         }
-                        (place_du_chat, etait) = self.prendre_la_carte_du_chat(&arret).await?;
+                        (place_du_chat, etait) =
+                            self.prendre_la_carte_du_chat(&proposition.conversation, &arret).await?;
                     }
                     let moteur = self.monde().moteur();
                     moteur.pret(&arret).await?;

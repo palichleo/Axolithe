@@ -7,7 +7,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -100,7 +100,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
         },
         "seed": {
          "type": "integer",
@@ -848,7 +848,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -865,7 +865,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
         },
         "seed": {
          "type": "integer",
@@ -1064,7 +1064,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1185,7 +1185,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
         },
         "seed": {
          "type": "integer",

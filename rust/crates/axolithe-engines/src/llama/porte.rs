@@ -1,6 +1,6 @@
 //! Parler au moteur ouvert, sur cette machine.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -8,6 +8,8 @@ use super::reserve::Vue;
 
 /// Ce qu'une question sur l'état du moteur peut prendre.
 const QUESTION: Duration = Duration::from_secs(3);
+/// Entre deux regards sur une place qui finit.
+const REGARD: Duration = Duration::from_millis(20);
 /// Et vider une place : le plus long contexte se copie en quelques secondes.
 const VIDER: Duration = Duration::from_secs(20);
 /// Un jeton que tout modèle a, et par lequel aucune conversation ne commence.
@@ -74,17 +76,59 @@ impl Porte {
         faite.is_ok_and(|reponse| reponse.is_some())
     }
 
+    /// Fait relire cette demande à cette place, sans rien écrire : le moteur reprend d'abord ce qu'il en a gardé en mémoire vive.
+    /// `assez` juge ce qu'il en a repris, dit avant qu'il ne lise la suite (jetons repris, jetons en tout) ; non, il est arrêté.
+    pub(super) async fn revenir(&self, place: u16, demande: &Value, assez: impl Fn(f64, f64) -> bool) -> bool {
+        let mut demande = demande.clone();
+        demande["id_slot"] = json!(place);
+        demande["max_tokens"] = json!(0);
+        demande["stream"] = json!(true);
+        demande["return_progress"] = json!(true);
+        // Coupée avant ses mots : la demande suivante commence par elle, quoi qu'ils soient devenus.
+        demande["add_generation_prompt"] = json!(false);
+        let lire = async {
+            let mut reponse = self.poster("/v1/chat/completions", &demande).send().await.ok()?;
+            let mut recu = Vec::new();
+            let mut jugee = false;
+            while let Some(morceau) = reponse.chunk().await.ok()? {
+                recu.extend_from_slice(&morceau);
+                if !jugee && let Some((repris, total)) = avancee(&recu) {
+                    jugee = true;
+                    if !assez(repris, total) {
+                        return None;
+                    }
+                }
+            }
+            (jugee && reponse.status().is_success()).then_some(())
+        };
+        tokio::time::timeout(VIDER, lire).await.ok().flatten().is_some()
+    }
+
     /// Vide cette place, sans rien garder.
     pub(super) async fn effacer(&self, place: u16) -> bool {
         let faite = self.action("erase", place, "").timeout(VIDER).send().await;
         faite.is_ok_and(|reponse| reponse.status().is_success())
     }
 
-    /// Les jetons que le moteur tient à cette place, quand il n'y répond à personne.
-    pub(super) async fn jetons(&self, place: u16) -> Option<f64> {
-        let places = self.places().await?;
-        let place = places.get(usize::from(place)).filter(|place| !travaille(place))?;
-        place.get("n_prompt_tokens")?.as_f64()
+    /// Les jetons que le moteur tient à cette place, quand il n'y répond à personne ; sinon pourquoi on ne les sait pas.
+    pub(super) async fn jetons(&self, place: u16) -> Result<f64, &'static str> {
+        // Une réponse à peine finie, ou lâchée à l'instant, la tient encore un moment.
+        let depart = Instant::now();
+        loop {
+            let places = self
+                .places()
+                .await
+                .ok_or("le moteur ne dit pas ce que tiennent ses places")?;
+            let vue = places.get(usize::from(place)).ok_or("le moteur n'a pas cette place")?;
+            if !travaille(vue) {
+                let jetons = vue.get("n_prompt_tokens").and_then(Value::as_f64);
+                return jetons.ok_or("le moteur ne dit pas combien de jetons elle tient");
+            }
+            if depart.elapsed() > QUESTION {
+                return Err("le moteur y répond encore");
+            }
+            tokio::time::sleep(REGARD).await;
+        }
     }
 
     /// Répond-il à quelqu'un, à l'une de ces places ?
@@ -101,6 +145,15 @@ impl Porte {
         let lue = self.demander("/tokenize", &decoupe).await?;
         lue.get("tokens")?.as_array()?.iter().map(Value::as_i64).collect()
     }
+}
+
+/// Où en est la lecture d'une demande, à la première ligne de son flux qui le dit : ce qui est repris, et tout ce qu'il y a à lire.
+fn avancee(flux: &[u8]) -> Option<(f64, f64)> {
+    flux.split(|octet| *octet == b'\n').find_map(|ligne| {
+        let dit: Value = serde_json::from_slice(ligne.strip_prefix(b"data: ")?).ok()?;
+        let dit = dit.get("prompt_progress")?;
+        Some((dit.get("cache")?.as_f64()?, dit.get("total")?.as_f64()?))
+    })
 }
 
 /// Cette place répond à quelqu'un, ou ne le dit pas.

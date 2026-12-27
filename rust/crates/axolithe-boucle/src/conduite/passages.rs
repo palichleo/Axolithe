@@ -14,7 +14,7 @@ use crate::passage::{self, Manque, Raison};
 use crate::tour::EtatTour;
 use axolithe_agent::corps::PLAFOND_DES_LECTURES;
 use axolithe_agent::reflexion::Reflexion;
-use axolithe_core::file::{Place, Politique, Rang};
+use axolithe_core::file::{Lieu, Place, Politique, Rang};
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_store::etapes::Genre;
 
@@ -203,6 +203,15 @@ impl Conduite {
             suivi.abort();
             assez.annuler();
             let _ = garde.await;
+            // Avant de rendre sa place : une question de fond la prendrait, et y pousserait ce que le modèle vient de lire.
+            let demandee = resultat.as_ref().ok().and_then(|sortie| sortie.demande.as_ref());
+            if demandee.is_some_and(passage::Demande::prend_la_carte)
+                && !distant
+                && !self.services.modeles.repond_pendant_une_creation()
+            {
+                let retenues = self.services.file.retenir_les_questions(Lieu::ModeleChat);
+                self.questions_retenues = Some(retenues);
+            }
             drop(place);
             // Une réflexion que ses mots n'ont pas finie (un appel aussitôt, la fin) finit avec le passage. Elle reste
             // une étape quoi que devienne ce passage : gardé, redemandé ou sans un mot, il a pris ce temps.

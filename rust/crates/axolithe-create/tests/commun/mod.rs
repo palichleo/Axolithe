@@ -599,7 +599,7 @@ impl ModeleDeChat for ChatFaux {
         self.a_part.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn ceder(&self) -> Futur<'_, bool> {
+    fn ceder<'a>(&'a self, _: &'a str) -> Futur<'a, bool> {
         Box::pin(async {
             self.noter("cédé");
             !self.arrete.swap(true, std::sync::atomic::Ordering::SeqCst)

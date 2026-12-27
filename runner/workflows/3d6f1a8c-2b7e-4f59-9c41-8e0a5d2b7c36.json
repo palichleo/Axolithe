@@ -5,7 +5,7 @@
   "pipeline": "moss",
   "mediaType": "image",
   "name": "MOSS Image",
-  "description": "Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image.",
+  "description": "Créer une image avec MOSS Image : affiches et texte écrit dans l’image.",
   "components": {
     "model": {
       "policy": "fixed",

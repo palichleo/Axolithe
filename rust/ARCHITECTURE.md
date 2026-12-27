@@ -858,6 +858,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   d'origine comme cette version ; ce qui y était, changé hors d'Axolithe, devient d'abord une version. Le
   modèle l'apprend par une note, comme après une remise, et peut retoucher sans relire (`Empreintes::redevenu`). La maquette ouverte
   devant l'utilisateur est dite avec son message (`screen.maquette`, `formulation::maquette_a_l_ecran`), avec sa version.
+- Maquette ou photo (27/12) : à côté des outils de création, les consignes disent qu'une maquette est une page HTML du travail d'agent
+  (`consignes::systeme`), et MOSS Image ne se dit plus fait pour une « mise en page » : un petit modèle y voyait celle d'un site.
 - L'outil `preview` (`axolithe_outils::apercu`, ajouté par le serveur, offert avec les autres outils d'agent) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
   par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
   (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
@@ -1334,6 +1336,11 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Une création qui prend la carte du modèle de chat : ce qu'il a lu est gardé dans `conversation-gardee`, puis repris à
   son retour (`llama/reprise.rs`, `/slots` de llama-server), quand cela va plus vite que de relire. Une seule à la fois,
   effacée dès la reprise, avec toute conversation supprimée, à la fermeture et au lancement ; rien sans historique.
+  C'est celle qui demande la création (27/12, `File::conversation`). Poussée de sa place par un autre (un modèle n'en a souvent
+  qu'une), elle y revient d'abord de la mémoire vive du moteur, si c'est plus court que la relire (`Reprise::ramener`). Le journal
+  dit à chaque création ce qui est gardé, ou pourquoi rien ne l'est.
+- Du moment où une réponse demande une création qui prendra la carte jusqu'à la fin de son tour, un titre et un souvenir attendent
+  (`File::retenir_les_questions`) : ils pousseraient la conversation, et retarderaient l'image. Une lecture de fichiers continue.
 - **Le début commun** (`llama/debut.rs`, 24/12) : les outils que toute conversation lit avant son premier mot (les consignes avec, quand
   le gabarit les écrit devant : Glimmer, Mistral) sont lus une seule fois. llama.cpp ne les partage qu'avec une place qui répond, et
   les oublie en se fermant ; Axolithe les garde donc dans le même dossier et les rend à chaque place vide avant qu'elle serve, et à la

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axolithe_core::Probleme;
 use axolithe_core::disque::{self, Place};
+use axolithe_core::file::Conversation;
 use axolithe_machine::affectation::Peripheriques;
 use axolithe_machine::processus;
 use axolithe_models::reglages as reglages_llm;
@@ -102,7 +103,7 @@ pub struct Options {
     /// est gardé (debut.rs) ; rien : tout est relu.
     pub reprise: Option<PathBuf>,
     /// Dit, juste avant qu'il réponde, que toutes ses places sont vides, sauf celle où cette conversation l'attend.
-    pub places_vides: Option<Arc<dyn Fn(Option<u16>) + Send + Sync>>,
+    pub places_vides: Option<Arc<dyn Fn(Option<Conversation>) + Send + Sync>>,
     /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
     /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
     /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur. Un fichier DFLASH,

@@ -1067,7 +1067,11 @@ async fn une_creation_tient_la_carte() {
         .unwrap();
     // Ce que les courbes disent de la carte.
     assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "creation");
-    let etait = lance.etat.moteurs.ceder_la_carte(&lance.etat.file, true).await;
+    let etait = lance
+        .etat
+        .moteurs
+        .ceder_la_carte(&lance.etat.file, Some("personne"))
+        .await;
     assert!(etait);
     assert_eq!(etat(&lance).await["state"], "stopped");
     assert!(vivants(&dossier).is_empty());
@@ -1302,7 +1306,13 @@ async fn chaque_conversation_retrouve_sa_place() {
     for (qui, place) in [(1, 0), (2, 1), (3, 2), (4, 3), (1, 0), (5, 1), (3, 2)] {
         assert_eq!(parler(qui).await, place, "la conversation {qui}");
     }
-    assert!(lance.etat.moteurs.ceder_la_carte(&lance.etat.file, true).await);
+    assert!(
+        lance
+            .etat
+            .moteurs
+            .ceder_la_carte(&lance.etat.file, Some("aaaaaaaa-0000-4000-8000-000000000003"))
+            .await
+    );
     let config = axolithe_server_config(&lance).await;
     lance.etat.moteurs.reprendre_la_carte(true, &config).await.unwrap();
     attendre(&lance, "ready").await;

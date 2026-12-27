@@ -27,7 +27,7 @@ pub fn systeme(
 ) -> String {
     let role = match pour {
         Pour::Principale { creation: true } => {
-            "You have two roles in Axolithe: you make things with its creation tools, and you work as an agent on this computer with the tools described below."
+            "You have two roles in Axolithe: you make things with its creation tools, and you work as an agent on this computer with the tools described below. A mockup is the agent's work: an HTML page, shown with preview."
         }
         Pour::Principale { creation: false } => {
             "The creation tools of Axolithe are turned off: you work as an agent on this computer with the tools described below."
@@ -131,9 +131,12 @@ mod essais {
             deux.contains("\n- A creation call goes alone in its response. The tools of the agent can be grouped: ")
         );
         assert!(!deux.contains("- You may call several independent tools"));
+        // Une maquette se dit du travail d'agent : à côté des outils d'images, un petit modèle en faisait une photo (mesuré le 27/12).
+        assert!(deux.contains(" A mockup is the agent's work: an HTML page, shown with preview.\n\n# Environment\n"));
         // La Création éteinte : elle n'est pas offerte, les outils se groupent.
         let eteinte = de(Pour::Principale { creation: false });
         assert!(eteinte.starts_with("The creation tools of Axolithe are turned off: "));
+        assert!(!eteinte.contains("mockup"));
         assert!(eteinte.contains("\n- You may call several independent tools in one response.\n"));
         assert!([&deux, &eteinte].iter().all(|dit| dit.contains("call ask_each_file: ")));
         // Un sous-agent : la langue de sa réponse, rien de la création.

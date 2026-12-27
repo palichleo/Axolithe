@@ -36,7 +36,8 @@
 //!   `llama-fit-params` (le même programme sous ce nom), qui note ses appels dans `ajustements.jsonl` et, après le
 //!   premier, répond après `ajustementDelai` ms ;
 //! - `jetons` : ce que sa conversation tient (`/slots`) ; il la garde et la reprend dans le dossier de
-//!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas ;
+//!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas. Une question
+//!   « fond » passe à sa place ; refaite sans rien écrire, elle y revient, `repris` jetons venus de la mémoire vive ;
 //! - `decoupe` : vrai, il coupe un texte en jetons, un par caractère ; il écrit les outils avant les messages ;
 //! - `gabarit` : `{ mots, defaut }`, la force de réflexion que son gabarit lit dans `reasoning_effort` (un autre mot est
 //!   refusé, même par une réponse) ; `{ pense: true }` : il lit `enable_thinking` ; absent : il n'a pas `/apply-template`.
@@ -53,7 +54,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -64,6 +65,9 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
+
+/// Ce que tient une place après une question de fond (« fond »).
+pub const FOND: u64 = 547;
 
 /// Les lancements arrêtés parce qu'un essai voisin avait pris leur port, par leur numéro : Axolithe en relance un autre.
 pub const PORTS_PRIS: &str = "ports-pris.jsonl";
@@ -390,11 +394,13 @@ pub fn principal() {
     let places = Arc::new(Places {
         prises: Mutex::new(vec![false; places]),
         taches: AtomicUsize::new(0),
+        tient: AtomicU64::new(reglage["jetons"].as_u64().unwrap_or(0)),
+        jetons: reglage["jetons"].as_u64().unwrap_or(0),
+        repris: reglage["repris"].as_u64().unwrap_or(0),
     });
     let conversation = Arc::new(Conversation {
         cle: cle.clone(),
         places: places.clone(),
-        jetons: reglage["jetons"].as_u64().unwrap_or(0),
         refuse: reglage["refuseReprise"] == true,
         gardees: valeur("--slot-save-path").map(PathBuf::from),
         journal: dossier.join("slots.jsonl"),
@@ -511,6 +517,11 @@ struct Gabarit {
 struct Places {
     prises: Mutex<Vec<bool>>,
     taches: AtomicUsize,
+    /// Ce que chacune tient : `jetons`, moins depuis qu'une question de fond y est passée.
+    tient: AtomicU64,
+    jetons: u64,
+    /// Ce qu'il en a repris de sa mémoire vive quand elle y revient.
+    repris: u64,
 }
 
 /// Une réponse à sa place, rendue quand elle finit.
@@ -617,6 +628,18 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     }
+    // Rien à écrire : il relit, et dit d'abord ce qu'il en a repris.
+    if demande["max_tokens"] == 0 {
+        let Places { jetons, repris, .. } = &*gabarit.places;
+        gabarit.places.tient.store(*jetons, Ordering::SeqCst);
+        let dit = evenement(
+            json!({ "choices": [], "prompt_progress": { "total": jetons, "cache": repris, "processed": repris, "time_ms": 0 } }),
+        );
+        return ([(header::CONTENT_TYPE, "text/event-stream")], dit).into_response();
+    }
+    if demande["messages"][0]["content"] == "fond" {
+        gabarit.places.tient.store(FOND, Ordering::SeqCst);
+    }
     println!("Température : {}", demande["temperature"]);
     let contenu = demande["messages"]
         .as_array()
@@ -680,7 +703,6 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
 struct Conversation {
     cle: String,
     places: Arc<Places>,
-    jetons: u64,
     refuse: bool,
     gardees: Option<PathBuf>,
     journal: PathBuf,
@@ -691,10 +713,11 @@ async fn slots(State(conversation): State<Arc<Conversation>>, entetes: HeaderMap
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let prises = conversation.places.prises.lock().unwrap().clone();
+    let tient = conversation.places.tient.load(Ordering::SeqCst);
     let slots: Vec<Value> = prises
         .iter()
         .enumerate()
-        .map(|(id, prise)| json!({ "id": id, "is_processing": prise, "n_prompt_tokens": conversation.jetons }))
+        .map(|(id, prise)| json!({ "id": id, "is_processing": prise, "n_prompt_tokens": tient }))
         .collect();
     ([(header::CONTENT_TYPE, "application/json")], json!(slots).to_string()).into_response()
 }
@@ -717,7 +740,10 @@ async fn slot(
     let fichier = dossier.join(nom);
     let action = uri.query().unwrap_or_default().replace("action=", "");
     let fait = match action.as_str() {
-        "save" => std::fs::write(&fichier, conversation.jetons.to_string()).is_ok(),
+        "save" => {
+            let tient = conversation.places.tient.load(Ordering::SeqCst);
+            std::fs::write(&fichier, tient.to_string()).is_ok()
+        }
         _ => !conversation.refuse && fichier.is_file(),
     };
     noter(
