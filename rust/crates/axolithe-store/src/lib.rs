@@ -23,6 +23,7 @@
 //! - `souvenirs` : ce qu'Axolithe retient de ce que l'utilisateur dit, et ce qu'il en a rappelé au modèle dans chaque conversation.
 //! - `feuilles` : les versions des feuilles de calcul d'une conversation ; `versions`, ce qu'elles partagent avec les maquettes.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
+//! - `remise` : sur la note d'une remise, la réponse qu'elle a défaite, pour la page quand elle n'est plus là.
 //!
 //! Dépend d'`axolithe-core`.
 
@@ -60,6 +61,7 @@ pub mod projets;
 pub mod recherche;
 pub mod refaire;
 pub mod reglages;
+pub mod remise;
 pub mod reprise;
 pub mod session_maj;
 pub mod skills;

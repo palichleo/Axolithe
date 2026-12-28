@@ -3,12 +3,22 @@
 //! dépôt en lance un : l'accord se demande.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::workspace::{defait, plus_proche_reel, serveur};
+
+/// Le dépôt que nomme le fichier `.git` d'une copie de travail liée ou d'un sous-dépôt ; rien quand `git` n'est pas un fichier.
+pub(in crate::commande) fn nomme_par(git: &Path, racine: &Path) -> Option<PathBuf> {
+    lu(git).map(|texte| defait(&racine.join(texte.trim_start_matches("gitdir:").trim())))
+}
+
+/// Le dépôt dont `git` partage la configuration et les références : lui-même, sauf pour une copie de travail liée.
+pub(in crate::commande) fn commun(git: &Path) -> PathBuf {
+    lu(&git.join("commondir")).map_or_else(|| git.to_owned(), |vers| defait(&git.join(vers.trim())))
+}
 
 /// Les sous-dépôts l'un dans l'autre, au plus.
 const PROFONDEUR: usize = 8;
@@ -59,7 +69,7 @@ pub(super) fn lance_un_programme(dossier: &Path) -> bool {
 /// lance-t-il un ?
 fn en_lance_un_depuis(racine: &Path, profondeur: usize) -> bool {
     let git = racine.join(".git");
-    let nomme = lu(&git).map(|texte| defait(&racine.join(texte.trim_start_matches("gitdir:").trim())));
+    let nomme = nomme_par(&git, racine);
     let ici = racine.join("HEAD").exists().then(|| racine.to_owned());
     let mut depots = [nomme.or_else(|| git.is_dir().then_some(git)), ici]
         .into_iter()
@@ -80,7 +90,7 @@ fn en_lance_un(git: &Path, racine: &Path, profondeur: usize) -> bool {
         return true;
     }
     // Une copie de travail liée (`git worktree`) partage la configuration de son dépôt.
-    let commun = lu(&git.join("commondir")).map_or_else(|| git.to_owned(), |vers| defait(&git.join(vers.trim())));
+    let commun = commun(git);
     // Des objets rangés dans un autre dossier, qui peut lui-même en nommer un autre.
     if ailleurs(&commun) || commun.join("objects/info/alternates").exists() {
         return true;

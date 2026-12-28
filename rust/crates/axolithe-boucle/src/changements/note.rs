@@ -35,6 +35,19 @@ pub fn maquette(nom: &str, version: u32) -> Value {
     json!({ "role": "user", "internal": true, "content": dit })
 }
 
+/// La note d'une remise, avec la réponse `id` telle que `vue` (`super::vue`) la dit maintenant : partie, le serveur l'oubliera,
+/// et la page n'aura plus qu'elle (`axolithe_store::remise`).
+pub fn avec_la_reponse(mut note: Value, vue: &Value, id: &str) -> Value {
+    let mut reponses = vue["reponses"].as_array().into_iter().flatten();
+    if let Some(remise) = reponses
+        .find(|une| une["id"] == id)
+        .and_then(axolithe_store::remise::forme)
+    {
+        note[axolithe_store::remise::CHAMP] = remise;
+    }
+    note
+}
+
 /// La note d'une remise ; rien quand rien n'est revenu.
 pub fn note(remise: &Remise, sens: Sens) -> Option<Value> {
     if remise.revenus.is_empty() {

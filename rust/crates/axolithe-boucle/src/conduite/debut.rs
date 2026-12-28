@@ -321,10 +321,8 @@ async fn commencer_dedans(
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.a_effacer = boite.ids;
     conduite.ecrire(EtatTour::Recu, None, true).await?;
-    // (Retenue, la réponse d'avant garde ses sous-agents en fond : ils s'arrêteront quand elle partira.)
-    if conduite.donnees().ancienne.is_none() {
-        sous_agents::suivre(&gardes, &conversation, &conduite.messages);
-    }
+    // Refaite, la réponse d'avant n'est plus dans ce qu'il garde : ses sous-agents en fond s'arrêtent au clic, même si elle revient.
+    sous_agents::suivre(&gardes, &conversation, &conduite.messages);
     let repartie = nouveau.regenerer.then(|| a_garder(&conduite.messages));
     gardes.push(vivant.clone());
     drop(gardes);

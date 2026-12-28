@@ -65,7 +65,7 @@ pub(super) fn visites(depart: &Path, suivants: &[Option<Vec<String>>]) -> Option
 }
 
 /// Où mène `cd vers` depuis `dossier`.
-fn joindre(dossier: &Path, vers: &str) -> Option<PathBuf> {
+pub(in crate::commande) fn joindre(dossier: &Path, vers: &str) -> Option<PathBuf> {
     if vers.is_empty() || vers == "-" {
         return Some(dossier.to_owned());
     }

@@ -241,6 +241,9 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     if message.get("internal") == Some(&Value::Bool(true)) {
         forme.insert("internal".into(), Value::Bool(true));
     }
+    if let Some(remise) = crate::remise::garde(message) {
+        forme.insert(crate::remise::CHAMP.into(), remise);
+    }
     // Ce que l'utilisateur y a collé sans l'écrire.
     if let Some(colle) = colle {
         forme.insert(crate::colle::CHAMP.into(), colle);

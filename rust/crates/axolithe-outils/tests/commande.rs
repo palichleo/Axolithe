@@ -235,6 +235,12 @@ async fn une_commande_demande_toujours_l_accord_et_un_refus_ne_lance_rien() {
         .unwrap_err();
     assert!(lecture.demandes.lock().unwrap()[0].lecture_seule);
     assert!(demandes[2].chemin.ends_with("ailleurs"));
+    // La demande dit si des fichiers du dossier d'où elle part peuvent être remplacés.
+    let refus = Repond::new(false);
+    lancer_avec(&b, json!({"command":"git checkout sous"}), &refus)
+        .await
+        .unwrap_err();
+    assert!(refus.demandes.lock().unwrap()[0].supprime);
 }
 
 #[tokio::test]

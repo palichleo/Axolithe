@@ -402,7 +402,13 @@ async fn regenerer_garde_la_note_d_une_reponse_d_avant() {
         .unwrap()
         .to_string();
     un_tour(&monde, "Un et un ?").await;
-    remettre(&monde, &tour, Sens::Remettre).await;
+    let note = remettre(&monde, &tour, Sens::Remettre).await["message"].clone();
+    // La note porte la réponse défaite : la page la dit encore quand le serveur ne la connaît plus.
+    assert_eq!(
+        (&note["remise"]["id"], &note["remise"]["appels"]),
+        (&json!(tour), &json!(["call_1", "call_2"]))
+    );
+    assert_eq!(note["remise"]["fichiers"][0]["etat"], "remis");
     let vue = monde
         .boucle
         .commencer(Nouveau {
@@ -413,6 +419,10 @@ async fn regenerer_garde_la_note_d_une_reponse_d_avant() {
         .unwrap();
     attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
     assert_eq!(notes(&monde).await, [UNDONE]);
+    // Gardée telle quelle par la conversation réécrite ; le modèle n'en lit que les mots.
+    assert!(messages(&monde).await.contains(&note));
+    let dernier = monde.modele.recus.lock().unwrap().last().unwrap()["messages"].to_string();
+    assert!(dernier.contains(UNDONE) && !dernier.contains("\"remise\""), "{dernier}");
     assert_eq!(
         echanges(&monde).await,
         [

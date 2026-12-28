@@ -138,8 +138,8 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       : alone
         ? engineText(missing)
         : [
-            (plural ? 'Ils vont' : 'Il va') +
-              ' dans votre dossier des modèles, depuis Hugging Face. ' +
+            // (La carte ne nomme que le modèle : ses fichiers sont dans la bulle.)
+            'Il va dans votre dossier des modèles, depuis Hugging Face. ' +
               'Le téléchargement reprend où il en était si vous l’arrêtez.',
             roomText(missing),
             engineText(missing),

@@ -3,6 +3,7 @@
 //! s'arrête.
 
 use super::*;
+use axolithe_boucle::changements::Sens;
 use axolithe_boucle::conduite::Modifier;
 use axolithe_outils::sous_agent::en_fond;
 use std::sync::atomic::Ordering;
@@ -709,6 +710,101 @@ async fn axolithe_ferme_un_agent_en_fond_se_dit_coupe_et_rien_ne_repart() {
     let boite = dans_la_boite(&monde).await;
     assert!(boite[1].contains("Interrupted before it finished."), "{boite:?}");
     assert_eq!(Boucle::new(monde.services.clone()).au_lancement().await.unwrap(), 0);
+}
+
+/// Régénérer la réponse au message qui a suivi oublie par date ce qu'elle a changé, pas ce qu'a changé depuis un agent lancé
+/// avant : « Remettre » la réponse qui l'a lancé rend tous ses fichiers.
+#[tokio::test(flavor = "multi_thread")]
+async fn ce_qu_un_agent_change_reste_a_remettre_quand_la_suite_est_regeneree() {
+    let monde = monde_en_fond(&["un"], vec![dit(HT), dit("Autrement dit."), dit(TABLEAU)]);
+    let ecrit = appels(&[
+        ("write", json!({"path": "a.txt", "content": "lui"})),
+        ("write", json!({"path": "neuf.txt", "content": "neuf"})),
+    ]);
+    let rend = quand("fin", dit("Rapport un."));
+    fera(&monde, "un", vec![quand("un", vec![ecrit, fin("tool_calls")]), rend]);
+    let (a, neuf) = (
+        monde.workspace.path().join("a.txt"),
+        monde.workspace.path().join("neuf.txt"),
+    );
+    std::fs::write(&a, "avant").unwrap();
+    let tour = parler(&monde, 1).await;
+    ouvrir(&monde, "un");
+    attendre_que("ses deux fichiers écrits", async || {
+        if neuf.exists() { Ok(()) } else { Err("pas encore") }
+    })
+    .await;
+    let regenerer = Nouveau {
+        regenerer: true,
+        ..nouveau("")
+    };
+    let vue = monde.boucle.commencer(regenerer).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    ouvrir(&monde, "fin");
+    attendre_la_fin(&monde, TABLEAU).await;
+    let remise = monde
+        .boucle
+        .remettre(CONVERSATION, &tour, Sens::Remettre, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        (&remise["revenus"], &remise["laisses"]),
+        (&json!(2), &json!([])),
+        "{remise}"
+    );
+    assert_eq!(
+        (std::fs::read_to_string(&a).unwrap().as_str(), neuf.exists()),
+        ("avant", false)
+    );
+}
+
+/// « Régénérer » la réponse qui a des agents en fond : ils s'arrêtent au clic, sans attendre que la nouvelle ait dit un mot, et le
+/// restent quand l'ancienne revient. Elle attendait l'accord d'une commande quand l'utilisateur a écrit puis interrompu : ce
+/// message attend encore, et c'est bien elle qui se refait.
+#[tokio::test(flavor = "multi_thread")]
+async fn regenerer_arrete_au_clic_les_agents_de_la_reponse_refaite() {
+    for elle_revient in [true, false] {
+        let lance = vec![
+            appels(&[
+                (
+                    "task",
+                    json!({"description": "un", "prompt": "Fais un.", "subagent_type": "general"}),
+                ),
+                ("shell", json!({"command": COMPTEE})),
+            ]),
+            fin("tool_calls"),
+        ];
+        let monde = monde(vec![lance, quand("neuve", dit("Autre."))]);
+        *monde.modele.chez.lock().unwrap() = Some(axolithe_boucle::accords::Fournisseur::local());
+        fera(&monde, "un", vec![quand("un", dit("Rapport un."))]);
+        let tour = commencer(&monde, PRINCIPALE).await;
+        au_travail(&monde, 1).await;
+        monde.boucle.commencer(nouveau(AUTRE_CHOSE)).await.unwrap();
+        attendre_l_accord(&monde, &tour).await;
+        monde.boucle.arreter(&tour).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+        let un = agent(&monde, "un").await;
+        en_fond_qui(&monde, "un", "il travaille en fond", |vue| vue["etat"] == "modele").await;
+        let regenerer = Nouveau {
+            regenerer: true,
+            ..nouveau(PRINCIPALE)
+        };
+        let vue = monde.boucle.commencer(regenerer).await.unwrap();
+        let neuve = vue["id"].as_str().unwrap();
+        attendre_son_arret(&monde, &un).await;
+        if elle_revient {
+            attendre_les_demandes(&monde, 2).await;
+            monde.boucle.arreter(neuve).await.unwrap();
+            let arretee = attendre_l_etat(&monde.boucle, neuve, "interrompu").await;
+            assert_eq!(arretee["fin"]["ancienne"], true, "{arretee}");
+            rien_ne_part(&monde).await;
+        } else {
+            ouvrir(&monde, "neuve");
+            attendre_l_etat(&monde.boucle, neuve, "fini").await;
+            il_n_en_reste_rien(&monde, &[&un]).await;
+        }
+        assert_eq!(rapports(&messages(&monde).await, "un"), 0);
+    }
 }
 
 /// « Régénérer » ou « Modifier » le message qui a suivi : les agents, lancés avant lui, continuent, et un rapport déjà lu reste. Le

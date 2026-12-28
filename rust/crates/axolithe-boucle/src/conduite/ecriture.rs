@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Conduite, ancienne, sous_agents, suite};
+use super::{Conduite, ancienne, suite};
 use crate::evenement::EvenementTour;
 use crate::passage;
 use crate::tour::{Effet, EtatTour};
@@ -197,8 +197,6 @@ impl Conduite {
         if remplace.is_some() {
             self.changer(|d| d.ancienne = None);
             self.avant_de_refaire = None;
-            // Ses sous-agents en fond partent avec elle.
-            sous_agents::suivre(&self.vivants.lock().await, &self.vivant.conversation, &self.messages);
             self.services.modeles.repartie(&self.vivant.conversation);
         }
         if let Some(resume) = &ecrite {

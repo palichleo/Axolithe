@@ -508,10 +508,14 @@ test('la réponse qui partirait pâlit, l’icône pressée reste allumée ; gar
 test('annulés : les fichiers sont remis et la note gardée d’abord, la réponse part ensuite ; une ligne du fil le dit, rouverte aussi', async t => {
   const deux = [fichier({ chemin: 'a', appels: ['call_1'], etat: 'remis' }), fichier({ chemin: 'b', appels: ['call_1'] })],
     apres = { reponses: [reponse({ aRemettre: 1, aRetablir: 1, fichiers: deux })] },
+    // La note du serveur porte la réponse qu'elle a défaite (axolithe_store::remise).
+    note = { ...NOTE, remise: { id: 'r1', appels: ['call_1'], fichiers: deux.map(({ chemin, etat }) => ({ chemin, etat })) } },
+    // La nouvelle réponse écrite, le vrai serveur a oublié celle d'avant : il ne la rend plus.
+    oubliee = { reponses: [] },
     page = chat(t, { messages: RANGEE, routes: { [PREVU]: prevision({ reviennent: 1, laisses: laisses('change', 1) }) } });
   await page.tracer();
   let remis;
-  page.etat.routes['changements/c1/r1/remettre'] = new Promise(suite => (remis = () => suite({ revenus: 1, laisses: laisses('change', 1), ...apres, message: NOTE, revision: 7 })));
+  page.etat.routes['changements/c1/r1/remettre'] = new Promise(suite => (remis = () => suite({ revenus: 1, laisses: laisses('change', 1), ...apres, message: note, revision: 7 })));
   const parti = partir(page, 'refaire');
   await souffle();
   page.reponse('Annuler les changements').click();
@@ -519,9 +523,9 @@ test('annulés : les fichiers sont remis et la note gardée d’abord, la répon
   assert.deepEqual([parti(), page.notes, page.question().getAttribute('aria-busy')], [undefined, [], 'true'], 'rien ne part avant');
   remis();
   await souffle();
-  assert.deepEqual([parti(), page.notes, page.avis, page.question()], [true, [['c1', { revision: 7, ajoutes: [NOTE] }]], [], null]);
+  assert.deepEqual([parti(), page.notes, page.avis, page.question()], [true, [['c1', { revision: 7, ajoutes: [note] }]], [], null]);
   // La page retire la réponse, garde la note, et le message attend dans la saisie : la ligne est au bout du fil.
-  page.etat.messages = [...RANGEE.slice(0, 2), NOTE];
+  page.etat.messages = [...RANGEE.slice(0, 2), note];
   page.etat.routes['changements/c1'] = apres;
   await page.tracer();
   assert.equal(page.dit(), 'vous | Axolithe | Vos fichiers sont comme avant, sauf 1.');
@@ -531,15 +535,21 @@ test('annulés : les fichiers sont remis et la note gardée d’abord, la répon
   await page.suivre(false);
   assert.equal(page.dit(), 'vous | Axolithe | vous | Vos fichiers sont comme avant, sauf 1.');
   page.etat.messages = [...page.etat.messages, VOUS, { role: 'assistant', content: 'Autrement.' }];
+  page.etat.routes['changements/c1'] = oubliee;
   await page.tracer();
   const fil = 'vous | Axolithe | vous | Vos fichiers sont comme avant, sauf 1. | Axolithe';
   assert.equal(page.dit(), fil);
   // Rouverte : plus aucun appel d'agent dans la conversation ; sa note suffit pour redemander au serveur.
-  const rouverte = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': apres } });
+  const rouverte = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': oubliee } });
   await rouverte.tracer();
   assert.deepEqual([rouverte.demandees[0], rouverte.dit()], ['changements/c1', fil]);
+  // Rétablie avant de repartir, sa dernière note l'emporte : plus rien à dire.
+  const retablie = { ...note, remise: { ...note.remise, fichiers: note.remise.fichiers.map(un => ({ ...un, etat: 'fait' })) } },
+    refaite = chat(t, { messages: [...RANGEE.slice(0, 2), note, retablie, ...page.etat.messages.slice(3)], routes: { 'changements/c1': oubliee } });
+  await refaite.tracer();
+  assert.equal(refaite.dit(), 'vous | Axolithe | vous | Axolithe');
   // Même pendant qu'une réponse s'y écrit : lue une fois.
-  const ecrit = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': apres } });
+  const ecrit = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': oubliee } });
   ecrit.article().className = 'message user';
   for (let fois = 0; fois < 3; fois++) await ecrit.suivre(false);
   assert.deepEqual([ecrit.demandees.filter(route => route === 'changements/c1').length, ecrit.dit()], [1, 'vous | Vos fichiers sont comme avant, sauf 1.']);

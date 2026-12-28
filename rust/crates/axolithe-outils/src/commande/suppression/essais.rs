@@ -1,8 +1,60 @@
+use std::fs;
+
 use super::peut_effacer;
 
 fn verifier(powershell: bool, attendu: bool, lignes: &[&str]) {
     for ligne in lignes {
-        assert_eq!(peut_effacer(ligne, powershell), attendu, "{ligne}");
+        assert_eq!(peut_effacer(ligne, powershell, None), attendu, "{ligne}");
+    }
+}
+
+/// Un nom seul désigne des fichiers quand il est là et n'est pas une branche : git, lui, ne demande rien avant de les remplacer.
+#[test]
+fn git_checkout_d_un_nom_qui_est_la_previent_une_branche_non() {
+    let depot = tempfile::tempdir().unwrap();
+    let racine = depot.path();
+    for dossier in [".git/refs/heads", "src", "docs", "web", "v1"] {
+        fs::create_dir_all(racine.join(dossier)).unwrap();
+    }
+    for fichier in ["a.txt", "src/b.txt", ".git/refs/heads/docs"] {
+        fs::write(racine.join(fichier), "x").unwrap();
+    }
+    let empaquetees = "# pack-refs with: peeled\n1111 refs/heads/web\n2222 refs/tags/v1\n";
+    fs::write(racine.join(".git/packed-refs"), empaquetees).unwrap();
+    for (attendu, lignes) in [
+        (
+            true,
+            &[
+                "git checkout a.txt",
+                "git checkout ./a.txt",
+                "git checkout src/",
+                "git checkout docs/",
+                "git checkout -q a.txt",
+                "git checkout \"*.txt\"",
+                "git checkout :/",
+                "git checkout .",
+                "cd src && git checkout b.txt",
+                "git -C src checkout b.txt",
+                "bash -c 'git checkout a.txt'",
+            ][..],
+        ),
+        (
+            false,
+            &[
+                "git checkout main",
+                "git checkout -q main",
+                "git checkout docs",
+                "git checkout web",
+                "git checkout v1",
+                "git checkout -b src",
+                "git checkout b.txt",
+                "git switch autre",
+            ][..],
+        ),
+    ] {
+        for ligne in lignes {
+            assert_eq!(peut_effacer(ligne, false, Some(racine)), attendu, "{ligne}");
+        }
     }
 }
 

@@ -207,6 +207,9 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     if objet.get("internal") == Some(&Value::Bool(true)) {
         sortie.insert("internal".into(), json!(true));
     }
+    if let Some(remise) = crate::remise::garde(objet) {
+        sortie.insert(crate::remise::CHAMP.into(), remise);
+    }
     if role == "assistant" && objet.get("planned") == Some(&Value::Bool(true)) {
         sortie.insert("planned".into(), json!(true));
     }

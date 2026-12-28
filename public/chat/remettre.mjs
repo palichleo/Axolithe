@@ -167,12 +167,15 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
   }
   /**
    * Une réponse partie, ses fichiers remis : plus d'icône pour le dire, une ligne le dit. Elle est à la note que le modèle en lit, la
-   * dernière entre les réponses qui l'entouraient : sous le message d'où l'on est reparti ; pas encore renvoyé, au bout du fil.
+   * dernière entre les réponses qui l'entouraient : sous le message d'où l'on est reparti ; pas encore renvoyé, au bout du fil. La
+   * nouvelle réponse écrite, le serveur ne connaît plus l'ancienne : sa note dit ce qu'elle avait (`remise`).
    */
   function direLesRemises() {
     const tous = messages(),
       places = new Map(),
-      lignes = [...fil.children].filter(enfant => enfant.matches?.('.remis'));
+      lignes = [...fil.children].filter(enfant => enfant.matches?.('.remis')),
+      placeDe = note => tous.slice(0, note).filter(message => message.role === 'user' && !message.internal).length,
+      ajouter = (place, fichiers) => places.set(place, new Map([...(places.get(place) ?? []), ...fichiers.map(fichier => [fichier.chemin, fichier])]));
     if (tous.some(estUneNote)) {
       const rangDe = new Map(tous.flatMap((message, rang) => (message?.tool_calls ?? []).map(({ id }) => [id, rang]))),
         reponses = lues.get(ici) ?? [],
@@ -185,9 +188,13 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
         const apres = Math.max(-1, ...rangs.slice(0, rang).flat()),
           avant = Math.min(tous.length, ...rangs.slice(rang + 1).flat()),
           note = tous.findLastIndex((message, la) => la > apres && la < avant && estUneNote(message));
-        if (note < 0) continue;
-        const place = tous.slice(0, note).filter(message => message.role === 'user' && !message.internal).length;
-        places.set(place, new Map([...(places.get(place) ?? []), ...fichiers.map(fichier => [fichier.chemin, fichier])]));
+        if (note >= 0) ajouter(placeDe(note), fichiers);
+      }
+      // Celles que le serveur ne dit plus et dont aucun appel ne reste avant leur note : d'après elles, la dernière l'emportant.
+      // (Après elle, un même numéro d'appel est d'une autre réponse.)
+      const connues = new Set(reponses.map(({ id }) => id));
+      for (const [rang, { remise }] of tous.entries()) {
+        if (remise && !connues.has(remise.id) && !remise.appels.some(appel => rangDe.get(appel) < rang)) ajouter(placeDe(rang), remise.fichiers);
       }
     }
     const articles = messagesDuFil(),

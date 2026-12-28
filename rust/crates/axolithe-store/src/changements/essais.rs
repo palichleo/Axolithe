@@ -219,3 +219,36 @@ fn aucun_chemin_ne_sort_du_dossier() {
         io::ErrorKind::InvalidData
     );
 }
+
+/// Une réponse partie emporte par date ce qu’elle a changé, sauf ce qu’a changé un appel resté dans la conversation ; une fiche
+/// de dossier, qui n’en nomme aucun, suit sa réponse.
+#[test]
+fn ce_qu_un_appel_reste_a_change_ne_s_oublie_pas_avec_sa_date() {
+    let monde = Monde::new();
+    let carnet = monde.carnet(ICI);
+    for (id, reponse, appel) in [
+        ("son fichier", "restee", "call_reste"),
+        ("sa fiche", "restee", ""),
+        ("un autre", "partie", "call_parti"),
+        ("une autre fiche", "partie", ""),
+    ] {
+        let annonce = json!({ "quand": "2", "reponse": reponse, "appel": appel });
+        let Value::Object(annonce) = annonce else {
+            unreachable!()
+        };
+        carnet.annoncer(id, |_| annonce, None, &HashSet::new()).1.unwrap();
+    }
+    assert!(
+        carnet
+            .oublier(&|quand| quand >= "1", &HashSet::from(["call_reste"]))
+            .unwrap()
+    );
+    let restent: Vec<String> = carnet
+        .lire()
+        .unwrap()
+        .fiches
+        .into_iter()
+        .map(|fiche| fiche.id)
+        .collect();
+    assert_eq!(restent, ["son fichier", "sa fiche"]);
+}

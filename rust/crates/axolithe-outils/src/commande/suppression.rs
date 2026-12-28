@@ -2,6 +2,10 @@
 //! moindre doute, rien n'est dit, et l'accord se demande de toute façon. Un mot n'y compte que là où une commande
 //! commence, jamais dans un texte entre guillemets, un commentaire ou un document en ligne (`<<FIN`, `@'…'@`).
 
+use std::path::Path;
+
+mod chemins;
+
 /// Ce qui efface, sous tous les interprètes.
 const EFFACENT: &[&str] = &["rm", "rmdir", "unlink", "shred", "rimraf"];
 /// Ce qui efface sous PowerShell et `cmd` : la commande et ses alias.
@@ -24,41 +28,48 @@ const DEVANT: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", 
 /// Combien de fois une commande peut en lancer une autre par un texte (`bash -c "…"`).
 const PROFONDEUR: u8 = 3;
 
-/// `ligne` peut-elle effacer des fichiers ? `powershell` : l'interprète qui la lancera.
-pub fn peut_effacer(ligne: &str, powershell: bool) -> bool {
-    efface(ligne, powershell, PROFONDEUR)
+/// `ligne` peut-elle effacer des fichiers ? `powershell` : l'interprète qui la lancera ; `dossier` : d'où elle partira, rien
+/// quand il ne se lit pas avant l'accord.
+pub fn peut_effacer(ligne: &str, powershell: bool, dossier: Option<&Path>) -> bool {
+    efface(ligne, powershell, PROFONDEUR, dossier)
 }
 
-fn efface(ligne: &str, windows: bool, reste: u8) -> bool {
+fn efface(ligne: &str, windows: bool, reste: u8, dossier: Option<&Path>) -> bool {
     reste > 0
         && commandes(ligne, windows).is_some_and(|commandes| {
-            commandes
-                .iter()
-                .any(|mots| commande_efface(&mots.iter().map(String::as_str).collect::<Vec<_>>(), windows, reste))
+            // Après un `cd`, les noms de la ligne se cherchent là où il mène.
+            let mut ici = dossier.map(Path::to_owned);
+            commandes.iter().any(|mots| {
+                let mots: Vec<&str> = mots.iter().map(String::as_str).collect();
+                if let ["cd", vers] = mots[..] {
+                    ici = chemins::mene(ici.as_deref(), vers);
+                }
+                commande_efface(&mots, windows, reste, ici.as_deref())
+            })
         })
 }
 
 /// Une commande seule : son nom, ses arguments.
-fn commande_efface(mots: &[&str], windows: bool, reste: u8) -> bool {
+fn commande_efface(mots: &[&str], windows: bool, reste: u8, dossier: Option<&Path>) -> bool {
     let Some((premier, args)) = mots.split_first() else {
         return false;
     };
     let nom = nom_du_programme(premier);
     let nom = nom.as_str();
     if DEVANT.contains(&nom) || affectation(premier) {
-        return commande_efface(args, windows, reste);
+        return commande_efface(args, windows, reste, dossier);
     }
     if let Some((_, avec_valeur)) = LANCENT.iter().find(|(lance, _)| *lance == nom) {
-        return commande_efface(apres_les_options(args, avec_valeur), windows, reste);
+        return commande_efface(apres_les_options(args, avec_valeur), windows, reste, dossier);
     }
     if EFFACENT.contains(&nom) || (windows && EFFACENT_WINDOWS.contains(&nom)) {
         return !(windows && sans_effet_sur_les_fichiers(args));
     }
     match nom {
-        "git" => git_efface(args),
+        "git" => git_efface(args, dossier),
         "find" => args.iter().enumerate().any(|(rang, arg)| match *arg {
             "-delete" => true,
-            "-exec" | "-execdir" | "-ok" | "-okdir" => commande_efface(&args[rang + 1..], windows, reste),
+            "-exec" | "-execdir" | "-ok" | "-okdir" => commande_efface(&args[rang + 1..], windows, reste, dossier),
             _ => false,
         }),
         "robocopy" => args
@@ -67,11 +78,11 @@ fn commande_efface(mots: &[&str], windows: bool, reste: u8) -> bool {
         "rsync" => args.iter().any(|a| a.starts_with("--delete")),
         "bash" | "sh" | "zsh" => apres(args, |a| a.starts_with('-') && !a.starts_with("--") && a.ends_with('c'))
             .and_then(<[_]>::first)
-            .is_some_and(|texte| efface(texte, false, reste - 1)),
+            .is_some_and(|texte| efface(texte, false, reste - 1, dossier)),
         "powershell" | "pwsh" => apres(args, |a| ["-c", "-command"].contains(&a.to_lowercase().as_str()))
-            .is_some_and(|texte| efface(&texte.join(" "), true, reste - 1)),
+            .is_some_and(|texte| efface(&texte.join(" "), true, reste - 1, dossier)),
         "cmd" => apres(args, |a| ["/c", "//c", "/k"].contains(&a.to_lowercase().as_str()))
-            .is_some_and(|texte| efface(&texte.join(" "), true, reste - 1)),
+            .is_some_and(|texte| efface(&texte.join(" "), true, reste - 1, dossier)),
         _ => false,
     }
 }
@@ -120,10 +131,18 @@ fn sans_effet_sur_les_fichiers(args: &[&str]) -> bool {
 
 /// git retire ou remplace des fichiers du disque sans avoir gardé ce qu'ils contenaient : ceux qu'il ne suit pas, un travail pas
 /// encore enregistré, une remise. Pas un essai à blanc, ni ce qui ne touche qu'à son index ou à ses branches.
-fn git_efface(args: &[&str]) -> bool {
-    let Some((sous_commande, options)) = apres_les_options(args, &["-C", "-c"]).split_first() else {
+fn git_efface(args: &[&str], dossier: Option<&Path>) -> bool {
+    let suite = apres_les_options(args, &["-C", "-c"]);
+    let Some((sous_commande, options)) = suite.split_first() else {
         return false;
     };
+    // `git -C sous-dossier` : git tourne là.
+    let ailleurs = args[..args.len() - suite.len()]
+        .windows(2)
+        .filter(|paire| paire[0] == "-C");
+    let ici = ailleurs.fold(dossier.map(Path::to_owned), |ici, paire| {
+        chemins::mene(ici.as_deref(), paire[1])
+    });
     let chemins = options.iter().position(|a| *a == "--");
     let (options, apres) = options.split_at(chemins.unwrap_or(options.len()));
     // Une option entière, ou sa lettre, seule ou groupée.
@@ -141,11 +160,12 @@ fn git_efface(args: &[&str]) -> bool {
         "rm" => !dite("--cached", '\0'),
         "reset" => dite("--hard", '\0'),
         "restore" => !dite("--staged", 'S') || dite("--worktree", 'W'),
-        // Une branche se nomme seule ; avec un second nom, ou après `--`, ce sont des fichiers.
+        // Une branche se nomme seule. Des fichiers : après `--`, avec un second nom, ou un seul qui en désigne.
         "checkout" => {
-            let noms = options.iter().filter(|a| !a.starts_with('-')).count();
+            let mut noms = options.iter().filter(|a| !a.starts_with('-'));
             let une_branche = ["--orphan", "--track"].iter().any(|option| dite(option, 'b')) || dite("", 'B');
-            dite("--force", 'f') || apres.len() > 1 || options.contains(&".") || (noms > 1 && !une_branche)
+            let des_fichiers = noms.clone().count() > 1 || noms.any(|nom| chemins::en_designe(ici.as_deref(), nom));
+            dite("--force", 'f') || apres.len() > 1 || (!une_branche && des_fichiers)
         }
         "switch" => dite("--discard-changes", 'f') || dite("--force", 'f'),
         "mv" => dite("--force", 'f'),

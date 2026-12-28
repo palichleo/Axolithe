@@ -113,9 +113,11 @@ pub(super) fn oublier(
     {
         restes.extend(programmes::suivre_la_conversation(connexion, id, &depuis)?);
         tours::oublier(connexion, id, &depuis)?;
+        // Ce qu'un appel resté a changé depuis (un sous-agent lancé avant) reste à remettre avec sa réponse.
+        let restent = appels(apres).into_iter().map(str::to_owned).collect();
         restes.push(Reste {
             conversation: id.to_owned(),
-            quoi: Quoi::Entre(depuis, instants::maintenant()),
+            quoi: Quoi::Entre(depuis, instants::maintenant(), restent),
         });
     }
     restes.extend(les_sous_agents(connexion, id, avant, apres)?);

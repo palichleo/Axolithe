@@ -34,8 +34,9 @@ pub enum Quoi {
     PieceRendue(String, i64),
     /// Le résultat entier d'un outil, d'avant qu'il soit gardé là : dans `tmp/agent/`.
     AncienResultat(String),
-    /// Ce qu'une réponse partie y a gardé entre ces deux instants : les versions de ses maquettes, ses changements.
-    Entre(String, String),
+    /// Ce qu'une réponse partie y a gardé entre ces deux instants : les versions de ses maquettes, ses changements. La liste :
+    /// les appels restés dans la conversation, dont les changements restent aussi.
+    Entre(String, String, Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +53,9 @@ impl Reste {
             Quoi::Fichier(nom) => json!({ "conversation": id, "file": nom }),
             Quoi::PieceRendue(nom, quand) => json!({ "conversation": id, "file": nom, "after": quand }),
             Quoi::AncienResultat(nom) => json!({ "conversation": id, "result": nom }),
-            Quoi::Entre(depuis, jusqu_a) => json!({ "conversation": id, "since": depuis, "until": jusqu_a }),
+            Quoi::Entre(depuis, jusqu_a, restent) => {
+                json!({ "conversation": id, "since": depuis, "until": jusqu_a, "kept": restent })
+            }
         }
     }
 
@@ -69,7 +72,9 @@ impl Reste {
         } else if valeur.get("result").is_some() {
             Quoi::AncienResultat(dedans(texte("result"))?)
         } else if let (Some(depuis), Some(jusqu_a)) = (texte("since"), texte("until")) {
-            Quoi::Entre(depuis, jusqu_a)
+            let restent = valeur.get("kept").and_then(Value::as_array).into_iter().flatten();
+            let restent = restent.filter_map(Value::as_str).map(str::to_owned).collect();
+            Quoi::Entre(depuis, jusqu_a, restent)
         } else {
             Quoi::Tout
         };
@@ -113,11 +118,12 @@ impl Reste {
                 let donnees = historique.parent().unwrap_or(historique);
                 Ok(parti(&conversations::anciens_resultats(donnees).join(nom)))
             }
-            Quoi::Entre(depuis, jusqu_a) => {
+            Quoi::Entre(depuis, jusqu_a, restent) => {
                 let entre = |instant: &str| depuis.as_str() <= instant && instant <= jusqu_a.as_str();
                 let maquettes = apercus::oublier(historique, id, &entre)?;
                 let feuilles = feuilles::oublier(historique, id, &entre)?;
-                Ok(Carnet::de(historique, id)?.oublier(&entre)? && maquettes && feuilles)
+                let restent = restent.iter().map(String::as_str).collect();
+                Ok(Carnet::de(historique, id)?.oublier(&entre, &restent)? && maquettes && feuilles)
             }
         }
     }

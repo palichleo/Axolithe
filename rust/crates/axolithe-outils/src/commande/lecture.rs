@@ -16,8 +16,8 @@
 //! Une boucle `for … in …; do …; done` et un `if … then … fi` passent quand chacune de leurs commandes passe.
 
 mod boucles;
-mod depot;
-mod dossiers;
+pub(super) mod depot;
+pub(super) mod dossiers;
 mod git_bash;
 mod jetons;
 mod mots;

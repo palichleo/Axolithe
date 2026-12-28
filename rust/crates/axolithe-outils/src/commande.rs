@@ -171,7 +171,7 @@ impl Lancer {
                 lieu: chemin.lieu,
                 chemin: dossier.clone(),
                 lecture_seule,
-                supprime: peut_effacer(&saisie.command, powershell),
+                supprime: peut_effacer(&saisie.command, powershell, chemin.proche.then_some(dossier.as_path())),
                 continue_: pour_durer.is_some(),
                 ecrit: None,
                 deplacements: None,

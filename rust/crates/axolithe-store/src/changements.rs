@@ -343,18 +343,28 @@ impl Carnet {
         }
     }
 
-    /// Oublie les annonces dont l'instant répond à `entre`, et les contenus qu'elles seules nommaient. Une remise suit l'acte
-    /// qu'elle défait : celle d'une réponse qui reste demeure. Faux : un contenu est tenu, à reprendre plus tard.
-    pub fn oublier(&self, entre: &dyn Fn(&str) -> bool) -> Result<bool, Probleme> {
+    /// Oublie les annonces dont l'instant répond à `entre`, et les contenus qu'elles seules nommaient. Celle d'un appel de
+    /// `restent`, les appels encore dans la conversation, demeure ; celle qui n'en nomme aucun (la fiche d'un dossier) suit sa
+    /// réponse. Une remise suit l'acte qu'elle défait. Faux : un contenu est tenu, à reprendre plus tard.
+    pub fn oublier(&self, entre: &dyn Fn(&str) -> bool, restent: &HashSet<&str>) -> Result<bool, Probleme> {
         let _seul = prendre(&ECRITURE);
         let journal = self.lire()?;
+        let appel = |annonce: &Value| annonce["appel"].as_str().is_some_and(|appel| restent.contains(appel));
+        let restees = journal.fiches.iter().filter(|fiche| appel(&fiche.annonce));
+        let restees: HashSet<&str> = restees.filter_map(|fiche| fiche.annonce["reponse"].as_str()).collect();
+        let demeure = |annonce: &Value| match annonce["appel"].as_str() {
+            Some("") | None => annonce["reponse"]
+                .as_str()
+                .is_some_and(|reponse| restees.contains(reponse)),
+            Some(_) => appel(annonce),
+        };
         let mut partis: HashSet<&str> = HashSet::new();
         for fiche in &journal.fiches {
             let part = match fiche.annonce["defait"].as_array() {
                 Some(actes) => actes
                     .iter()
                     .any(|acte| acte[0].as_str().is_some_and(|id| partis.contains(id))),
-                None => fiche.annonce["quand"].as_str().is_some_and(entre),
+                None => fiche.annonce["quand"].as_str().is_some_and(entre) && !demeure(&fiche.annonce),
             };
             if part {
                 partis.insert(&fiche.id);

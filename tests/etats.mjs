@@ -338,10 +338,8 @@ test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are 
   assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'LTX 2.5 n’est pas encore sur cet ordinateur');
   assert.equal(texte(host, 'demande-titre'), 'LTX 2.5 n’est pas encore sur cet ordinateur · 1 Mo');
   assert.deepEqual(fichiers(host).map(([nom]) => nom), ['a.safetensors', 'b.safetensors']);
-  assert.match(
-    texte(host, 'manque-note'),
-    /^Ils vont dans votre dossier des modèles, depuis Hugging Face\. /,
-  );
+  // La carte ne nomme que le modèle, même quand il a plusieurs fichiers.
+  assert.match(texte(host, 'manque-note'), /^Il va dans votre dossier des modèles, depuis Hugging Face\. /);
   await card.start();
   assert.equal(texte(host, 'manque-fait'), 'Les fichiers sont là. Je reprends votre demande…');
 });
