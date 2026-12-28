@@ -3,6 +3,9 @@
 //! maquettes), qui le garde ; après, il dit ce qui s'est fait (`Issue`). Un arrêt brutal entre les deux laisse une annonce sans
 //! issue : `Acte::constater` la lit alors sur le disque, sans jamais la supposer.
 //!
+//! Ce qu'une écriture ou une commande laisse dans un fichier est aussi gardé par ses mots (`mots`) : une mise en forme ne les
+//! change pas, et c'est à cela que se reconnaît le fichier écrit qu'une commande a récrit, pour le dire avant de le remettre.
+//!
 //! Une trace qui ne se garde pas n'arrête jamais un travail : ce fichier « ne pourra pas revenir » (`Perte`).
 
 use std::collections::{HashMap, HashSet};
@@ -17,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::couche::Couche;
 use crate::workspace::plus_proche_reel;
 
+mod mots;
 mod retour;
 
 /// Un contenu plus lourd n'est pas gardé.
@@ -85,6 +89,10 @@ pub struct Etat {
     /// D'un fichier, son contenu, quand il a été lu ; d'un dossier, sa liste ; d'un lien, où il mène.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empreinte: Option<String>,
+    /// D'un fichier, ses mots (`mots::empreinte`) : de ce qu'Axolithe a écrit, ou trouvé changé. Rien : inconnus (un journal
+    /// d'avant, un fichier seulement déplacé, trop lourd pour être lu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mots: Option<String>,
 }
 
 /// Ce qu'un dossier contient, trié : chaque chose par son chemin depuis lui, avec la taille d'un fichier.
@@ -142,6 +150,7 @@ impl Etat {
             taille: 0,
             date: None,
             empreinte: None,
+            mots: None,
         };
         if infos.is_symlink() {
             etat.nature = Nature::Lien;
@@ -160,8 +169,14 @@ impl Etat {
 
     /// `reste` : ce qui peut encore être lu des contenus pour cette liste, en octets.
     pub(crate) fn lire(chemin: &Path, reste: &mut u64) -> io::Result<Etat> {
+        Etat::lire_octets(chemin, reste).map(|(etat, _)| etat)
+    }
+
+    /// … avec les octets d'un fichier, quand ils ont été lus.
+    fn lire_octets(chemin: &Path, reste: &mut u64) -> io::Result<(Etat, Option<Vec<u8>>)> {
         let infos = fs::symlink_metadata(chemin)?;
         let mut etat = Etat::d_apres(chemin, &infos)?;
+        let mut lus = None;
         match etat.nature {
             Nature::Lien => {}
             Nature::Dossier => {
@@ -174,11 +189,12 @@ impl Etat {
                 if etat.taille <= CONTENU_MAX && etat.taille <= *reste && !est_ailleurs(&infos) {
                     *reste -= etat.taille;
                     // Tenu par un autre programme, il ne se lit pas : sa date dira s'il a changé.
-                    etat.empreinte = fs::read(chemin).ok().map(|octets| Contenu::de(&octets).empreinte);
+                    lus = fs::read(chemin).ok();
+                    etat.empreinte = lus.as_deref().map(|octets| Contenu::de(octets).empreinte);
                 }
             }
         }
-        Ok(etat)
+        Ok((etat, lus))
     }
 
     /// Celui d'un fichier dont on connaît le contenu, sans sa date.
@@ -188,6 +204,7 @@ impl Etat {
             taille: contenu.taille,
             date: None,
             empreinte: Some(contenu.empreinte.clone()),
+            mots: None,
         }
     }
 }
@@ -278,9 +295,10 @@ fn revoir_un(chemin: &Path, ici: io::Result<Etat>, connu: Option<&Etat>, reste: 
                 return Revu::Pareil;
             }
             // Trop lourd pour être lu : sa taille et sa date le diront encore.
-            let Ok(ici) = Etat::lire(chemin, &mut reste.octets) else {
+            let Ok((mut ici, lus)) = Etat::lire_octets(chemin, &mut reste.octets) else {
                 return Revu::Inconnu;
             };
+            ici.mots = lus.as_deref().map(mots::empreinte);
             let meme = ici.empreinte.is_some() && connu.is_some_and(|connu| connu.empreinte == ici.empreinte);
             if meme {
                 Revu::Redate(ici)
@@ -560,6 +578,7 @@ pub(crate) fn suivre(
         Ok(()) => Issue::Fait(Some(Arrivee {
             etat: Etat::leger(&reel).ok().map(|etat| Etat {
                 empreinte: Some(apres.empreinte),
+                mots: Some(mots::empreinte(octets)),
                 ..etat
             }),
             ..Arrivee::default()

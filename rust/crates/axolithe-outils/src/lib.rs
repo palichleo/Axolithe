@@ -149,6 +149,10 @@ pub fn outils_d_agent(options: Options) -> Boite {
     let consignes_d_un_sous_agent = consignes_de(consignes::Pour::SousAgent);
     let workspace = Arc::new(options.workspace);
     let limites = options.limites;
+    // La sortie entière d'une commande coupée y est gardée.
+    if let Some(dossier) = &limites.dossier {
+        workspace.a_soi(Box::new(dossier.clone()));
+    }
     let mut outils: Vec<Box<dyn Outil>> = vec![
         Box::new(lire::Lire::new(
             workspace.clone(),

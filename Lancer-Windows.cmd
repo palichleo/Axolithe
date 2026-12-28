@@ -13,8 +13,8 @@ echo   Pour garder l’ancienne version ici : git fetch --tags, puis git checkou
 echo.
 echo   "%~dp0"
 echo.
-echo   La page de téléchargement s’ouvre : https://github.com/palichleo/Moodix-AI/releases/latest
+echo   La page de téléchargement s’ouvre : https://github.com/palichleo/Axolithe/releases/latest
 echo.
-if not defined AXOLITHE_ESSAI start "" "https://github.com/palichleo/Moodix-AI/releases/latest"
+if not defined AXOLITHE_ESSAI start "" "https://github.com/palichleo/Axolithe/releases/latest"
 if not defined AXOLITHE_ESSAI pause
 exit /b 0

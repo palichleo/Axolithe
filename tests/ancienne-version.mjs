@@ -13,7 +13,7 @@ test('l’ancienne version ne voit jamais ces sources comme sa mise à jour', as
 test('ses lanceurs, après un git pull, disent où aller et comment garder l’ancien', async () => {
   const lire = nom => readFile(new URL(`../${nom}`, import.meta.url), 'utf8');
   const windows = await lire('Lancer-Windows.cmd');
-  assert.match(windows, /https:\/\/github\.com\/palichleo\/Moodix-AI\/releases\/latest/);
+  assert.match(windows, /https:\/\/github\.com\/palichleo\/Axolithe\/releases\/latest/);
   assert.match(await lire('Mettre-a-jour-Windows.cmd'), /call "%~dp0Lancer-Windows\.cmd"/);
   assert.match(await lire('mettre-a-jour-linux.sh'), /lancer-linux\.sh/);
   for (const texte of [windows, await lire('lancer-linux.sh')]) assert.match(texte, /git checkout v0\.6\.947/);

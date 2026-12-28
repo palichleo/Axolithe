@@ -474,31 +474,36 @@ async fn eteinte_elle_ne_demande_plus_rien() {
     banc.fermer().await;
 }
 
-/// Une question tient la seule place : ce que l'utilisateur écrit la lui reprend aussitôt, et elle se repose ensuite.
+/// Une question travaille : ce que l'utilisateur écrit l'arrête aussitôt, qu'il n'y ait qu'une place ou d'autres libres, et elle
+/// se repose après la réponse.
 #[tokio::test(flavor = "multi_thread")]
 async fn la_question_laisse_passer_un_message_et_se_repose() {
-    let banc = Banc::new().await;
-    let distants = &banc.lance.etat.distants;
-    let modele = distants.modele_de_la_cadence().unwrap();
-    while distants.cadence.cases(&modele) > 1 {
-        distants.cadence.trop(&modele);
+    for une_place in [true, false] {
+        let banc = Banc::new().await;
+        let distants = &banc.lance.etat.distants;
+        let modele = distants.modele_de_la_cadence().unwrap();
+        while une_place && distants.cadence.cases(&modele) > 1 {
+            distants.cadence.trop(&modele);
+        }
+        assert_eq!(distants.cadence.cases(&modele) == 1, une_place);
+        banc.parler(UNE, PORTE).await;
+        banc.questions(1).await;
+        // Personne ne la voit : elle ne retient pas une relance, qui dit seulement que la page n'a pas changé.
+        let (_, relance) = banc.poster("/api/relaunch", json!({})).await;
+        assert_eq!(relance["code"], "rien-a-recharger", "{relance}");
+        // La porte est fermée : cette réponse ne finirait pas si elle attendait la question.
+        banc.parler(UNE, "Et toi ?").await;
+        let posees = banc.questions(2).await;
+        assert_eq!(message_lu(&posees[0]), message_lu(&posees[1]));
+        banc.souvenirs(0).await;
+        banc.vu.lock().unwrap().ouverte = true;
+        banc.souvenirs(1).await;
+        banc.tout_est_lu().await;
+        let messages = banc.messages(UNE).await;
+        assert_eq!(messages.len(), 4);
+        assert_eq!(derniere_etape(&messages[1])["genre"], "retient");
+        banc.fermer().await;
     }
-    banc.parler(UNE, PORTE).await;
-    banc.questions(1).await;
-    // Personne ne la voit : elle ne retient pas une relance, qui dit seulement que la page n'a pas changé.
-    let (_, relance) = banc.poster("/api/relaunch", json!({})).await;
-    assert_eq!(relance["code"], "rien-a-recharger", "{relance}");
-    // La porte est fermée : cette réponse ne finirait pas si elle attendait la question.
-    banc.parler(UNE, "Et toi ?").await;
-    banc.questions(2).await;
-    banc.souvenirs(0).await;
-    banc.vu.lock().unwrap().ouverte = true;
-    banc.souvenirs(1).await;
-    banc.tout_est_lu().await;
-    let messages = banc.messages(UNE).await;
-    assert_eq!(messages.len(), 4);
-    assert_eq!(derniere_etape(&messages[1])["genre"], "retient");
-    banc.fermer().await;
 }
 
 /// Axolithe fermé entre la réponse et la question : elle se pose à l'ouverture suivante, dès qu'un modèle peut répondre.

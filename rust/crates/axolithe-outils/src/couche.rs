@@ -125,6 +125,7 @@ impl Couche {
             taille,
             date: None,
             empreinte,
+            mots: None,
         };
         match self.ici(chemin) {
             Ici::Rien => Err(io::Error::from(io::ErrorKind::NotFound)),

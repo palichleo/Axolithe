@@ -31,7 +31,6 @@ use tokio::task::JoinHandle;
 use crate::commande::flux::{Ecrit, Tampon};
 use crate::outil::Echec;
 use crate::taille::coupure_apres;
-use crate::workspace::{est_dans, plus_proche_reel};
 use epure::Epure;
 use journal::Journal;
 pub use textes::{A_DIRE, avis_de_fin, dernieres_lignes};
@@ -419,15 +418,12 @@ pub struct Acces {
 }
 
 impl Acces {
-    /// `absolu`, ses liens suivis, est-il parmi les sorties des programmes de cette conversation, ou les tableaux de ses
-    /// lectures (`chaque_fichier`), rangés à côté ?
-    pub(crate) fn ecrit_dans(&self, absolu: &Path) -> bool {
+    /// Les dossiers des sorties des programmes de cette conversation, et des tableaux de ses lectures (`chaque_fichier`),
+    /// rangés à côté.
+    pub(crate) fn dossiers(&self) -> impl Iterator<Item = PathBuf> {
         let dossier = self.programmes.0.carnet.dossier(&self.conversation);
-        dossier.is_some_and(|dossier| {
-            [dossier.with_file_name("lectures"), dossier]
-                .iter()
-                .any(|dossier| est_dans(absolu, &plus_proche_reel(dossier)))
-        })
+        let tableaux = |dossier: PathBuf| [dossier.with_file_name("lectures"), dossier];
+        dossier.into_iter().flat_map(tableaux)
     }
 
     /// Cette sortie, telle qu'écrite, annonce-t-elle un site ouvert sur cet ordinateur ?

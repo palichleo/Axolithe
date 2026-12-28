@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::est_dans;
 
 /// Un dossier où il n'y a rien.
 fn ici() -> &'static Path {
@@ -570,4 +571,239 @@ fn les_commandes_de_tous_les_jours_passent() {
     .filter(|ligne| !lit(ligne))
     .collect();
     assert!(demandees.is_empty(), "ne devraient pas se demander : {demandees:#?}");
+}
+
+/// Un Workspace (`projet`) avec, à côté, ce qui n'en est pas, et dedans un lien qui y mène. Le Git Bash est un faux.
+fn a_cote() -> (axolithe_essais::Dossier, std::path::PathBuf) {
+    let haut = axolithe_essais::dossier().unwrap();
+    for dossier in ["projet/src", "autre", "mes notes", "git/usr/bin", "git/etc"] {
+        std::fs::create_dir_all(haut.path().join(dossier)).unwrap();
+    }
+    let fichiers = ["projet/src/a.rs", "projet/Cargo.toml", "secret.txt", "autre/secret.txt"];
+    let fichiers = fichiers.into_iter().chain(["mes notes/secret.txt"]);
+    for fichier in fichiers.chain(["git/usr/bin/msys-2.0.dll"]) {
+        std::fs::write(haut.path().join(fichier), "").unwrap();
+    }
+    let projet = haut.path().join("projet");
+    let (cible, lien) = (haut.path().join("autre"), projet.join("lien"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(cible, lien).unwrap();
+    // Une jonction : un lien symbolique demande un droit que Windows ne donne pas à tous.
+    #[cfg(windows)]
+    {
+        let jonction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(lien)
+            .arg(cible)
+            .output();
+        assert!(jonction.unwrap().status.success());
+    }
+    (haut, projet)
+}
+
+/// Les lignes, toutes de lecture, dont `lit_dehors` ne dit pas `attendu`, lancées dans le projet, seul permis.
+fn mal_jugees(haut: &Path, powershell: bool, lignes: &[&str], attendu: bool) -> Vec<String> {
+    let projet = haut.join("projet");
+    mal_jugees_depuis(haut, &projet, &projet, powershell, lignes, attendu)
+}
+
+/// … lancées dans `depart`, quand seul `permis` se lit sans rien demander.
+fn mal_jugees_depuis(
+    haut: &Path,
+    depart: &Path,
+    permis: &Path,
+    powershell: bool,
+    lignes: &[&str],
+    attendu: bool,
+) -> Vec<String> {
+    let projet = haut.join("projet");
+    let programme = haut.join("git/bin/bash.exe");
+    let barres = |chemin: &Path| chemin.to_string_lossy().replace('\\', "/");
+    let sans_disque = barres(haut);
+    let sans_disque = sans_disque.split_once(':').map_or("", |(_, suite)| suite);
+    let permis = |lu: &Path| est_dans(lu, permis);
+    lignes
+        .iter()
+        .map(|ligne| {
+            ligne
+                .replace("{haut}", &barres(haut))
+                .replace("{projet}", &barres(&projet))
+                .replace("{sans_disque}", &sans_disque.replace('/', "\\"))
+        })
+        .filter(|ligne| {
+            let lue = ne_fait_que_lire(ligne, powershell, depart);
+            !lue || lit_dehors(ligne, powershell, depart, &permis, &programme) != attendu
+        })
+        .collect()
+}
+
+/// Un agent en lance des dizaines : rien de ce qui reste dans le Workspace ne doit coûter un clic.
+#[test]
+fn ce_qui_reste_dans_le_workspace_n_en_sort_pas() {
+    let (haut, _) = a_cote();
+    let lignes = [
+        "git status",
+        "git log --oneline -5 -- src",
+        "git diff --no-index /dev/null src/a.rs",
+        "ls",
+        "ls -la src",
+        "cat src/a.rs '{projet}/Cargo.toml'",
+        "cat \"$PWD/src/a.rs\"",
+        "ls \"$PWD\"",
+        r#"grep -rn "/api/tours" src"#,
+        "grep -rn -A 3 '/api/tours' src",
+        "rg -n 'a.*b' src -g '*.rs'",
+        "find . -name '*.rs' -not -path './target/*'",
+        "wc -l src/*.rs *.toml",
+        "cat .env* .git*",
+        "head -n 20 src/a.rs 2>/dev/null",
+        // Rien de ce nom ailleurs : rien n'y est lu.
+        "cat absent ../absent ../abs*",
+        // Un texte écrit ne lit rien.
+        "echo ~ .. /etc/passwd '../*'",
+        "cd src && ls; cd .. && git status",
+        "cd src && cat ../Cargo.toml",
+        "for f in src/*.rs; do wc -l \"$f\"; done",
+    ];
+    let sorties = mal_jugees(haut.path(), false, &lignes, false);
+    assert!(sorties.is_empty(), "ne devraient pas se demander : {sorties:#?}");
+}
+
+#[test]
+fn ce_qui_peut_lire_hors_du_workspace_se_reconnait() {
+    let (haut, _) = a_cote();
+    let lignes = [
+        "cat ../secret.txt",
+        "cat '{haut}/secret.txt'",
+        "cat src/a.rs ../autre/secret.txt",
+        "du -sh . ..",
+        "ls ~",
+        "ls \"$HOME\"",
+        // Un motif, un lien.
+        "cat ../sec*",
+        "ls ../*",
+        "echo ../*",
+        "cat lien/secret.txt",
+        "cat */secret.txt",
+        "cat .*/secret.txt",
+        "for f in ../autre/*; do cat \"$f\"; done",
+        // Collé à une option.
+        "grep -f../secret.txt Cargo.toml",
+        "grep -rf../secret.txt src",
+        "grep -rnf\"{haut}/secret.txt\" src",
+        // Un « .. » après un lien : remonté d'où il mène (Git Bash), ou d'après le texte (PowerShell, Windows).
+        "cat lien/../secret.txt",
+        "cd -P lien/.. && cat secret.txt",
+        "cat lien/../../secret.txt",
+        // Un `cd` qui échoue laisse la ligne où elle était.
+        "cd absent; cat ../secret.txt",
+        "grep --file=../secret.txt Cargo.toml",
+        // Par un `cd`, qu'il ait lieu à coup sûr ou non.
+        "cd .. && ls",
+        "cd ../autre; cat secret.txt",
+        "cd lien && ls",
+        "test -f absent && cd src; cat ../secret.txt",
+        "test -f absent &&\ncd src; cat ../secret.txt",
+        "cd src | cat ../secret.txt",
+        "cd src && cd - && cat ../secret.txt",
+        "for d in a b; do cat ../../secret.txt; cd src; done",
+        // Ce qui ne se devine pas.
+        "cat \"$INCONNUE/x\"",
+        "cd $INCONNUE && ls",
+    ];
+    let dedans = mal_jugees(haut.path(), false, &lignes, true);
+    assert!(dedans.is_empty(), "devraient se demander : {dedans:#?}");
+}
+
+/// Sous Git Bash, `/` est à lui : ce qu'il y a n'est pas dans le Workspace.
+#[cfg(windows)]
+#[test]
+fn la_racine_de_git_bash_n_est_pas_dans_le_workspace() {
+    let (haut, _) = a_cote();
+    let lignes = [
+        "ls /",
+        "cat /etc/passwd",
+        "cat /api/../etc/passwd",
+        "ls /e*c",
+        // Entre apostrophes, `\x` reste un chemin de Windows, sur le disque d'ici.
+        r"cat '{sans_disque}\secret.txt'",
+    ];
+    let dedans = mal_jugees(haut.path(), false, &lignes, true);
+    assert!(dedans.is_empty(), "devraient se demander : {dedans:#?}");
+    // Sans racine trouvée pour Git Bash, rien de `/` n'est tenu pour absent.
+    let projet = haut.path().join("projet");
+    let permis = |lu: &Path| est_dans(lu, &projet);
+    let ailleurs = haut.path().join("nulle_part/bash.exe");
+    assert!(lit_dehors("ls /absent", false, &projet, &permis, &ailleurs));
+    let lignes = ["grep -e /api/tours src/a.rs", "git log --grep=/api/"];
+    let sorties = mal_jugees(haut.path(), false, &lignes, false);
+    assert!(sorties.is_empty(), "ne devraient pas se demander : {sorties:#?}");
+}
+
+/// Il n'y a de PowerShell que sous Windows (`Interprete::detecter`).
+#[cfg(windows)]
+#[test]
+fn sous_powershell_aussi_ce_qui_sort_du_workspace_se_reconnait() {
+    let (haut, _) = a_cote();
+    let lignes = [
+        "Get-ChildItem",
+        r"Get-Content src\a.rs -TotalCount 5",
+        "Get-ChildItem src/*.rs | Select-String 'fn main'",
+        r"Write-Output '..\secret.txt'",
+        r"cd src; Get-Content ..\Cargo.toml",
+        "git show HEAD:src/a.rs",
+        r#"Select-String "std::fs" src\a.rs; Select-String "https://" src\a.rs"#,
+        "Get-ChildItem src | select -First 1 | ls",
+    ];
+    let sorties = mal_jugees(haut.path(), true, &lignes, false);
+    assert!(sorties.is_empty(), "ne devraient pas se demander : {sorties:#?}");
+    let lignes = [
+        r"Get-Content ..\secret.txt",
+        r"Get-Content -Path:..\secret.txt",
+        "Get-Content ../SEC*",
+        r"gci ..\*",
+        "cd ..; ls",
+        // Un programme lit ses options comme sous un shell POSIX.
+        "git blame --contents=../secret.txt src/a.rs",
+        "git grep -nf../secret.txt",
+        // Un disque sans racine, un fournisseur devant le chemin, une variable qui n'est pas de `env:`.
+        r"Get-Content C:..\secret.txt",
+        r#"Select-String . "FileSystem::{haut}/mes notes/secret.txt""#,
+        r#"Get-Content "$OS.$OS./secret.txt""#,
+        // Le `|` donne un chemin qu'aucun mot ne dit.
+        "Get-Item . | select -ExpandProperty PSParentPath | ls | gc",
+    ];
+    let dedans = mal_jugees(haut.path(), true, &lignes, true);
+    assert!(dedans.is_empty(), "devraient se demander : {dedans:#?}");
+}
+
+/// Sans Workspace, une commande part des travaux : seul ce que la conversation y a écrit se lit sans rien demander.
+#[test]
+fn des_travaux_seuls_ceux_de_la_conversation_se_lisent() {
+    let (haut, projet) = a_cote();
+    let juger = |lignes: &[&str], attendu| mal_jugees_depuis(haut.path(), haut.path(), &projet, false, lignes, attendu);
+    let siennes = [
+        "cat projet/src/a.rs '{projet}/Cargo.toml'",
+        "head -n 5 projet/src/a.rs | grep fn",
+        "grep fn projet/Cargo.toml",
+        "cd projet && ls && grep -r fn .",
+    ];
+    let sorties = juger(&siennes, false);
+    assert!(sorties.is_empty(), "ne devraient pas se demander : {sorties:#?}");
+    let autres = [
+        "cat secret.txt",
+        "cat projet/src/a.rs autre/secret.txt",
+        "echo *",
+        "cd projet && cd .. && ls",
+        // Ce qui parcourt son dossier sans le nommer lirait celui des autres.
+        "ls",
+        "ls projet",
+        "find projet",
+        "grep -r fn",
+        "grep -re projet",
+        "cat projet/src/a.rs | grep -r fn",
+        "git log",
+    ];
+    let dedans = juger(&autres, true);
+    assert!(dedans.is_empty(), "devraient se demander : {dedans:#?}");
 }

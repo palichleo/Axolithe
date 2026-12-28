@@ -40,7 +40,7 @@ fn suivre(chemin: &str) -> Suivi<'_> {
 }
 
 /// `ecrit`, ses motifs suivis, peut-il être `nom` ? Dans le doute (`[a-z]`), oui.
-fn peut_etre(ecrit: &str, nom: &str) -> bool {
+pub(super) fn peut_etre(ecrit: &str, nom: &str) -> bool {
     let mut parties = ecrit.split(MOTIF);
     let Some(mut reste) = parties.next().and_then(|debut| nom.strip_prefix(debut)) else {
         return false;
@@ -94,6 +94,16 @@ pub(super) fn montre(mot: &str) -> bool {
     }
 }
 
+/// Git Bash montre-t-il `dossier` comme son `/` ?
+fn est_sa_racine(dossier: &Path) -> bool {
+    dossier.join("usr/bin/msys-2.0.dll").is_file()
+}
+
+/// Le dossier que le Git Bash de `programme` montre comme `/`.
+pub(super) fn racine(programme: &Path) -> Option<&Path> {
+    programme.ancestors().find(|dossier| est_sa_racine(dossier))
+}
+
 /// À combien de dossiers de la racine de Git Bash se trouve `dossier` ; zéro à cette racine, dans `/dev` ou dans `/proc`. Git
 /// Bash montre un disque comme un dossier (`/c`), ses propres dossiers à sa racine, et celui des fichiers temporaires en `/tmp`.
 fn profondeur(dossier: &Path) -> usize {
@@ -115,7 +125,7 @@ fn profondeur(dossier: &Path) -> usize {
             }
         }
         for racine in dossier.ancestors() {
-            if racine.join("usr/bin/msys-2.0.dll").is_file() {
+            if est_sa_racine(racine) {
                 let dedans = &siens[noms(racine).len()..];
                 let systeme = dedans.first().is_some_and(|nom| nom == "dev" || nom == "proc");
                 moins = if systeme { 0 } else { moins.min(dedans.len()) };

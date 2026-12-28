@@ -12,8 +12,9 @@ import { compte, visible } from './mots.mjs';
 import { blocDeQuestion } from './question.mjs';
 import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs';
 
-/** Un accord qui vaut pour tout le projet (`unique`) le dit dans sa bulle. */
+/** Un accord qui vaut pour tout le projet (`unique`) le dit dans sa bulle ; hors d'un projet, pour ces conversations. */
 const RETENU = 'Retenu pour ce projet, dans toutes ses conversations',
+  RETENU_SANS_PROJET = 'Retenu pour toutes vos conversations sans projet',
   TOUT = 'Ne plus rien demander';
 
 /** Qui demande : le nom du sous-agent, sinon '' (Axolithe lui-même). */
@@ -24,6 +25,11 @@ export function titreDe(demande) {
   if (demande.kind === 'continuer') return 'Continuer ?';
   if (demande.kind === 'dossier') return `Le dossier «\u00a0${visible(demande.nom)}\u00a0» est introuvable`;
   if (estUnRangement(demande)) return 'Autoriser ce rangement ?';
+  // Une lecture, ou une commande qui ne fait que lire, dont l'accord ouvre tous les fichiers d'ailleurs.
+  if (demande.unique && (demande.genre === 'lecture' || demande.genre === 'commande'))
+    return demande.lieu === 'partout'
+      ? 'Autoriser la lecture sur tout l’ordinateur ?'
+      : 'Autoriser la lecture hors du dossier ?';
   switch (demande.genre) {
     case 'commande':
       return 'Autoriser cette commande ?';
@@ -85,6 +91,12 @@ export function ecritDe({ ecrit, outil, rangement }) {
 /** Demandé où que ce soit, pour ce fichier seulement : il se lancerait tout seul, ou il est à Axolithe. */
 const surCeFichier = ({ raison }) => raison === 'se-lance' || raison === 'd-axolithe';
 
+/** Ajouté à la raison d'un accord qui vaut pour tout le projet : ce qu'il ouvre, et où. */
+const pourLeProjet = ({ unique, sansProjet }) => {
+  const ou = sansProjet ? 'dans toutes vos conversations sans projet' : 'dans tout le projet';
+  return unique ? ` L’accord vaut pour tous vos fichiers, ${ou}.` : '';
+};
+
 /** Pourquoi il le demande. */
 function raisonDite(demande) {
   // (Une commande lancée pour durer : ce qu'elle a de plus, après le reste.)
@@ -98,9 +110,12 @@ function raisonDite(demande) {
       // (Quand le serveur ne voit pas d'effacement, il peut y en avoir un : rien ne dit le contraire.)
       return `${objetDe(demande).lignes.length > 1 ? 'Peuvent' : 'Peut'} ${demande.supprime ? 'effacer' : 'modifier'} des fichiers.`;
     case 'dehors':
-      return demande.choisi ? `C’est hors du dossier «\u00a0${visible(demande.choisi)}\u00a0».` : 'C’est hors du dossier choisi.';
+      return (
+        (demande.choisi ? `C’est hors du dossier «\u00a0${visible(demande.choisi)}\u00a0».` : 'C’est hors du dossier choisi.') +
+        pourLeProjet(demande)
+      );
     case 'sans-workspace':
-      return 'Aucun dossier choisi.' + (demande.unique ? ' L’accord vaut pour tout le projet.' : '');
+      return 'Aucun dossier choisi.' + pourLeProjet(demande);
     case 'adresse':
       return 'L’adresse a été écrite par le modèle.';
     case 'niveau':
@@ -139,7 +154,12 @@ function blocDeLAccord(demande, { choisir, prevenir }) {
     phrase: phraseDe(demande),
     marque: quiDemande(demande) ? (ICONES[demande.genre] ?? 'ecrit') : '',
     boutons: [
-      { mot: 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? RETENU : '' },
+      {
+        mot: 'Autoriser',
+        sorte: 'oui',
+        action: choisir('allow'),
+        bulle: demande.unique ? (demande.sansProjet ? RETENU_SANS_PROJET : RETENU) : '',
+      },
       { mot: 'Refuser', sorte: 'creux', action: choisir('deny') },
       ...(prevenir ? [{ mot: TOUT, sorte: 'doux', action: prevenir }] : []),
     ],

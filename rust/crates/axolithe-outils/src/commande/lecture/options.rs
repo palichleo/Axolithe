@@ -5,10 +5,25 @@ use super::git_bash;
 use super::mots::{MOTIF, Mot, Valeurs};
 
 /// Les commandes qui ne touchent pas à leurs arguments : un texte à écrire, ou un chemin à couper.
-const SANS_FICHIER: &[&str] = &["echo", "basename", "dirname", "true", "false"];
+const SANS_FICHIER: &[&str] = &["echo", "basename", "dirname", "true", "false", "write-output", "write"];
 
 /// Celles dont le premier argument est un texte à chercher.
 const CHERCHENT: &[&str] = &["grep", "egrep", "fgrep", "rg", "git grep"];
+
+/// Celles qui lisent le dossier d'où elles partent sans le nommer.
+const PARCOURENT: &[&str] = &[
+    "ls",
+    "dir",
+    "gci",
+    "get-childitem",
+    "find",
+    "du",
+    "tree",
+    "rg",
+    "git",
+    "git grep",
+    "where.exe",
+];
 
 /// Un argument : tout ce qu'il peut devenir.
 pub(super) struct Argument {
@@ -132,13 +147,24 @@ impl Interdites {
     }
 }
 
+/// L'argument `rang` de `nom` peut-il désigner un fichier ? Pas un texte à écrire ou à chercher ; un motif de noms,
+/// si : l'interprète le suit lui-même, quoi que la commande en fasse.
+pub(super) fn peut_nommer(nom: &str, arguments: &[Argument], rang: usize) -> bool {
+    !(SANS_FICHIER.contains(&nom) || est_le_texte(nom, arguments, rang)) || arguments[rang].motif()
+}
+
+/// `nom` peut-il lire le dossier d'où il part sans qu'un de ses mots le dise ? `grep` le fait avec `-r`, `-R` ou `-d`.
+pub(super) fn parcourt(nom: &str, arguments: &[Argument]) -> bool {
+    let descend = |mot: &str| mot.starts_with('-') && mot.contains(['r', 'R', 'd']);
+    PARCOURENT.contains(&nom) || (nom.ends_with("grep") && arguments.iter().any(|a| a.est(descend)))
+}
+
 /// Ces arguments laissent-ils `nom` ne faire que lire, dans un shell POSIX ?
 pub(super) fn admises(nom: &str, arguments: &[Argument]) -> bool {
-    let dehors = arguments.iter().enumerate().any(|(rang, argument)| {
-        let texte = SANS_FICHIER.contains(&nom) || est_le_texte(nom, arguments, rang);
-        // Un motif de noms est suivi par l'interprète lui-même, quoi que la commande en fasse.
-        (!texte || argument.motif()) && argument.est(hors_des_fichiers)
-    });
+    let dehors = arguments
+        .iter()
+        .enumerate()
+        .any(|(rang, argument)| peut_nommer(nom, arguments, rang) && argument.est(hors_des_fichiers));
     if dehors {
         return false;
     }
@@ -237,7 +263,7 @@ pub(super) fn admises_par_powershell(nom: &str, arguments: &[Argument]) -> bool 
 
 /// `mot` désigne-t-il ce que PowerShell montre comme des fichiers et qui n'en est pas (`HKCU:\…`, `Env:`, `Registry::…`) ?
 /// Un disque n'a qu'une lettre.
-fn fournisseur(mot: &str) -> bool {
+pub(super) fn fournisseur(mot: &str) -> bool {
     let chemin = if mot.starts_with(['-', '–', '—', '―']) {
         mot.split_once(':').map_or("", |(_, valeur)| valeur)
     } else {

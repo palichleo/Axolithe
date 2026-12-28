@@ -99,6 +99,10 @@ impl Boite {
             }
         }
         self.outils.insert(rang + 1, Box::new(Arreter::new(acces.clone())));
+        // Leur sortie se lit sans rien demander : la commande était accordée.
+        for dossier in acces.dossiers() {
+            self.workspace.a_soi(Box::new(dossier));
+        }
         self.programmes = Some(acces.clone());
         self
     }

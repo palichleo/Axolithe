@@ -1191,7 +1191,7 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
     }
 }
 
-/// Le modèle de chat pour un passage dédié (le nom d'une conversation) : une réponse entière, sans flux.
+/// Le modèle de chat pour un passage dédié (le nom d'une conversation) : une réponse rendue entière.
 pub(crate) struct PourUnPassage {
     pub(crate) fournisseur: Arc<dyn Fournisseur>,
     pub(crate) etat: EtatDuPassage,

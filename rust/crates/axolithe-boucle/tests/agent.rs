@@ -2612,6 +2612,99 @@ async fn en_toujours_demander_lire_hors_du_workspace_se_demande_mais_jamais_deda
     assert_eq!(fini["texte"], "Relu.");
 }
 
+/// Un modèle en ligne répond, à « Dans le dossier ».
+async fn repondre_en_ligne_dans_le_workspace(monde: &Monde) {
+    *monde.modele.chez.lock().unwrap() = Some(axolithe_boucle::accords::Fournisseur {
+        cle: "claude".into(),
+        proche: false,
+    });
+    axolithe_store::reglages::ecrire(
+        &monde.services.base,
+        axolithe_store::reglages::Cle::Agent,
+        &json!({"allume": true, "niveaux": {"claude": "workspace"}}),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_en_ligne_dans_le_workspace_demande_une_fois_avant_de_lire_dehors() {
+    let ailleurs = axolithe_essais::dossier().unwrap();
+    std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
+    let loin = ailleurs.path().join("loin.txt").to_string_lossy().replace('\\', "/");
+    let cat = format!("cat '{loin}'");
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("read", json!({"path": "notes.txt"})),
+                ("shell", json!({"command": "cat notes.txt"})),
+                ("shell", json!({"command": cat})),
+                ("read", json!({"path": loin})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Lu."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("notes.txt"), "ici\n").unwrap();
+    repondre_en_ligne_dans_le_workspace(&monde).await;
+    let tour = monde.boucle.commencer(nouveau("Lis les deux.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Dans le dossier, rien n'est demandé ; dehors, la commande le demande, et rien n'est parti au modèle avant.
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    let montre = ["genre", "raison", "detail"].map(|cle| vue["attente"][cle].as_str().unwrap_or_default());
+    assert_eq!(montre, ["commande", "dehors", cat.as_str()]);
+    assert_eq!(vue["attente"]["unique"], true, "{vue}");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    // Accordé pour le projet : la lecture suivante, par l'autre porte, ne demande plus rien.
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let relus = resultats_relus(&monde, 1);
+    assert_eq!(relus.len(), 4);
+    assert!(
+        relus[1].contains("ici") && relus[2].contains("loin") && relus[3].contains("loin"),
+        "{relus:#?}"
+    );
+}
+
+#[tokio::test]
+async fn un_modele_en_ligne_relit_ses_travaux_sans_rien_demander() {
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("write", json!({"path": "recettes/tarte.txt", "content": "pommes\n"})),
+                ("read", json!({"path": "recettes/tarte.txt"})),
+                ("shell", json!({"command": "cat recettes/tarte.txt"})),
+                // Ceux d'une autre conversation, même après avoir écrit chez elle, restent ailleurs.
+                ("write", json!({"path": "autre/mien.txt", "content": "à moi\n"})),
+                ("read", json!({"path": "autre/mien.txt"})),
+                ("read", json!({"path": "autre/secret.txt"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Lu."), fin("stop")],
+    ]);
+    std::fs::create_dir(monde.workspace.path().join("autre")).unwrap();
+    std::fs::write(monde.workspace.path().join("autre/secret.txt"), "autre\n").unwrap();
+    *monde.modele.travaux.lock().unwrap() = Some(Arc::default());
+    repondre_en_ligne_dans_le_workspace(&monde).await;
+    let tour = monde.boucle.commencer(nouveau("Une recette.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["detail"], "autre/secret.txt", "{vue}");
+    assert_eq!(vue["attente"]["sansProjet"], true, "{vue}");
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let relus = resultats_relus(&monde, 1);
+    assert!(
+        relus[1].contains("pommes") && relus[2].contains("pommes") && relus[4].contains("à moi"),
+        "{relus:#?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn le_meme_projet_ecrit_sans_demander_en_local_et_demande_avec_un_modele_du_cloud() {
     let ecrire = |n: &str| {

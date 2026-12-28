@@ -23,12 +23,14 @@ use axolithe_store::instants;
 mod fichiers;
 pub mod note;
 mod reponse;
+mod siens;
 pub mod travaux;
 
 use fichiers::Connu;
 pub use fichiers::Fichier;
 pub use reponse::vue;
 use reponse::{Reponse, Suivi};
+pub(crate) use siens::ouvrir_a_soi;
 
 /// Qui a fait un changement : la réponse (son tour), son appel, et le sous-agent qui l'a fait pour elle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,10 +295,22 @@ pub fn regler(carnet: &Carnet) -> Result<(), Probleme> {
 pub struct Remise {
     /// Les fichiers revenus entièrement.
     pub revenus: Vec<Fichier>,
-    /// Ceux qui ne le sont pas, ou pas entièrement : pourquoi, et la réponse suivante qui les a changés.
-    pub laisses: Vec<(Fichier, Raison, Option<String>)>,
+    pub laisses: Vec<Laisse>,
+    /// Ceux dont s'en va un texte laissé pendant une commande (`Fichier::recrit`), revenus entièrement ou non.
+    pub recrits: Vec<Fichier>,
     /// Une commande a tourné pendant cette réponse.
     pub commande: bool,
+}
+
+/// Un fichier qui n'est pas revenu, ou pas entièrement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Laisse {
+    pub fichier: Fichier,
+    pub raison: Raison,
+    /// La réponse suivante qui l'a changé.
+    pub suivante: Option<String>,
+    /// Le dernier de ses changements s'est défait, pas ceux d'avant.
+    pub en_partie: bool,
 }
 
 impl Remise {
@@ -323,6 +337,7 @@ impl Remise {
             "deplaces": deplaces.count(),
             "retires": retires,
             "laisses": self.laisses_json(),
+            "recrits": self.recrits.iter().map(|fichier| json!({ "chemin": fichier.actuel, "nom": fichier.nom() })).collect::<Vec<_>>(),
             "commande": self.commande,
         })
     }
@@ -330,13 +345,14 @@ impl Remise {
     fn laisses_json(&self) -> Vec<Value> {
         self.laisses
             .iter()
-            .map(|(fichier, raison, suivante)| {
+            .map(|laisse| {
                 json!({
-                    "chemin": fichier.actuel,
-                    "nom": fichier.nom(),
-                    "raison": if suivante.is_some() { "reponse-suivante" } else { raison.mot() },
-                    "detail": raison.detail(),
-                    "reponse": suivante,
+                    "chemin": laisse.fichier.actuel,
+                    "nom": laisse.fichier.nom(),
+                    "raison": if laisse.suivante.is_some() { "reponse-suivante" } else { laisse.raison.mot() },
+                    "detail": laisse.raison.detail(),
+                    "reponse": laisse.suivante,
+                    "enPartie": laisse.en_partie,
                 })
             })
             .collect()
@@ -473,26 +489,36 @@ fn jouer(carnet: &Carnet, reponse: &str, sens: Sens, mut disque: Disque<'_>) -> 
     let mut remise = Remise {
         revenus: Vec::new(),
         laisses: Vec::new(),
+        recrits: Vec::new(),
         commande: siennes.commande,
     };
     for fichier in siennes.fichiers() {
-        // La première raison rencontrée : les autres en découlent.
-        let mut siens = fichier
-            .actes
-            .iter()
-            .rev()
+        // Ses actes concernés, le dernier d'abord : ce qui n'a pas pu se défaire, et ce qui l'est.
+        let siens = fichier.actes.iter().rev().copied();
+        let (rates_ici, defaits): (Vec<usize>, Vec<usize>) = siens
             .filter(|rang| concernes.contains(rang))
-            .peekable();
-        if siens.peek().is_none() {
+            .partition(|rang| rates.contains_key(rang));
+        if rates_ici.is_empty() && defaits.is_empty() {
             continue;
         }
-        match siens.find_map(|rang| Some((*rang, rates.get(rang)?))) {
+        // Une écriture défaite : ce que le fichier contenait n'y est plus.
+        let ecrit = |rang: &usize| matches!(siennes.actes[*rang].acte, Acte::Ecrit { .. });
+        if sens == Sens::Remettre && fichier.recrit && defaits.iter().any(ecrit) {
+            remise.recrits.push(fichier.clone());
+        }
+        // La première raison rencontrée : les autres en découlent.
+        match rates_ici.first().map(|rang| (*rang, &rates[rang])) {
             None => remise.revenus.push(fichier.clone()),
             Some((rang, raison)) => {
                 let suivante = matches!(raison, Raison::Change | Raison::Absent | Raison::PlacePrise)
                     .then(|| siennes.changee_ensuite(&siennes.actes[rang], &toutes))
                     .flatten();
-                remise.laisses.push((fichier.clone(), raison.clone(), suivante));
+                remise.laisses.push(Laisse {
+                    fichier: fichier.clone(),
+                    raison: raison.clone(),
+                    suivante,
+                    en_partie: !defaits.is_empty(),
+                });
             }
         }
     }

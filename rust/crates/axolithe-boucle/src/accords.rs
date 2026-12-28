@@ -6,17 +6,24 @@
 //! reçoit la demande (`Fournisseur`), réglé dans Paramètres › Axolithe :
 //! - « Toujours demander » : lire dans le Workspace est libre ; tout le reste se demande (lire ailleurs, écrire, même
 //!   dans le Workspace, toute commande, même une qui ne fait que lire) ;
-//! - « Dans le Workspace » : lire est libre partout, écrire dans le Workspace aussi, une commande qui ne fait que lire
+//! - « Dans le Workspace » : lire et écrire y sont libres, une commande qui ne fait que lire
 //!   (`axolithe_outils::commande::ne_fait_que_lire`) aussi ; une autre commande et une écriture hors du Workspace se
 //!   demandent ;
 //! - « Tout autoriser » : rien ne se demande.
+//!
+//! Lire hors du Workspace, par un outil ou par une commande, n'est libre au deuxième niveau que pour un modèle dont
+//! rien ne quitte la maison (`Fournisseur::proche`). Un modèle en ligne le demande une fois par projet : « Autoriser »
+//! le retient (`Retenu::LectureDehors`), pour les outils comme pour les commandes qui ne font que lire, et n'ouvre rien
+//! d'autre (Léo, 28/12). À « Toujours demander », cet accord ne vaut pas : lire hors du dossier choisi se redemande
+//! chaque fois. Relire ce qu'Axolithe a écrit pour la conversation ne se demande jamais (`Workspace::a_soi`).
 //!
 //! Écrire là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `Lieu::SeLance`) se demande à ces
 //! deux premiers niveaux, dans le Workspace compris ; aucun dossier accordé ne le couvre. Écrire dans ce
 //! qu'Axolithe garde pour vous (vos conversations, sa base, `Lieu::DAxolithe`) aussi.
 //!
-//! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
-//! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
+//! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé :
+//! le modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`). Nommé, un modèle en ligne le demande
+//! comme le reste de ce qui est hors du Workspace.
 //!
 //! Beaucoup de fichiers lus par un modèle en ligne (`ask_each_file`) partent chez lui : une seule question, qui dit combien, aux
 //! deux premiers niveaux.
@@ -30,7 +37,7 @@
 //! une page. Libre, sauf à « Toujours demander ».
 //!
 //! Chercher dans vos autres conversations (`recall`) : ce qui est trouvé part chez le modèle. Libre pour un modèle de cet
-//! ordinateur ou de la maison, à tous les niveaux (`reste_ici`) ; avec un service en ligne, demandé à « Toujours demander ».
+//! ordinateur ou de la maison, à tous les niveaux ; avec un service en ligne, demandé à « Toujours demander ».
 //!
 //! Suivre un skill (`skill`) : aux deux premiers niveaux, la question montre son texte entier. Ce que l'utilisateur accepte est ce
 //! contenu, où qu'il soit rangé (`axolithe_store::skills`) : il ne se redemande que s'il change.
@@ -48,7 +55,7 @@
 //! (Léo, 28/12) : leurs travaux leur tiennent lieu de dossier (`Workspace::par_travail`), et écrire ailleurs se demande fichier
 //! par fichier, sans jamais proposer tout l'ordinateur.
 
-use std::path::Path;
+mod dehors;
 
 use serde_json::{Value, json};
 
@@ -58,6 +65,8 @@ use axolithe_outils::deplacer::Deplacements;
 use axolithe_outils::ecrit::Ecrit;
 use axolithe_outils::{Demande, Genre, Lieu, workspace};
 use axolithe_store::accords::Retenu;
+
+use dehors::{dehors, une_fois_pour_le_projet};
 
 /// Ce qu'Axolithe fait sans demander, pour un fournisseur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,35 +323,6 @@ fn ce_fichier(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision
     demander(demande, raison, retenu, false, retenus)
 }
 
-/// Lire ou écrire hors du Workspace, ou hors des travaux qui en tiennent lieu : accordé partout par une version d'avant
-/// (`partout`, quand il y en avait un), ou dans un dossier qui contient ce fichier ; sinon la question.
-fn dehors(demande: &Demande, partout: Option<&Retenu>, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
-    let accorde = retenus.iter().any(|retenu| {
-        (Some(retenu) == partout && demande.lieu != Lieu::Reseau)
-            || matches!(retenu, Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)
-                if *retenu == limite(dossier.clone()) && workspace::est_dans(&demande.chemin, Path::new(dossier)))
-    });
-    if accorde {
-        return Decision::Accorde;
-    }
-    Decision::Demander(Question {
-        genre: demande.genre,
-        lieu: demande.lieu,
-        detail: demande.detail.clone(),
-        adresse: None,
-        raison: match (demande.lieu, demande.genre) {
-            (Lieu::Reseau, Genre::Lecture) => Raison::Adresse,
-            (Lieu::HorsDesTravaux, _) => Raison::SansWorkspace,
-            (_, _) => Raison::Dehors,
-        },
-        retenu_par_autoriser: None,
-        supprime: demande.supprime,
-        continue_: demande.continue_,
-        ecrit: demande.ecrit.clone(),
-        deplacements: None,
-    })
-}
-
 /// Le site d'une page : son hôte, sans `www.` ; l'adresse telle quelle si elle n'en a pas.
 pub fn site(adresse: &str) -> String {
     axolithe_outils::web::site(adresse)
@@ -362,25 +342,28 @@ fn page(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
     }
 }
 
-/// Ce que la demande veut lire ne quitte pas la maison : rien à demander, quel que soit le niveau.
-pub fn reste_ici(fournisseur: &Fournisseur, demande: &Demande) -> bool {
-    fournisseur.proche && matches!(demande.genre, Genre::Conversations { .. })
-}
-
-/// La règle, et pour une page ou un serveur du réseau : `vue`, son adresse est déjà dans la conversation (`vues`).
-pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
-    if niveau == Niveau::ToutAutoriser {
+/// La règle. `proche` : rien de ce qui est envoyé au modèle qui répond ne quitte la maison (`Fournisseur::proche`).
+/// Pour une page ou un serveur du réseau, `vue` : son adresse est déjà dans la conversation (`vues`).
+pub fn decider_vu(niveau: Niveau, proche: bool, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
+    // Chercher dans vos conversations ne les envoie nulle part quand le modèle est proche.
+    if niveau == Niveau::ToutAutoriser || proche && matches!(demande.genre, Genre::Conversations { .. }) {
         return Decision::Accorde;
     }
     match &demande.deplacements {
-        None => decider_un(niveau, demande, retenus, vue),
-        Some(liste) => decider_une_liste(niveau, demande, liste, retenus),
+        None => decider_un(niveau, proche, demande, retenus, vue),
+        Some(liste) => decider_une_liste(niveau, proche, demande, liste, retenus),
     }
 }
 
 /// Une liste de déplacements : chacun de ses endroits doit être permis. Une seule question, celle du plus exigeant qui ne l'est
 /// pas.
-fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, retenus: &[Retenu]) -> Decision {
+fn decider_une_liste(
+    niveau: Niveau,
+    proche: bool,
+    demande: &Demande,
+    liste: &Deplacements,
+    retenus: &[Retenu],
+) -> Decision {
     let mut un = Demande {
         ecrit: None,
         deplacements: None,
@@ -397,7 +380,7 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
                 chemin.join("fichier.txt")
             }
         };
-        if let Decision::Demander(question) = decider_un(niveau, &un, retenus, false) {
+        if let Decision::Demander(question) = decider_un(niveau, proche, &un, retenus, false) {
             questions.push(question);
         }
     }
@@ -431,8 +414,10 @@ fn sans_retenir(demande: &Demande, raison: Raison) -> Question {
     }
 }
 
-fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
+fn decider_un(niveau: Niveau, proche: bool, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     let toujours_demander = niveau == Niveau::ToujoursDemander;
+    // Au-dessus de « Toujours demander », un modèle proche lit partout ; un modèle en ligne, dans le Workspace.
+    let lit_librement = !toujours_demander && (proche || demande.lieu == Lieu::Dedans);
     match (demande.genre, demande.lieu) {
         (Genre::Web, _) if toujours_demander => page(demande, Raison::Niveau, retenus),
         (Genre::Web, _) if vue => Decision::Accorde,
@@ -466,30 +451,39 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
         (Genre::Envoi { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Envoi)),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace | Lieu::HorsDesTravaux) if !toujours_demander => {
+        (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace | Lieu::HorsDesTravaux) if lit_librement => {
             Decision::Accorde
         }
-        (Genre::Lecture, Lieu::Reseau) if vue && !toujours_demander => Decision::Accorde,
+        (Genre::Lecture, Lieu::Reseau) if vue && lit_librement => Decision::Accorde,
+        // Un modèle en ligne, ailleurs que dans le Workspace ou sur un serveur que vous avez nommé. Un dossier accordé
+        // par une version d'avant vaut encore.
+        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau)
+            if !toujours_demander && (demande.lieu == Lieu::Dehors || vue) =>
+        {
+            match dehors(demande, None, Retenu::LectureDossier, retenus) {
+                Decision::Accorde => Decision::Accorde,
+                Decision::Demander(_) => une_fois_pour_le_projet(demande, retenus),
+            }
+        }
         (Genre::Lecture, Lieu::Dehors | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe) => {
-            dehors(demande, Some(&Retenu::LectureDehors), Retenu::LectureDossier, retenus)
+            dehors(demande, None, Retenu::LectureDossier, retenus)
         }
         (Genre::Lecture, Lieu::SansWorkspace | Lieu::HorsDesTravaux) => {
             demander(demande, Raison::SansWorkspace, Retenu::LecturePartout, true, retenus)
         }
-        (Genre::Commande, _) if demande.lecture_seule && !toujours_demander => Decision::Accorde,
+        (Genre::Commande, _) if demande.lecture_seule && lit_librement => Decision::Accorde,
         (Genre::Commande, _) => {
+            let retenu = Retenu::Commande(demande.detail.clone());
+            // Elle ne modifie rien : c'est ce qu'elle lit qui la fait demander, au même accord que les outils.
+            if demande.lecture_seule && !toujours_demander && !retenus.contains(&retenu) {
+                return une_fois_pour_le_projet(demande, retenus);
+            }
             let raison = if demande.lecture_seule {
                 Raison::Niveau
             } else {
                 Raison::Commande
             };
-            demander(
-                demande,
-                raison,
-                Retenu::Commande(demande.detail.clone()),
-                false,
-                retenus,
-            )
+            demander(demande, raison, retenu, false, retenus)
         }
         (Genre::Ecriture, Lieu::SeLance) => ce_fichier(demande, Raison::SeLance, retenus),
         (Genre::Ecriture, Lieu::DAxolithe) => ce_fichier(demande, Raison::DAxolithe, retenus),

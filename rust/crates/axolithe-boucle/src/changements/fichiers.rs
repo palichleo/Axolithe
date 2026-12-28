@@ -24,6 +24,10 @@ pub struct Fichier {
     pub(super) actes: Vec<usize>,
     /// Ce qu'il contenait avant sa première écriture.
     avant: Option<Contenu>,
+    /// Les mots qu'elle y a écrits, sûrement pas les vôtres ; aucun : jamais écrit, ou un journal d'avant.
+    surs: Vec<String>,
+    /// Une commande y a laissé d'autres mots : à dire avant de le remettre.
+    pub(super) recrit: bool,
     /// Comment il est resté ; rien : personne ne le sait. `Some(None)` : une commande l'a effacé.
     connu: Option<Option<Etat>>,
     /// Un dossier où la réponse a changé quelque chose depuis : ce qu'on en sait n'est plus à jour.
@@ -86,6 +90,18 @@ impl Fichier {
         })
     }
 
+    /// Ce qu'une commande a laissé là porte-t-il d'autres mots que ceux de la réponse, ou des mots inconnus ? Rien à en dire
+    /// d'un effacement, d'un retour au contenu d'avant elle, ni de ses mots retrouvés (mise en forme, `stash pop`).
+    fn est_recrit(&self, etat: &Option<Etat>) -> bool {
+        !self.surs.is_empty()
+            && etat.as_ref().is_some_and(|etat| {
+                self.avant
+                    .as_ref()
+                    .is_none_or(|avant| etat.empreinte.as_ref() != Some(&avant.empreinte))
+                    && etat.mots.as_ref().is_none_or(|mots| !self.surs.contains(mots))
+            })
+    }
+
     /// La réponse finie, il est comme avant elle : parti puis revenu, créé puis effacé par une commande, ou ramené par elle à
     /// son contenu d'avant. Rien n'est à en dire.
     pub(super) fn est_comme_avant(&self) -> bool {
@@ -115,6 +131,7 @@ pub(super) fn relier(actes: &mut [Suivi], suite: &[Evenement]) -> Vec<Fichier> {
                 for (chemin, etat) in laisses {
                     if let Some(fichier) = ou.get(chemin).and_then(|la| fichiers.get_mut(*la)) {
                         fichier.connu = Some(etat.clone());
+                        fichier.recrit = fichier.est_recrit(etat);
                         fichier.remue = false;
                         noter(actes, fichier, *place, etat);
                     }
@@ -132,6 +149,7 @@ pub(super) fn relier(actes: &mut [Suivi], suite: &[Evenement]) -> Vec<Fichier> {
                     Avant::Garde(avant) => Some(avant.clone()),
                     Avant::Absent | Avant::Perdu(_) => None,
                 };
+                let mots = suivi.avait_laisse.as_ref().and_then(|etat| etat.mots.clone());
                 if let Some(fichier) = ou.get(chemin).and_then(|la| fichiers.get_mut(*la)) {
                     fichier.actes.push(rang);
                     if fichier.origine.is_some() && !fichier.modifie {
@@ -139,6 +157,10 @@ pub(super) fn relier(actes: &mut [Suivi], suite: &[Evenement]) -> Vec<Fichier> {
                         fichier.avant = garde;
                     }
                     fichier.connu = connu;
+                    // Récrit, elle a pu reprendre vos mots : les siens d'à présent ne prouvent plus rien.
+                    if !fichier.recrit {
+                        fichier.surs.extend(mots);
+                    }
                     continue;
                 }
                 let neuf = *avant == Avant::Absent;
@@ -152,6 +174,8 @@ pub(super) fn relier(actes: &mut [Suivi], suite: &[Evenement]) -> Vec<Fichier> {
                     dossier: false,
                     actes: vec![rang],
                     avant: garde,
+                    surs: mots.into_iter().collect(),
+                    recrit: false,
                     connu,
                     remue: false,
                 });
@@ -201,6 +225,8 @@ pub(super) fn relier(actes: &mut [Suivi], suite: &[Evenement]) -> Vec<Fichier> {
                             dossier,
                             actes: vec![rang],
                             avant: None,
+                            surs: Vec::new(),
+                            recrit: false,
                             connu,
                             remue: false,
                         });

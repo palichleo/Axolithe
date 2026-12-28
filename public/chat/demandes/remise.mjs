@@ -28,29 +28,39 @@ const SENS = {
 /** Les mots d'un sens : `icone`, `nom` (sa bulle), `oui` (sa réponse), `fait`. */
 export const motsDe = sens => SENS[sens];
 
-/** Pourquoi un fichier reste où il est, après son nom ; pourquoi plusieurs, après leur nombre. */
+/** Ce que fait un fichier qui ne revient pas, et ce que font plusieurs ; de même, revenus seulement à une version d'entre-temps. */
+const NE_BOUGE_PAS = ['ne bouge pas', 'ne bougent pas'],
+  EN_PARTIE = ['ne revient qu’en partie', 'ne reviennent qu’en partie'];
+/** Pourquoi, après le nom d'un fichier ; après le nombre de plusieurs. */
 const RAISONS = {
-  change: ['a changé depuis : il ne bouge pas.', 'ont changé depuis : ils ne bougent pas.'],
-  'reponse-suivante': ['ne bouge pas : changé par une réponse suivante, à remettre d’abord.', 'ne bougent pas : changés par une réponse suivante, à remettre d’abord.'],
-  absent: ['n’est plus là.', 'ne sont plus là.'],
-  'place-prise': ['ne bouge pas : un autre fichier est à sa place.', 'ne bougent pas : un autre fichier est à leur place.'],
-  'trop-gros': ['ne bouge pas : plus de 10 Mo, pas gardé.', 'ne bougent pas : plus de 10 Mo, pas gardés.'],
-  'trop-ancien': ['ne bouge pas : trop ancien, plus gardé.', 'ne bougent pas : trop anciens, plus gardés.'],
-  'pas-garde': ['n’a pas pu être gardé : il ne bouge pas.', 'n’ont pas pu être gardés : ils ne bougent pas.'],
-  interrompu: ['ne bouge pas : Axolithe a été coupé pendant ce changement.', 'ne bougent pas : Axolithe a été coupé pendant ces changements.'],
-  'disque-absent': ['ne bouge pas : son disque n’est pas branché.', 'ne bougent pas : leur disque n’est pas branché.'],
-  refuse: ['ne bouge pas : refusé par le système.', 'ne bougent pas : refusés par le système.'],
+  change: [reste => `a changé depuis : il ${reste}.`, restent => `ont changé depuis : ils ${restent}.`],
+  'reponse-suivante': [reste => `${reste} : changé par une réponse suivante, à remettre d’abord.`, restent => `${restent} : changés par une réponse suivante, à remettre d’abord.`],
+  absent: [() => 'n’est plus là.', () => 'ne sont plus là.'],
+  'place-prise': [reste => `${reste} : un autre fichier est à sa place.`, restent => `${restent} : un autre fichier est à leur place.`],
+  'trop-gros': [reste => `${reste} : plus de 10 Mo, pas gardé.`, restent => `${restent} : plus de 10 Mo, pas gardés.`],
+  'trop-ancien': [reste => `${reste} : trop ancien, plus gardé.`, restent => `${restent} : trop anciens, plus gardés.`],
+  'pas-garde': [reste => `n’a pas pu être gardé : il ${reste}.`, restent => `n’ont pas pu être gardés : ils ${restent}.`],
+  interrompu: [reste => `${reste} : Axolithe a été coupé pendant ce changement.`, restent => `${restent} : Axolithe a été coupé pendant ces changements.`],
+  'disque-absent': [reste => `${reste} : son disque n’est pas branché.`, restent => `${restent} : leur disque n’est pas branché.`],
+  refuse: [reste => `${reste} : refusé par le système.`, restent => `${restent} : refusés par le système.`],
 };
 /** Une raison que cette page ne connaît pas. */
-const AUTRE = ['ne peut pas bouger.', 'ne peuvent pas bouger.'];
+const AUTRE = [() => 'ne peut pas bouger.', () => 'ne peuvent pas bouger.'];
 
-/** Ce qui ne bouge pas, une raison à la fois, dans l'ordre où elles se rencontrent : `{siens, dit}`, `dit` se met après leur nombre. */
+/** Ce qui ne revient pas entièrement, une raison à la fois, dans l'ordre où elles se rencontrent : `{siens, dit}`, `dit` se met après leur nombre. */
 function parRaison(laisses) {
-  const siens = new Map();
-  for (const laisse of laisses) siens.set(laisse.raison, [...(siens.get(laisse.raison) ?? []), laisse]);
-  return [...siens].map(([raison, eux]) => ({ siens: eux, dit: (Object.hasOwn(RAISONS, raison) ? RAISONS[raison] : AUTRE)[eux.length > 1 ? 1 : 0] }));
+  const groupes = new Map();
+  for (const laisse of laisses) {
+    const cle = `${laisse.raison} ${Boolean(laisse.enPartie)}`;
+    groupes.set(cle, [...(groupes.get(cle) ?? []), laisse]);
+  }
+  return [...groupes.values()].map(siens => {
+    const [{ raison, enPartie }] = siens,
+      plusieurs = siens.length > 1 ? 1 : 0;
+    return { siens, dit: (Object.hasOwn(RAISONS, raison) ? RAISONS[raison] : AUTRE)[plusieurs]((enPartie ? EN_PARTIE : NE_BOUGE_PAS)[plusieurs]) };
+  });
 }
-/** Les mêmes en une phrase par raison ; seul, un fichier est nommé. `laisses` : `{chemin, nom, raison}`. */
+/** Les mêmes en une phrase par raison ; seul, un fichier est nommé. `laisses` : `{chemin, nom, raison, enPartie}`. */
 export const laissesDits = laisses =>
   parRaison(laisses)
     .map(({ siens, dit }) => `${siens.length === 1 ? visible(siens[0].nom) : compte(siens.length, 'fichier')} ${dit}`)
@@ -82,15 +92,28 @@ export function suiteDite(prevu) {
   if (!reviennent) return seul ? 'Il sera supprimé : Axolithe l’a créé' : `Ils seront supprimés${sauf} : Axolithe les a créés`;
   return `${seul ? 'Votre fichier redevient' : 'Vos fichiers redeviennent'} comme ${sens === 'remettre' ? 'avant' : 'après cette réponse'}${sauf}`;
 }
+/**
+ * Les textes récrits pendant une commande, peut-être par vous, qui s'en iraient : la suite de la même phrase. `part` : la réponse part,
+ * « Rétablir » avec elle.
+ */
+function recritsDits(prevu, part = false) {
+  const { recrits = [] } = prevu;
+  if (!recrits.length) return '';
+  const qui = fichiersDits(prevu).seul ? 'Il' : `« ${visible(recrits[0].nom)} »`,
+    [dit, perdu] = recrits.length > 1 ? [`${recrits.length.toLocaleString('fr-FR')} ont été récrits`, 'ces textes seront perdus'] : [`${qui} a été récrit`, 'ce texte sera perdu'];
+  return `. ${dit} pendant une commande${part ? ` : ${perdu}` : ''}`;
+}
 
-const COUPE = '« Rétablir » rend ce qu’il y a aujourd’hui';
+const RENDU = ' : « Rétablir » rend ce qu’il y a aujourd’hui';
 const sansPoint = phrase => phrase.replace(/\.$/, '');
 /**
  * Ce que montre « 213 fichiers », d'après la prévision et ce que le serveur dit des fichiers de la réponse : d'abord ce qui ne
- * reviendra pas et pourquoi, puis ce qui sera supprimé, puis ce qui revient. `[{titre, rangs}]` (fichiers.mjs).
+ * reviendra pas et pourquoi, puis ce qui sera supprimé, puis ce qui revient. `[{titre, rangs}]` (fichiers.mjs). `part` : comme
+ * `recritsDits`.
  */
-export function groupesDe({ sens, laisses = [], commande = false }, fichiers) {
+export function groupesDe({ sens, laisses = [], recrits = [], commande = false }, fichiers, part = false) {
   const remettre = sens === 'remettre',
+    rendu = part ? '' : RENDU,
     restent = new Set(laisses.map(laisse => laisse.chemin)),
     // (Déjà dans ce sens-là, il n'est pas concerné.)
     bougent = fichiers.filter(({ etat, chemin }) => etat !== (remettre ? 'remis' : 'fait') && !restent.has(chemin)),
@@ -104,8 +127,10 @@ export function groupesDe({ sens, laisses = [], commande = false }, fichiers) {
     ...(commande && remettre ? [{ titre: 'Ce que ses commandes ont changé d’autre ne revient pas', rangs: [] }] : []),
     ...(remettre
       ? [
-          // Ce qu'il y a là n'est ni l'ancien, ni ce qu'Axolithe écrivait : gardé, au cas où.
-          ...groupe(coupes, `avait été coupé en s’écrivant : ${COUPE}`, `avaient été coupés en s’écrivant : ${COUPE}`),
+          // Ce qu'il y a là n'est ni l'ancien, ni ce qu'Axolithe écrivait : gardé, au cas où. (Un récrit est aussi dit plus bas, ou
+          // plus haut : là, c'est ce qu'il devient.)
+          ...groupe(recrits, `a été récrit pendant une commande${rendu}`, `ont été récrits pendant une commande${rendu}`),
+          ...groupe(coupes, `avait été coupé en s’écrivant${rendu}`, `avaient été coupés en s’écrivant${rendu}`),
           ...groupe(de('cree'), 'sera supprimé : créé par Axolithe', 'seront supprimés : créés par Axolithe'),
           ...groupe(de('deplace'), 'revient à sa place', 'reviennent à leur place'),
           ...groupe(de('modifie'), SENS.remettre.un, SENS.remettre.plusieurs),
@@ -138,17 +163,19 @@ export function iconeDite({ fichiers = [], aRemettre = 0, aRetablir = 0 }, epuis
 }
 
 /** Une question sur ces fichiers : `debut` et `fin` entourent leur nombre, qui ouvre leur liste. */
-function blocDesFichiers({ debut, fin, reponses }, prevu, fichiers) {
-  const phrase = [debut, { mot: fichiersDits(prevu).mot, ouvre: () => listeDesFichiers(groupesDe(prevu, fichiers)) }, fin];
+function blocDesFichiers({ debut, fin, reponses, part }, prevu, fichiers) {
+  const phrase = [debut, { mot: fichiersDits(prevu).mot, ouvre: () => listeDesFichiers(groupesDe(prevu, fichiers, part)) }, fin];
   return blocDeQuestion({ nom: phrase.map(morceau => morceau.mot ?? morceau).join(''), phrase, reponses, duClic: true });
 }
-/** La question, d'après la prévision (`prevu`) et les `fichiers` de la réponse : `remettre()` et `laisser()`, ses deux réponses. */
-export function blocDeRemise(prevu, fichiers, { remettre, laisser }) {
-  const { oui } = SENS[prevu.sens],
+/** La question, d'après la prévision (`dite`) et les `fichiers` de la réponse : `remettre()` et `laisser()`, ses deux réponses. */
+export function blocDeRemise(dite, fichiers, { remettre, laisser }) {
+  // Rien n'en reviendrait entièrement : sa réponse est grisée, et rien ne bougera, même en partie.
+  const prevu = rienNeRevient(dite) ? { ...dite, recrits: [], laisses: (dite.laisses ?? []).map(laisse => ({ ...laisse, enPartie: false })) } : dite,
+    { oui } = SENS[prevu.sens],
     { seul } = fichiersDits(prevu),
     coupe = seul && prevu.sens === 'remettre' && prevu.reviennent && fichiers.some(fichier => fichier.coupe) ? ', Axolithe avait été coupé en l’écrivant' : '',
     reponses = [
-      { mot: oui, suite: suiteDite(prevu) + coupe, eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
+      { mot: oui, suite: suiteDite(prevu) + coupe + recritsDits(prevu), eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
       { mot: 'Ne rien changer', sortie: true, action: laisser },
     ];
   return blocDesFichiers({ debut: `${oui} ${seul ? 'le' : 'les'} `, fin: prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?', reponses }, prevu, fichiers);
@@ -163,11 +190,11 @@ const PARTIR = { refaire: 'régénérer', ecrit: 'modifier' };
 export function blocDuDepart(geste, prevu, fichiers, { annuler, garder, renoncer }) {
   const { seul } = fichiersDits(prevu),
     reponses = [
-      { mot: 'Annuler les changements', suite: suiteDite(prevu), action: annuler },
+      { mot: 'Annuler les changements', suite: suiteDite(prevu) + recritsDits(prevu, true), action: annuler },
       { mot: 'Garder les changements', suite: 'Vous ne pourrez plus les annuler', action: garder },
       { mot: `Ne pas ${PARTIR[geste]}`, sortie: true, action: renoncer },
     ];
-  return blocDesFichiers({ debut: `Avant de ${PARTIR[geste]}, que faire ${seul ? 'du' : 'des'} `, fin: ` changé${seul ? '' : 's'} par cette réponse ?`, reponses }, prevu, fichiers);
+  return blocDesFichiers({ debut: `Avant de ${PARTIR[geste]}, que faire ${seul ? 'du' : 'des'} `, fin: ` changé${seul ? '' : 's'} par cette réponse ?`, reponses, part: true }, prevu, fichiers);
 }
 
 /** Des réponses parties, leurs fichiers remis : `fichiers`, ce que le serveur en dit ; « Vos fichiers sont comme avant, sauf 2. » */

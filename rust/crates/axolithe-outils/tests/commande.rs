@@ -540,3 +540,47 @@ async fn sans_git_powershell_garde_ses_accents_son_code_et_son_delai() {
     })
     .await;
 }
+
+/// La sortie entière d'une commande coupée est gardée hors du Workspace : la relire ne sort pas de lui, y écrire si.
+#[tokio::test]
+async fn la_sortie_gardee_d_une_commande_se_relit_comme_le_workspace() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    fs::create_dir_all(d.temp.path().join("sorties")).unwrap();
+    fs::write(d.temp.path().join("sorties/tool_1.txt"), "gardé\n").unwrap();
+    fs::write(d.temp.path().join("ailleurs/a.txt"), "loin\n").unwrap();
+    for (fichier, lieu) in [
+        ("../sorties/tool_1.txt", Lieu::Dedans),
+        ("../ailleurs/a.txt", Lieu::Dehors),
+    ] {
+        let accord = Repond::new(true);
+        lancer_avec(&b, json!({"command": format!("cat {fichier}")}), &accord)
+            .await
+            .unwrap();
+        let demandes = accord.demandes.lock().unwrap();
+        assert_eq!((demandes[0].lieu, demandes[0].lecture_seule), (lieu, true), "{fichier}");
+    }
+    for (outil, arguments, demande) in [
+        ("read", json!({"path": "../sorties/tool_1.txt"}), None),
+        ("read", json!({"path": "../ailleurs/a.txt"}), Some(Lieu::Dehors)),
+        (
+            "write",
+            json!({"path": "../sorties/tool_1.txt", "content": "x"}),
+            Some(Lieu::Dehors),
+        ),
+    ] {
+        let accord = Repond::new(false);
+        let annulation = Annulation::new();
+        let contexte = Contexte {
+            accord: &accord,
+            annulation: &annulation,
+            lanceur: None,
+            messager: None,
+            ecoute: None,
+            temoin: None,
+        };
+        b.appeler(outil, &arguments.to_string(), &contexte).await.unwrap();
+        let demandee = accord.demandes.lock().unwrap().first().map(|demande| demande.lieu);
+        assert_eq!(demandee, demande, "{outil} {arguments}");
+    }
+}

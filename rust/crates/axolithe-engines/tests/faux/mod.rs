@@ -49,7 +49,8 @@
 //! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
 //! « plante » s'arrête au milieu (code 3), « devine » aussi, mais seulement quand il devine les mots suivants, et
 //! « deborde » de même, en disant que la carte n'a plus de place ; « tombe », quand il a plusieurs places. Une demande qui impose
-//! la forme de sa réponse (la lecture d'un fichier) la reçoit entière, un peu plus tard : ses derniers mots, tels quels.
+//! la forme de sa réponse la reçoit un peu plus tard, entière ou, demandée en flux, en morceaux : ses derniers mots, tels
+//! quels (la lecture d'un fichier) ; rien à retenir (la question de la mémoire).
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
 
 use std::io::Write;
@@ -649,10 +650,12 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
         .to_string();
     let (envoi, reception) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(8);
     let ecriture = gabarit.places.prendre(demande["id_slot"].as_u64());
-    let entiere = demande["response_format"].is_object();
+    let forme = demande["response_format"].is_object();
+    let memoire = demande["response_format"]["json_schema"]["name"] == "keep";
+    let en_flux = demande["stream"] == true;
     let plusieurs = gabarit.places.prises.lock().unwrap().len() > 1;
     tokio::spawn(async move {
-        if !entiere {
+        if !forme {
             let _ = envoi
                 .send(Ok(evenement(
                     json!({ "choices": [{ "index": 0, "delta": { "content": "Je commence. " } }] }),
@@ -676,11 +679,26 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             },
-            mots if entiere => {
+            mots if forme => {
                 tokio::time::sleep(Duration::from_millis(400)).await;
-                let dit = json!({ "answer": mots }).to_string();
-                let corps = json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": dit } }] });
-                let _ = envoi.send(Ok(Bytes::from(corps.to_string()))).await;
+                let dit = if memoire {
+                    json!({ "keep": [] })
+                } else {
+                    json!({ "answer": mots })
+                }
+                .to_string();
+                if en_flux {
+                    let (debut, fin) = dit.split_at(1);
+                    for morceau in [debut, fin] {
+                        let dit = json!({ "choices": [{ "index": 0, "delta": { "content": morceau } }] });
+                        let _ = envoi.send(Ok(evenement(dit))).await;
+                    }
+                    let _ = envoi.send(Ok(Bytes::from_static(b"data: [DONE]\n\n"))).await;
+                } else {
+                    let corps =
+                        json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": dit } }] });
+                    let _ = envoi.send(Ok(Bytes::from(corps.to_string()))).await;
+                }
             }
             _ => {
                 let _ = envoi

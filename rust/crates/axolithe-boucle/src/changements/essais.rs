@@ -9,6 +9,9 @@ use futures_util::future::BoxFuture;
 
 use super::*;
 
+mod recrit;
+mod siens;
+
 const ICI: &str = "11111111-1111-4111-8111-111111111111";
 const LA: &str = "22222222-2222-4222-8222-222222222222";
 
@@ -818,7 +821,8 @@ async fn ce_qu_une_commande_efface_revient_ou_n_est_plus_a_dire() {
         json!({
             "sens": "remettre", "reviennent": 2, "deplaces": 0, "retires": [], "commande": true,
             // Seulement déplacé, puis effacé : son contenu n'est gardé nulle part.
-            "laisses": [{"chemin": monde.a("ici").join("seul.txt"), "nom": "seul.txt", "raison": "absent", "detail": null, "reponse": null}],
+            "laisses": [{"chemin": monde.a("ici").join("seul.txt"), "nom": "seul.txt", "raison": "absent", "detail": null, "reponse": null, "enPartie": false}],
+            "recrits": [],
         })
     );
     assert_eq!(

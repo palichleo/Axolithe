@@ -122,9 +122,12 @@ impl Mot {
         for part in &self.0 {
             match part {
                 Part::Variable(nom, Prise::Entiere, _) if !valeurs.boucles.contains_key(nom) => {
-                    let nom = nom.strip_prefix("env:").filter(|_| valeurs.powershell).unwrap_or(nom);
-                    let valeur = match nom {
+                    let valeur = match nom.as_str() {
                         "HOME" => maison()?.to_string_lossy().into_owned(),
+                        // Le dossier où la commande se trouve alors, pas celui d'Axolithe.
+                        "PWD" => ".".into(),
+                        // PowerShell ne lit l'ordinateur que par `env:` ; ses autres variables ne se devinent pas.
+                        nom if valeurs.powershell => std::env::var(nom.strip_prefix("env:")?).ok()?,
                         nom => std::env::var(nom).ok()?,
                     };
                     lu.ajouter(&valeur, true);

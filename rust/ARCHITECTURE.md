@@ -397,6 +397,8 @@ attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `P
 - Rien ne coupe une réponse commencée ; à une case comme à plusieurs, celle qui se libère va d'abord à ce que l'utilisateur attend.
 - Le fond ne retient que le fond : dès qu'un autre veut sa place, il reçoit son signal d'arrêt et la rend, et l'autre l'attend même
   en `SiLibre`. Il n'en est pas rendu plus qu'il n'en est attendu.
+- La question de la mémoire, chez le modèle de la maison, se tient « à l'écart » (`Demande::a_l_ecart`, 28/12) : elle ne travaille
+  pas à côté de ce que l'utilisateur attend de ce modèle, qui l'arrête sans l'attendre, 30 s au plus par message (`veilleur.rs`).
 - `Seul` (une création, un changement de modèle) attend toutes les cases.
 - La case va jusqu'au moteur de cet ordinateur (`id_slot`, à deux places et plus) : ce qu'une conversation a déjà lu y est (mesuré
   avec b13689). Rouvert, ses places sont vides : la file l'oublie (`File::vider`), sauf celle de la conversation rendue après une
@@ -930,7 +932,14 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   les plus anciens d'abord. Ce qui ne se garde pas n'arrête pas le travail : le fichier « ne pourra pas revenir ». Une réponse est
   un tour ; ce qu'écrit un sous-agent compte pour celle qui l'a lancé. Une commande n'est pas suivie,
   seulement notée ; à sa fin, Axolithe regarde ce qu'elle a laissé de ce que la même réponse avait déjà changé (taille et date
-  d'abord). Ce qui avait changé avant qu'elle parte n'est pas d'elle.
+  d'abord). Ce qui avait changé avant qu'elle parte n'est pas d'elle ; le reste est noté tel quel, et se remet. Personne ne sait
+  pourtant qui écrit pendant qu'elle tourne : un fichier que la réponse a écrit, et où elle laisse d'autres mots que ceux de la
+  réponse, est dit `recrit` (28/12). Si remettre fait partir ce texte, la prévision le donne dans `recrits`, et la question le
+  nomme avant le clic, même quand le fichier ne revient qu'en partie (`enPartie`, dans `laisses`) ; ce qu'il y a aujourd'hui est
+  gardé, « Rétablir » le rend. Les mots : les suites d'octets qui ne sont ni espaces ni ponctuation ASCII, comptées, sans leur ordre
+  (`changements/mots.rs`), pour qu'une mise en forme ne dise rien ; avec un octet nul, tout le contenu. Ni un effacement, ni un
+  retour au contenu d'avant la réponse, ni un journal d'avant, ni un fichier seulement déplacé ne sont dits récrits.
+  Dit récrit, il le reste si la réponse l’écrit encore : elle a pu reprendre les vôtres.
 - Remettre défait les changements d'une réponse, le dernier d'abord : un fichier seulement s'il a encore le contenu qu'Axolithe, ou
   une commande d'après, y a laissé, une place seulement si elle est libre, et rien de ce qui en dépend sinon. Ce qui disparaît du disque est gardé d'abord,
   faute de quoi rien n'est fait. Une remise est un changement comme un autre : « Rétablir » la défait. Refusé pendant qu'une réponse
@@ -1031,14 +1040,26 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   dossier compte aussi : un fichier nommé comme une option, un dépôt git dont la configuration lance un programme
   (`dossiers`, `depot`). Au moindre doute, elle se demande. Lancée ailleurs que dans le dossier du projet, la demande
   dit ce dossier.
+- Ce qu'une telle commande lit (`lecture/dehors`, 28/12) : elle reste « dedans » tant qu'aucun de ses mots ni de ses
+  `cd` ne mène, liens et motifs de noms suivis, à quelque chose qui existe ailleurs que dans le Workspace et ce qui est
+  à la conversation, et que tout se devine. Le texte cherché par `grep` et le texte écrit par `echo` ne sont pas des
+  chemins ; sous Git Bash, `/x` compte quand sa racine ou celle du disque a un `x`. Un dépôt git se lit entier, même
+  quand le Workspace n'en est qu'une partie : c'est le même projet. Sans Workspace, le dossier de départ (les travaux)
+  n'est pas à la conversation : une commande qui le parcourt sans le nommer (`ls`, `grep -r`, `git`) se demande.
+  Pas suivi : un parcours qui suit lui-même les liens qu'il rencontre (`grep -R`, `find -L`).
+- Ce qui est à la conversation (`Workspace::a_soi`, `workspace/siens`) se relit sans rien demander, à tous les niveaux,
+  et ne s'écrit pas pour autant : la sortie entière d'une commande coupée, les journaux de ses programmes, les tableaux
+  de ses lectures, et, sans Workspace, ce qu'elle a créé dans les travaux, où qu'elle l'ait rangé depuis : son journal
+  des changements rejoué dans l'ordre (`changements/siens`). Modifier un fichier déjà là ne le lui donne pas.
 - L'accord suit une règle pure (`axolithe-boucle/src/accords.rs`) : le niveau du fournisseur qui répond, puis ce qui
   est retenu pour le projet (`axolithe_store::accords`). Le fournisseur (`accords::Fournisseur`, dans `VueDuModele`) est
   le compte par lequel la demande part : `local` (vos LLM locaux), `chatgpt`, `claude`, `openrouter` (même quand il
   sert le modèle d'un autre), ou `service:hôte[:port]` pour un autre service (`Connexion::autorisation`) ; « proche »
   sur cette machine ou la maison. Son niveau (`niveaux` du réglage `agent`, écrit seulement quand l'utilisateur le
   règle, gardé quand le compte se déconnecte) : « Toujours demander » (lire dans le Workspace seul est libre),
-  « Dans le Workspace » (lire partout sur cet ordinateur ou un serveur que vous avez nommé, écrire dans le Workspace, une
-  commande qui ne fait que lire sont libres),
+  « Dans le Workspace » (lire, écrire et une commande qui ne fait que lire y sont libres ; lire ailleurs, sur cet
+  ordinateur ou un serveur que vous avez nommé, ne l'est que pour un modèle proche : en ligne, cela se demande une fois
+  par projet, pour les outils comme pour ces commandes, sans rien ouvrir d'autre),
   « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
   sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
   dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`, `d-axolithe`). Trois réponses, jamais plus (Léo, 27/12) :
@@ -1195,10 +1216,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   suivantes.
   - Retenir : la fin d'une réponse inscrit, dans la même écriture (`conduite/ecriture.rs`), les messages qu'il a écrits dans ce tour ;
     jamais ceux d'un sous-agent, d'un « Régénérer », d'une conversation hors de l'historique. Un seul veilleur
-    (`routes/memoire/veilleur.rs`), au rang `Fond`, pose au modèle de petites questions (`axolithe_agent::passages::memoire`), une seule
-    chose à la fois : ce qui est neuf ; puis, s'il y a des souvenirs, quelle ligne est touchée, si elle est dite changée, si elle tient
-    encore, s'il y a autre chose à sa place, ce qu'elle devient. Demander autre chose cette fois, ou pour quelqu'un d'autre, ne change
-    aucun souvenir. Leurs textes sont mesurés : ils ne changent pas sans une mesure avant et après.
+    (`routes/memoire/veilleur.rs`), au rang `Fond`, pose au modèle de petites questions (`axolithe_agent::passages::memoire`), en flux
+    à celui de cet ordinateur, qui la lâche aussitôt arrêtée. Une seule chose à la fois : ce qui est neuf ; puis, s'il y a des
+    souvenirs, quelle ligne est touchée, si elle est dite changée, si elle tient encore, s'il y a autre chose à sa place, ce qu'elle
+    devient. Demander autre chose cette fois, ou pour quelqu'un d'autre, ne change aucun souvenir. Leurs textes sont mesurés : ils ne
+    changent pas sans une mesure avant et après.
   - Un message n'est lu que par un modèle de la maison, ou par le service en ligne qui y a déjà répondu (`a_retenir.dehors`) : en
     choisir un autre ne lui envoie rien de ce qui attendait.
   - Une question ratée deux fois ne se repose plus. D'un service qui refuse ou ne se joint pas, rien n'est perdu : le message se relit

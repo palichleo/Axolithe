@@ -1,9 +1,9 @@
 use super::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// La règle pour une adresse que la conversation n'a pas vue.
+/// La règle pour un modèle proche, et une adresse que la conversation n'a pas vue.
 fn decider(niveau: Niveau, demande: &Demande, retenus: &[Retenu]) -> Decision {
-    decider_vu(niveau, demande, retenus, false)
+    decider_vu(niveau, true, demande, retenus, false)
 }
 
 fn commande(texte: &str, lieu: Lieu) -> Demande {
@@ -93,30 +93,122 @@ fn un_envoi_dit_combien_et_ne_se_retient_pas() {
 
 const NIVEAUX: [Niveau; 3] = [Niveau::ToujoursDemander, Niveau::Workspace, Niveau::ToutAutoriser];
 
-/// Ce que chaque niveau fait de chaque demande, sans rien de retenu : vrai, elle vous est demandée.
+/// Une commande qui ne fait que lire, et peut lire hors du Workspace.
+fn lit_ailleurs(lieu: Lieu) -> Demande {
+    Demande {
+        lieu,
+        ..lecture_seule("cat ../a")
+    }
+}
+
+/// Ce que chaque niveau fait de chaque demande, sans rien de retenu : vrai, elle vous est demandée. Pour un modèle
+/// proche, puis pour un modèle en ligne.
 #[test]
 fn chaque_niveau_fait_ce_que_dit_sa_ligne_grise() {
-    let demandee = |niveau, demande: &Demande| matches!(decider(niveau, demande, &[]), Decision::Demander(_));
+    let demandee = |niveau, proche, demande: &Demande| {
+        matches!(decider_vu(niveau, proche, demande, &[], false), Decision::Demander(_))
+    };
+    let recherche_chez_vous = Demande {
+        genre: Genre::Conversations { ouvre: false },
+        ..lecture(Lieu::Dedans)
+    };
+    let (jamais, au_premier) = ([false, false, false], [true, false, false]);
+    let jusqu_au_deuxieme = [true, true, false];
     let tableau = [
-        // (demande, Toujours demander, Dans le Workspace, Tout autoriser)
-        (lecture(Lieu::Dedans), [false, false, false]),
-        (lecture(Lieu::Dehors), [true, false, false]),
-        (lecture(Lieu::SansWorkspace), [true, false, false]),
-        (ecriture(Lieu::Dedans), [true, false, false]),
-        (ecriture(Lieu::Dehors), [true, true, false]),
-        (ecriture(Lieu::SansWorkspace), [true, true, false]),
-        (ecriture(Lieu::SeLance), [true, true, false]),
-        (ecriture(Lieu::DAxolithe), [true, true, false]),
-        (lecture_seule("ls -la"), [true, false, false]),
-        (commande("npm test", Lieu::Dedans), [true, true, false]),
-        (commande("rm -rf /", Lieu::Dehors), [true, true, false]),
-        (envoi(), [true, true, false]),
+        // (demande, à la maison puis en ligne : Toujours demander, Dans le Workspace, Tout autoriser)
+        (lecture(Lieu::Dedans), jamais, jamais),
+        (lecture(Lieu::Dehors), au_premier, jusqu_au_deuxieme),
+        (lecture(Lieu::SansWorkspace), au_premier, jusqu_au_deuxieme),
+        (ecriture(Lieu::Dedans), au_premier, au_premier),
+        (ecriture(Lieu::Dehors), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (ecriture(Lieu::SansWorkspace), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (ecriture(Lieu::SeLance), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (ecriture(Lieu::DAxolithe), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (lecture_seule("ls -la"), au_premier, au_premier),
+        (lit_ailleurs(Lieu::Dehors), au_premier, jusqu_au_deuxieme),
+        (lit_ailleurs(Lieu::SansWorkspace), au_premier, jusqu_au_deuxieme),
+        (commande("npm test", Lieu::Dedans), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (commande("rm -rf /", Lieu::Dehors), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (envoi(), jusqu_au_deuxieme, jusqu_au_deuxieme),
+        (recherche_chez_vous, jamais, au_premier),
     ];
-    for (demande, attendu) in tableau {
-        for (niveau, attendu) in NIVEAUX.into_iter().zip(attendu) {
-            assert_eq!(demandee(niveau, &demande), attendu, "{niveau:?} {demande:?}");
+    for (demande, proche, en_ligne) in tableau {
+        for (proche, attendu) in [(true, proche), (false, en_ligne)] {
+            for (niveau, attendu) in NIVEAUX.into_iter().zip(attendu) {
+                assert_eq!(
+                    demandee(niveau, proche, &demande),
+                    attendu,
+                    "{niveau:?} {proche} {demande:?}"
+                );
+            }
         }
     }
+}
+
+#[test]
+fn un_modele_en_ligne_demande_une_fois_par_projet_a_lire_dehors() {
+    let question = |niveau, demande: &Demande| match decider_vu(niveau, false, demande, &[], false) {
+        Decision::Demander(question) => question,
+        Decision::Accorde => panic!("demandée : {demande:?}"),
+    };
+    // « Autoriser » retient le même accord par les outils et par les commandes, et la raison dit vrai.
+    for (lieu, raison, retenu) in [
+        (Lieu::Dehors, Raison::Dehors, Retenu::LectureDehors),
+        (Lieu::SansWorkspace, Raison::SansWorkspace, Retenu::LecturePartout),
+    ] {
+        for demande in [lecture(lieu), lit_ailleurs(lieu)] {
+            let posee = question(Niveau::Workspace, &demande);
+            assert_eq!(posee.raison, raison, "{demande:?}");
+            assert_eq!(posee.retenu_par_autoriser, Some(retenu.clone()), "{demande:?}");
+            let decision = decider_vu(Niveau::Workspace, false, &demande, std::slice::from_ref(&retenu), false);
+            assert_eq!(decision, Decision::Accorde, "{demande:?}");
+        }
+    }
+    // « Toujours demander » redemande chaque fois.
+    for demande in [lecture(Lieu::Dehors), lit_ailleurs(Lieu::Dehors)] {
+        assert_eq!(question(Niveau::ToujoursDemander, &demande).retenu_par_autoriser, None);
+    }
+    assert_eq!(
+        question(Niveau::ToujoursDemander, &lit_ailleurs(Lieu::Dehors)).raison,
+        Raison::Niveau
+    );
+    // Ce qu'une version d'avant avait retenu vaut encore : cette commande, ce dossier.
+    for (demande, retenu) in [
+        (lit_ailleurs(Lieu::Dehors), Retenu::Commande("cat ../a".into())),
+        (lecture(Lieu::Dehors), Retenu::LectureDossier(ailleurs())),
+    ] {
+        let decision = decider_vu(Niveau::Workspace, false, &demande, &[retenu], false);
+        assert_eq!(decision, Decision::Accorde, "{demande:?}");
+    }
+}
+
+#[test]
+fn l_accord_de_lire_dehors_n_ouvre_rien_d_autre() {
+    let retenus = [Retenu::LectureDehors];
+    let decide = |demande: &Demande, vue| decider_vu(Niveau::Workspace, false, demande, &retenus, vue);
+    let envoi_de_dehors = Demande {
+        lieu: Lieu::Dehors,
+        ..envoi()
+    };
+    for demande in [
+        ecriture(Lieu::Dehors),
+        ecriture(Lieu::SeLance),
+        commande("rm ../a", Lieu::Dehors),
+        commande("npm test", Lieu::Dedans),
+        lecture(Lieu::Reseau),
+        envoi_de_dehors,
+    ] {
+        assert!(matches!(decide(&demande, false), Decision::Demander(_)), "{demande:?}");
+    }
+    // Un serveur que vous avez nommé est ailleurs, lui aussi : le même accord l'ouvre, et se demande de même.
+    assert_eq!(decide(&lecture(Lieu::Reseau), true), Decision::Accorde);
+    let Decision::Demander(question) = decider_vu(Niveau::Workspace, false, &lecture(Lieu::Reseau), &[], true) else {
+        panic!("un modèle en ligne demande à lire un serveur nommé");
+    };
+    assert_eq!(
+        (question.raison, question.retenu_par_autoriser),
+        (Raison::Dehors, Some(Retenu::LectureDehors))
+    );
 }
 
 #[test]
@@ -299,12 +391,17 @@ fn hors_du_workspace_lire_et_ecrire_se_retiennent_chacun_pour_le_projet() {
         decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[Retenu::EcritureDehors]),
         Decision::Accorde
     );
-    // Lire retenu n'accorde pas d'écrire, ni l'inverse ; ni l'un ni l'autre ne vaut sans Workspace.
+    // Lire retenu n'accorde pas d'écrire, ni l'inverse ; ni l'un ni l'autre ne vaut sans Workspace. À « Toujours
+    // demander », la lecture se redemande.
     let lire = [Retenu::LectureDehors];
     assert_eq!(
-        decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &lire),
+        decider_vu(Niveau::Workspace, false, &lecture(Lieu::Dehors), &lire, false),
         Decision::Accorde
     );
+    assert!(matches!(
+        decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &lire),
+        Decision::Demander(_)
+    ));
     assert!(matches!(
         decider(Niveau::ToujoursDemander, &ecriture(Lieu::Dehors), &lire),
         Decision::Demander(_)
@@ -359,11 +456,17 @@ fn un_serveur_du_reseau_se_demande_meme_pour_lire_sauf_nomme_par_vous() {
         assert!(matches!(decider(niveau, &photo, &partout), Decision::Demander(_)));
     }
     assert_eq!(decider(Niveau::ToutAutoriser, &photo, &[]), Decision::Accorde);
-    assert_eq!(decider_vu(Niveau::Workspace, &photo, &[], true), Decision::Accorde);
-    assert!(matches!(
-        decider_vu(Niveau::ToujoursDemander, &photo, &[], true),
-        Decision::Demander(_)
-    ));
+    // Nommé par vous : libre pour un modèle proche, au deuxième niveau seulement.
+    assert_eq!(
+        decider_vu(Niveau::Workspace, true, &photo, &[], true),
+        Decision::Accorde
+    );
+    for (niveau, proche) in [(Niveau::ToujoursDemander, true), (Niveau::Workspace, false)] {
+        assert!(matches!(
+            decider_vu(niveau, proche, &photo, &[], true),
+            Decision::Demander(_)
+        ));
+    }
     let ecrire = a(r"\\192.0.2.1\photos\a.jpg", ecriture(Lieu::Reseau));
     assert!(matches!(
         decider(Niveau::Workspace, &ecrire, &[]),
@@ -531,7 +634,7 @@ fn page_web(adresse: &str) -> Demande {
 fn une_page_vue_dans_la_conversation_se_lit_seule_dans_le_workspace_une_inventee_se_demande() {
     let page = page_web("https://www.docs.rs/reqwest/latest/reqwest/");
     // (Toujours demander, Dans le Workspace, Tout autoriser), l'adresse vue puis non vue.
-    let demandee = |niveau, vue| matches!(decider_vu(niveau, &page, &[], vue), Decision::Demander(_));
+    let demandee = |niveau, vue| matches!(decider_vu(niveau, true, &page, &[], vue), Decision::Demander(_));
     assert_eq!(NIVEAUX.map(|n| demandee(n, true)), [true, false, false]);
     assert_eq!(NIVEAUX.map(|n| demandee(n, false)), [true, true, false]);
     // Sans savoir, l'adresse est tenue pour non vue.
@@ -541,7 +644,7 @@ fn une_page_vue_dans_la_conversation_se_lit_seule_dans_le_workspace_une_inventee
 #[test]
 fn la_question_d_une_page_montre_le_site_et_un_site_retenu_vaut_pour_toutes_ses_pages() {
     let page = page_web("https://www.docs.rs/reqwest/latest/reqwest/?cle=1");
-    let Decision::Demander(question) = decider_vu(Niveau::Workspace, &page, &[], false) else {
+    let Decision::Demander(question) = decider_vu(Niveau::Workspace, true, &page, &[], false) else {
         panic!("une page inventée se demande");
     };
     assert_eq!(question.detail, "docs.rs");
@@ -560,17 +663,17 @@ fn la_question_d_une_page_montre_le_site_et_un_site_retenu_vaut_pour_toutes_ses_
     // Le site retenu : toute page de ce site se lit seule, même à « Toujours demander » ; un autre site se demande.
     for niveau in NIVEAUX {
         assert_eq!(
-            decider_vu(niveau, &page, std::slice::from_ref(&site), false),
+            decider_vu(niveau, true, &page, std::slice::from_ref(&site), false),
             Decision::Accorde
         );
     }
     let autre = page_web("https://crates.io/");
     assert!(matches!(
-        decider_vu(Niveau::Workspace, &autre, std::slice::from_ref(&site), false),
+        decider_vu(Niveau::Workspace, true, &autre, std::slice::from_ref(&site), false),
         Decision::Demander(_)
     ));
     // À « Toujours demander », la raison est le niveau.
-    let Decision::Demander(question) = decider_vu(Niveau::ToujoursDemander, &autre, &[], true) else {
+    let Decision::Demander(question) = decider_vu(Niveau::ToujoursDemander, true, &autre, &[], true) else {
         panic!("toujours demander");
     };
     assert_eq!(
@@ -722,7 +825,8 @@ fn une_action_d_extension_se_demande_sauf_quand_tout_est_autorise() {
     ];
     for se_dit_lecture in [true, false] {
         for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
-            let Decision::Demander(question) = decider_vu(niveau, &demande(se_dit_lecture), &retenus, false) else {
+            let Decision::Demander(question) = decider_vu(niveau, true, &demande(se_dit_lecture), &retenus, false)
+            else {
                 panic!("{niveau:?}");
             };
             assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
@@ -764,14 +868,14 @@ fn une_lecture_d_extension_continue_au_niveau_du_milieu_seulement() {
         ..lecture(Lieu::Dehors)
     };
     assert_eq!(
-        decider_vu(Niveau::Workspace, &demande(true), &[], true),
+        decider_vu(Niveau::Workspace, true, &demande(true), &[], true),
         Decision::Accorde
     );
     assert!(matches!(
-        decider_vu(Niveau::ToujoursDemander, &demande(true), &[], true),
+        decider_vu(Niveau::ToujoursDemander, true, &demande(true), &[], true),
         Decision::Demander(_)
     ));
-    let continuera = |niveau, se_dit_lecture| match decider_vu(niveau, &demande(se_dit_lecture), &[], false) {
+    let continuera = |niveau, se_dit_lecture| match decider_vu(niveau, true, &demande(se_dit_lecture), &[], false) {
         Decision::Demander(question) => question.json("id", "use_extension")["pourquoi"]
             .as_str()
             .unwrap()

@@ -1295,6 +1295,17 @@ async fn la_question_de_la_memoire_garde_sa_place() {
     assert_eq!(places(&questions[..3]), [1, 1, 1]);
     assert_eq!(places(&reponses), [0, 2, 3]);
     assert_eq!(questions[0]["response_format"]["json_schema"]["name"], "keep");
+    // En flux, pour qu'une question arrêtée soit lâchée au mot suivant ; et sa réponse en morceaux est lue : plus rien n'attend.
+    assert_eq!(
+        (&questions[0]["stream"], &questions[0]["return_progress"]),
+        (&json!(true), &json!(true))
+    );
+    attendre_que("tout est lu", async || {
+        let prochain = |connexion: &mut _| axolithe_store::souvenirs::a_retenir::prochain(connexion, "", |_, _| 0);
+        let reste = lance.etat.base.faire(prochain).await.unwrap();
+        reste.map_or(Ok(()), |message| Err(format!("{message:?}")))
+    })
+    .await;
     arreter(lance).await;
 }
 

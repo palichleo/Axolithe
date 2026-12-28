@@ -1,9 +1,9 @@
-//! Les accords retenus pour un projet (par « Toujours autoriser », qui ne se propose plus depuis le 27/12), valables pour toutes ses conversations, quel que soit
-//! le fournisseur du modèle : une commande exacte, lire ou écrire dans un dossier hors du Workspace (ou, retenu avant le
-//! 22/12, partout hors de lui), écrire dans le Workspace, ou lire
-//! ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Il ne
-//! s'en écrit plus que sans dossier, sur « Autoriser » ; ils se retirent un par un, ceux qui valaient pour le
-//! Workspace du projet quand il change, et tous quand le projet est retiré.
+//! Les accords retenus pour un projet, valables pour toutes ses conversations, quel que soit le fournisseur du modèle.
+//! Il s'en écrit sur « Autoriser » : lire hors du Workspace, pour un modèle en ligne, et lire ou écrire sur tout
+//! l'ordinateur quand le projet n'a pas de Workspace. Les autres viennent de « Toujours autoriser », qui ne se propose
+//! plus depuis le 27/12 : une commande exacte, lire ou écrire dans un dossier hors du Workspace, écrire dans le
+//! Workspace ou partout hors de lui. Ils se retirent un par un, ceux qui valaient pour le Workspace du projet quand il
+//! change, et tous quand le projet est retiré.
 
 use axolithe_core::Probleme;
 use rusqlite::{Connection, params};
@@ -16,7 +16,7 @@ use crate::Sql;
 pub enum Retenu {
     /// Cette commande, au caractère près.
     Commande(String),
-    /// Lire hors du Workspace, partout : retenu par une version d'avant, toujours honoré.
+    /// Lire hors du Workspace, partout.
     LectureDehors,
     /// Sans Workspace, lire sur tout l'ordinateur.
     LecturePartout,

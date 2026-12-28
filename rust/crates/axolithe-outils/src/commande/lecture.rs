@@ -13,9 +13,12 @@
 //! - `dossiers` et `depot` : où la ligne passe, et ce qui y changerait son sens : un fichier dont le nom est une option, un
 //!   dépôt git dont la configuration lance un programme.
 //!
+//! - `dehors` : d'une ligne qui ne fait que lire, ce qu'elle peut lire hors du Workspace.
+//!
 //! Une boucle `for … in …; do …; done` et un `if … then … fi` passent quand chacune de leurs commandes passe.
 
 mod boucles;
+mod dehors;
 pub(super) mod depot;
 pub(super) mod dossiers;
 mod git_bash;
@@ -25,6 +28,7 @@ mod options;
 
 use std::path::Path;
 
+pub(super) use dehors::lit_dehors;
 use jetons::{Jeton, jetons};
 use mots::{Mot, Valeurs};
 use options::Argument;
@@ -128,10 +132,12 @@ const GIT_LECTURE: &[&str] = &[
     "cat-file",
 ];
 
-/// Une commande de la ligne, et si elle donne ce qu'elle écrit à la suivante (`|`).
+/// Une commande de la ligne, si elle donne ce qu'elle écrit à la suivante (`|`), ou décide si elle sera lancée (`&&`,
+/// `||`).
 struct Commande<'a> {
     mots: Vec<&'a Mot>,
     tuyau: bool,
+    condition: bool,
 }
 
 /// Une ligne qui ne fait que lire, et ce qui en dépend du dossier où elle se lance.
@@ -149,6 +155,10 @@ struct Lecture {
     noms: bool,
     /// Une autre y prend des noms coupés à leurs espaces : les motifs qui les trouvent.
     coupes: Vec<String>,
+    /// Une boucle ou un `if` : ses commandes ne se font pas une fois chacune, dans l'ordre écrit.
+    blocs: bool,
+    /// Ce que chacune de ses commandes peut lire, dans l'ordre.
+    etapes: Vec<dehors::Etape>,
 }
 
 /// `ligne` ne fait-elle que lire ? `powershell` : l'interprète qui la lancera ; `dossier` : où elle se lance, dont ce qu'il
@@ -177,11 +187,12 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
         .map(|morceau| {
             let mots = morceau.iter().filter_map(|jeton| match jeton {
                 Jeton::Mot(mot) => Some(mot),
-                Jeton::Tuyau | Jeton::Fin => None,
+                Jeton::Tuyau | Jeton::Condition | Jeton::Fin => None,
             });
             Commande {
                 mots: mots.collect(),
                 tuyau: morceau.last() == Some(&Jeton::Tuyau),
+                condition: morceau.last() == Some(&Jeton::Condition),
             }
         })
         .collect();
@@ -191,6 +202,10 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
     let mut coupe = false;
     // Les commandes du même `|`, avant celle qu'on lit.
     let mut avant: Vec<String> = Vec::new();
+    // Après un `select -ExpandProperty`, le `|` donne un texte : aucun mot ne dit le chemin qui en sera pris.
+    let mut developpe = false;
+    // Celle d'avant décide si la suivante est lancée, ou lui donne ce qu'elle écrit.
+    let mut retenue = false;
     for commande in &commandes {
         let mots = if powershell {
             &commande.mots
@@ -198,15 +213,30 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
             boucles::sans_mot_cle(&commande.mots)?
         };
         une |= !mots.is_empty();
-        let nom = commande_de_lecture(mots, &valeurs, &mut lecture)?;
+        lecture.blocs |= mots.len() != commande.mots.len();
+        let libre = !retenue && !commande.tuyau;
+        let nom = commande_de_lecture(mots, &valeurs, &mut lecture, libre)?;
+        // Un saut de ligne après `&&` ne la lève pas.
+        if !commande.mots.is_empty() || commande.tuyau || commande.condition {
+            retenue = commande.tuyau || commande.condition;
+        }
         coupe |= options::en_craint(&nom) && mots.iter().any(|mot| mot.coupe_des_noms(&valeurs));
         let recoit = powershell && RECOIVENT_DES_CHEMINS.contains(&nom.as_str());
         if recoit && !avant.iter().all(|nom| DONNENT_DES_FICHIERS.contains(&nom.as_str())) {
             return None;
         }
+        if recoit
+            && developpe
+            && let Some(etape) = lecture.etapes.last_mut()
+        {
+            etape.mots = None;
+        }
+        developpe |= ["select", "select-object"].contains(&nom.as_str())
+            && mots.iter().any(|mot| mot.nu().is_some_and(developpe_une_propriete));
         avant.push(nom);
         if !commande.tuyau {
             avant.clear();
+            developpe = false;
         }
         if !powershell {
             valeurs.ouvertes.passer(&commande.mots);
@@ -231,9 +261,15 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
     une.then_some(lecture)
 }
 
+/// `mot` est-il le réglage `-ExpandProperty`, entier ou abrégé ?
+fn developpe_une_propriete(mot: &str) -> bool {
+    let reglage = mot.strip_prefix(['-', '–', '—', '―']);
+    reglage.is_some_and(|reglage| reglage.to_ascii_lowercase().starts_with("exp"))
+}
+
 /// Le nom d'une commande seule (sans ses séparateurs) qui ne fait que lire ; vide sans commande. Rien quand elle fait
-/// autre chose, ou qu'un de ses mots ne se devine pas.
-fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture) -> Option<String> {
+/// autre chose, ou qu'un de ses mots ne se devine pas. `libre` : rien ne la retient.
+fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture, libre: bool) -> Option<String> {
     let Some((premier, suite)) = mots.split_first() else {
         return Some(String::new());
     };
@@ -248,7 +284,8 @@ fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture) 
         return None;
     }
     let mut suite = suite;
-    if ["cd", "sl", "set-location"].contains(&nom.as_str()) {
+    let est_cd = ["cd", "sl", "set-location"].contains(&nom.as_str());
+    if est_cd {
         lecture.cd.push(dossiers::vises_par_cd(suite, valeurs));
         lecture.vers.push(dossiers::ecrits_apres_cd(suite, valeurs));
     } else if nom == "git" {
@@ -277,6 +314,15 @@ fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture) 
         lecture.noms |= options::suit_des_noms(&nom, &arguments);
         options::admises(&nom, &arguments)
     };
+    lecture.etapes.push(dehors::Etape {
+        mots: if est_cd {
+            lecture.cd.last().cloned().flatten()
+        } else {
+            dehors::designes(&nom, suite, &arguments, valeurs)
+        },
+        parcourt: options::parcourt(&nom, &arguments),
+        cd: est_cd.then_some(libre),
+    });
     admises.then_some(nom)
 }
 

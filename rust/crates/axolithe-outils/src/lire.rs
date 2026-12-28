@@ -19,7 +19,6 @@ use crate::document::{self, Genre as Document};
 use crate::image::{Images, est_une_image};
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::programmes::Acces;
 use crate::taille::{MAX_LIGNES, taille_dite};
 use crate::workspace::Workspace;
 
@@ -33,8 +32,6 @@ pub struct Lire {
     workspace: Arc<Workspace>,
     octets: usize,
     images: Option<Arc<dyn Images>>,
-    /// Les programmes de la conversation : leur sortie se lit sans rien demander, la commande était accordée.
-    programmes: Option<Acces>,
 }
 
 #[derive(Deserialize)]
@@ -272,21 +269,16 @@ impl Lire {
             workspace,
             octets,
             images,
-            programmes: None,
         }
     }
 
     async fn lire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let chemin = self.workspace.resoudre(&saisie.path)?;
         let absolu = &chemin.absolu;
-        let sortie_d_un_programme =
-            chemin.proche && self.programmes.as_ref().is_some_and(|acces| acces.ecrit_dans(absolu));
         // Hors du Workspace, l'accord d'abord : rien n'est lu avant, pas même la liste du dossier d'un fichier absent.
-        if !sortie_d_un_programme {
-            contexte
-                .obtenir_la_lecture(&self.workspace, &chemin, &self.spec.nom, &saisie.path)
-                .await?;
-        }
+        contexte
+            .obtenir_la_lecture(&self.workspace, &chemin, &self.spec.nom, &saisie.path)
+            .await?;
         if absolu.is_dir() {
             return lister(absolu, &saisie, self.octets).map(Rendu::Texte);
         }
@@ -332,15 +324,6 @@ impl Outil for Lire {
     }
     fn decrire(&self, arguments: &Value) -> String {
         texte(arguments, "path")
-    }
-    fn qui_dure(&self, acces: &Acces) -> Option<Box<dyn Outil>> {
-        Some(Box::new(Self {
-            spec: self.spec.clone(),
-            workspace: self.workspace.clone(),
-            octets: self.octets,
-            images: self.images.clone(),
-            programmes: Some(acces.clone()),
-        }))
     }
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move { self.lire(lire_arguments(arguments)?, contexte).await })

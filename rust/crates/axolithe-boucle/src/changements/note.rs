@@ -78,7 +78,7 @@ pub fn note(remise: &Remise, sens: Sens) -> Option<Value> {
         let laisses: Vec<String> = remise
             .laisses
             .iter()
-            .map(|(fichier, _, _)| fichier.dit_actuel.clone())
+            .map(|laisse| laisse.fichier.dit_actuel.clone())
             .collect();
         dit.push_str(&format!(" Left as they are now: {}.", enumerer(&laisses)));
     }

@@ -76,7 +76,7 @@ pub struct Demande {
     pub detail: String,
     /// Le fichier écrit, ou le dossier où la commande tourne.
     pub chemin: PathBuf,
-    /// Où tombe `chemin`.
+    /// Où tombe `chemin` ; `Dehors` aussi pour une commande du Workspace qui ne fait que lire et peut lire ailleurs.
     pub lieu: Lieu,
     /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera et son dossier),
     /// ou une lecture, d'un fichier ou d'une page. Toujours faux pour une écriture.

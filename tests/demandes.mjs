@@ -70,6 +70,16 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   const lire = { ...DEHORS, outil: 'read', genre: 'lecture' };
   assert.equal(objetDe(lire).verbe, 'Lire');
   assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
+  // D'un modèle en ligne, lire hors du dossier se demande une fois pour le projet, par un outil ou par une commande.
+  const uneFois = { ...lire, unique: true };
+  for (const demande of [uneFois, { ...COMMANDE, detail: 'cat ../a', raison: 'dehors', unique: true }]) {
+    assert.equal(titreDe(demande), 'Autoriser la lecture hors du dossier ?');
+    assert.equal(phraseDe(demande), 'C’est hors du dossier choisi. L’accord vaut pour tous vos fichiers, dans tout le projet.');
+    assert.equal(
+      phraseDe({ ...demande, sansProjet: true }),
+      'C’est hors du dossier choisi. L’accord vaut pour tous vos fichiers, dans toutes vos conversations sans projet.',
+    );
+  }
 
   // Là où git, l'éditeur ou le terminal lance de lui-même ce qu'il trouve : demandé dans le Workspace aussi.
   const crochet = { ...DEHORS, raison: 'se-lance', detail: '.git/hooks/pre-commit' };
@@ -86,7 +96,7 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', unique: true };
   assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
   assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
-  assert.equal(phraseDe(partout), 'Aucun dossier choisi. L’accord vaut pour tout le projet.');
+  assert.equal(phraseDe(partout), 'Aucun dossier choisi. L’accord vaut pour tous vos fichiers, dans tout le projet.');
 
   // D'une page, l'adresse entière ; d'une recherche, ses mots, et où ils partent.
   const page = { ...COMMANDE, outil: 'webfetch', genre: 'web', lieu: 'dehors', raison: 'adresse', detail: 'docs.rs', adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue' };
@@ -175,7 +185,7 @@ test('ranger : ce qui ne bougera pas, et que tout pourra revenir', () => {
   }
   assert.equal(phrase({ pris: 3, absents: 2, refuses: 1 }), `3 ne bougent pas : leur nom est déjà pris. 2 n’existent pas. 1 ne peut pas bouger. ${FIN}`);
   // Un accord qui vaut pour tout le projet le dit d'abord ; sinon, l'absence de Workspace ne se dit pas.
-  assert.equal(phrase({ pris: 1 }, { raison: 'sans-workspace', unique: true }), `Aucun dossier choisi. L’accord vaut pour tout le projet. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
+  assert.equal(phrase({ pris: 1 }, { raison: 'sans-workspace', unique: true }), `Aucun dossier choisi. L’accord vaut pour tous vos fichiers, dans tout le projet. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
   assert.equal(phrase({}, { raison: 'sans-workspace', unique: false }), FIN);
   // Qui demande, et ce qui se lance tout seul, restent devant.
   assert.equal(phrase({ pris: 1 }, { qui: 'Tri', raison: 'se-lance' }), `Demandé par « Tri ». Ce qui est écrit là peut se lancer tout seul, plus tard. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
@@ -193,6 +203,17 @@ test('ranger, dans le fil : la ligne et sa bulle, trois déplacements, le nombre
   leBouton(racine, 'Autoriser').click();
   await attendre(0);
   assert.deepEqual(envoyes, [['t1', 'q2', 'allow']]);
+});
+
+test('« Autoriser » qui vaut plus que ce geste le dit dans sa bulle, avec ou sans projet', t => {
+  for (const [sansProjet, bulle] of [
+    [false, 'Retenu pour ce projet, dans toutes ses conversations'],
+    [true, 'Retenu pour toutes vos conversations sans projet'],
+  ]) {
+    const { racine, accords } = monter(t);
+    accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, unique: true, sansProjet } });
+    assert.equal(leBouton(racine, 'Autoriser').dataset.tip, bulle);
+  }
 });
 
 test('ce que vous venez d’ouvrir vous-même passe devant ce qui attendait', t => {

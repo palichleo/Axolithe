@@ -106,8 +106,8 @@ impl Boucle {
         }
     }
 
-    /// Ce que `remettre` ferait maintenant, sans rien toucher : `{sens, reviennent, deplaces, retires, laisses, commande}`. Les
-    /// mêmes refus.
+    /// Ce que `remettre` ferait maintenant, sans rien toucher : `{sens, reviennent, deplaces, retires, laisses, recrits,
+    /// commande}`. Les mêmes refus.
     pub async fn prevoir_la_remise(&self, conversation: &str, reponse: &str, sens: Sens) -> Result<Value, Probleme> {
         let carnet = self.carnet(conversation)?;
         let _place = self

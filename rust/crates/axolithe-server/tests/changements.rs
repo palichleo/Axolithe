@@ -199,7 +199,7 @@ async fn la_page_lit_ce_qu_une_reponse_a_change_la_remet_et_la_retablit() {
     assert_eq!(
         lire(&lance, &prevoir("remettre")).await,
         json!({
-            "sens": "remettre", "reviennent": 2, "deplaces": 1, "retires": ["n.txt"], "laisses": [], "commande": true,
+            "sens": "remettre", "reviennent": 2, "deplaces": 1, "retires": ["n.txt"], "laisses": [], "recrits": [], "commande": true,
         })
     );
     // Un fichier changé depuis reste ; les autres reviennent.
@@ -211,13 +211,13 @@ async fn la_page_lit_ce_qu_une_reponse_a_change_la_remet_et_la_retablit() {
     assert_eq!(remise["revenus"], 2);
     assert_eq!(
         remise["laisses"],
-        json!([{"chemin": chemin("a.txt"), "nom": "a.txt", "raison": "change", "detail": null, "reponse": null}])
+        json!([{"chemin": chemin("a.txt"), "nom": "a.txt", "raison": "change", "detail": null, "reponse": null, "enPartie": false}])
     );
     assert_eq!(remise["laisses"], prevue["laisses"]);
     assert_eq!(
         lire(&lance, &prevoir("retablir")).await,
         json!({
-            "sens": "retablir", "reviennent": 2, "deplaces": 1, "retires": [], "laisses": [], "commande": true,
+            "sens": "retablir", "reviennent": 2, "deplaces": 1, "retires": [], "laisses": [], "recrits": [], "commande": true,
         })
     );
     assert_eq!(

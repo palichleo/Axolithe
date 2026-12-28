@@ -2,9 +2,9 @@
 //! s'y résout ; ce qui compte est où il tombe vraiment : un `..` ou un lien qui mène ailleurs est « dehors ». Sans
 //! Workspace, l'agent travaille sur tout l'ordinateur.
 //!
-//! Agentix refusait tout chemin hors de son dossier. Axolithe le permet et le dit (`Lieu`) : lire reste libre partout,
-//! une écriture hors du Workspace demande l'accord (`accord`). Un chemin du réseau (`\\serveur\partage`) mène ailleurs que
-//! sur cet ordinateur : le suivre, c'est déjà joindre ce serveur. Il se situe donc sans être touché.
+//! Agentix refusait tout chemin hors de son dossier. Axolithe le permet et le dit (`Lieu`) : ce que cela demande se
+//! décide avec l'accord (`accord`). Un chemin du réseau (`\\serveur\partage`) mène ailleurs que sur cet ordinateur : le
+//! suivre, c'est déjà joindre ce serveur. Il se situe donc sans être touché.
 //!
 //! Où mène un chemin et ce qu'on a le droit d'y faire ne se décide qu'ici (`situer`) ; `accord::Contexte::obtenir_a` le demande,
 //! puis regarde de nouveau, juste avant le geste (`detourne`). Aucun outil ne garde sa propre façon de faire.
@@ -23,6 +23,9 @@ use crate::dossiers::Rangement;
 use crate::empreintes::Empreintes;
 use crate::lances::{parties, se_lance};
 use crate::outil::Echec;
+
+mod siens;
+pub use siens::Sien;
 
 /// Où tombe un chemin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,8 @@ pub struct Workspace {
     secrets: Vec<PathBuf>,
     /// Des dossiers d'ailleurs que l'utilisateur a acceptés en entier : y lire ne se demande plus, le temps de cette réponse.
     ouverts: Arc<Mutex<Vec<PathBuf>>>,
+    /// Ce qui est à la conversation hors de son dossier (`siens`).
+    siens: Arc<Mutex<Vec<Box<dyn Sien>>>>,
     /// Ce qu'Axolithe lance lui-même (`SeLance`) ou garde pour vous (`DAxolithe`) : écrire là se demande toujours. Leurs
     /// `parties`, faites une fois : chaque chemin écrit leur est comparé.
     d_axolithe: Vec<(String, Lieu)>,
@@ -241,6 +246,7 @@ impl Workspace {
             empreintes: Arc::default(),
             secrets: Vec::new(),
             ouverts: Arc::default(),
+            siens: Arc::default(),
             d_axolithe: Vec::new(),
         })
     }
@@ -255,6 +261,7 @@ impl Workspace {
             empreintes: Arc::default(),
             secrets: Vec::new(),
             ouverts: Arc::default(),
+            siens: Arc::default(),
             d_axolithe: Vec::new(),
         })
     }
@@ -268,6 +275,27 @@ impl Workspace {
             travaux: Some(sans.depart.clone()),
             ..sans
         })
+    }
+
+    /// Sans Workspace, les travaux qui en tiennent lieu (`par_travail`).
+    pub fn travaux(&self) -> Option<&Path> {
+        self.travaux.as_deref()
+    }
+
+    /// `sien` est à la conversation : le relire ne se demande plus.
+    pub fn a_soi(&self, sien: Box<dyn Sien>) {
+        self.siens.lock().unwrap_or_else(PoisonError::into_inner).push(sien);
+    }
+
+    fn est_sien(&self, reel: &Path) -> bool {
+        let siens = self.siens.lock().unwrap_or_else(PoisonError::into_inner);
+        siens.iter().any(|sien| sien.tient(reel))
+    }
+
+    /// `chemin`, liens suivis, est-il dans le dossier choisi, ou dans ce qui est à la conversation ?
+    pub(crate) fn tient(&self, chemin: &Path) -> bool {
+        let racine = self.racine.as_ref().is_some_and(|racine| est_dans(chemin, racine));
+        racine || self.est_sien(&plus_proche_reel(chemin))
     }
 
     /// Avec ce que la conversation a déjà lu et écrit dans ses tours d'avant (`empreintes::Registre`).
@@ -410,6 +438,7 @@ impl Workspace {
         }
         match (&self.racine, &self.travaux) {
             (Some(racine), _) if reel.starts_with(racine) => Lieu::Dedans,
+            _ if usage == Usage::Lire && self.est_sien(reel) => Lieu::Dedans,
             (Some(_), _) => Lieu::Dehors,
             (None, Some(travaux)) if usage == Usage::Ecrire => {
                 if reel.starts_with(travaux) {

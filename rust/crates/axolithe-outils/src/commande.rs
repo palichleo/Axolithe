@@ -31,11 +31,12 @@ use crate::accord::{Contexte, Demande, Genre};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::programmes::{Acces, Partie};
 use crate::taille::Limites;
-use crate::workspace::{Chemin, Workspace};
+use crate::workspace::{Chemin, Lieu, Workspace};
 
 use attendre::{Finie, regarder};
 use flux::Ecrit;
 pub use interprete::Interprete;
+use lecture::lit_dehors;
 pub use lecture::ne_fait_que_lire;
 pub use suppression::peut_effacer;
 
@@ -164,11 +165,25 @@ impl Lancer {
         let demande = |chemin: &Chemin| {
             lecture_seule =
                 chemin.proche && self.interprete.se_lit() && ne_fait_que_lire(&saisie.command, powershell, dossier);
+            // Ce qui ne fait que lire se juge au lieu de ce qu'il lit : un de ses mots peut mener ailleurs, ou, sans
+            // Workspace, rester dans ce qui est à la conversation.
+            let lieu = if lecture_seule && matches!(chemin.lieu, Lieu::Dedans | Lieu::SansWorkspace) {
+                let permis = |lu: &Path| self.workspace.tient(lu);
+                let programme = self.interprete.programme();
+                let ailleurs = lit_dehors(&saisie.command, powershell, dossier, &permis, programme);
+                match (ailleurs, self.workspace.racine()) {
+                    (false, _) => Lieu::Dedans,
+                    (true, Some(_)) => Lieu::Dehors,
+                    (true, None) => Lieu::SansWorkspace,
+                }
+            } else {
+                chemin.lieu
+            };
             Demande {
                 outil: self.spec.nom.clone(),
                 genre: Genre::Commande,
                 detail: self.dite(&saisie.command, chemin),
-                lieu: chemin.lieu,
+                lieu,
                 chemin: dossier.clone(),
                 lecture_seule,
                 supprime: peut_effacer(&saisie.command, powershell, chemin.proche.then_some(dossier.as_path())),

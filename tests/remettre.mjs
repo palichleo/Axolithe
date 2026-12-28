@@ -104,6 +104,51 @@ test('un fichier coupé en s’écrivant le dit, et ce qu’il y a aujourd’hui
   assert.equal(lue(posee(t, prevision({ sens: 'retablir', reviennent: 1 }), [{ ...coupe, etat: 'remis' }]))[1], 'Rétablir · Votre fichier redevient comme après cette réponse');
 });
 
+test('un texte récrit pendant une commande, qui s’en irait, est dit avant le clic ; avant de régénérer, il est dit perdu', t => {
+  const dit = plus => lue(posee(t, prevision(plus)))[1],
+    un = nom => ({ nom, chemin: nom });
+  assert.equal(dit({ reviennent: 1, recrits: [un('a')] }), 'Remettre · Votre fichier redevient comme avant. Il a été récrit pendant une commande');
+  assert.equal(dit({ retires: ['a'], recrits: [un('a')] }), 'Remettre · Il sera supprimé : Axolithe l’a créé. Il a été récrit pendant une commande');
+  assert.equal(dit({ reviennent: 2, laisses: laisses('change', 2), recrits: [un('a\u202eb')] }), 'Remettre · Vos fichiers redeviennent comme avant, sauf 2. « a‹U+202E›b » a été récrit pendant une commande');
+  assert.equal(dit({ reviennent: 3, recrits: [un('a'), un('b')] }), 'Remettre · Vos fichiers redeviennent comme avant. 2 ont été récrits pendant une commande');
+  // Avant « Régénérer », « Rétablir » s'en va avec la réponse.
+  const partir = plus => blocDuDepart('refaire', prevision(plus), [fichier({ nom: 'a', chemin: 'a' })], { annuler() {}, garder() {}, renoncer() {} }).element,
+    depart = partir({ reviennent: 1, recrits: [un('a')] });
+  assert.equal(lue(depart)[1], 'Annuler les changements · Votre fichier redevient comme avant. Il a été récrit pendant une commande : ce texte sera perdu');
+  assert.equal(lue(partir({ reviennent: 2, recrits: [un('a'), un('b')] }))[1], 'Annuler les changements · Vos fichiers redeviennent comme avant. 2 ont été récrits pendant une commande : ces textes seront perdus');
+  depart.querySelector('.interroge-lien').click();
+  assert.deepEqual(listee(depart), ['1 a été récrit pendant une commande', '  a', '1 redevient comme avant', '  a']);
+  // Dans la liste, chacun dit aussi ce qu'il devient.
+  const fichiers = [fichier({ chemin: 'neuf', quoi: 'cree' }), fichier({ chemin: 'coupe', coupe: true }), fichier({ chemin: 'autre' })];
+  assert.deepEqual(groupesDe(prevision({ recrits: [un('neuf')] }), fichiers).map(({ titre, rangs }) => [titre, ...rangs.map(({ ici }) => ici)]), [
+    ['1 a été récrit pendant une commande : « Rétablir » rend ce qu’il y a aujourd’hui', 'neuf'],
+    ['1 avait été coupé en s’écrivant : « Rétablir » rend ce qu’il y a aujourd’hui', 'coupe'],
+    ['1 sera supprimé : créé par Axolithe', 'neuf'],
+    ['1 redevient comme avant', 'autre'],
+  ]);
+  assert.deepEqual(groupesDe(prevision({ recrits: [un('neuf'), un('autre')] }), fichiers, true).map(groupe => groupe.titre).slice(0, 2), ['2 ont été récrits pendant une commande', '1 avait été coupé en s’écrivant']);
+});
+
+test('ce qui ne revient qu’en partie ne se dit pas immobile, sauf quand rien ne bougera', t => {
+  const enPartie = (raison, nombre) => laisses(raison, nombre).map(laisse => ({ ...laisse, enPartie: true })),
+    un = { nom: 'notes.txt', chemin: 'C:\\x\\f0.txt' },
+    titres = prevu => groupesDe(prevu, []).map(groupe => groupe.titre);
+  assert.deepEqual(titres(prevision({ reviennent: 1, laisses: [...laisses('change', 1), ...enPartie('change', 2), ...enPartie('place-prise', 1), ...enPartie('trop-ancien', 2)] })), [
+    '1 fichier a changé depuis : il ne bouge pas',
+    '2 fichiers ont changé depuis : ils ne reviennent qu’en partie',
+    '1 fichier ne revient qu’en partie : un autre fichier est à sa place',
+    '2 fichiers ne reviennent qu’en partie : trop anciens, plus gardés',
+  ]);
+  // Son texte récrit s'en va quand même.
+  assert.equal(lue(posee(t, prevision({ reviennent: 1, laisses: enPartie('change', 1), recrits: [un] })))[1], 'Remettre · Vos fichiers redeviennent comme avant, sauf 1. « notes.txt » a été récrit pendant une commande');
+  // Seul, il n'est pas remis du tout : la réponse est grisée.
+  const seul = posee(t, prevision({ laisses: enPartie('change', 1), recrits: [un] }));
+  assert.equal(lue(seul)[1], 'Remettre · notes.txt a changé depuis : il ne bouge pas');
+  seul.querySelector('.interroge-lien').click();
+  assert.deepEqual(listee(seul)[0], '1 fichier a changé depuis : il ne bouge pas');
+  assert.equal(listee(seul).length, 2);
+});
+
 test('un fichier est dit depuis le dossier qui les contient tous ; une racine seule reste écrite', t => {
   poserPage(t);
   const dossiers = [

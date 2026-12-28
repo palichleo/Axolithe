@@ -1,6 +1,6 @@
-//! L'appel du modèle de chat pour un passage : une demande, une réponse entière (jamais en flux), dans un délai à
-//! elle. Qui sait parler au modèle (llama.cpp, un modèle distant) implémente `Demander` ; les passages ne
-//! connaissent que cette interface, et les essais la remplacent par des réponses écrites d'avance.
+//! L'appel du modèle de chat pour un passage : une demande, une réponse rendue entière, dans un délai à elle. Qui
+//! sait parler au modèle (llama.cpp, un modèle distant) implémente `Demander` ; les passages ne connaissent que
+//! cette interface, et les essais la remplacent par des réponses écrites d'avance.
 
 use std::future::Future;
 use std::time::Duration;
@@ -47,7 +47,7 @@ pub trait Demander: Sync {
     fn attendre(&self, _corps: &Value) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
-    /// Envoie `corps` (messages et réglages, `stream: false`) et rend la réponse entière. `bref` : une réponse courte
+    /// Envoie `corps` (messages et réglages) et rend la réponse entière, reçue en flux ou non. `bref` : une réponse courte
     /// suffit, un service distant la fait au moindre effort (`brief`). Le passage tient lui-même son délai et son
     /// arrêt : la demande abandonnée, cette promesse est lâchée.
     fn demander(&self, corps: Value, bref: bool) -> impl Future<Output = Result<Reponse, Echec>> + Send;

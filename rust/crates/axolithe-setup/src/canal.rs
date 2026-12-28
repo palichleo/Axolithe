@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::version::Version;
 
 /// Le dépôt (lib/updates.mjs).
-pub const DEPOT: &str = "palichleo/Moodix-AI";
+pub const DEPOT: &str = "palichleo/Axolithe";
 /// Un manifeste ne pèse jamais plus (il n'est lu qu'entier).
 pub const TAILLE_MAX: usize = 256 * 1024;
 

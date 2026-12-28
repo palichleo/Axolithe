@@ -15,13 +15,7 @@ const depot = fileURLToPath(new URL('..', import.meta.url)),
 /** Les fichiers qui savent l'ancien nom : un par langage, leur essai, et le journal du portage (l'histoire). */
 const SAVENT = ['rust/crates/axolithe-core/src/ancien_nom.rs', 'public/ancien-nom.mjs', 'tests/ancien-nom.mjs', 'rust/PORTAGE.md'];
 /** Ce qui le garde ailleurs, un par un : le fichier, les mots exacts, combien de fois. */
-const DEPOT = 'palichleo/Moodix-AI';
 const GARDES = [
-  // Le dépôt chez GitHub : les copies installées y lisent leurs mises à jour.
-  ['Lancer-Windows.cmd', DEPOT, 2],
-  ['rust/crates/axolithe-setup/src/canal.rs', DEPOT, 1],
-  ['rust/outils/publier.mjs', DEPOT, 2],
-  ['tests/ancienne-version.mjs', 'palichleo\\/Moodix-AI', 1],
   // Sa branche de travail.
   ['rust/juge/INTERFACE.md', 'la dernière fusion de moodix-rust', 1],
   ['.github/workflows/essais-windows.yml', 'branches: [moodix-rust]', 1],

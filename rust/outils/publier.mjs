@@ -33,7 +33,7 @@ const CLE = join('.axolithe', 'axolithe-signature.cle'),
   places = [CLE, avant(CLE)].map(place => join(homedir(), place));
 const cle = resolve(option('--cle', places.find(place => existsSync(place)) ?? places[0])),
   // Les essais publient ailleurs : une autre adresse des fichiers, un autre dépôt.
-  adresse = option('--adresse', 'https://github.com/palichleo/Moodix-AI/releases/download'),
+  adresse = option('--adresse', 'https://github.com/palichleo/Axolithe/releases/download'),
   distant = option('--distant', 'origin'),
   PUBLIQUE = option('--publique', join(rust, 'crates', 'axolithe-setup', 'cle-publique.txt')),
   dossierDesNotes = option('--dossier', join(process.env.CARGO_TARGET_DIR || join(rust, 'target'), 'paquet')),
@@ -101,7 +101,7 @@ function notes(version, dossier) {
     paquet: `axolithe-${version}-windows-x86_64.zip`,
     taille: `${Math.round(octets.length / 2 ** 20)} Mo`,
     empreinte: createHash('sha256').update(octets).digest('hex'),
-    readme: `https://github.com/palichleo/Moodix-AI/blob/v${version}/README.fr.md`,
+    readme: `https://github.com/palichleo/Axolithe/blob/v${version}/README.fr.md`,
     // Sans la clé de signature, cette version n'acceptera aucune mise à jour : c'est dit.
     'mises-a-jour': signee
       ? 'Ensuite, Axolithe se met à jour tout seul, quand vous le lui dites.'

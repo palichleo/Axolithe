@@ -30,6 +30,7 @@ use super::questions::Interrogation;
 use super::sous_agents::Lance;
 use super::{Arret, Conduite, Vivant};
 use crate::accords::{self, Choix, Decision, Niveau, Question};
+use crate::changements::ouvrir_a_soi;
 use crate::changements::{Auteur, TemoinDuTour};
 use crate::etapes::Ouverte;
 use crate::evenement::EvenementTour;
@@ -40,6 +41,7 @@ use axolithe_outils::questions::Questions;
 use axolithe_outils::sous_agent::Fin;
 use axolithe_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, Suivant, plan};
 use axolithe_store::etapes::{Genre, Issue};
+use axolithe_store::projets::INBOX;
 use axolithe_store::recherche::vues::Anciennes;
 use axolithe_store::reglages::{self, Cle};
 
@@ -49,8 +51,10 @@ const LECTURES_ENSEMBLE: usize = 8;
 const FOURNISSEUR: &str = "fournisseur";
 /// … et le nom du dossier choisi où le tour travaille, s'il en a un.
 const CHOISI: &str = "choisi";
+/// … et que la conversation n'est d'aucun projet : ce qu'« Autoriser » retient vaut pour toutes celles-là.
+const SANS_PROJET: &str = "sansProjet";
 /// Ce que la conduite ajoute à une question ; le reste est d'`accords::Question`.
-pub(super) const AJOUTES: [&str; 3] = ["qui", FOURNISSEUR, CHOISI];
+pub(super) const AJOUTES: [&str; 4] = ["qui", FOURNISSEUR, CHOISI, SANS_PROJET];
 
 /// Une lecture partie avec ses voisines : ce qu'elle rend, et si son accord a été refusé. Laissée là, elle s'arrête.
 type Lecture = JoinSet<(Result<Sortie, Probleme>, bool)>;
@@ -1056,9 +1060,9 @@ impl Conduite {
         let reprise = donnee.is_some();
         let la_meme = donnee.filter(|donnee| donnee.vaut_pour(self.exacte(demande).as_deref()));
         let decision = match decision {
-            Some(Decision::Accorde) if reprise && la_meme.is_none() && !self.tout_est_autorise().await => {
-                Some(accords::decider_vu(Niveau::ToujoursDemander, demande, &[], false))
-            }
+            Some(Decision::Accorde) if reprise && la_meme.is_none() && !self.tout_est_autorise().await => Some(
+                accords::decider_vu(Niveau::ToujoursDemander, false, demande, &[], false),
+            ),
             decision => decision,
         };
         let question = match decision {
@@ -1108,9 +1112,6 @@ impl Conduite {
                 return None;
             }
         };
-        if accords::reste_ici(&fournisseur, demande) {
-            return Some(Decision::Accorde);
-        }
         let projet = self.projet.clone();
         let skill = empreinte_du_skill(demande);
         let lu = self
@@ -1133,7 +1134,7 @@ impl Conduite {
         };
         let vue = vue || lu || self.adresse_vue(demande) || self.acceptees.couvrent(&demande.actions, &self.messages);
         let niveau = Niveau::lu(reglage.as_ref(), &fournisseur);
-        Some(accords::decider_vu(niveau, demande, &retenus, vue))
+        Some(accords::decider_vu(niveau, fournisseur.proche, demande, &retenus, vue))
     }
 
     /// L'utilisateur vient d'accepter `demande` : le skill qu'elle montrait ne lui sera plus montré tant qu'il ne change pas ; une
@@ -1192,6 +1193,9 @@ impl Conduite {
             let racine = self.agent.as_ref().and_then(|boite| boite.workspace.racine());
             if let Some(nom) = racine.and_then(std::path::Path::file_name) {
                 montree[CHOISI] = json!(nom.to_string_lossy());
+            }
+            if self.projet == INBOX {
+                montree[SANS_PROJET] = json!(true);
             }
             self.changer(|d| {
                 d.attente = Some(Attente::Accord {
@@ -1307,6 +1311,14 @@ impl Conduite {
         match boite {
             // La conversation principale lance des sous-agents ; un sous-agent n'a que les outils de son genre.
             Ok(boite) => {
+                if let Some(boite) = &boite {
+                    // Comme le témoin : ce qu'un sous-agent écrit est noté dans la conversation principale.
+                    let conversation = self
+                        .famille
+                        .as_ref()
+                        .map_or(&self.vivant.conversation, |famille| &famille.parent);
+                    ouvrir_a_soi(&boite.workspace, &self.services.historique_dossier, conversation);
+                }
                 let boite = boite.map(|boite| match &self.famille {
                     Some(famille) => super::sous_agents::boite_du_genre(boite, famille.genre),
                     None => axolithe_outils::avec_les_sous_agents(boite),

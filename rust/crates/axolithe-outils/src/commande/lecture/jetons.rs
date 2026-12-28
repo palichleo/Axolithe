@@ -10,7 +10,9 @@ pub(super) enum Jeton {
     Mot(Mot),
     /// `|` : ce qu'écrit une commande entre dans la suivante.
     Tuyau,
-    /// `||`, `&&`, `;`, un saut de ligne.
+    /// `||`, `&&` : la suivante ne sera lancée que selon ce que celle-ci aura fait.
+    Condition,
+    /// `;`, un saut de ligne.
     Fin,
 }
 
@@ -113,12 +115,12 @@ impl Lecteur {
                 Some('&') => return None,
                 Some('|') => {
                     self.i += 1;
-                    self.separer(Jeton::Fin);
+                    self.separer(Jeton::Condition);
                 }
                 Some(_) | None => self.separer(Jeton::Tuyau),
             },
             '&' => match self.prendre()? {
-                '&' => self.separer(Jeton::Fin),
+                '&' => self.separer(Jeton::Condition),
                 '>' => {
                     self.fin_du_mot();
                     self.redirection()?;
