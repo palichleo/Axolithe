@@ -87,6 +87,16 @@ impl Secrets {
         }
     }
 
+    /// Les mêmes variables, aux mêmes valeurs, dans n'importe quel ordre.
+    pub fn memes_variables(&self, autres: &Secrets) -> bool {
+        let triees = |secrets: &Secrets| {
+            let mut paires = secrets.variables.clone();
+            paires.sort();
+            paires
+        };
+        triees(self) == triees(autres)
+    }
+
     /// `texte`, chaque valeur secrète remplacée par des points : une extension redit parfois sa clé dans ses erreurs.
     pub fn masquer(&self, texte: &str) -> String {
         let valeurs = self.variables.iter().chain(&self.entetes).flat_map(|(_, valeur)| {
@@ -263,6 +273,24 @@ pub(crate) fn est_proche(adresse: &Url) -> bool {
     }
 }
 
+/// `texte`, chacun de ses `${NOM}` et `${NOM:-défaut}` remplacé par ce que `valeur(nom, défaut)` en rend.
+pub fn remplacer(texte: &str, valeur: impl Fn(&str, Option<&str>) -> Result<String, Erreur>) -> Result<String, Erreur> {
+    let mut rempli = String::new();
+    let mut reste = texte;
+    while let Some(debut) = reste.find("${") {
+        let Some(fin) = reste[debut..].find('}') else { break };
+        let dedans = &reste[debut + 2..debut + fin];
+        let (nom, defaut) = dedans
+            .split_once(":-")
+            .map_or((dedans, None), |(nom, defaut)| (nom, Some(defaut)));
+        rempli.push_str(&reste[..debut]);
+        rempli.push_str(&valeur(nom.strip_prefix("env:").unwrap_or(nom), defaut)?);
+        reste = &reste[debut + fin + 1..];
+    }
+    rempli.push_str(reste);
+    Ok(rempli)
+}
+
 /// L'empreinte d'une configuration gardée (`Configuration::json`).
 pub fn empreinte_de(gardee: &Value) -> String {
     hex::encode(Sha256::digest(gardee.to_string()))
@@ -312,34 +340,21 @@ impl Configuration {
         })
     }
 
-    /// L'empreinte de ce qui sera lancé ou joint : l'utilisateur a accepté celle-là. Une clé qui change ne la change pas ; une
-    /// variable de plus, si.
+    /// L'empreinte de ce qui sera lancé ou joint : l'utilisateur a accepté celle-là. Aucune valeur n'y entre, seulement les noms : ce
+    /// qui est gardé à côté ne dit rien d'une clé. Une valeur changée se compare au coffre (`Secrets::memes_variables`).
     pub fn empreinte(&self) -> String {
         empreinte_de(&self.json())
     }
 
     /// `texte`, ses `${NOM}` remplacés.
     fn remplir(&self, texte: &str) -> Result<String, Erreur> {
-        let mut rempli = String::new();
-        let mut reste = texte;
-        while let Some(debut) = reste.find("${") {
-            let Some(fin) = reste[debut..].find('}') else { break };
-            let dedans = &reste[debut + 2..debut + fin];
-            let (nom, defaut) = dedans
-                .split_once(":-")
-                .map_or((dedans, None), |(nom, defaut)| (nom, Some(defaut)));
-            let nom = nom.strip_prefix("env:").unwrap_or(nom);
-            let valeur = self.secrets.variables.iter().find(|(sien, _)| sien == nom);
-            rempli.push_str(&reste[..debut]);
-            rempli.push_str(match (valeur, defaut) {
-                (Some((_, valeur)), _) => valeur,
-                (None, Some(defaut)) => defaut,
-                (None, None) => return Err(Erreur::ValeurManque(nom.to_owned())),
-            });
-            reste = &reste[debut + fin + 1..];
-        }
-        rempli.push_str(reste);
-        Ok(rempli)
+        remplacer(texte, |nom, defaut| {
+            let sienne = self.secrets.variables.iter().find(|(sien, _)| sien == nom);
+            let valeur = sienne.map(|(_, valeur)| valeur.as_str()).or(defaut);
+            valeur
+                .map(str::to_owned)
+                .ok_or_else(|| Erreur::ValeurManque(nom.to_owned()))
+        })
     }
 
     /// Les arguments du programme, remplis.

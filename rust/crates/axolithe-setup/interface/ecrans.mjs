@@ -155,16 +155,21 @@ export const ECRANS = {
   },
 
   /** La fenêtre se ferme pendant une installation : rien ne s'arrête ni ne part sans qu'on l'ait dit. */
-  quitter: () => ({
-    place: 'grande',
-    titre: T.arreter,
-    avance: avancee,
-    gestes: [
-      oui(T.continuerInstallation, actions.retourALInstallation, { classe: 'echap' }),
-      noir(T.plusTard, actions.suspendre, { bulle: T.plusTardBulle }),
-      doux(T.toutRetirer, actions.toutRetirer, { bulle: T.toutRetirerBulle }),
-    ],
-  }),
+  quitter: () => {
+    // Axolithe déjà installé : « Tout retirer » ne retirerait rien ; « Désinstaller » le fait, et demande quoi garder.
+    const retirable = etat.parcours?.retirable !== false;
+    return {
+      place: 'grande',
+      titre: T.arreter,
+      phrase: !retirable && T.retirerAutrement,
+      avance: avancee,
+      gestes: [
+        oui(T.continuerInstallation, actions.retourALInstallation, { classe: 'echap' }),
+        noir(T.plusTard, actions.suspendre, { bulle: T.plusTardBulle }),
+        retirable && doux(T.toutRetirer, actions.toutRetirer, { bulle: T.toutRetirerBulle }),
+      ],
+    };
+  },
   /** « Reprendre plus tard » : ce qui se téléchargeait s'arrête, puis la fenêtre se ferme. */
   arret: () => ({ place: 'basse', lumiere: 'attend', titre: T.arret, phrase: T.arretDetail, gele: true }),
   retrait: () => ({ place: 'basse', titre: T.retrait, avance: () => etat.descente, gele: true }),

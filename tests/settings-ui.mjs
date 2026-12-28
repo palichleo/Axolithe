@@ -228,7 +228,7 @@ async function settingsUI({
       render() {},
       filter: () => ({ project: 'all' }),
     }),
-    setupSettingsTabs: () => ({ select() {}, matches() {}, mark() {}, opened() {}, current: () => 'ai' }),
+    setupSettingsTabs: () => ({ select() {}, matches() {}, mark() {}, place() {}, opened() {}, current: () => 'ai' }),
     // (0.6.650) The sub-pages and the amount of the cloud.
     setupSettingsPages: () => ({
       open(tab, page) {
@@ -236,6 +236,7 @@ async function settingsUI({
       },
       reset() {},
       page: tab => subPages[tab] || '',
+      elsewhere: () => '',
     }),
     // (0.6.685) Paramètres › Cloud, its accounts.
     setupLab: () => ({ montrer: async () => {}, suivre: async () => {}, prendre: async () => {} }),
@@ -1268,12 +1269,14 @@ test('(0.6.791) the page of an account is a page of Axolithe: no gesture there l
           },
           reset() {},
           page: () => page,
+          elsewhere: () => '',
         };
       },
       setupSettingsTabs: () => ({
         select: name => tabs.push(name),
         matches() {},
         mark() {},
+        place() {},
         opened() {},
         current: () => 'ai',
       }),
@@ -1759,13 +1762,19 @@ test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définit
         trash = trash.filter(item => item.id !== call.body.id);
         return Response.json({ erased: true });
       }
+      if (call.route === 'history/bobines')
+        return Response.json({ bobines: [{ nom: 'Le renard', prises: [{ de: 'a', cle: 'a', media: 'video', numero: 1 }] }] });
       return null;
     },
   });
   // « Supprimer tout l'historique », an icon beside « Ouvrir »: the confirmation of always.
   ui.$('history-clear').onclick();
+  // (lot 351) Elle s'ouvre une fois lu ce que les bobines perdraient : entière d'un coup.
+  for (let turn = 0; turn < 5; turn++) await tick();
   assert.equal(ui.$('history-delete-dialog').open, true);
   assert.equal(ui.$('history-delete-title').textContent, 'Mettre tout l’historique à la corbeille ?');
+  // (lot 351) Elle dit ce que les bobines perdraient.
+  assert.match(ui.$('history-delete-bobines').children[0].children[0].textContent, /^1 vidéo sera retirée de la bobine «\u00a0Le renard\u00a0»\./);
   assert.equal(ui.calls.some(call => call.route === 'history/clear'), false);
   ui.$('history-delete-dialog').open = false;
   await ui.refreshTrash();
@@ -2158,13 +2167,35 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
   assert.match(ui.$('python-said').dataset.tip, /Python introuvable/);
 });
 
+test('(28/12) un moteur qui manque : « À installer » pour les trois, « Installer » sur sa ligne, la dictée mène à sa page', async () => {
+  const manque = (id, name) => ({ id, name, state: 'missing' }),
+    ui = await settingsUI({
+      request: call =>
+        call.route === 'components'
+          ? Response.json({ version: '0.7.373', components: [manque('llama', 'llama.cpp'), manque('python', 'Python')] })
+          : call.route === 'dictation'
+            ? Response.json({ installed: false })
+            : call.route === 'llama'
+              ? Response.json({ state: 'idle' })
+              : undefined,
+    });
+  await ui.open();
+  await ui.checkComponents({ again: true });
+  for (let turns = 0; turns < 20; turns++) await tick();
+  assert.deepEqual(
+    ['llama-state', 'dictation-engine-state', 'python-state'].map(id => ui.$(id).textContent),
+    ['À installer', 'À installer', 'À installer'],
+  );
+  assert.deepEqual([ui.$('generation-test').textContent, ui.$('dictation-install').hidden], ['Installer', false]);
+});
+
 test('(24/12) la ligne de llama.cpp : « Mettre à jour » pour une stable plus récente, jamais pour l’expérimentale, et pas de coche qui mente', async () => {
   const offre = (tag, here = false) => ({ tag, label: 'CUDA 13.5', size: 626 * 1048576, here });
   let installee = 'b13368',
     news = {};
   const marques = [],
     ui = await settingsUI({
-      pieces: { setupSettingsTabs: () => ({ select() {}, matches() {}, mark: (onglet, voulu) => void marques.push(voulu), opened() {}, current: () => 'application' }) },
+      pieces: { setupSettingsTabs: () => ({ select() {}, matches() {}, mark: (onglet, voulu) => void marques.push(voulu), place() {}, opened() {}, current: () => 'application' }) },
       request: call =>
         call.route === 'components'
           ? Response.json({ version: '0.7.298', components: [{ id: 'llama', name: 'llama.cpp', version: installee, state: 'ok' }] })

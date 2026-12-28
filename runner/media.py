@@ -21,11 +21,16 @@ def orientation(path):
 
 
 def turned(path):
-    """What a key told by what a file holds says more for an image that is to be turned: nothing for one kept
-    upright (its keys are those of before), else its orientation. What the engine kept of such an image while it
-    read it lying (before 0.6.303) is then never taken for what it shows upright."""
+    """What a key told by what a file holds says more for an image that is not read as its file gives it: nothing
+    for one kept upright without a see-through part (its keys are those of before), else its orientation, and that
+    it is read on white. What the engine kept of such an image while it read it otherwise is then never taken for
+    what it shows now."""
     kept = orientation(path)
-    return [] if kept == 1 else [f'orientation {kept}']
+    said = [] if kept == 1 else [f'orientation {kept}']
+    from runner.see_through import opacity
+
+    with open_image(path) as image:
+        return said + ([] if opacity(image) is None else ['on white'])
 
 
 def open_image(path):

@@ -261,7 +261,7 @@ impl Reponse {
                         appels.push(&suivi.appel);
                     }
                 }
-                json!({
+                let mut dit = json!({
                     "quoi": fichier.quoi(),
                     "modifie": fichier.modifie,
                     "dossier": fichier.dossier,
@@ -275,7 +275,15 @@ impl Reponse {
                         _ => "en-partie",
                     },
                     "raison": raison.as_ref().map(Raison::mot),
-                })
+                });
+                // Axolithe a été coupé en l'écrivant : ce qu'il y a là reste gardé quand l'ancien revient.
+                if siens
+                    .iter()
+                    .any(|suivi| suivi.arrivee.as_ref().is_some_and(|arrivee| arrivee.coupe))
+                {
+                    dit["coupe"] = json!(true);
+                }
+                dit
             })
             .collect();
         json!({

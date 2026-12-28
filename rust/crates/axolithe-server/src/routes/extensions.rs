@@ -3,10 +3,12 @@
 //! Une extension ne sert que si elle est allumée et que sa configuration est celle que l'utilisateur a acceptée : la règle est ici,
 //! au moment de la donner au modèle et au moment de l'appeler.
 //!
-//! - `GET /api/extensions` : `{extensions}`, chacune avec ce qu'elle lance ou joint, mot pour mot, les noms de ses clés (jamais leurs
+//! - `GET /api/extensions` : `{extensions}`, chacune avec ce qu'elle lance ou joint, mot pour mot, une valeur qui vient du coffre dite
+//!   cachée à sa place, les noms de ses clés (jamais leurs
 //!   valeurs), son `empreinte`, `acceptee`, `allumee`, `ouverte`, ses outils, sa dernière erreur et la fin de ce qu'elle a écrit.
 //! - `POST /api/extensions/ajouter` (`{texte}`) : le JSON que l'utilisateur colle. Rien ne se lance. Du même nom, elle remplace ; d'un nom
-//!   qui se confondrait avec celui d'une autre, elle est refusée.
+//!   qui se confondrait avec celui d'une autre, elle est refusée. La même commande reste acceptée, sauf si une de ses variables a changé
+//!   de valeur : elle peut changer ce qui se lance (`NODE_OPTIONS`, un argument), et personne ne l'a relue.
 //! - `POST /api/extensions/{id}/autoriser` (`{empreinte}`) : il a lu ce qu'elle lance, et c'est cela seul qu'il accepte ; elle s'ouvre.
 //! - `POST /api/extensions/{id}/allumer` (`{allumee}`), `…/essayer`, `…/retirer` : ses clés et son dossier partent avec elle.
 //!
@@ -33,6 +35,8 @@ use uuid::Uuid;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
 
+mod montre;
+
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/extensions", route_get(lister))
@@ -42,6 +46,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/extensions/{id}/essayer", route_post(essayer))
         .route("/api/extensions/{id}/retirer", route_post(retirer))
 }
+
+pub(crate) mod lances;
 
 /// Elle peut servir : allumée, et telle que l'utilisateur l'a acceptée.
 fn sert(extension: &Extension) -> bool {
@@ -63,14 +69,6 @@ pub(crate) async fn installees(etat: &Etat) -> Result<Vec<Installee>, Probleme> 
             outils: outils(une),
         })
         .collect())
-}
-
-/// Un texte de la commande tel qu'il se lit sans doute possible : entre guillemets s'il a un blanc, ou s'il est vide.
-fn cite(mot: &str) -> String {
-    if mot.is_empty() || mot.contains(|c: char| c.is_whitespace() || c == '"') {
-        return Value::from(mot).to_string();
-    }
-    mot.to_owned()
 }
 
 /// Ce qui n'a pas marché, dit à l'utilisateur.
@@ -118,7 +116,8 @@ fn vue(etat: &Etat, extension: &Extension) -> Value {
             commande, arguments, ..
         } => {
             let mots = std::iter::once(&commande).chain(&arguments);
-            mots.map(|mot| cite(mot)).collect::<Vec<_>>().join(" ")
+            let dits = mots.map(|mot| montre::sans_ses_valeurs(&montre::cite(mot), gardee));
+            dits.collect::<Vec<_>>().join(" ")
         }
         Lien::Service { adresse } => adresse,
     });
@@ -205,6 +204,17 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     for prise in lues.prises {
         let avant = gardees.iter().find(|une| le_meme(&une.nom, &prise.nom));
         let id = avant.map_or_else(Uuid::new_v4, |une| une.id);
+        // La même commande avec une autre clé d'un service reste acceptée. Une autre commande se relit, et un programme dont une
+        // variable a changé aussi. Lu avant que les neuves ne prennent leur place ; un coffre illisible fait relire.
+        let meme = match avant.filter(|une| une.acceptee.as_deref() == Some(prise.empreinte().as_str())) {
+            Some(une) if matches!(prise.lien, Lien::Programme { .. }) => {
+                let gardes = secrets_de(&etat, id).await;
+                gardes
+                    .is_ok_and(|gardes| gardes.memes_variables(&prise.secrets))
+                    .then_some(une)
+            }
+            autre => autre,
+        };
         etat.extensions.arreter(&id.to_string()).await;
         // Ses clés d'abord : sans elles, elle ne partirait pas.
         let (coffre, secrets) = (etat.coffre.clone(), prise.secrets.clone());
@@ -214,8 +224,6 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         })
         .await
         .map_err(Probleme::interne)??;
-        // La même commande avec une autre clé reste acceptée ; une autre commande se relit.
-        let meme = avant.filter(|une| une.acceptee.as_deref() == Some(prise.empreinte().as_str()));
         let extension = Extension {
             id,
             nom: prise.nom.clone(),
@@ -321,16 +329,20 @@ async fn retirer(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
     la_liste(&etat, &[]).await
 }
 
+/// Ce que le coffre garde pour l'extension `id`.
+async fn secrets_de(etat: &Etat, id: Uuid) -> Result<Secrets, Erreur> {
+    let coffre = etat.coffre.clone();
+    let lus = tokio::task::spawn_blocking(move || coffre.lire(NomDeCle::Extension(id))).await;
+    let Ok(Ok(lus)) = lus else {
+        return Err(Erreur::PasLance("its keys cannot be read on this computer".into()));
+    };
+    let garde = lus.and_then(|garde| serde_json::from_str::<Value>(&garde).ok());
+    Ok(garde.map_or_else(Secrets::default, |garde| Secrets::depuis(&garde)))
+}
+
 /// Sa configuration entière, ses clés relues du coffre.
 async fn configuration(etat: &Etat, extension: &Extension) -> Result<Configuration, Erreur> {
-    let (coffre, cle) = (etat.coffre.clone(), NomDeCle::Extension(extension.id));
-    let secrets = tokio::task::spawn_blocking(move || coffre.lire(cle)).await;
-    let secrets = match secrets {
-        Ok(Ok(secrets)) => secrets,
-        Ok(Err(_)) | Err(_) => return Err(Erreur::PasLance("its keys cannot be read on this computer".into())),
-    };
-    let secrets = secrets.and_then(|garde| serde_json::from_str(&garde).ok());
-    let secrets = secrets.map_or_else(Secrets::default, |garde: Value| Secrets::depuis(&garde));
+    let secrets = secrets_de(etat, extension.id).await?;
     let configuration = Configuration::depuis(&extension.nom, &extension.configuration, secrets)
         .ok_or_else(|| Erreur::PasLance("its settings cannot be read".into()))?;
     // Les noms de ses clés font partie de ce qui a été accepté : une qui manque se dit, elle ne part pas sans.
@@ -523,7 +535,7 @@ mod essais {
         etat.extensions.arreter(&extension.id.to_string()).await;
         let avec = boite(etat).await;
         assert!(
-            avec.extensions().contains("- agenda: list_events(from, to)"),
+            avec.extensions().contains("- agenda/list_events(from, to)"),
             "{}",
             avec.extensions()
         );

@@ -22,6 +22,7 @@ use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant};
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
 use axolithe_agent::valeur::ecrit_par_l_utilisateur;
+use axolithe_core::{Code, Probleme};
 use axolithe_store::arrivees::{self, Arrivee, Origine};
 use axolithe_store::bilan::Bilan;
 use axolithe_store::js::longueur;
@@ -37,11 +38,41 @@ pub enum Commence {
 
 /// Des messages pris dans la boîte pour une réponse qui commence : ceux d'avant son message, et tous ceux à effacer
 /// une fois la conversation écrite.
+#[derive(Default)]
 pub(super) struct DeLaBoite {
     pub avant: Vec<Value>,
     pub ids: Vec<i64>,
     /// Aucun message : c'est la suite d'une création.
     pub suite: Option<super::suite::Depart>,
+    /// Encore dans la boîte : ils n'en sortent que sous le verrou où la réponse commence. Pris plus tôt, un message écrit à cet
+    /// instant commençait la sienne sans eux, et passait devant.
+    pub a_prendre: bool,
+}
+
+/// La boîte de `conversation` pour la réponse qui commence : le dernier message de l'utilisateur, le sien, et ceux d'avant. Rien :
+/// elle n'en a plus (retiré).
+pub(super) async fn sortir(services: &Services, conversation: &str) -> Result<Option<(Arrivee, DeLaBoite)>, Probleme> {
+    let conversation = conversation.to_string();
+    let mut pris = services
+        .base
+        .faire(
+            move |connexion| match arrivees::en_attente(connexion, &conversation)?.is_empty() {
+                true => Ok(Vec::new()),
+                false => arrivees::prendre(connexion, &conversation, usize::MAX),
+            },
+        )
+        .await?;
+    let Some(rang) = pris.iter().rposition(|arrivee| arrivee.origine == Origine::Utilisateur) else {
+        return Ok(None);
+    };
+    let ids = pris.iter().map(|arrivee| arrivee.id).collect();
+    let sien = pris.remove(rang);
+    let boite = DeLaBoite {
+        avant: messages_de(&pris),
+        ids,
+        ..DeLaBoite::default()
+    };
+    Ok(Some((sien, boite)))
 }
 
 /// Ce que des arrivées ajoutent à la conversation : ce qu'Axolithe annonce, tous les rapports de sous-agents en un seul message,
@@ -120,6 +151,10 @@ impl Conduite {
         if self.donnees().plan.is_some() || self.vivant.cachee() {
             return Ok(());
         }
+        // Tant que la réponse d'avant est retenue, rien ne s'écrit dans la conversation : ils attendent dans la boîte.
+        if self.donnees().ancienne.is_some() {
+            return Ok(());
+        }
         let conversation = self.vivant.conversation.clone();
         let pris = self
             .services
@@ -149,6 +184,7 @@ impl Conduite {
         self.messages.extend(arrives);
         // Après une création, le modèle est rappelé sans rien montrer : jamais pour répondre à quelqu'un.
         self.silencieux = false;
+        self.sur_place.repartir();
         self.regarder_encore().await;
         self.publier(EvenementTour::Livres {
             arrivees: pris
@@ -259,7 +295,7 @@ pub(super) async fn relancer(
         }
         return;
     }
-    let pris = {
+    let attendent = {
         let gardes = vivants.lock().await;
         // « Interrompre » pendant que la réponse finissait : elle est entière, mais ni les messages ni la suite ne repartent seuls.
         if arret.est_annulee() {
@@ -279,38 +315,32 @@ pub(super) async fn relancer(
         let conversation = conversation.clone();
         services
             .base
-            .faire(move |connexion| {
-                // Aucun message : ce qui attend d'autre part avec la réponse suivante.
-                if arrivees::en_attente(connexion, &conversation)?.is_empty() {
-                    return Ok(Vec::new());
-                }
-                arrivees::prendre(connexion, &conversation, usize::MAX)
-            })
+            .faire(move |connexion| arrivees::en_attente(connexion, &conversation))
             .await
     };
-    let mut pris = match pris {
-        Ok(pris) => pris,
+    let attendent = match attendent {
+        Ok(attendent) => attendent,
         Err(probleme) => {
             tracing::warn!("Boîte d'arrivée illisible : {probleme}");
             return;
         }
     };
-    let Some(rang) = pris.iter().rposition(|arrivee| arrivee.origine == Origine::Utilisateur) else {
+    // Aucun message : ce qui attend d'autre part avec la réponse suivante.
+    let Some(derniere) = attendent.last() else {
         let (s, v, ici) = (services.clone(), vivants.clone(), conversation.clone());
         super::suite::enchainer(s, v, suivis.clone(), ici, None, 0).await;
         return super::programmes::repondre(services, vivants, suivis, conversation).await;
     };
-    let derniere = pris.remove(rang);
-    let nouveau = nouveau_de(&derniere);
-    let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
-    ids.push(derniere.id);
+    let nouveau = nouveau_de(derniere);
     let boite = DeLaBoite {
-        avant: messages_de(&pris),
-        ids,
-        suite: None,
+        a_prendre: true,
+        ..DeLaBoite::default()
     };
-    if let Err(probleme) = commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
-        tracing::warn!("Réponse suivante non lancée : {probleme}");
+    match commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
+        Ok(_) => {}
+        // Un message vient de commencer la sienne : il les a emmenés, ils étaient encore là.
+        Err(probleme) if probleme.code == Code::BoucleTourEnCours => {}
+        Err(probleme) => tracing::warn!("Réponse suivante non lancée : {probleme}"),
     }
 }
 

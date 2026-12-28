@@ -62,12 +62,14 @@ impl<T: Clone + Default + PartialEq + Serialize + DeserializeOwned> Garde<T> {
     /// Change ce qui est su de `cle`, et l'écrit. Un disque plein ne coûte rien d'autre : cela se réapprendra.
     pub fn changer(&self, cle: &str, changer: impl FnOnce(&mut T)) {
         let mut connus = self.verrou();
-        let fiche = connus.entry(cle.to_string()).or_default();
-        let avant = fiche.valeur.clone();
-        changer(&mut fiche.valeur);
-        if fiche.valeur == avant {
+        let avant = connus.get(cle).map(|fiche| fiche.valeur.clone()).unwrap_or_default();
+        let mut valeur = avant.clone();
+        changer(&mut valeur);
+        if valeur == avant {
             return;
         }
+        let fiche = connus.entry(cle.to_string()).or_default();
+        fiche.valeur = valeur;
         fiche.vu = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |depuis| depuis.as_secs());

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 import errno
 from pathlib import Path
 import re
+from subprocess import TimeoutExpired
 
 # The methods whose failure is shown to the user; the others answer the application alone.
 SHOWN = ('preflight', 'generate', 'frames', 'make_scene', 'convert')
@@ -72,6 +73,10 @@ UNREAD = 'L’image ou la vidéo donnée ne se lit pas : choisissez-en une autre
 CAMERA = 'Ce mouvement de caméra ne convient pas : modifiez-le, puis réessayez.'
 LENGTH = 'Cette durée ne convient pas à {family} : choisissez-en une autre.'
 UNWRITTEN = 'La vidéo est calculée, mais son fichier n’a pas pu être écrit : vérifiez la place libre sur le disque.'
+FULL = 'Le disque est plein : libérez de la place, puis réessayez.'
+# A full disk as ffmpeg says it, in its own words: the program that writes the videos is another one, and what
+# reaches the engine is a pipe that broke, never the error of the system.
+DISK_FULL = re.compile('no space left on device', re.I)
 ENGINE = 'La création s’est arrêtée sur une erreur du moteur : réessayez, ou redémarrez Axolithe.'
 FAILED = {
     'convert': 'La conversion s’est arrêtée sur une erreur : réessayez, ou choisissez un autre fichier.',
@@ -114,6 +119,10 @@ RULES = [
     (
         r'^Source (?:video|audio) is shorter|^Overlap must be|[Ii]nvalid continuation overlap|continuation overlap must',
         'La vidéo à prolonger est trop courte pour cette suite : choisissez-en une plus longue.',
+    ),
+    (
+        r'^Source video is too long: more than (\d+)',
+        'Cette vidéo est trop longue : {1} images au plus. Coupez-la en plusieurs parties.',
     ),
     (r'at least two frames', 'La vidéo à fluidifier doit avoir au moins deux images : choisissez-en une autre.'),
     (
@@ -167,7 +176,7 @@ RULES = [
     (r'^Missing installed|^Missing packages', 'Il manque une bibliothèque au moteur de création : redémarrez Axolithe.'),
     # What came out.
     (r'^Non-finite', LOST),
-    (r'^(?:Audio mux|Continuation export) failed', UNWRITTEN),
+    (r'^(?:Audio mux|Continuation export|FFmpeg) failed|^FFmpeg produced|FFMPEG STDERR OUTPUT', UNWRITTEN),
     (
         r'^Film assembly failed',
         'Le film n’a pas pu être écrit : vérifiez la place libre sur le disque, puis réessayez.',
@@ -248,7 +257,7 @@ def _system(error):
     if not isinstance(error, OSError) or isinstance(error, (BrokenPipeError, ConnectionError)):
         return None
     if error.errno == errno.ENOSPC or getattr(error, 'winerror', None) in (39, 112):
-        return 'Le disque est plein : libérez de la place, puis réessayez.'
+        return FULL
     name = f' « {Path(str(error.filename)).name} »' if error.filename else ''
     if isinstance(error, FileNotFoundError):
         return f'Le fichier{name} est introuvable : vérifiez qu’il est toujours à sa place.'
@@ -269,6 +278,10 @@ def said(error, method='generate', params=None):
         return 'La carte graphique est pleine : fermez les programmes qui s’en servent, puis réessayez.'
     if method not in SHOWN or CARD.search(text):
         return text
+    if DISK_FULL.search(text):
+        return FULL
+    if isinstance(error, TimeoutExpired):
+        return UNWRITTEN
     if isinstance(error, ImportError):
         return 'Une bibliothèque du moteur de création ne s’ouvre pas : réessayez, ou redémarrez Axolithe.'
     if isinstance(error, KeyError):

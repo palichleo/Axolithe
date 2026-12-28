@@ -43,7 +43,7 @@ export function blocDesRemarques({ prises, repondre }) {
     precision: 'Corrigez dans le texte',
     corps: noeud(
       'div',
-      { classe: 'interroge-remarques defile' },
+      { classe: 'interroge-remarques defile fondu' },
       ...prises.map((prise, rang) =>
         noeud(
           'label',

@@ -269,7 +269,20 @@ pub fn regler(carnet: &Carnet) -> Result<(), Probleme> {
         let actes = actes_de(&fiche.annonce);
         if issues_de(&fiche).is_none() && !actes.is_empty() && !actes.iter().any(Acte::disque_absent) {
             let issues: Vec<Issue> = actes.iter().map(Acte::constater).collect();
-            carnet.finir(&fiche.id, &json!(issues));
+            // Un fichier tenu à cet instant n'est pas perdu : il se relira la prochaine fois.
+            let a_relire = matches!(
+                (actes.as_slice(), issues.as_slice()),
+                (
+                    [Acte::Ecrit {
+                        avant: Avant::Absent | Avant::Garde(_),
+                        ..
+                    },],
+                    [Issue::Inconnu]
+                )
+            );
+            if !a_relire {
+                carnet.finir(&fiche.id, &json!(issues));
+            }
         }
     }
     Ok(())

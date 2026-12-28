@@ -66,7 +66,9 @@ impl Methode {
         }
     }
 
-    /// Le délai d'une demande, compté du moment où le moteur l'a : une heure pour une création, une minute sinon.
+    /// Le silence permis à une demande, compté du moment où le moteur l'a, puis de chaque avancée qu'il dit : une heure pour
+    /// une création (une étape muette peut durer, sur une petite carte), une minute sinon. Ce qui avance n'est jamais
+    /// arrêté : agrandir dix minutes de vidéo prend des heures.
     pub fn delai(self) -> Duration {
         match self {
             Methode::Generate => Duration::from_secs(3600),

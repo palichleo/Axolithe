@@ -16,7 +16,6 @@ import {
   linkOf,
   montageSeconds,
   placed,
-  shownSeconds,
   takeSeconds,
   trackOf,
   withItemChanged,
@@ -24,6 +23,7 @@ import {
   withTake,
   withTodoDrawn,
 } from './montage-model.mjs';
+import { dureeDite } from './durees.mjs';
 
 /** What a plan holds at most: takes added, texts written, then the length of what it says and of a text. */
 export const ARRANGE_LIMITS = Object.freeze({ add: 24, fill: 24, say: 400, text: 600 });
@@ -74,7 +74,7 @@ const estPrise = nommee => Number.isInteger(nommee) || Boolean(nommee?.runId);
 
 /** A length brought back within `low` and `high`, as a note says it. */
 const brought = (wanted, kept, low, what) =>
-  `Durée ramenée de ${shownSeconds(wanted)} à ${shownSeconds(kept)}, le plus ${wanted < low ? 'court' : 'long'} pour ${what}.`;
+  `Durée ramenée de ${dureeDite(wanted)} à ${dureeDite(kept)}, le plus ${wanted < low ? 'court' : 'long'} pour ${what}.`;
 
 /**
  * A take to create laid after the end of `montage`: its length within what a take to create can be,
@@ -136,8 +136,8 @@ function takeLaid(montage, { take: nommee, seconds }, { recordOf, nomDe, newId, 
   const plan = () => next.plans.at(-1);
   if (track === 'video') {
     const shown = plan().to - plan().from;
-    if (!takeSeconds(record)) tell(id, `La durée de la prise ${take} n’est pas connue : posée pour ${shownSeconds(shown)}.`);
-    else if (Number.isFinite(seconds) && Math.abs(seconds - shown) >= 0.05) tell(id, `La prise ${take} est une vidéo : posée entière (${shownSeconds(shown)}).`);
+    if (!takeSeconds(record)) tell(id, `La durée de la prise ${take} n’est pas connue : posée pour ${dureeDite(shown)}.`);
+    else if (Number.isFinite(seconds) && Math.abs(seconds - shown) >= 0.05) tell(id, `La prise ${take} est une vidéo : posée entière (${dureeDite(shown)}).`);
     return { montage: next, id };
   }
   // (Without seconds it stays as withTake lays it, STILL_SECONDS, unsaid.)

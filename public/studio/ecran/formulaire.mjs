@@ -8,7 +8,7 @@ import { canonical, imageFile, videoFile } from '../valeurs.mjs';
 
 export function formulaire(studio) {
   const {
-    etat, node, notice, gpuBlocked, telechargement, offered, current, message, engineStarts, engineWait, engineDown,
+    etat, node, notice, gpuBlocked, telechargement, offered, current, message, engineStarts, engineWait, engineDown, engineAction,
     presetShown, answering, applyPreset, goControl, goGroup, sayUnder, showTable, grained, montage, locked, baselines,
     snapshot, paintSave, drafts, finishOn, textarea, refilming, animatedStart, syncSoon, improvable, goable, sayBlank,
     aiTarget, distribution, castMembers, enrichRow, placeImage, placeVideo, lyricsOf, shownModel, finishPiece,
@@ -36,7 +36,7 @@ export function formulaire(studio) {
       return engineWait();
     }
     // (0.6.480) Nor while it is stopped or failed: that, and not the models, is what to look at.
-    if (!workflow && engineDown()) return message(engineDown());
+    if (!workflow && engineDown()) return message(engineDown(), engineAction());
     // (0.6.480) A licence to read for another model than the one in hand now: left (« Télécharger » again).
     telechargement.enMain(workflow);
     if (!workflow)
@@ -57,6 +57,8 @@ export function formulaire(studio) {
       { preview, screen, bar, transport } = seen,
       made = goControl(workflow, finish, seen),
       absent = goGroup(workflow, foot, screen, { ...seen, ...made });
+    // Le format et la taille de la prochaine création, sous « Créer » (colonne.css) ; la durée suit, avec les pièces.
+    if (seen.picker) foot.append(seen.picker);
     preview.append(sayUnder(promptField, absent, seen.heldGpu), transport.line, bar);
     showTable(preview, workflow, made.go);
 
@@ -312,8 +314,9 @@ export function formulaire(studio) {
     }
     const transport = mediaTransport();
     staged.over.append(acts);
-    bar.append(transport, screenTools(workflow));
-    return { preview, screen, bar, transport, heldGpu, busyElsewhere, chatBusy };
+    const tools = screenTools(workflow, staged.record);
+    bar.append(transport, tools.box);
+    return { preview, screen, bar, transport, heldGpu, busyElsewhere, chatBusy, picker: tools.picker };
   }
   return { form };
 }

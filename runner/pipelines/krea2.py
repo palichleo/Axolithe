@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from runner import hardware, preview
 from runner.media import open_image, save_image
+from runner.see_through import shown
 from runner.models import forgotten
 from runner.models.headers import header
 from runner.pipelines.sampling import applied_denoise, simple_sigmas, start_latents
@@ -227,7 +228,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
         source = None
         if plan['image']:
             image = ImageOps.fit(
-                open_image(plan['image']).convert('RGB'),
+                shown(open_image(plan['image'])),
                 (plan['width'], plan['height']),
                 method=Image.Resampling.LANCZOS,
             )

@@ -290,6 +290,9 @@ d'une conversation jamais enregistrée part au lancement. Celles d'avant gardent
 projet, il reste commun (`projets.workspace`). Une conversation qui change de projet laisse le sien ; revenue, elle repart sans dossier.
 Choisir un dossier dans l'une oublie les accords de « hors projet » donnés pour un dossier, comme avant : aucun ne vaut dans un autre.
 
+Le format 20 (`migrations/0020.sql`, 28/12/2026) oublie une fois « écrire sur tout l'ordinateur » des conversations sans projet : sans
+dossier choisi, seuls leurs travaux s'écrivent sans demander (§ 7).
+
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
@@ -352,8 +355,8 @@ renommage ; puis les fiches en une transaction dans une base neuve ; messages au
 seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
 dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, marquée de son lot (`corbeille_lot`).
 Une page qui enregistre encore une conversation à la corbeille l'en sort, comme rendue (`corbeille::enregistrer`), même si sa
-copie est périmée et qu'elle doit la relire : ses sous-agents, son projet, sa révision qui continue. Ce qui a attendu 30 jours, bobines comprises, part au lancement et toutes les
-six heures (`passer_les_corbeilles`). Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
+copie est périmée et qu'elle doit la relire : ses sous-agents, son projet, sa révision qui continue. Ce qui a attendu 30 jours, bobines comprises, part une fois Axolithe ouvert et toutes les
+six heures (`passer_les_corbeilles`), les conversations une à la fois, la base rendue entre deux. Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
 Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les regarde toutes ; une neuve s'y ajoute).
 
 **Ce qui s'efface pour de bon** (26/12, `effacement.rs`) ne laisse rien. Une transaction marque ce qui est à faire hors de la base
@@ -363,7 +366,9 @@ Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les r
 - Une autre conversation qui l'avait retrouvée (`recherche/citations.rs`) garde sa réponse ; le résultat de `recall` ne garde que
   les passages dont le numéro est celui d'une autre, avec une mention en anglais, et son étape dit « conversation effacée ». Sa
   révision monte : une page qui la tient la relit.
-- Ses souvenirs partent tous quand l'utilisateur l'efface ; après ses 30 jours, ceux qui valent ailleurs restent, sans elle.
+- Ses souvenirs partent tous quand l'utilisateur l'efface, et avec eux ceux qui les ont changés depuis, ailleurs : ils redisent ses mots.
+  Chacun revient à ce qu'il disait avant elle (`souvenirs/suivre.rs`, `faire_partir`) ; de même un message modifié. Après ses 30 jours,
+  ceux qui valent ailleurs restent, sans elle.
 - « Modifier » et « Régénérer » effacent de même ce que les messages partis avaient laissé (`conversations/partis.rs`), copies de la
   base exceptées : souvenirs du message, sous-agents, programmes, lectures, versions de maquettes, contenus gardés pour revenir en
   arrière, pièces jointes, résultats entiers, étapes des tours. Un souvenir qu'ils avaient remplacé revient. Restent les créations
@@ -629,7 +634,11 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   garde alors ses cadres, qui passent dans la nouvelle réponse (`rejoindre`, public/chat/creations). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 - Repartir du dernier message (24/12, `conduite/repartir.rs`) : le serveur seul décide de ce qui reste (`couper` : les notes de remise et
   les avis, le reste part), arrête les agents et les lectures partis, écrit et répond ; la page montre la `conversation` reçue.
-  « Régénérer » est un tour (`regenerer`) : prise et écrite avec lui, la réponse d'avant ne se perd pas si la demande n'aboutit pas.
+  « Régénérer » est un tour (`regenerer`). La réponse d'avant ne quitte la conversation qu'au premier mot, ou au premier outil, de la
+  nouvelle (28/12, `conduite/ancienne.rs`, retenue dans la ligne du tour) : jusque-là rien ne s'écrit, les pages la voient coupée
+  (`cacher_l_ancienne`), et un échec, un arrêt ou une coupure la laissent telle quelle (`fin.ancienne`, sa révision monte). Une
+  réflexion seule n'est pas un mot. Les sous-agents et les lectures de fichiers qu'elle avait lancés
+  continuent jusque-là, et s'arrêtent avec elle.
   « Modifier » : `POST /api/tours/modifier` `{conversationId, message, revision, messages}`. Un autre `message` que celui de la page, ou une
   autre révision : rien ne change (`perime`), la page relit. Elle garde ce qui se demande avant (prises, fichiers changés).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `axolithe-outils/src/sous_agent.rs`,
@@ -843,6 +852,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   L'indice, une ligne à la fin du message qui reprend les mots rares d'une ancienne conversation (`recherche/rarete.rs`), cherché
   une fois au départ du message, gardé dans `indices`, posé dans la demande seulement : chaque demande commence par la précédente, à
   l'octet près. En ligne au niveau « Toujours demander », `recall` se demande une fois par réponse et l'indice ne part pas.
+  Une conversation ouverte qui ne tient pas dans un résultat se montre autour du passage demandé, avec le nombre de messages qui
+  manquent avant et après (`anciennes/ouverte.rs`).
 - Les lectures qui se suivent dans une réponse (`read`, `glob`, `grep`, `webfetch`, `websearch`) partent ensemble, 8 à
   la fois (22/12, `conduite/agent.rs`, `lire_ensemble`), comme les sous-agents ; chacune est attendue à son tour, donc
   étapes et résultats restent dans l'ordre des appels. Une écriture, une commande ou le plan attend ce qui le précède et
@@ -902,8 +913,10 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   fichier écrit hors de tout dossier est posé dans le sien, sans rien remplacer (`dossiers::Rangement`). La
   liste lue par une conversation ne change plus : le modèle relirait tout. Un dossier venu ou parti sans elle se dit avec le message
   suivant (`DuTour::depuis`) ; ce qu'elle a fait, renommé ou retiré elle-même, ses messages le disent déjà, sauf après
-  « Régénérer » ou « Modifier » : tout ce qui diffère de la liste se redit (`Memoire::repartir`). Les accords
-  sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
+  « Régénérer » ou « Modifier » : tout ce qui diffère de la liste se redit (`Memoire::repartir`). Pour écrire,
+  `travaux` leur tient lieu de dossier (`Workspace::par_travail`, Léo, 28/12) : un chemin qui y tombe, liens suivis, est
+  `Lieu::Dedans` ; ailleurs, chaque fichier se demande. Y lire suit la règle d'un projet sans Workspace. Un autre projet, ou un
+  Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place, et les
   conversations sans projet qui y ont écrit le rejoignent, d'après leur journal de changements : `changements::travaux` ; refusé tant que l'une répond).
 - Axolithe reste ouvert des jours (25/12) : le résultat d'outil trop long pour le modèle est gardé entier dans
@@ -911,7 +924,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   modèle regarde tiennent en mémoire dans 32 Mo ; au-delà, les plus anciennes se refont d'après leur fichier.
 - Revenir en arrière (24/12, `axolithe_outils::changements` et `remettre`, `axolithe_store::changements`, `axolithe_boucle::changements`,
   `conduite/remise.rs`) : ce que `write`, `edit` et `move` changent est annoncé AVANT, avec l'ancien contenu, puis confirmé ; une
-  annonce sans suite se lit sur le disque, jamais supposée. Toute écriture passe par `octets::ecrire`, donc par là. Gardé dans
+  annonce sans suite se lit sur le disque, jamais supposée. Au retour d'une coupure, rien de ce qui est peut-être le seul exemplaire ne s'efface (28/12) :
+  une écriture coupée se remet (`Arrivee::coupe`), ce qu'elle avait laissé gardé à son tour ; une copie vers un autre disque dont l'original est parti prend sa place. Toute écriture passe par `octets::ecrire`, donc par là. Gardé dans
   `history/<conversation>/changements/` (`journal.jsonl`, `objets/<sha256>`), parti avec elle : 10 Mo par contenu, 256 Mo en tout,
   les plus anciens d'abord. Ce qui ne se garde pas n'arrête pas le travail : le fichier « ne pourra pas revenir ». Une réponse est
   un tour ; ce qu'écrit un sous-agent compte pour celle qui l'a lancé. Une commande n'est pas suivie,
@@ -1031,7 +1045,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   Autoriser, Refuser, « Ne plus rien demander », qui dit d'abord ce qui change puis met ce fournisseur (`fournisseur` de la demande) à
   « Tout autoriser » ; « Redemander », dans le fil et dans la puce, lui rend le niveau d'avant (`niveauxAvant` du réglage `agent`).
   « Toujours autoriser » ne se propose plus : ce qui a été retenu ainsi (`accords`) vaut encore et se retire dans le panneau de la puce.
-  Sans Workspace, lire ou écrire se demande une fois par projet, et « Autoriser » le retient. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
+  Sans Workspace, lire ou écrire se demande une fois par projet, et « Autoriser » le retient ; sauf écrire dans les conversations
+  sans projet : hors de `travaux`, chaque fichier se demande, et « tout l’ordinateur » ne leur est pas proposé. Rien de ce
+  que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
   retient un accord. Le format 6 de la base (`migrations/0006.sql`) a repris l'ancien réglage général une fois :
   « tout » à tous les fournisseurs connus en « Tout autoriser », « rien » en « Toujours demander ».
 - La demande en direct (`conduite/agent.rs`) : l'outil demande par `Contexte::obtenir`, la conduite reçoit la demande
@@ -1112,6 +1128,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   par toute la famille d'un tour (les sous-agents) : un seul membre fait poser la question, toujours dans la
   conversation principale, les autres attendent sa réponse. Après un redémarrage, la question se remontre ; le compte
   repart de zéro.
+- Un tour qui n'avance plus (28/12, `conduite/sur_place.rs`), par ce qui part et ce qui revient, à l'octet près : huit réponses de suite
+  dont les appels et leurs résultats sont déjà dans le tour posent « Continuer ? » (`surPlace: true`) sans attendre la fin du bloc ; la
+  même demande ne part pas plus de cinq fois de suite au modèle (`boucle-meme-demande`). Une nouvelle façon de redemander une réponse n'a
+  pas besoin de son propre garde-fou. Une réponse dont un appel fait cite la sortie d'un programme encore en marche n'en est pas : la voir
+  inchangée apprend quelque chose, et le compte repart (quel que soit l'outil ; le programme fini, elle compte).
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
@@ -1146,8 +1167,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   partent les premiers. Les outils qui partent d'une prise sont là dès le départ tant qu'ils prennent un vingtième de la fenêtre au
   plus et que le modèle peut créer (27/12, `corps::PART_AVANT_LA_PREMIERE`) : un appel qui nomme une prise absente est refusé, et le
   dit. Dans une plus petite, ils attendent la première prise du projet, et tout est alors relu une fois. Le moteur des créations
-  préparé mais arrêté, ou qui démarre, compte comme prêt (27/12, `catalogue::capacites_pour_creer`) : la création le démarre, et la
-  liste des modèles dite au chat ne change pas quand il est là. Mesuré dans un projet vide,
+  préparé mais arrêté, qu'on vérifie ou qui démarre, compte comme prêt (27 et 28/12, `catalogue::prevues`) : la création le démarre, et la
+  liste des modèles dite au chat ne change pas quand il est là. Chaque ouverture le vérifie, et il se dit alors « installing » : le
+  journal dit ce qu'a pris chaque étape du démarrage (`python::chrono`). Mesuré dans un projet vide,
   pour 5 000 jetons de plus : Qwen 4 et Qwen3.5 9B, 59 réponses justes sur 60 avant comme après ; Glimmer, 18 puis 20 sur 20. À la
   première image, Qwen 4 relit 395 jetons au lieu de 18 266. Font encore relire, exprès : une création ratée, le
   résultat d'une création laissée à la file quand il arrive. Essais : `axolithe-boucle/tests/agent/dites.rs`, qui nomment la partie
@@ -1179,11 +1201,17 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
     aucun souvenir. Leurs textes sont mesurés : ils ne changent pas sans une mesure avant et après.
   - Un message n'est lu que par un modèle de la maison, ou par le service en ligne qui y a déjà répondu (`a_retenir.dehors`) : en
     choisir un autre ne lui envoie rien de ce qui attendait.
+  - Une question ratée deux fois ne se repose plus. D'un service qui refuse ou ne se joint pas, rien n'est perdu : le message se relit
+    plus tard, de moins en moins souvent ; seuls comptent une réponse illisible, et un refus alors que le service a répondu pour un
+    autre message depuis la fois d'avant.
   - Le modèle propose, le programme décide (`passages/memoire/verifier.rs`) : les mots viennent du message, collages et citations
     cachés ; un secret ne passe pas ; un souvenir ne tombe que si plusieurs réponses le disent, et un changement qui ne se tient pas
     ne remplace rien. Ni une page ni un résultat d'outil n'écrit un souvenir.
-  - Rappeler (`conduite/memoire.rs`, `axolithe_agent::rappels`) : à la fin du premier message, 2 % de la fenêtre au plus ;
-    ensuite, à la fin de chaque nouveau message, ce qui a changé ailleurs. Donné une fois, au même endroit et avec les mêmes mots à
+  - Un souvenir porte la date de son message (`a_retenir.le`). Lu en retard, un message ne défait pas ce qui a été dit depuis : ce
+    qu'il disait de la même chose est écarté (`verifier::ecarter`).
+  - Rappeler (`conduite/memoire.rs`, `axolithe_agent::rappels`) : à la fin du premier message, les souvenirs les plus récents, 2 % de la
+    fenêtre au plus, les phrases qui les entourent en plus (la page « Mémoire » dit quand tout ne tient pas, `partiel`) ; ensuite, à la
+    fin de chaque nouveau message, ce qui a changé ailleurs. Donné une fois, au même endroit et avec les mêmes mots à
     chaque passage : le moteur n'a rien à relire. Jamais dans les consignes : un modèle qui les lit avant ses outils (Glimmer) relisait
     tout à la conversation suivante, à chaque souvenir de plus. Un résumé du début redit tout avec lui. Tout ce qui refait la demande d'une
     conversation (`/api/context`, la demande d'un résumé) passe par ces fonctions. Un sous-agent n'en reçoit rien.
@@ -1256,6 +1284,14 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   `media-secret`, `axolithe.verrou`, `axolithe.instance`, `demarrage.json` (les temps des derniers lancements, pour la
   scène du démarrage), `fenetre/` (le profil des vues de la fenêtre : WebView2 et WebKitGTK ; un par dossier de
   données, deux dossiers ouverts à la fois ne se gênent pas ; Mac : celui du système, WKWebView n'en prend pas).
+- **Désinstaller** (`axolithe-setup/src/entretien/desinstaller.rs`) emporte toujours le programme et ce qui se refait des
+  données (`chemins::SE_REFONT`) ; les conversations, les créations et les clés du coffre, puis les modèles, seulement cochés.
+  Une règle : on n'efface que ce qui est à Axolithe, on dit ce qui reste, on peut toujours recommencer. Ce qui était dans le
+  dossier des données avant lui, et les autres Axolithe de l'ordinateur, sont notés à l'installation (`avant::Avant`) : ces
+  entrées restent, et les clés communes restent tant qu'un autre Axolithe est là. Un lien n'est jamais suivi. Tant qu'un
+  fichier reste, l'installation se connaît encore ; le registre et `dossiers.json` partent après l'installeur. Un disque coché
+  qui ne répond pas : rien ne part. Une première installation annulée ne retire du coffre que ce qu'elle y a posé
+  (`trousseau::Trousseau`).
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
   sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié. Une carte

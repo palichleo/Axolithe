@@ -33,6 +33,8 @@ pub enum Lieu {
     Dehors,
     /// Il n'y a pas de Workspace : tout l'ordinateur.
     SansWorkspace,
+    /// Sans Workspace, où les travaux en tiennent lieu : une écriture ailleurs (dans les travaux, elle est `Dedans`).
+    HorsDesTravaux,
     /// Sur un serveur du réseau qui n'est pas celui du Workspace : rien n'y est lu, pas même s'il existe, avant l'accord.
     Reseau,
     /// Où que ce soit, là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `lances`), ou dans ce
@@ -69,6 +71,8 @@ pub struct Workspace {
     depart: PathBuf,
     /// Le dossier de départ tient un dossier par travail (`dossiers`) : un fichier écrit sans le sien en reçoit un.
     rangement: Option<Arc<Rangement>>,
+    /// Les travaux, sans Workspace : y écrire est comme écrire dans un dossier choisi (Léo, 28/12). Y lire ne change pas.
+    travaux: Option<PathBuf>,
     /// Ce que la conversation sait du contenu des fichiers (`empreintes`).
     pub(crate) empreintes: Arc<Empreintes>,
     /// Les fichiers qu'aucun outil n'ouvre, quel que soit l'accord : les clés d'Axolithe.
@@ -216,7 +220,7 @@ impl Lieu {
     pub fn exigence(self) -> u8 {
         match self {
             Lieu::Dedans => 0,
-            Lieu::SansWorkspace => 1,
+            Lieu::SansWorkspace | Lieu::HorsDesTravaux => 1,
             Lieu::Dehors => 2,
             Lieu::Reseau => 3,
             Lieu::SeLance => 5,
@@ -233,6 +237,7 @@ impl Workspace {
             depart: racine.clone(),
             racine: Some(racine),
             rangement: None,
+            travaux: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
             ouverts: Arc::default(),
@@ -246,6 +251,7 @@ impl Workspace {
             racine: None,
             depart: dossier_reel(depart)?,
             rangement: None,
+            travaux: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
             ouverts: Arc::default(),
@@ -253,11 +259,14 @@ impl Workspace {
         })
     }
 
-    /// Sans Workspace, en partant de `travaux`, où chaque travail a son dossier (`dossiers`).
+    /// Sans Workspace, en partant de `travaux`, où chaque travail a son dossier (`dossiers`) : y écrire est comme écrire dans un
+    /// dossier choisi.
     pub fn par_travail(travaux: &Path) -> Result<Self, Probleme> {
+        let sans = Self::aucun(travaux)?;
         Ok(Self {
             rangement: Some(Arc::default()),
-            ..Self::aucun(travaux)?
+            travaux: Some(sans.depart.clone()),
+            ..sans
         })
     }
 
@@ -384,13 +393,7 @@ impl Workspace {
         let a_part = (usage == Usage::Ecrire)
             .then(|| self.a_part(&absolu).or_else(|| self.a_part(&reel)))
             .flatten();
-        let lieu = match (a_part, &self.racine) {
-            (Some(a_part), _) => a_part,
-            _ if !proche => Lieu::Reseau,
-            (None, None) => Lieu::SansWorkspace,
-            (None, Some(racine)) if reel.starts_with(racine) => Lieu::Dedans,
-            (None, Some(_)) => Lieu::Dehors,
-        };
+        let lieu = a_part.unwrap_or_else(|| self.ou_tombe(&reel, proche, usage));
         Chemin {
             absolu,
             reel,
@@ -398,6 +401,30 @@ impl Workspace {
             proche,
             usage,
         }
+    }
+
+    /// Où tombe `reel`, liens suivis, sans compter ce qui se lancerait de ce qui y serait écrit.
+    fn ou_tombe(&self, reel: &Path, proche: bool, usage: Usage) -> Lieu {
+        if !proche {
+            return Lieu::Reseau;
+        }
+        match (&self.racine, &self.travaux) {
+            (Some(racine), _) if reel.starts_with(racine) => Lieu::Dedans,
+            (Some(_), _) => Lieu::Dehors,
+            (None, Some(travaux)) if usage == Usage::Ecrire => {
+                if reel.starts_with(travaux) {
+                    Lieu::Dedans
+                } else {
+                    Lieu::HorsDesTravaux
+                }
+            }
+            (None, _) => Lieu::SansWorkspace,
+        }
+    }
+
+    /// Où tombe ce qui bouge dans `dossier` : ranger, c'est écrire.
+    pub(crate) fn lieu_de_ce_qui_bouge(&self, dossier: &Chemin) -> Lieu {
+        self.ou_tombe(&dossier.reel, dossier.proche, Usage::Ecrire)
     }
 
     pub(crate) fn a_lire(&self, absolu: PathBuf) -> Chemin {

@@ -39,6 +39,34 @@ fn v(liste: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `CUDA_VISIBLE_DEVICES` mis par l'utilisateur : le modèle se compte sur la carte qu'il montre, pas sur la plus grande ; et
+/// quand on ne sait pas laquelle, sur aucune.
+#[test]
+fn la_variable_de_l_utilisateur_dit_sur_quelle_carte_compter() {
+    let voit = |cartes: Vec<Carte>, valeur: &str, par_le_bus: bool| {
+        let (planificateur, plan) = plan_de(cartes, true, json!(null), Llm::default(), None);
+        let llm = planificateur
+            .voyant(valeur, par_le_bus)
+            .peripheriques(&plan, Ligne::Llm)
+            .unwrap();
+        assert!(llm.env.is_empty(), "son choix reste");
+        (llm.card, llm.several)
+    };
+    let une_seule = |id: &str| (Some(id.to_string()), false);
+    let inconnue = une_seule(CARTE_INCONNUE);
+    assert_eq!(voit(deux(), "GPU-4070", false), une_seule(RTX4070));
+    assert_eq!(voit(deux(), "1", true), une_seule(RTX4070));
+    assert_eq!(voit(deux(), "0,-1,1", true), une_seule(RTX3090));
+    assert_eq!(voit(deux(), "0,1", true), (None, true));
+    // Sans l'ordre du bus, le rang de CUDA n'est pas celui de nvidia-smi : deux cartes différentes ne se devinent pas.
+    assert_eq!(voit(deux(), "1", false), inconnue);
+    let pareilles = cartes_nommees(&lues(&[(RTX3090, 24576.0), (RTX4070, 24576.0)]));
+    assert_eq!(voit(pareilles, "1", false), une_seule(RTX4070));
+    for illisible in ["-1", "", "GPU-ffff", "MIG-1234", "GPU-"] {
+        assert_eq!(voit(deux(), illisible, true), inconnue, "{illisible:?}");
+    }
+}
+
 #[test]
 fn une_carte_est_donnee_par_son_uuid_ou_sa_place_jamais_quand_cela_ne_change_rien() {
     let cartes = deux();

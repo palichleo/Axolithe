@@ -1279,7 +1279,7 @@ export function setupMontage({
   /** Ce que la ligne de titre dit de la bobine : sa durée, ses plans en petit, ceux qui restent à créer. */
   function sayBar() {
     const { time, mini, vide, offre, plans } = live.barre,
-      whole = mono(total()) + ' S',
+      whole = mono(total()) + ' s',
       // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
       left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
       shown = montage.plans.map(plan => ({ todo: isTodo(plan), long: String(plan.to - plan.from), picture: pictureOf(recordOf(plan.source ?? plan.photos?.start)) })),
@@ -1455,6 +1455,7 @@ export function setupMontage({
     archives.title = 'Archives du projet';
     archives.setAttribute('aria-label', 'Archives du projet');
     kinds.classList.add('prises-sorte');
+    head.dataset.sousOnglets = '';
     head.append(kinds, projetsMontres, seek, archives);
     // (0.6.906) Only its rows on the screen are in the page (pageTakes): the others are drawn as it scrolls to them.
     // A new grid is not measured yet.

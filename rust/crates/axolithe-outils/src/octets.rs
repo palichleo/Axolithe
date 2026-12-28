@@ -183,6 +183,7 @@ pub(crate) fn poser(chemin: &Path, octets: &[u8]) -> io::Result<()> {
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {
             let mut neuf = OpenOptions::new().write(true).create_new(true).open(chemin)?;
             let fait = neuf.write_all(octets);
+            sur_le_disque(&neuf, chemin);
             drop(neuf);
             if fait.is_err() {
                 let _ = fs::remove_file(chemin);
@@ -209,7 +210,16 @@ pub(crate) fn poser(chemin: &Path, octets: &[u8]) -> io::Result<()> {
         let _ = io::Seek::rewind(&mut fichier).and_then(|()| fichier.write_all(&garde));
         let _ = fichier.set_len(avant);
     }
+    sur_le_disque(&fichier, chemin);
     fait
+}
+
+/// Écrit pour de bon avant que son issue ne se dise : l'ordinateur coupé juste après garderait sinon une écriture « faite » sur un
+/// fichier plein de zéros. Un disque qui refuse la demande a son fichier écrit quand même.
+pub(crate) fn sur_le_disque(fichier: &fs::File, chemin: &Path) {
+    if let Err(erreur) = fichier.sync_all() {
+        tracing::debug!("sync refusé pour {} : {erreur}", chemin.display());
+    }
 }
 
 #[cfg(test)]

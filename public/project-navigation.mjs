@@ -1,3 +1,4 @@
+import { blocDesBobines, lireLesBobines } from './conversations/bobines-touchees.mjs';
 import { poserProjets } from './fenetre/projets.mjs';
 import { memoireDuServeur } from './memoire/serveur.mjs';
 
@@ -253,6 +254,7 @@ export function setupProjectNavigation({
     supprimerProjet: id => deleteProject(id),
     enProjet: folder => makeProject({ folder }),
     numerosEnProjet: folder => numbersOfProject({ folder }),
+    bobines: async id => blocDesBobines(await lireLesBobines(api, { ids: [id] })),
     supprimer: id => {
       if (busy()) throw new Error(HELD);
       return removeConversation(listed(id));

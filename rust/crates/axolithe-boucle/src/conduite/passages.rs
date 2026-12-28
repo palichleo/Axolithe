@@ -61,7 +61,7 @@ impl Conduite {
             }
             // Le garde-fou d'un message qui ne finirait pas : passé chaque bloc de réponses, l'utilisateur dit s'il
             // faut continuer.
-            if self.reponses_du_tour.compter() {
+            if self.reponses_du_tour.compter() || self.sur_place.tourne() {
                 self.continuer_ou_arreter().await?;
             }
             // Après une création, le modèle de chat revient de la carte (5 minutes au plus) ; pas revenu, le tour
@@ -193,6 +193,7 @@ impl Conduite {
                     repete: &mut repete,
                     dites: &mut dites,
                     controle,
+                    envois: Some(&mut self.envois),
                 },
                 &mut relais,
             )
@@ -301,7 +302,9 @@ impl Conduite {
                     // La même demande repart : sans réflexion si elle lui avait été retirée.
                     self.changer(|d| d.compteurs.sans_reflexion = sans_reflexion);
                     // Ce qu'Axolithe a ajouté part en premier, ses copies surtout : la conversation n'y perd rien.
-                    if self.regard.take().is_some() | self.suivi.dites.oublier() {
+                    let allege = self.regard.take().is_some() | self.suivi.dites.oublier();
+                    // Une fois : la demande suivante le redit avec le dernier message, et serait refusée sans fin.
+                    if allege && !std::mem::replace(&mut self.oubliees, true) {
                         continue;
                     }
                     if self.force
@@ -353,6 +356,7 @@ impl Conduite {
                 continue;
             }
             self.force = false;
+            self.oubliees = false;
             self.manques.repondu();
             self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);
             self.suivi
@@ -538,6 +542,7 @@ impl Conduite {
             // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
             // Un outil non offert n'est pas gardé comme un appel : sa réponse reste, sans appel.
             self.montrer_la_suite().await?;
+            let avant = self.messages.len();
             self.garder_la_reponse(&sortie, demande.appels());
             self.ecrire(EtatTour::Outil, None, true).await?;
             self.publier(EvenementTour::Appel {
@@ -546,6 +551,7 @@ impl Conduite {
             if let creation::Apres::Fin = self.faire_la_demande(demande).await? {
                 return Ok(());
             }
+            self.noter_ce_qui_avance(avant);
         }
     }
 

@@ -99,6 +99,8 @@ pub struct ACreer {
     partie: Mutex<Option<(Ligne, String)>>,
     /// L'utilisateur a demandé quelque chose à la file depuis ce lancement.
     geste: AtomicBool,
+    /// Ce que devient une ligne, quand la base n'a pas pu l'écrire (le disque plein) : la `pompe` l'écrit dès qu'elle peut.
+    a_ecrire: Mutex<Vec<(String, super::pompe::Suite)>>,
 }
 
 impl ACreer {
@@ -120,6 +122,11 @@ impl ACreer {
 
     pub fn reveiller(&self) {
         self.reveil.notify_one();
+    }
+
+    /// Les lignes dont la fin n'est pas encore écrite.
+    pub(super) fn a_ecrire(&self) -> MutexGuard<'_, Vec<(String, super::pompe::Suite)>> {
+        self.a_ecrire.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(super) fn prendre_la_partie(&self) -> Option<(Ligne, String)> {

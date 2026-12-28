@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axolithe_core::Annulation;
-use axolithe_core::fichiers::refus_passager;
+use axolithe_core::fichiers::{nom_sur_le_disque, refus_passager};
 use axolithe_machine::renommer;
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
@@ -240,6 +240,8 @@ fn vers_un_autre_disque(
             return Err(Saute::Refuse("changed while it was being copied".into()));
         }
         renommer::sans_ecraser(&copie, vers)?;
+        // Deux disques : le nom de la copie doit être écrit sur le sien avant que l'original ne parte de l'autre.
+        nom_sur_le_disque(vers);
         if let Err(erreur) = fs::remove_file(de) {
             // L'original ne part pas : c'est la copie qui s'en va.
             fs::remove_file(vers)?;
@@ -312,6 +314,7 @@ impl EnRoute<'_> {
         Ok(Arrivee {
             etat: Etat::lire(vers, &mut self.a_lire).ok(),
             dossiers: manquants,
+            coupe: false,
         })
     }
 }

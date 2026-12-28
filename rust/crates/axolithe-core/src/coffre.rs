@@ -31,6 +31,9 @@ pub const SERVICE: &str = "Axolithe";
 
 /// Le fichier des clés, dans le dossier des données, quand le système n'a pas de coffre.
 pub const FICHIER: &str = "cles.json";
+/// Un `cles.json` qui ne se lisait plus, gardé tel quel avant d'en écrire un neuf : ses clés se relisent à la main.
+pub const ABIME: &str = "cles.json.abime";
+mod de_cote;
 
 /// Les clés qu'Axolithe garde : une liste fermée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,6 +56,16 @@ pub enum NomDeCle {
 }
 
 impl NomDeCle {
+    /// Celles qui n'ont qu'un nom, les mêmes pour toutes les données de l'ordinateur.
+    pub const COMMUNES: [NomDeCle; 6] = [
+        NomDeCle::HuggingFace,
+        NomDeCle::OpenRouter,
+        NomDeCle::Claude,
+        NomDeCle::Runware,
+        NomDeCle::ChatGpt,
+        NomDeCle::Exa,
+    ];
+
     /// Le nom de l'entrée dans le coffre et dans `cles.json`.
     pub fn nom(self) -> String {
         match self {
@@ -328,17 +341,18 @@ impl CoffreFichier {
         }
     }
 
-    fn lire_tout(&self) -> Result<Map<String, Value>, Probleme> {
+    /// Les clés gardées ; rien : le fichier est là et ne se lit pas.
+    fn lire_tout(&self) -> Result<Option<Map<String, Value>>, Probleme> {
         match std::fs::read(&self.chemin) {
             Ok(octets) => match serde_json::from_slice(&octets) {
-                Ok(Value::Object(cles)) => Ok(cles),
+                Ok(Value::Object(cles)) => Ok(Some(cles)),
                 // Un fichier abîmé ne se devine pas : aucune clé lue, et le journal le dit.
                 Ok(_) | Err(_) => {
                     tracing::warn!("cles.json ne se lit pas : aucune clé lue");
-                    Ok(Map::new())
+                    Ok(None)
                 }
             },
-            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => Ok(Some(Map::new())),
             Err(erreur) => Err(Probleme::interne(erreur)),
         }
     }
@@ -351,7 +365,13 @@ impl CoffreFichier {
 
     fn changer(&self, changer: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Probleme> {
         let _tenu = self.verrou.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut cles = self.lire_tout()?;
+        let mut cles = match self.lire_tout()? {
+            Some(cles) => cles,
+            None => {
+                de_cote::mettre(&self.chemin).map_err(Probleme::interne)?;
+                Map::new()
+            }
+        };
         changer(&mut cles);
         self.ecrire_tout(&cles)
     }
@@ -375,9 +395,7 @@ impl Coffre for CoffreFichier {
         let _tenu = self.verrou.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(self
             .lire_tout()?
-            .get(&cle.nom())
-            .and_then(Value::as_str)
-            .map(str::to_string))
+            .and_then(|cles| cles.get(&cle.nom()).and_then(Value::as_str).map(str::to_string)))
     }
 
     fn ecrire(&self, cle: NomDeCle, valeur: &str) -> Result<(), Probleme> {
@@ -386,7 +404,11 @@ impl Coffre for CoffreFichier {
         })
     }
 
+    /// Une clé qui n'y est pas n'écrit rien : le dossier des données peut déjà être parti.
     fn effacer(&self, cle: NomDeCle) -> Result<(), Probleme> {
+        if self.lire(cle)?.is_none() {
+            return Ok(());
+        }
         self.changer(|cles| {
             cles.remove(&cle.nom());
         })
@@ -584,6 +606,10 @@ mod essais {
         relu.effacer(NomDeCle::HuggingFace).unwrap();
         assert_eq!(coffre.lire(NomDeCle::HuggingFace).unwrap(), None);
         assert_eq!(coffre.lire(NomDeCle::OpenRouter).unwrap().as_deref(), Some("sk-deux"));
+        // Les données déjà parties : oublier une clé qui n'y est pas ne les refait pas.
+        let parti = dossier.path().join("parti").join("cles.json");
+        CoffreFichier::new(parti.clone()).effacer(NomDeCle::Exa).unwrap();
+        assert!(!parti.parent().unwrap().exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

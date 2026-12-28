@@ -10,8 +10,10 @@ const ENGINE = 2_300_676_470;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const tous = (racine, classe) => racine.querySelectorAll('.' + classe);
 const texte = (racine, classe) => racine.querySelector('.' + classe)?.textContent;
-/** Les fichiers : leur nom et leur taille. */
-const fichiers = racine => tous(racine, 'manque-fichier').map(ligne => ligne.children.map(part => part.textContent));
+/** Les fichiers : leur nom et leur taille, une ligne chacun dans la bulle du titre. */
+const fichiers = racine => racine.querySelector('.demande-titre').dataset.tip.split('\n').map(ligne => ligne.split(' · '));
+/** La liste écrite dans la carte : le moteur seul s'y lit, des fichiers ne s'y lisent plus. */
+const liste = racine => tous(racine, 'manque-fichier').map(ligne => ligne.children.map(part => part.textContent));
 const boutons = racine => tous(racine, 'bouton').map(un => un.textContent);
 /** Le premier bouton, celui qu'on presse d'abord. */
 const premier = racine => tous(racine, 'bouton')[0];
@@ -67,8 +69,10 @@ test('53 · a missing file: its card, the download as it goes, « Arrêter », a
     wait: () => settle(),
   });
   await settle();
-  assert.equal(texte(host, 'demande-titre'), 'Il manque un fichier · Vidéo · Wan SCAIL 2');
+  // (28/12) Le modèle nommé et sa taille ; les noms des fichiers dans la bulle, plus dans la carte.
+  assert.equal(texte(host, 'demande-titre'), 'Wan SCAIL 2 n’est pas encore sur cet ordinateur · 28,6 Go');
   assert.deepEqual(fichiers(host), [['wan2.2_scail_14B.safetensors', '28,6 Go']]);
+  assert.deepEqual(liste(host), []);
   assert.deepEqual(boutons(host), ['Télécharger · 28,6 Go', 'Annuler']);
   await card.start();
   assert.deepEqual(asked.find(([route]) => route === 'downloads/start')[1], { id: 'wan-scail2' });
@@ -187,7 +191,7 @@ test('(0.6.479) 53 · its files all here, on a new installation: the engine alon
   await settle();
   assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque le moteur de génération');
   assert.equal(texte(host, 'demande-titre'), 'Il manque le moteur de génération · Image · Qwen-Image-Edit');
-  assert.deepEqual(fichiers(host), [['Moteur de génération d’Axolithe', '2,1 Go']]);
+  assert.deepEqual(liste(host), [['Moteur de génération d’Axolithe', '2,1 Go']]);
   assert.equal(
     texte(host, 'manque-note'),
     'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
@@ -331,8 +335,9 @@ test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are 
     wait: () => settle(),
   });
   await settle();
-  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque des fichiers');
-  assert.equal(texte(host, 'demande-titre'), 'Il manque des fichiers · Vidéo · LTX 2.5');
+  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'LTX 2.5 n’est pas encore sur cet ordinateur');
+  assert.equal(texte(host, 'demande-titre'), 'LTX 2.5 n’est pas encore sur cet ordinateur · 1 Mo');
+  assert.deepEqual(fichiers(host).map(([nom]) => nom), ['a.safetensors', 'b.safetensors']);
   assert.match(
     texte(host, 'manque-note'),
     /^Ils vont dans votre dossier des modèles, depuis Hugging Face\. /,

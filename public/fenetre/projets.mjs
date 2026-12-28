@@ -14,6 +14,7 @@
  *   conversations(id)    [{ id, nom, projet, quand, tenue }]     tenue : pas encore gardée, ni nom ni place à changer
  *   travaux()            [{ dossier, dit, chemin }]
  *   dit(id)              { signe, vignette }
+ *   bobines(id)          ce que sa suppression retire aux bobines, à montrer sous la question ; ou rien
  *   ouverte(id), ouvrir(id), commencer(projet), tenu(), refus()   refus : pourquoi rien ne se déplace ni ne se supprime
  *   creer(nom), nommerProjet(id, nom), supprimerProjet(id)
  *   enProjet(dossier), numerosEnProjet(dossier)     il emmène les conversations qui y ont travaillé ; numeros… : la phrase, ou ''
@@ -113,7 +114,7 @@ export function poserProjets(hote) {
     };
   }
   /** La question qui prend la place de la ligne `cle`. */
-  function question(cle, texte, mot, action) {
+  function question(cle, texte, mot, action, sous = null) {
     const garder = bouton({ mot: 'Garder', sorte: 'doux', action: () => ((vu.question = null), dessiner(cle)) }),
       oui = bouton({
         mot,
@@ -139,7 +140,7 @@ export function poserProjets(hote) {
           dessiner((memes[place] ?? memes.at(-1))?.dataset.cle);
         },
       }),
-      rang = ligne(cle, 'projets-question', noeud('span', { texte }), garder, oui);
+      rang = ligne(cle, sous ? 'projets-question avec-bobines' : 'projets-question', noeud('span', { texte }), garder, oui, sous);
     rang.onkeydown = evenement => {
       if (evenement.key !== 'Escape') return;
       evenement.preventDefault();
@@ -152,6 +153,14 @@ export function poserProjets(hote) {
     vu.question = { cle, faire };
     dessiner(cle);
   };
+  /** Supprimer une conversation : ce qu'elle retire aux bobines est lu avant la question, qui le montre. */
+  async function supprimer(une, cle) {
+    const sous = await hote.bobines(une.id);
+    if (!vu) return;
+    demander(cle, () => question(cle, `Supprimer « ${une.nom} » ?`, 'Supprimer', () => hote.supprimer(une.id), sous));
+    // En bas de la liste, la question entière vient à la vue.
+    if (sous) sous.parentElement?.scrollIntoView?.({ block: 'nearest' });
+  }
   /** Le nom de la ligne `cle`, écrit à sa place. */
   const nommer = (cle, valeur, max, garde) => {
     vu.nomme = { cle, valeur, max, garde };
@@ -240,7 +249,7 @@ export function poserProjets(hote) {
     const refus = hote.refus();
     return [
       { mot: 'Renommer', icone: 'ecrit', action: () => nommer(cle, une.nom, 120, nom => hote.nommer(une.id, nom)) },
-      { mot: 'Supprimer', icone: 'corb', eteint: refus, action: () => demander(cle, () => question(cle, `Supprimer « ${une.nom} » ?`, 'Supprimer', () => hote.supprimer(une.id))) },
+      { mot: 'Supprimer', icone: 'corb', eteint: refus, action: () => void supprimer(une, cle) },
       null,
       { intitule: 'Déplacer dans' },
       ...hote.projets().map(un => ({

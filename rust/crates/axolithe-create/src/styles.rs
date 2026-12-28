@@ -61,6 +61,20 @@ pub fn note_des_styles_manquants(styles: &[Value]) -> String {
     )
 }
 
+/// Ce qu'une proposition dit des LoRA choisis pour un autre modèle que le sien.
+pub fn note_des_styles_laisses(pour: &str, styles: &[Value]) -> String {
+    let noms: Vec<String> = styles
+        .iter()
+        .map(|style| nom_seul(&axolithe_agent::valeur::dit(style.get("name"))).to_string())
+        .collect();
+    let (s, faits) = if noms.len() > 1 {
+        ("s", "ils sont faits")
+    } else {
+        ("", "il est fait")
+    };
+    format!("LoRA laissé{s} de côté : {}, {faits} pour {pour}.", noms.join(", "))
+}
+
 /// Les LoRA des dossiers (`styles`) : chaque `.safetensors`, deux dossiers de profondeur au plus, triés comme les
 /// noms le sont (chiffres par leur valeur).
 pub fn lister(dossiers: &[PathBuf]) -> Vec<String> {

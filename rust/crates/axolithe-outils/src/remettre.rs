@@ -196,6 +196,7 @@ fn creer(chemin: &Path, octets: &[u8]) -> io::Result<()> {
     }
     let mut fichier = fs::OpenOptions::new().write(true).create_new(true).open(chemin)?;
     let fait = fichier.write_all(octets);
+    octets::sur_le_disque(&fichier, chemin);
     drop(fichier);
     if fait.is_err() {
         let _ = fs::remove_file(chemin);
@@ -234,15 +235,17 @@ impl<'a> Disque<'a> {
         vider(&mut self.couche, self.imagine, dossiers);
     }
 
-    /// Le fichier que l'écriture `a_defaire` a laissé à `chemin`, ou qu'une commande a laissé après elle ; rien quand c'est
-    /// elle qui l'a effacé. `apres` : le contenu écrit.
+    /// Le fichier que l'écriture `a_defaire` a laissé à `chemin`, coupée en route ou non, ou qu'une commande a laissé après elle ; rien
+    /// quand il n'y en avait plus. `apres` : le contenu écrit.
     fn retrouver(&self, chemin: &Path, apres: &Contenu, a_defaire: &ADefaire<'_>) -> Result<Option<Trouve>, Raison> {
+        let coupee = a_defaire.arrivee.filter(|arrivee| arrivee.coupe);
+        let coupee = coupee.map(|arrivee| arrivee.etat.as_ref());
         let ici = match self.couche.leger(chemin) {
             Ok(ici) => ici,
             Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {
-                return match a_defaire.commande {
-                    Some(None) => Ok(None),
-                    Some(Some(_)) | None => Err(Raison::rien_a(chemin)),
+                return match (a_defaire.commande, coupee) {
+                    (Some(None), _) | (None, Some(None)) => Ok(None),
+                    (_, _) => Err(Raison::rien_a(chemin)),
                 };
             }
             Err(erreur) => return Err(Raison::du_systeme(&erreur)),
@@ -255,7 +258,10 @@ impl<'a> Disque<'a> {
         };
         let detourne = ou.as_ref().is_some_and(|ou| bas(&plus_proche_reel(ou)) != bas(ou));
         let sien = Etat::du_contenu(apres);
-        let connus = [Some(&sien), a_defaire.commande.and_then(Option::as_ref)];
+        let connus = [
+            coupee.unwrap_or(Some(&sien)),
+            a_defaire.commande.and_then(Option::as_ref),
+        ];
         let connus = || connus.into_iter().flatten().filter(|connu| connu.taille == ici.taille);
         if ici.nature != Nature::Fichier || detourne || connus().next().is_none() {
             return Err(Raison::Change);

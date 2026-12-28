@@ -207,6 +207,20 @@ test('éteinte, la page le dit et garde la liste', t => {
   assert.equal(p.lignes().length, 1);
 });
 
+test('quand le modèle n’a pas la place de tout lire, la page le dit, et seulement alors', t => {
+  const phrase = /Votre modèle n’a pas la place de tous les lire : il reçoit d’abord les plus récents\./;
+  const p = liste(t, [souvenir('a')], { partiel: true });
+  assert.match(p.zone().textContent, phrase);
+  for (const lue of [
+    { allumee: true, possible: true, souvenirs: [souvenir('a')] },
+    { allumee: false, possible: true, partiel: true, souvenirs: [souvenir('a')] },
+    { allumee: true, possible: true, partiel: true, souvenirs: [] },
+  ]) {
+    p.page.dire(lue);
+    assert.doesNotMatch(p.zone().textContent, phrase);
+  }
+});
+
 test('le bloc et l’événement : rien n’est lu tant que rien n’est montré ; l’interrupteur dit la préférence', async t => {
   const { $ } = poserPage(t),
     appels = [];

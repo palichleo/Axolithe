@@ -9,7 +9,7 @@ use axolithe_models::gguf::morceaux;
 use axolithe_models::reglages::{Mtp, Options};
 use serde_json::{Value, json};
 
-use super::constats::{Constat, REFUSE};
+use super::constats::Constat;
 use super::devine::{self, Avis};
 use super::{Moteur, TOUTES_LES_COUCHES};
 use crate::etat::EtatModele;
@@ -155,7 +155,7 @@ impl Moteur {
         let mut refuses: BTreeSet<String> = BTreeSet::new();
         for (cle, vu, constat) in self.options.constats.toutes() {
             if let Some((_, _, moteur)) = lire_dflash(&cle).filter(|_| le_sien(Some(&cle))) {
-                if constat.refus >= REFUSE || constat.inconnu {
+                if constat.refuse() || constat.inconnu {
                     refuses.insert(moteur);
                 }
                 continue;
@@ -225,8 +225,15 @@ impl Moteur {
         }
         // Des couches choisies à la main ne lui laissent pas sa place ; au processeur, il ne se mesure pas.
         let a_la_main = automatique && moment.couches_gpu != TOUTES_LES_COUCHES;
-        if a_la_main || moment.couches_gpu == 0 || vu.avec.sans_place {
+        if a_la_main || moment.couches_gpu == 0 {
             return EtatDevineur::NoRoom;
+        }
+        if vu.avec.sans_place {
+            return if vu.avec.non_mesure {
+                EtatDevineur::Unmeasured
+            } else {
+                EtatDevineur::NoRoom
+            };
         }
         let deja = if vu.avec.lancements > 0 {
             EtatDevineur::Used

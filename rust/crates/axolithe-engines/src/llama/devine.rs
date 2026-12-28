@@ -2,12 +2,14 @@
 //! prend de la place sur la carte, lit plus lentement et écrit souvent plus vite.
 //!
 //! Un fichier DFLASH est là exprès : il sert dès le premier lancement, et se retire si les réponses de cet ordinateur
-//! montrent qu'il fait perdre du temps. Jamais un lancement sans lui pour le savoir : il irait deux fois moins vite (mesuré
-//! les 24 et 25/12, sur une carte comme sur deux). Pour une tête MTP, personne ne sait d'avance : Axolithe l'essaie un
-//! lancement sur deux, sans jamais en ajouter, et ne la garde que si ses propres réponses le prouvent. Un modèle dont une
-//! part irait au processeur n'essaie ni l'un ni l'autre : cela se sentirait (`Moteur::lancer`).
+//! montrent qu'il fait perdre du temps ; il se réessaie plus tard (`retrait.rs`). Jamais un lancement sans lui pour le
+//! savoir : il irait deux fois moins vite (mesuré les 24 et 25/12, sur une carte comme sur deux). Pour une tête MTP,
+//! personne ne sait d'avance : Axolithe l'essaie un lancement sur deux, sans jamais en ajouter, et ne la garde que si ses
+//! propres réponses le prouvent. Un modèle dont une part irait au processeur n'essaie ni l'un ni l'autre : cela se
+//! sentirait (`Moteur::lancer`).
 
-use super::constats::{Constat, REFUSE};
+use super::constats::Constat;
+use super::retrait::LENTEUR;
 
 /// Avant de choisir : tant de réponses, venues d'au moins tant de lancements, avec elle et sans elle. La vitesse
 /// change d'un texte à l'autre.
@@ -42,19 +44,26 @@ pub enum Avis {
     Deborde,
 }
 
-/// Ce lancement devine-t-il les mots suivants ? D'après ce que les précédents ont montré, `sans` cela et `avec`. `pose` :
-/// avec un fichier DFLASH.
-pub fn voulu(sans: &Constat, avec: &Constat, pose: bool) -> bool {
-    matches!(avis(sans, avec, pose), Avis::Sert | Avis::Essai(true))
+impl Avis {
+    /// Ce lancement devine-t-il les mots suivants ?
+    pub fn voulu(self) -> bool {
+        matches!(self, Avis::Sert | Avis::Essai(true))
+    }
 }
 
+/// D'après ce que les lancements précédents ont montré, `sans` cela et `avec`. `pose` : avec un fichier DFLASH.
 pub fn avis(sans: &Constat, avec: &Constat, pose: bool) -> Avis {
-    if avec.refus >= REFUSE {
+    if avec.refuse() {
         return Avis::Refuse;
     }
     if avec.crans >= sans.crans + DEBORDEMENTS {
         return Avis::Deborde;
     }
+    if avec.lenteur.restent(LENTEUR) > 0 {
+        return Avis::Ralentit;
+    }
+    let rien = Constat::default();
+    let avec = if avec.a_remesurer() { &rien } else { avec };
     let juger = |sert| if sert { Avis::Sert } else { Avis::Ralentit };
     let gain = gain(&sans.reponses, &avec.reponses);
     if sans.reponses.len().min(avec.reponses.len()) >= SOUPCON && (gain <= -PERTE || gain >= GAIN_NET) {
@@ -123,6 +132,17 @@ mod essais {
         }
     }
 
+    fn voulu(sans: &Constat, avec: &Constat, pose: bool) -> bool {
+        avis(sans, avec, pose).voulu()
+    }
+
+    /// Le moteur est tombé tant de fois avec elle.
+    fn tombe(fois: u32) -> Constat {
+        let mut constat = Constat::default();
+        (0..fois).for_each(|_| constat.chute.retirer());
+        constat
+    }
+
     #[test]
     fn un_lancement_sur_deux_jusqu_a_la_preuve() {
         let rien = Constat::default();
@@ -157,11 +177,7 @@ mod essais {
         assert!(voulu(&rien, &devine(8, 150), true) && !voulu(&rien, &devine(8, 20), true));
         assert!(voulu(&rien, &devine(7, 20), true));
         // Il fait tomber le moteur.
-        let refuse = Constat {
-            refus: REFUSE,
-            ..Constat::default()
-        };
-        assert!(!voulu(&rien, &refuse, true));
+        assert!(!voulu(&rien, &tombe(1), true));
     }
 
     #[test]
@@ -189,12 +205,8 @@ mod essais {
         // Trop peu de réponses, ou une perte trop petite pour le dire déjà : l'essai continue.
         assert!(voulu(&deux, &constat(1, 8, 500.0, 37.0), false));
         assert!(voulu(&deux, &constat(1, 4, 500.0, 25.0), false));
-        // La mémoire a manqué, ou la carte a débordé : une fois passe, deux non.
-        let refusee = |refus| Constat {
-            refus,
-            ..Constat::default()
-        };
-        assert!(voulu(&sans, &refusee(1), false) && !voulu(&sans, &refusee(REFUSE), false));
+        // Le moteur est tombé avec elle : pas à l'ouverture d'après. La carte a débordé : une fois passe, deux non.
+        assert!(voulu(&sans, &tombe(0), false) && !voulu(&sans, &tombe(1), false));
         let deborde = |crans| Constat {
             crans,
             ..Constat::default()

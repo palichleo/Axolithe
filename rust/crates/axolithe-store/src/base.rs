@@ -91,10 +91,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 19,
         sql: include_str!("../migrations/0019.sql"),
     },
+    Migration {
+        version: 20,
+        sql: include_str!("../migrations/0020.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 19;
+pub const DERNIER: i64 = 20;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -466,6 +470,41 @@ mod essais {
             .into_iter()
             .filter(|nom| !nom.starts_with("passages_mots"));
         noms.map(|nom| (nom.clone(), lire(&nom))).collect()
+    }
+
+    /// « Écrire sur tout l'ordinateur », gardé pour les conversations sans projet, est oublié une fois (Léo, 28/12) : lui seul.
+    #[test]
+    fn au_format_20_les_conversations_sans_projet_n_ecrivent_plus_partout() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("axolithe.sqlite");
+        let base = Base::ouvrir_avec(&chemin, &MIGRATIONS[..19]).unwrap();
+        base.tenir()
+            .execute_batch(
+                r"INSERT INTO accords (projet, genre, commande, retenu_le) VALUES
+                      ('inbox', 'ecriture-partout', '', 'x'), ('inbox', 'lecture-partout', '', 'x'),
+                      ('inbox', 'commande', 'npm test', 'x'), ('inbox', 'ecriture-dossier', 'F:\site', 'x'),
+                      ('a1', 'ecriture-partout', '', 'x');",
+            )
+            .unwrap();
+        drop(base);
+        let restent = |base: &Base| {
+            let connexion = base.tenir();
+            let mut requete = connexion
+                .prepare("SELECT projet, genre FROM accords ORDER BY projet, genre")
+                .unwrap();
+            let lignes = requete.query_map([], |ligne| Ok((ligne.get::<_, String>(0)?, ligne.get::<_, String>(1)?)));
+            lignes.unwrap().map(Result::unwrap).collect::<Vec<_>>()
+        };
+        let attendus = [
+            ("a1", "ecriture-partout"),
+            ("inbox", "commande"),
+            ("inbox", "ecriture-dossier"),
+            ("inbox", "lecture-partout"),
+        ]
+        .map(|(projet, genre)| (projet.to_owned(), genre.to_owned()));
+        assert_eq!(restent(&Base::ouvrir(&chemin).unwrap()), attendus);
+        // Une seule fois : rouvrir n'oublie rien de plus.
+        assert_eq!(restent(&Base::ouvrir(&chemin).unwrap()), attendus);
     }
 
     /// Le dossier que les conversations sans projet partageaient va à chacune, à la corbeille aussi ; un sous-agent suit la sienne,

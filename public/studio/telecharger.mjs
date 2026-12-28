@@ -8,7 +8,8 @@
  *
  * `folderGone(manque)` : le dossier des modèles introuvable, dit ; `revient()` : le mot du bouton qui reviendra ; `commence()` : un
  * téléchargement se demande ; `relire()` : un téléchargement est fini, les modèles sont relus ; `redraw()` : le Studio redessiné, la
- * main où elle était ; `pressGo(bouton)` : pressé grisé, il dit pourquoi.
+ * main où elle était ; `pressGo(bouton)` : pressé grisé, il dit pourquoi ; `onAccount(pourquoi)` : un modèle qui demande un
+ * compte, « Ouvrir mon compte » y mène, comme dans le chat.
  */
 import { engineOnly, engineText, sizeText, withEngine } from '../missing-file.mjs';
 import { licenseBlock, restrictedOf } from '../model-licenses.mjs';
@@ -21,7 +22,7 @@ import { licenseSentence } from '../models-page.mjs';
  */
 export const missingSize = workflow =>
   sizeText(withEngine(workflow.missing.left || workflow.missing.bytes, workflow.missing));
-export function telechargementDuModele({ api, node, button, greyable, aiTarget, notice, folderGone, revient, commence, relire, redraw, pressGo }) {
+export function telechargementDuModele({ api, node, button, greyable, aiTarget, notice, folderGone, revient, commence, relire, redraw, pressGo, onAccount }) {
   let fetching = null, // { id, name, offer, stage: 'confirm' | 'running', received, total }
     fetchError = '', // pourquoi il n'a pas pu se faire
     fetchOther = '', // le nom d'un autre modèle qui se télécharge
@@ -244,10 +245,13 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       gone = running ? '' : folderGone(offer),
       confirm = !running && !held && !gone && !offer.needsToken && fetching?.stage === 'confirm' && fetching.id === workflow.id,
       glass = node('div', 'studio-go-glass' + (running ? ' is-working' : '')),
+      // Son fabricant demande un compte dont le jeton n'est pas ici : le bouton mène au champ où il se colle.
+      compte = Boolean(!running && !held && !gone && offer.needsToken),
       // Greyed, it still answers (greyable): why, in its bubble (pressGo), and nothing is downloaded.
-      press = () => (go.disabled ? pressGo(go) : void fetchModel(workflow, { accepted: confirm })),
-      go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running ? '' : 'download')), 'generate'),
-      words = running ? '' : (confirm ? 'J’ai lu, télécharger · ' : 'Télécharger · ') + size,
+      press = () =>
+        go.disabled ? pressGo(go) : compte ? onAccount(missingWhy(workflow)) : void fetchModel(workflow, { accepted: confirm }),
+      go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running || compte ? '' : 'download')), 'generate'),
+      words = running ? '' : compte ? 'Ouvrir mon compte' : (confirm ? 'J’ai lu, télécharger · ' : 'Télécharger · ') + size,
       label = node('span', 'studio-go-label', words),
       fill = node('span', 'studio-go-bar');
     fill.setAttribute('aria-hidden', 'true');
@@ -302,14 +306,10 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
         if (block) pane.append(block);
         pane.append(no);
       } else if (held || offer.needsToken) {
-        go.disabled = true;
+        // Un compte : le bouton y mène (comme dans le chat) ; la phrase entière dans sa bulle et dans celle de la ligne.
+        go.disabled = held;
         go.title = missingWhy(workflow);
-        // An account: where its token goes, in a line; the whole sentence in its bubble.
-        line = node(
-          'p',
-          'studio-absent-line',
-          held ? go.title : `${name} demande un compte Hugging Face : Paramètres › Cloud › Hugging Face.`,
-        );
+        line = node('p', 'studio-absent-line', held ? go.title : `${name} demande un compte Hugging Face.`);
         line.title = go.title;
       } else watchFetch(workflow);
     }

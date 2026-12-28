@@ -27,6 +27,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 
+use super::chrono::Chrono;
+
 pub const VERSION_UV: &str = "0.13.7";
 pub const VERSION_PYTHON: &str = "3.13.14";
 /// Ce qu'un démarrage vérifie en important tout dans un processus à part : les bibliothèques sont là et
@@ -568,6 +570,8 @@ struct Etat {
     fermee: bool,
     /// Le dernier démarrage a pris l'environnement pour vérifié sans le vérifier de nouveau.
     confiance: bool,
+    /// Ce qu'a pris chaque étape de la dernière préparation.
+    chrono: Chrono,
     en_cours: Option<(u64, Partagee, Annulation)>,
     suivante: u64,
 }
@@ -588,6 +592,7 @@ impl Environnement {
                 },
                 fermee: false,
                 confiance: false,
+                chrono: Chrono::default(),
                 en_cours: None,
                 suivante: 1,
             }),
@@ -613,6 +618,11 @@ impl Environnement {
     /// Le dernier démarrage l'a-t-il pris pour vérifié sans le vérifier ?
     pub fn en_confiance(&self) -> bool {
         self.etat().confiance
+    }
+
+    /// « Python 0,2 s, bibliothèques 0,3 s, vérification sautée » : la préparation en cours, sinon la dernière.
+    pub(super) fn temps(&self) -> String {
+        self.etat().chrono.dire()
     }
 
     fn avancer(&self, progression: &str) {
@@ -683,6 +693,7 @@ impl Environnement {
             etat.statut.error.clear();
             // Redit plus bas, une fois qu'uv a répondu : un démarrage qui échoue avant n'a rien sauté.
             etat.confiance = false;
+            etat.chrono = Chrono::default();
         }
         // L'heure passée arrête tout comme l'utilisateur, mais se dit autrement.
         let tout = Annulation::new();
@@ -703,6 +714,7 @@ impl Environnement {
         let mut etat = self.etat();
         match resultat {
             Ok(python) => {
+                etat.chrono.finir();
                 etat.statut.state = EtatPreparation::Ready;
                 "Environnement d’Axolithe prêt.".clone_into(&mut etat.statut.progress);
                 Ok(python)
@@ -744,9 +756,11 @@ impl Environnement {
         dossier_ordinaire(&dossier, true)?;
         dossier_ordinaire(&dossier.join("tmp"), true)?;
         dossier_ordinaire(&dossier.join("venv"), true)?;
+        self.etat().chrono.entrer("uv");
         let uv = self.preparer_uv(annulation).await?;
         self.relier().map_err(Probleme::interne)?;
         self.avancer("Préparation du Python privé d’Axolithe…");
+        self.etat().chrono.entrer("Python");
         self.lancer(self.appel(
             &uv,
             &["python", "install", VERSION_PYTHON, "--no-bin", "--no-registry"],
@@ -755,6 +769,7 @@ impl Environnement {
         .await
         .map_err(|probleme| en_clair(probleme, "Python"))?;
         self.avancer("Vérification et mise à jour des bibliothèques de génération…");
+        self.etat().chrono.entrer("bibliothèques");
         let projet = self.0.options.projet.to_string_lossy().into_owned();
         let arguments = [
             "sync",
@@ -783,6 +798,7 @@ impl Environnement {
         };
         // PyTorch a besoin de Visual C++ pour s'ouvrir ; Python et uv apportent ce qu'il leur faut.
         if self.0.options.systeme.os == Os::Windows {
+            self.etat().chrono.entrer("Visual C++");
             let dire = |pas: Pas| self.avancer(&pas.texte());
             let visual_cpp = self.0.options.visual_cpp.pour(&bibliotheques_de_torch(&dossier));
             visual_cpp.assurer(annulation, &dire).await?;
@@ -794,7 +810,15 @@ impl Environnement {
             && empreinte.is_some()
             && rien_installe(&synchronise.sortie, &synchronise.erreurs)
             && verifiee(&dossier) == empreinte;
-        self.etat().confiance = confiance;
+        {
+            let mut etat = self.etat();
+            etat.confiance = confiance;
+            if confiance {
+                etat.chrono.sauter("vérification");
+            } else {
+                etat.chrono.entrer("vérification");
+            }
+        }
         if !confiance {
             self.avancer("Vérification de l’environnement…");
             // La marque d'une vérification d'avant part d'abord : une vérification qui échoue n'en laisse pas.

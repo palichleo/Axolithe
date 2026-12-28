@@ -32,7 +32,7 @@ export function pieces(studio) {
   }
   /**
    * (0.6.204) What a piece given is, in a few signs, at the foot of its window: a take by its number and its
-   * length (« PRISE 5 · 06.71 S », « PRISE 1 · IMAGE »; « VIDÉO » for a clip whose length is not known), a file
+   * length (« PRISE 5 · 6,7 s », « PRISE 1 · IMAGE »; « VIDÉO » for a clip whose length is not known), a file
    * by its name (« #ref2 · visage.png »).
    */
   function saidOf(value) {

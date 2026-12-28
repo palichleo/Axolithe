@@ -98,7 +98,7 @@ test('jamais arrivé au serveur : l’ancienne réponse revient, rien n’est en
   for (const { state, champs } of [coupee, ailleurs, arretee]) assert.deepEqual([simple(state.messages), state.archiveSnapshot, champs.prompt.value, state.images.length], [TOUT, undefined, '', 0]);
 });
 
-test('pris par le serveur puis arrêté avant le premier mot, il revient dans la saisie, son image avec lui ; refusé par le modèle, il reste dans le fil', async () => {
+test('un message resté sans réponse, renvoyé puis arrêté avant le premier mot, revient dans la saisie, son image avec lui ; refusé par le modèle, il reste dans le fil', async () => {
   const arretee = page(
     t => {
       t.recu(PRIS);
@@ -126,4 +126,29 @@ test('la conversation relue pendant que le message se préparait : il ne part pa
   une.state.messages = simple(TOUT);
   await envoi;
   assert.deepEqual([une.fait, une.state.messages.length], [[], 5]);
+});
+
+test('« Régénérer » sans un mot de plus : la réponse d’avant revient, rien à la saisie ni bloc sous le message ; un échec se dit', async () => {
+  const cas = [
+    [{ message: 'Clé refusée.', fin: { ancienne: true } }, ['dit : Clé refusée.', 'redessine 5']],
+    [{ message: 'Interrompu.', name: 'AbortError', fin: { ancienne: true } }, ['redessine 5']],
+    // Une réponse vide : ni erreur, ni mot.
+    [null, ['redessine 5']],
+  ];
+  for (const [erreur, attendu] of cas) {
+    const une = page(
+      t => {
+        t.recu(PRIS);
+        t.poser({ ancienne: true });
+        t.poser({ output: '', reasoning: 'Voyons.', complete: !erreur, usedTool: false, view: t.view });
+        if (!erreur) return;
+        if (erreur.name) une.signal().abort();
+        throw Object.assign(new Error(erreur.message), erreur);
+      },
+      { gardee: { messages: TOUT, revision: 7, incomplete: false } },
+    );
+    await une.regenerer();
+    assert.deepEqual(une.fait.slice(4), attendu);
+    assert.deepEqual([simple(une.state.messages), une.state.revisions.get('A'), une.champs.prompt.value, une.state.images.length], [TOUT, 7, '', 0]);
+  }
 });

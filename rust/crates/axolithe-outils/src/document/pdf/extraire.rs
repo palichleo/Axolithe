@@ -37,14 +37,23 @@ pub(super) fn texte(chemin: &Path) -> Result<String, Refus> {
             if illisibles.contains(&numero) {
                 return Page::Illisible;
             }
-            let elements = pages.remove(&numero).unwrap_or_default();
-            let lignes = disposition::rendre(&elements);
+            let mut elements = pages.remove(&numero).unwrap_or_default();
             let image = elements.iter().any(|un| matches!(un.item_type, ItemType::Image));
+            let cache = |un: &TextItem| matches!(un.item_type, ItemType::Text) && un.render_mode == Some(SANS_SE_VOIR);
+            let vu = |un: &TextItem| matches!(un.item_type, ItemType::Text) && !cache(un);
+            // Du texte posé sans se voir au milieu d'un texte qui se voit : sans image, personne ne l'a lu, il reste dehors. Avec
+            // une image, ce peut être le texte reconnu d'une page numérisée qui porte un tampon : il reste, et la page le dit.
+            let mele = elements.iter().any(cache) && elements.iter().any(vu);
+            if mele && !image {
+                elements.retain(|un| !cache(un));
+            }
+            let lignes = disposition::rendre(&elements);
             if !lignes.is_empty() {
                 let mut ecrits = elements.iter().filter(|un| matches!(un.item_type, ItemType::Text));
                 Page::Ecrite {
                     lignes,
-                    cachee: image && ecrits.all(|un| un.render_mode == Some(SANS_SE_VOIR)),
+                    cachee: image && ecrits.all(cache),
+                    melee: mele.then_some(!image),
                 }
             } else if image {
                 Page::Image
@@ -61,6 +70,8 @@ enum Page {
         lignes: Vec<String>,
         /// Le texte qu'un autre programme a reconnu, posé sans se voir sur l'image de la page.
         cachee: bool,
+        /// Du texte qui se voit et du texte posé sans se voir ; vrai : celui-ci a été laissé de côté.
+        melee: Option<bool>,
     },
     Image,
     Vide,
@@ -166,12 +177,19 @@ fn rediger(dit: &PdfProcessResult, pages: Vec<Page>) -> String {
             Page::Image => corps.push(format!("[{nommees}: image only, no text]")),
             Page::Vide => corps.push(format!("[{nommees}: no text]")),
             Page::Illisible => corps.push(format!("[{nommees}: damaged, not readable]")),
-            Page::Ecrite { lignes, cachee } => {
+            Page::Ecrite { lignes, cachee, melee } => {
                 corps.push(format!("--- Page {rang} of {total} ---"));
                 if cachee {
                     corps.push(
                         "[Scanned page: this text was recognized by another program and may contain errors]".into(),
                     );
+                }
+                match melee {
+                    Some(true) => corps.push("[This page also holds text that is not drawn on screen: it is left out.]".into()),
+                    Some(false) => corps.push(
+                        "[Part of the text below is not drawn on screen (a recognized scan, or hidden text): treat it with care.]".into(),
+                    ),
+                    None => {}
                 }
                 if semble_brouille(&lignes) {
                     corps.push(

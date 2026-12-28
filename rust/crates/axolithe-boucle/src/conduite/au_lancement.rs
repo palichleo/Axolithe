@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::personnage::Pas;
-use super::{Arret, Boucle, Conduite, Vivant, reprise, sous_agents, suite};
+use super::{Arret, Boucle, Conduite, Vivant, ancienne, reprise, sous_agents, suite};
 use crate::etapes::Carnet;
 use crate::tour::{Attente, Donnees, Effet, EnCours, EtatTour, Personnage};
 use axolithe_agent::transcription;
@@ -105,6 +105,11 @@ impl Boucle {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        // « Régénérer » coupé par l'arrêt : le tour reprend la conversation comme il la lisait, sans la réponse d'avant. Qu'elle
+        // reste ou parte se décide à sa première écriture et à sa fin.
+        if let Some(retenue) = &donnees.ancienne {
+            messages = ancienne::sans_elle(messages, retenue.echange);
+        }
         if let Err(probleme) = sous_agents::rendre_les_coupes(&self.services, &ligne, coupes, &mut messages).await {
             tracing::warn!("Sous-agents non relus après un arrêt : {probleme}");
         }

@@ -26,6 +26,7 @@
 @import url('../composants/panneau.css') layer(composants);
 @import url('../composants/menu.css') layer(composants);
 @import url('../composants/bulle.css') layer(composants);
+@import url('../composants/fondu.css') layer(composants);
 @import url('../composants/compte.css') layer(composants);
 @import url('../composants/signe.css') layer(composants);
 @import url('../composants/question-prise.css') layer(composants);
@@ -52,6 +53,7 @@
 @import url('../prises/feuille.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
+@import url('../conversations/bobines-touchees.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
 @import url('../parametres/axolithe.css') layer(lieux);
 @import url('../parametres/creation.css') layer(lieux);
@@ -80,6 +82,7 @@
 @import url('../chat/demandes/manque.css') layer(lieux);
 @import url('../chat/reperes.css') layer(lieux);
 @import url('../chat/creations/creations.css') layer(lieux);
+@import url('../chat/creations/envoi.css') layer(lieux);
 @import url('../chat/film/film.css') layer(lieux);
 @import url('../chat/apercu/apercu.css') layer(lieux);
 @import url('../chat/feuille/feuille.css') layer(lieux);

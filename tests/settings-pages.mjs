@@ -231,3 +231,17 @@ test('(0.6.802) words in a span are renamed in it; a tab whose pages lead their 
   backOf('ai', 'llm').click();
   assert.equal(shown('ai'), '');
 });
+
+test('(28/12) a sub-page opened from another tab says that tab, and leads back to it', () => {
+  const { pages, shown, backOf, said } = settings();
+  // « Installer » de la dictée, dans Application : sa page est celle d'Axolithe, « ‹ » nomme Application.
+  pages.open('ai', 'llm', { from: { tab: 'application', name: 'Application' } });
+  assert.deepEqual(said('ai', 'llm'), ['Application', 'Revenir à Application', 'Revenir à Application']);
+  assert.equal(pages.elsewhere('ai'), 'application');
+  backOf('ai', 'llm').click();
+  assert.equal(shown('ai'), '');
+  assert.equal(pages.elsewhere('ai'), '');
+  // Ouverte ensuite de son onglet : « ‹ Axolithe », comme avant.
+  pages.open('ai', 'llm');
+  assert.deepEqual([said('ai', 'llm')[0], pages.elsewhere('ai')], ['Axolithe', '']);
+});

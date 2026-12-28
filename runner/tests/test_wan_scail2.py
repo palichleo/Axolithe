@@ -98,14 +98,16 @@ class CharacterKeyTests(unittest.TestCase):
 
         from runner.pipelines import wan_scail2
 
+        from PIL import Image
+
         with tempfile.TemporaryDirectory() as folder:
             clip = Path(folder, 'clip_vision_h.safetensors')
             clip.write_bytes(b'clip')
             first, second, other = (Path(folder, name) for name in ('a1.png', 'b2.png', 'c3.png'))
-            first.write_bytes(b'the character')
-            second.write_bytes(b'the character')
+            Image.new('RGB', (4, 4), 'red').save(first)
+            second.write_bytes(first.read_bytes())
             os.utime(second, (1_700_000_000, 1_700_000_000))
-            other.write_bytes(b'another one')
+            Image.new('RGB', (4, 4), 'blue').save(other)
             key = wan_scail2.character_key(clip, first)
             self.assertEqual(wan_scail2.character_key(clip, second), key)
             self.assertNotEqual(wan_scail2.character_key(clip, other), key)

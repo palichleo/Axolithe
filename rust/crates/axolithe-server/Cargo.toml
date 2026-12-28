@@ -45,6 +45,7 @@ uuid.workspace = true
 base64.workspace = true
 axolithe-essais.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [[test]]
 name = "moteurs"

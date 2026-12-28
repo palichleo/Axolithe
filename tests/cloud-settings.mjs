@@ -190,7 +190,8 @@ class Element {
     return this.children.flatMap(child => [child, ...child.all]);
   }
   querySelector(selector) {
-    return this.all.find(item => item.classList.contains(selector.slice(1))) ?? null;
+    const fits = item => (selector.startsWith('.') ? item.classList.contains(selector.slice(1)) : item.tagName === selector.toUpperCase());
+    return this.all.find(fits) ?? null;
   }
   click() {
     if (!this.disabled) this.onclick?.();
@@ -244,11 +245,16 @@ test('la page : sans compte, la planche « aucun compte » et le montant « 0,00
   assert.match(pages.home.textContent, /Ce qu’un compte apporte/);
   assert.ok(!/Dépenses/.test(pages.home.textContent), 'pas de dépenses sans compte payant');
   assert.deepEqual(amounts, ['0,00 $']);
-  // Hugging Face : « Coller un jeton » ouvre sa page, le champ du jeton prêt.
-  find(pages.home, 'Coller un jeton').click();
-  assert.equal(ui.page(), 'account');
-  assert.match(pages.account.textContent, /Hugging Face/);
-  assert.ok(pages.account.all.some(item => item.attributes['aria-label'] === 'Jeton Hugging Face'));
+  // (28/12) Partout le même geste, « Coller une clé », et le champ dans la ligne : on ne change pas de page.
+  assert.equal(find(pages.home, 'Coller un jeton'), undefined);
+  const ligne = () => pages.home.all.find(item => item.classList.contains('cloud-row') && /^Hugging Face/.test(item.textContent));
+  find(ligne(), 'Coller une clé').click();
+  assert.equal(ui.page(), '');
+  assert.ok(ligne().all.some(item => item.attributes['aria-label'] === 'Jeton Hugging Face'));
+  // « Annuler » le referme.
+  find(ligne(), 'Annuler').click();
+  assert.equal(ligne().all.some(item => item.tagName === 'INPUT'), false);
+  assert.ok(find(ligne(), 'Coller une clé'));
 });
 
 test('l’interrupteur des créations ne s’allume pas sans l’accord complet', async () => {
@@ -565,11 +571,10 @@ test('(0.6.784) amené depuis Modèles : la liste, la raison dite, la ligne du c
   assert.equal(lit(none.pages.home).length, 1);
   const [row] = lit(none.pages.home);
   assert.ok(row.classList.contains('cloud-row') && /Hugging Face/.test(row.textContent), row.textContent);
-  // Le focus sur son action, « Coller un jeton », qui ouvre sa page : la raison est alors entendue.
-  assert.deepEqual([focused?.text, row.all.includes(focused)], ['Coller un jeton', true]);
-  focused.click();
-  assert.equal(none.ui.page(), 'account');
-  none.ui.go('');
+  // (28/12) Son champ est déjà ouvert dans la ligne, le focus dedans : la raison est alors entendue.
+  assert.deepEqual([focused?.attributes['aria-label'], row.all.includes(focused)], ['Jeton Hugging Face', true]);
+  assert.equal(none.ui.page(), '');
+  await none.ui.load();
   assert.deepEqual([note(none.pages.home), lit(none.pages.home)], [null, []]);
 
   // D'autres comptes connectés (Hugging Face serait sous « Ajouter un compte ») : sa ligne est amenée dans la liste.
@@ -583,7 +588,7 @@ test('(0.6.784) amené depuis Modèles : la liste, la raison dite, la ligne du c
     lit(some.pages.home).map(item => [item.classList.contains('cloud-row'), /Hugging Face/.test(item.textContent)]),
     [[true, true]],
   );
-  assert.equal(focused.text, 'Coller un jeton');
+  assert.equal(focused.attributes['aria-label'], 'Jeton Hugging Face');
   // L'onglet montré de nouveau (`load`, à chaque fois qu'il se montre) : dit une fois, pas deux.
   await some.ui.load();
   assert.deepEqual([note(some.pages.home), lit(some.pages.home)], [null, []]);
@@ -616,21 +621,40 @@ test('(21/12) Exa : coller une clé facultative, la voir enregistrée, la retire
   const coller = pages.home.all.find(item => item.dataset?.opens === 'exa');
   assert.equal(coller.text, 'Coller une clé');
   coller.click();
-  assert.equal(ui.page(), 'account');
-  assert.match(pages.account.textContent, /La recherche web, sans la limite partagée/);
-  const champ = pages.account.all.find(item => item.attributes['aria-label'] === 'Clé d’API Exa');
+  // (28/12) Dans la ligne du compte, sans changer de page.
+  assert.equal(ui.page(), '');
+  const champ = pages.home.all.find(item => item.attributes['aria-label'] === 'Clé d’API Exa');
   assert.equal(champ.type, 'password');
-  const lien = pages.account.all.find(item => item.tagName === 'A' && item.text === 'Créer une clé');
+  const lien = pages.home.all.find(item => item.tagName === 'A' && item.text === 'Créer une clé');
   assert.equal(lien.href, 'https://dashboard.exa.ai/api-keys');
   assert.equal(lien.title, 'Exa › API keys : gratuit, sans moyen de paiement');
   champ.value = ' exa-cle ';
-  find(pages.account, 'Enregistrer').click();
+  find(pages.home, 'Enregistrer').click();
   await settle();
   assert.deepEqual(calls.filter(call => call.route === 'web/exa/cle').map(call => call.body), [{ key: 'exa-cle' }]);
+  // Connecté : sa page, celle de ses réglages.
+  find(pages.home, 'Réglages de Exa').click();
+  await settle();
+  assert.equal(ui.page(), 'account');
+  assert.match(pages.account.textContent, /La recherche web, sans la limite partagée/);
   assert.match(pages.account.textContent, /Clé · enregistrée/);
   assert.ok(!pages.account.textContent.includes('exa-cle'), 'la clé n’est jamais montrée');
   find(pages.account, 'Se déconnecter').click();
   await settle();
   assert.deepEqual(calls.filter(call => call.route === 'web/exa/cle').at(-1).body, { key: '' });
   assert.equal(gardee, false);
+});
+
+test('(28/12) « Mistral, OpenAI, Groq… » ouvre un serveur neuf sur Mistral', async () => {
+  const dit = [];
+  const { ui, pages } = page({
+    cloud: emptyCloud(),
+    remoteUI: { newService: preset => dit.push(preset), rows: () => [], view: () => emptyRemote() },
+    onGo: tab => dit.push(tab),
+  });
+  await ui.load();
+  const ligne = pages.home.all.find(item => item.classList.contains('cloud-row') && /^Mistral, OpenAI/.test(item.textContent));
+  find(ligne, 'Ajouter').click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(dit, ['ai', 'mistral']);
 });

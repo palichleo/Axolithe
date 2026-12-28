@@ -2,6 +2,7 @@
  * Sous l’écran : la lecture, les outils d’un objet, le format et le plein écran ; à qui est l’écran, la prise ou la bobine.
  */
 import { icone } from '../../composants/noeud.mjs';
+import { sizeLabel } from '../../formats.mjs';
 import { playerLine, playerTime } from '../../take-player.mjs';
 import { STEP_SECONDS } from '../mots.mjs';
 import { mediaOf } from '../valeurs.mjs';
@@ -185,11 +186,11 @@ export function barreDeLEcran(studio) {
     return row;
   }
   /**
-   * (0.6.600, EcranBarres, his choice 7 of 04/12) At the right of the bar, always at the same place: the format and the
-   * resolution of what the panel will make, then the full screen. Greyed where they mean nothing (a sound, an object, a
-   * continuation that keeps those of its clip), why in their bubble.
+   * (0.6.600, EcranBarres) At the right of the bar: the true size of the take shown, then the full screen. (28/12) The
+   * format and the size of what will be made are no longer there, where they were read as those of the picture: their
+   * button goes in the column, by « Créer » (`picker`, null where they mean nothing: a sound, an object).
    */
-  function screenTools(workflow) {
+  function screenTools(workflow, shown = null) {
     const box = node('div', 'studio-tools'),
       full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
     full.setAttribute('aria-label', 'Plein écran');
@@ -202,16 +203,21 @@ export function barreDeLEcran(studio) {
     // (Unseen, they wear no light of Axolithe: the button does, below.)
     etat.aimed = etat.aimed.filter(([element]) => !lists.includes(element));
     const model = shapeModel(workflow);
+    let picker = null;
     if (model) {
       shapePicker.update(model);
       aiTarget(shapePicker.face, 'ratio');
       etat.aimed.push([shapePicker.face, 'size']);
-      box.append(...lists, shapePicker.element, full);
-    } else {
-      shapePicker.close();
-      box.append(...lists, full);
-    }
-    return box;
+      picker = node('div', 'studio-next');
+      picker.append(shapePicker.element);
+    } else shapePicker.close();
+    const seen = shown && ['image', 'video'].includes(mediaOf(shown)) ? shown : null,
+      size = seen ? studio.sizeOfRecord(seen) : null,
+      vraie = node('span', 'studio-true-size', size ? sizeLabel(size) : '');
+    vraie.title = 'La taille de ce qui est montré';
+    vraie.hidden = !size;
+    box.append(...lists, vraie, full);
+    return { box, picker };
   }
   return { lookAt, lookOf, sayScreen, hushScreen, leaveBobine, mediaTransport, objectTools, screenTools };
 }

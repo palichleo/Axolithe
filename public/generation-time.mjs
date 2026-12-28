@@ -2,20 +2,15 @@
  * The time a take took to make (0.6.93). The server counts it (axolithe-create), from the
  * user's go (« Générer », « Confirmer et générer », an image made at once) to its file written by the
  * engine: the same for every page that shows it, one reloaded meanwhile or another tab. Written
- * « 42 s », « 2 min 05 s », « 1 h 02 min » everywhere; never « Durée », which is the length of a clip
- * or a sound (« 24.71 S »).
+ * « 42 s », « 2 min 05 », « 1 h 02 » everywhere (durees.mjs); never « Durée », which is the length of a clip
+ * or a sound.
  */
-const two = value => String(value).padStart(2, '0');
+import { dureeDite } from './durees.mjs';
 const measured = value => Number.isFinite(value) && value >= 0;
 
-/** « 42 s », « 2 min 05 s », « 1 h 02 min »: the whole seconds gone by, as a clock shows them; '' unknown. */
+/** « 42 s », « 2 min 05 », « 1 h 02 »: the whole seconds gone by, as a clock shows them; '' unknown. */
 export function generationTime(ms) {
-  if (!measured(ms)) return '';
-  const seconds = Math.floor(ms / 1000),
-    hours = Math.floor(seconds / 3600),
-    minutes = Math.floor(seconds / 60) % 60;
-  if (hours) return `${hours} h ${two(minutes)} min`;
-  return minutes ? `${minutes} min ${two(seconds % 60)} s` : `${seconds} s`;
+  return measured(ms) ? dureeDite(Math.floor(ms / 1000)) : '';
 }
 
 /**

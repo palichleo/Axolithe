@@ -504,6 +504,43 @@ fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente
     assert!(!lieu.historique.join(AUTRE).exists());
 }
 
+/// L'image d'un message rendu à la saisie attend ; la conversation supprimée l'emporte aussitôt, et la file ne garde rien
+/// d'elle. Une pièce que Windows tenait, jointe de nouveau avant le passage suivant, ne part pas.
+#[test]
+fn une_piece_qui_attend_part_avec_sa_conversation_et_une_piece_jointe_de_nouveau_reste() {
+    use crate::effacement::{self, Quoi, Reste};
+    let lieu = lieu();
+    let gardee = ajouter_original(&lieu.historique, ID, &[255, 216, 255, 1]).unwrap();
+    let nom = gardee["file"].as_str().unwrap().to_owned();
+    let ici = lieu.historique.join(ID).join(&nom);
+    let montree = json!({"role": "user", "content": [{"type": "image_url", "file": nom}]});
+    let trois = json!([message("P"), {"role": "assistant", "content": "R"}, montree]);
+    enregistrer_simple(&lieu, json!({"id": ID, "incomplete": true, "messages": trois})).unwrap();
+    // Elle était à effacer et ne l'a pas été (tenue) ; un message la montre de nouveau.
+    {
+        let connexion = lieu.base.tenir();
+        let reste = Reste {
+            conversation: ID.to_owned(),
+            quoi: Quoi::Fichier(nom.clone()),
+        };
+        effacement::messages_partis(&connexion, vec![reste], false).unwrap();
+        assert!(!effacement::finir(&connexion));
+        assert!(ici.is_file());
+    }
+    // On repart de plus haut : le message jamais parti est dans la saisie.
+    let un = json!({"id": ID, "revision": 1, "incomplete": true, "messages": [message("P")]});
+    enregistrer_simple(&lieu, un).unwrap();
+    let connexion = lieu.base.tenir();
+    assert!(effacement::finir(&connexion), "elle attend");
+    assert!(ici.is_file());
+    mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap();
+    assert!(effacement::finir(&connexion), "à la corbeille, elle peut revenir");
+    assert!(ici.is_file());
+    effacer(&connexion, ID, "user", "effacée", "").unwrap();
+    assert!(!effacement::finir(&connexion), "rien n'attend plus");
+    assert!(!ici.exists());
+}
+
 #[test]
 fn les_anciens_resultats_partent_trente_jours_apres_leur_ecriture_et_leur_dossier_une_fois_vide() {
     let donnees = tempfile::tempdir().unwrap();

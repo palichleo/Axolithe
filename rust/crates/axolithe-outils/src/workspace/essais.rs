@@ -206,3 +206,42 @@ fn un_chemin_de_git_bash_est_lu_comme_un_chemin_de_windows() {
     assert_eq!(chemin.lieu, Lieu::Dedans);
     assert_eq!(w.afficher(&chemin.absolu), "src/a.txt");
 }
+
+/// Les travaux tiennent lieu de dossier pour écrire (Léo, 28/12) : dedans, sauf ce qui se lance tout seul et ce qui en sort, par
+/// « .. » ou par un lien. Y lire ne change pas, et sans eux rien n'est dedans.
+#[test]
+fn sans_workspace_seuls_les_travaux_s_ecrivent_comme_un_dossier() {
+    let temp = tempfile::tempdir().unwrap();
+    let (travaux, ailleurs) = (temp.path().join("travaux"), temp.path().join("ailleurs"));
+    fs::create_dir_all(travaux.join("site")).unwrap();
+    fs::create_dir_all(&ailleurs).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ailleurs, travaux.join("raccourci")).unwrap();
+    #[cfg(windows)]
+    {
+        let jonction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(travaux.join("raccourci"))
+            .arg(&ailleurs)
+            .output();
+        assert!(jonction.unwrap().status.success());
+    }
+    let w = Workspace::par_travail(&travaux).unwrap();
+    let ecrire = |saisi: &str| w.lieu_d_ecriture(&w.resoudre(saisi).unwrap().absolu);
+    let entier = ailleurs.join("notes.txt").to_string_lossy().into_owned();
+    for (saisi, lieu) in [
+        ("site/page.html", Lieu::Dedans),
+        ("neuf.py", Lieu::Dedans),
+        ("site/.git/hooks/pre-commit", Lieu::SeLance),
+        ("../ailleurs/notes.txt", Lieu::HorsDesTravaux),
+        ("site/../../ailleurs/notes.txt", Lieu::HorsDesTravaux),
+        ("raccourci/notes.txt", Lieu::HorsDesTravaux),
+        (entier.as_str(), Lieu::HorsDesTravaux),
+    ] {
+        assert_eq!(ecrire(saisi), lieu, "{saisi}");
+    }
+    assert_eq!(w.resoudre("site/page.html").unwrap().lieu, Lieu::SansWorkspace);
+    let sans = Workspace::aucun(&travaux).unwrap();
+    let page = sans.resoudre("site/page.html").unwrap().absolu;
+    assert_eq!(sans.lieu_d_ecriture(&page), Lieu::SansWorkspace);
+}

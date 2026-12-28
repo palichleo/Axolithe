@@ -9,9 +9,11 @@ use axolithe_core::{Code, Probleme};
 use serde_json::json;
 
 use super::{Etat, Message, garde};
+use crate::assistant::{self, Remede};
 use crate::disposition::Disposition;
 use crate::ouvert::{self, Etat as Axolithe};
-use crate::{assistant, entretien, suite};
+use crate::source::SourcePaquet;
+use crate::{entretien, suite};
 
 /// Le temps laissé à Axolithe pour ranger ses moteurs et se fermer.
 const FERMETURE: Duration = Duration::from_secs(45);
@@ -103,16 +105,16 @@ pub(super) fn reparer(etat: &Arc<Etat>) {
                 entretien::paquet_pour_finir(journal, locale)
             });
         let avancee = suivre(etat);
-        if let Some(paquet) = a_poser {
-            match etat
-                .execution
-                .block_on(entretien::mettre_a_jour(&disposition, paquet, avancee))
-            {
+        let mettre_a_jour = |paquet: SourcePaquet| {
+            let fait = entretien::mettre_a_jour(&disposition, paquet, &avancee);
+            match etat.execution.block_on(fait) {
                 Ok(version) => etat.envoyer(json!({ "type": "mis-a-jour", "version": version,
                     "suite": suite::lire(&disposition).is_some() })),
                 Err(probleme) => etat.erreur("mettre-a-jour", &probleme),
             }
-            return;
+        };
+        if let Some(paquet) = a_poser {
+            return mettre_a_jour(paquet);
         }
         // Une mise à jour coupée dont le paquet n'est pas là : défaite avant de réparer.
         if a_finir.is_some() {
@@ -124,12 +126,17 @@ pub(super) fn reparer(etat: &Arc<Etat>) {
         // Rien à remettre : le paquet n'est cherché (et téléchargé) que s'il sert.
         let version = version();
         let abime = !entretien::verifier(&disposition, &avancee).is_ok_and(|(_, _, abimes)| abimes.is_empty());
-        let locale = abime
-            .then(|| {
-                etat.execution
-                    .block_on(assistant::source_pour_reparer(&etat.options, &version, &temporaire))
-            })
-            .flatten();
+        let remede = abime
+            .then(|| assistant::remede(&etat.options, &version, &temporaire, &avancee))
+            .and_then(|cherche| etat.execution.block_on(cherche));
+        let locale = match remede {
+            Some(Remede::PlusRecent(paquet)) => {
+                mettre_a_jour(paquet.clone());
+                return assistant::oublier_le_telechargement(Some(&paquet), &temporaire);
+            }
+            Some(Remede::Sien(paquet)) => Some(paquet),
+            None => None,
+        };
         let fait = entretien::reparer(&disposition, locale.as_ref(), &avancee);
         assistant::oublier_le_telechargement(locale.as_ref(), &temporaire);
         match fait {
@@ -146,13 +153,14 @@ pub(super) fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
         let disposition = Disposition::depuis_dossier(&e.programme);
         match entretien::desinstaller_en_disant(&disposition, donnees, modeles, suivre(etat)) {
             Ok(fait) => {
-                if let Some(original) = &etat.options.depuis_copie {
-                    entretien::effacer_l_installeur(original);
-                }
-                let gardees = [&e.donnees, &e.modeles]
+                // « Gardé » ne se dit que de ce qui n'était pas coché.
+                let gardees = [(donnees, &e.donnees), (modeles, &e.modeles)]
                     .into_iter()
+                    .filter_map(|(coche, dossier)| (!coche).then_some(dossier))
                     .find(|dossier| std::fs::read_dir(dossier).is_ok_and(|mut d| d.next().is_some()));
-                etat.envoyer(json!({ "type": "desinstalle", "restes": fait.restes, "gardees": gardees }));
+                etat.envoyer(
+                    json!({ "type": "desinstalle", "restes": fait.restes, "laisses": fait.laisses, "gardees": gardees }),
+                );
             }
             Err(probleme) => etat.erreur("desinstaller", &probleme),
         }

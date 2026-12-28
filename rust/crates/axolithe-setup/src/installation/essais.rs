@@ -1,5 +1,5 @@
 use super::*;
-use crate::essais_communs::{Muet, choix, faux_paquet};
+use crate::essais_communs::{Muet, choix, faux_paquet, tenir};
 
 fn locale(chemin: &Path) -> Provenance {
     Provenance::Locale(SourcePaquet::Fichier(chemin.to_path_buf()))
@@ -159,6 +159,14 @@ async fn coupee_elle_se_reprend_ou_s_annule() {
         let disposition = Disposition::depuis_dossier(&choix.emplacements.programme);
         assert!(disposition.actuelle().is_none(), "rien n'est basculé");
         if annuler {
+            // Un fichier tenu : le journal reste avec lui, et annuler de nouveau finit.
+            let partie = paquet::avec_suffixe(&disposition.version("0.7.0"), ".partie");
+            fs::create_dir_all(&partie).unwrap();
+            fs::write(partie.join("tenu"), b"x").unwrap();
+            if let Some(tenu) = tenir(&partie.join("tenu")) {
+                assert!(!annuler_interrompue(&choix.emplacements.programme).is_empty());
+                drop(tenu);
+            }
             assert!(annuler_interrompue(&choix.emplacements.programme).is_empty());
             assert!(!choix.emplacements.programme.exists());
         } else {

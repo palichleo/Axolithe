@@ -114,15 +114,18 @@ test('la ligne de ce qui devine : absente sans rien à deviner, DFLASH ou MTP, s
   assert.deepEqual([vitesses({ with: 108 }), vitesses({ with: null, without: null }), vitesses({ with: 0, without: 5 })], ['108 tok/s avec', '', '0 tok/s avec, 5 sans']);
   const aide = 'Il devine les mots suivants, pour écrire plus vite.';
   const dites = Object.fromEntries(
-    ['used', 'untried', 'off', 'slower', 'refused', 'noRoom', 'paused', 'missing'].map(state => [
+    ['used', 'untried', 'off', 'slower', 'refused', 'noRoom', 'unmeasured', 'paused', 'missing'].map(state => [
       state,
       poser(t, { faits: { draft: devineur({ state }) } }).$('llm-draft-said').dataset.tip,
     ]),
   );
   assert.deepEqual([dites.used, dites.untried, dites.off], [aide, aide, aide]);
-  const ecartes = ['slower', 'refused', 'noRoom', 'paused', 'missing'].map(state => dites[state]);
+  const ecartes = ['slower', 'refused', 'noRoom', 'unmeasured', 'paused', 'missing'].map(state => dites[state]);
   assert.ok(ecartes.every(mots => mots.startsWith(aide + ' ') && !/bientôt/i.test(mots)));
-  assert.equal(new Set(ecartes).size, 5);
+  assert.equal(new Set(ecartes).size, 6);
+  // Personne n'a mesuré : la page ne dit pas qu'il ne tient pas.
+  assert.match(dites.unmeasured, /pas mesuré ici/);
+  assert.doesNotMatch(dites.unmeasured, /ne tient pas/);
 });
 
 test('un fichier DFLASH choisi se rend par « Rétablir » quand un autre est à côté, ou quand il manque', t => {

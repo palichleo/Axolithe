@@ -51,6 +51,7 @@ impl Moteur {
             interieur.contexte_propose = None;
             interieur.ouvert = None;
             interieur.places = 1;
+            interieur.laisses.clear();
             interieur.a_l_essai = false;
             interieur.avis.clear();
             interieur.carte_occupee = None;
@@ -413,6 +414,7 @@ impl Moteur {
             plusieurs_places,
             comptes: Comptes::default(),
             devineur,
+            retires: Vec::new(),
             avis_moteur,
             projecteur,
             fichiers,

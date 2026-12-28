@@ -1,34 +1,26 @@
-//! Réparer et désinstaller.
+//! Réparer une installation et la mettre à jour ; la désinstallation est à part (`desinstaller`).
 //!
 //! Réparer : chaque fichier de la version en place comparé au manifeste (taille, empreinte) ; ce qui manque ou a
 //! changé est remis depuis le paquet de la même version ; le lanceur, l'installeur et le système sont reposés. Les
 //! données ne sont pas touchées.
-//!
-//! Désinstaller : le programme et ce que l'installeur a posé dans le système. Les créations, les conversations et
-//! les modèles seulement si une case est cochée exprès, et alors : un dossier que l'installeur a créé part en
-//! entier ; un dossier choisi par l'utilisateur, jamais (seuls les fichiers d'Axolithe en sont retirés, pour les
-//! données ; rien, pour les modèles). Jamais à travers un lien symbolique ou une jonction.
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
-use axolithe_core::ancien_nom::{avant, commence_par};
-use axolithe_core::fichiers::copies_laissees;
 use axolithe_core::{Code, Probleme};
 use serde::Serialize;
 
 use crate::disposition::{self, Disposition, Installation};
 use crate::installation::{self, Choix};
 use crate::integration;
-use crate::ouvert;
 use crate::paquet::{self, Manifeste};
 use crate::source::SourcePaquet;
-use crate::souvenirs;
-use crate::suite;
-use crate::sur;
 use crate::verrou;
+
+mod desinstaller;
+pub(crate) use desinstaller::defaire_la_premiere;
+pub use desinstaller::{AvantDesinstaller, Desinstallation, avant_desinstaller, desinstaller, desinstaller_en_disant};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Reparation {
@@ -181,220 +173,6 @@ pub fn emplacements_de(installation: &Installation) -> crate::emplacements::Empl
             .and_then(Path::parent)
             .map_or_else(std::env::temp_dir, |racine| racine.join("Temp")),
     }
-}
-
-/// L'installeur posé dans l'installation, une fois sa copie de passage au travail : il vient de s'arrêter, Windows
-/// le rend dans l'instant (quelques secondes au plus). Puis le dossier du programme, s'il est vide.
-pub fn effacer_l_installeur(original: &Path) {
-    for _ in 0..50 {
-        match fs::remove_file(original) {
-            Ok(()) => break,
-            Err(erreur) if erreur.kind() == std::io::ErrorKind::NotFound => break,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
-        }
-    }
-    if let Some(dossier) = original.parent() {
-        let _ = fs::remove_dir(dossier);
-    }
-}
-
-/// Ce que l'écran de désinstallation montre : les tailles, et si chaque dossier peut être retiré.
-#[derive(Debug, Clone, Serialize)]
-pub struct AvantDesinstaller {
-    pub version: String,
-    pub programme: PathBuf,
-    pub taille_programme: u64,
-    pub donnees: PathBuf,
-    pub taille_donnees: u64,
-    pub modeles: PathBuf,
-    pub taille_modeles: u64,
-    /// Les modèles sont dans un dossier choisi par l'utilisateur : jamais effacé.
-    pub modeles_a_vous: bool,
-}
-
-pub fn avant_desinstaller(disposition: &Disposition) -> Result<AvantDesinstaller, Probleme> {
-    let installation = disposition
-        .installation()
-        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
-    let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
-    let modeles_dedans = installation.modeles.starts_with(&installation.donnees);
-    let taille_modeles = sur::taille(&installation.modeles);
-    let taille_donnees =
-        sur::taille(&installation.donnees).saturating_sub(if modeles_dedans { taille_modeles } else { 0 });
-    Ok(AvantDesinstaller {
-        version,
-        taille_programme: disposition.taille(),
-        programme: installation.programme,
-        donnees: installation.donnees,
-        taille_donnees,
-        modeles: installation.modeles,
-        taille_modeles,
-        modeles_a_vous: !installation.modeles_crees,
-    })
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct Desinstallation {
-    pub retires: Vec<PathBuf>,
-    /// Ce qui n'a pas pu l'être, une phrase par chose.
-    pub restes: Vec<String>,
-}
-
-/// Ce qui part de `dossier` quand `garde`, rangé dedans, doit rester.
-fn autour(dossier: &Path, garde: &Path) -> Vec<PathBuf> {
-    if dossier == garde {
-        return Vec::new();
-    }
-    if !garde.starts_with(dossier) {
-        return vec![dossier.to_path_buf()];
-    }
-    let Ok(entrees) = fs::read_dir(dossier) else {
-        return Vec::new();
-    };
-    entrees.flatten().flat_map(|e| autour(&e.path(), garde)).collect()
-}
-
-/// Ce qu'Axolithe écrit dans ses données, sous les deux noms.
-fn entrees_des_donnees() -> Vec<String> {
-    let entrees = axolithe_core::chemins::ENTREES_DES_DONNEES.iter();
-    entrees
-        .flat_map(|nom| {
-            let ancien = avant(nom);
-            [Some(nom.to_string()), Some(ancien).filter(|ancien| ancien != nom)]
-        })
-        .flatten()
-        .collect()
-}
-
-/// Ce que l'installeur a mis dans le dossier du programme, sans l'installeur qui tourne.
-fn pieces_du_programme(disposition: &Disposition) -> Vec<PathBuf> {
-    let racine = &disposition.racine;
-    let outils = disposition.outils();
-    let mut pieces = vec![
-        disposition.versions(),
-        racine.join(disposition::ACTUELLE),
-        racine.join(disposition::INSTALLATION),
-        racine.join(disposition::JOURNAL),
-        racine.join(suite::SUITE),
-        racine.join("lanceur.log"),
-    ];
-    // Ce qu'une mise à jour ou une réparation a mis de côté en remplaçant un programme qui tournait.
-    pieces.extend(outils.iter().map(|outil| paquet::avec_suffixe(outil, ".ancien")));
-    let tourne = disposition.installeur();
-    pieces.extend(outils.into_iter().filter(|outil| *outil != tourne));
-    pieces
-}
-
-/// Désinstalle. `donnees`, `modeles` : les deux cases, décochées par défaut.
-pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> Result<Desinstallation, Probleme> {
-    desinstaller_en_disant(disposition, donnees, modeles, |_, _| {})
-}
-
-/// La même, qui dit où elle en est : `avancee(ce qui est parti, ce qui doit partir)`, un dossier ou un fichier à la fois.
-pub fn desinstaller_en_disant(
-    disposition: &Disposition,
-    donnees: bool,
-    modeles: bool,
-    avancee: impl Fn(u64, u64),
-) -> Result<Desinstallation, Probleme> {
-    let installation = disposition
-        .installation()
-        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
-    if ouvert::port(&installation.donnees).is_some() {
-        return Err(Probleme::new(Code::InstallationAxolitheOuvert));
-    }
-    let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
-    let configuration = emplacements_de(&installation).configuration;
-    let mut fait = Desinstallation {
-        restes: integration::retirer(&installation.integration, &installation.programme),
-        ..Desinstallation::default()
-    };
-    // Un passage d'un nom à l'autre, resté en chemin.
-    if let Some(ancienne) = &installation.ancienne {
-        fait.restes
-            .extend(integration::retirer(ancienne, &installation.programme));
-    }
-    let (entrees, pieces) = (entrees_des_donnees(), pieces_du_programme(disposition));
-    // Les modèles d'abord (ils peuvent être dans les données, et l'inverse) : seulement cochés, et créés par l'installeur.
-    let modeles_partent = match (modeles && installation.modeles_crees, donnees) {
-        (false, _) => Vec::new(),
-        (true, true) => vec![installation.modeles.clone()],
-        (true, false) => autour(&installation.modeles, &installation.donnees),
-    };
-    let a_faire = modeles_partent.len() + if donnees { entrees.len() } else { 0 } + pieces.len();
-    let faits = std::cell::Cell::new(0);
-    let avancer = || {
-        faits.set((faits.get() + 1).min(a_faire));
-        avancee(faits.get() as u64, a_faire as u64);
-    };
-    avancee(0, a_faire as u64);
-    let retirer = |chemin: &Path, fait: &mut Desinstallation| match sur::effacer_dossier(chemin).and_then(|_| {
-        if chemin.is_file() {
-            sur::retirer_fichier(chemin)
-        } else {
-            Ok(())
-        }
-    }) {
-        Ok(()) => fait.retires.push(chemin.to_path_buf()),
-        Err(erreur) => fait.restes.push(format!("{} : {erreur}", chemin.display())),
-    };
-    // Avec ce qu'une écriture coupée a laissé à côté de lui.
-    let retirer_s_il_est_la = |chemin: &Path, fait: &mut Desinstallation| {
-        for copie in copies_laissees(chemin) {
-            retirer(&copie, fait);
-        }
-        if fs::symlink_metadata(chemin).is_ok() {
-            retirer(chemin, fait);
-        }
-    };
-    for chemin in modeles_partent {
-        retirer(&chemin, &mut fait);
-        avancer();
-    }
-    if donnees {
-        let garder_modeles = installation.modeles.starts_with(&installation.donnees) && installation.modeles.exists();
-        for nom in entrees {
-            avancer();
-            let chemin = installation.donnees.join(nom);
-            if garder_modeles && installation.modeles.starts_with(&chemin) {
-                continue;
-            }
-            retirer_s_il_est_la(&chemin, &mut fait);
-        }
-        // Les copies de la base : avant un changement de format, ou mise de côté parce qu'une autre était là.
-        if let Ok(entrees) = fs::read_dir(&installation.donnees) {
-            for entree in entrees.flatten() {
-                let nom = entree.file_name().to_string_lossy().into_owned();
-                if commence_par(&nom, "axolithe.sqlite.") {
-                    retirer(&entree.path(), &mut fait);
-                }
-            }
-        }
-        // Un dossier créé par l'installeur, s'il ne reste rien d'autre (ce que l'utilisateur y a mis reste).
-        if installation.donnees_creees {
-            let _ = fs::remove_dir(&installation.donnees);
-        }
-    }
-    // Le programme : la racine si l'installeur l'a créée (toujours un dossier « Axolithe » à lui), sinon ce qu'il y a mis.
-    let racine = &disposition.racine;
-    let installeur = disposition.installeur();
-    for chemin in pieces {
-        retirer_s_il_est_la(&chemin, &mut fait);
-        avancer();
-    }
-    // L'installeur qui tourne ne s'efface pas lui-même sous Windows : il est effacé par sa copie (voir le programme).
-    if fs::symlink_metadata(&installeur).is_ok() {
-        retirer(&installeur, &mut fait);
-    }
-    let dossier_vu = &installation.programme;
-    if cfg!(target_os = "macos") {
-        retirer(dossier_vu, &mut fait);
-    } else if fs::remove_dir(racine).is_ok() {
-        fait.retires.push(racine.clone());
-    }
-    // Ce qui reste à l'utilisateur, pour qu'une réinstallation le retrouve toute seule.
-    souvenirs::garder(&configuration, &installation);
-    Ok(fait)
 }
 
 /// Une mise à jour coupée au milieu (l'installeur fermé pendant « Mise à jour… ») : son journal

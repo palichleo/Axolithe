@@ -460,13 +460,13 @@ async fn un_dossier_disparu_pendant_la_reponse_n_est_pas_refait() {
 /// Choisi pendant qu'une question est à l'écran, par la puce : la question s'en va, et ce qui l'attendait se fait dans ce dossier.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_dossier_choisi_pendant_une_question_la_regle() {
+    let choisi = dossier();
     let banc = Banc::new(vec![
-        ecrire("compteur/compter.py", "print(1)"),
+        ecrire(choisi.path().join("compteur/compter.py"), "print(1)"),
         ecrire("compteur/AGENTS.md", "# Compteur"),
         mots("C'est fait."),
     ])
     .await;
-    let choisi = dossier();
     let tour = banc.envoyer(UNE, "inbox", "Compte les mots.").await;
     let question = banc.question(&tour, None).await;
     assert_eq!(question["raison"], "sans-workspace");
@@ -538,16 +538,18 @@ async fn des_niveaux_regles_ensemble_sont_tous_gardes() {
     assert_eq!(vue["avertis"].as_array().unwrap().len(), 12, "{vue}");
 }
 
-/// Le dossier retiré pendant la réponse : elle repart des dossiers de travail d'Axolithe, et demande de nouveau avant d'écrire.
+/// Le dossier retiré pendant la réponse : y écrire se demande de nouveau, et elle repart des dossiers de travail d'Axolithe, où
+/// écrire est libre.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_dossier_retire_pendant_la_reponse_ne_laisse_aucun_droit() {
+    let choisi = dossier();
     let banc = Banc::new(vec![
         ecrire("un.txt", "1"),
-        ecrire("site/deux.txt", "2").derriere("retiré"),
+        ecrire(choisi.path().join("site/trois.txt"), "3").derriere("retiré"),
+        ecrire("site/deux.txt", "2"),
         mots("C'est fait."),
     ])
     .await;
-    let choisi = dossier();
     banc.choisir("inbox", Some(choisi.path())).await;
     let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
     banc.attendre_le_modele(2).await;
@@ -557,7 +559,7 @@ async fn un_dossier_retire_pendant_la_reponse_ne_laisse_aucun_droit() {
     let question = banc.question(&tour, None).await;
     assert_eq!(question["raison"], "sans-workspace");
     assert!(!choisi.path().join("site").exists());
-    banc.repondre(&tour, &question, "allow").await;
+    banc.repondre(&tour, &question, "deny").await;
     banc.finir(&tour).await;
     assert!(!choisi.path().join("site").exists());
     assert_eq!(lu(&banc.donnees.join("travaux"), "site/deux.txt"), "2");
@@ -670,12 +672,16 @@ async fn les_conversations_d_axolithe_se_demandent_dans_le_dossier_choisi() {
 /// réponse à l'ancienne ne vaut plus rien.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_toujours_demander_le_dossier_choisi_repose_la_question() {
+    // (Les travaux compris : « Toujours demander » demande, là aussi.)
     let banc = Banc::new(vec![ecrire("site/page.html", "<p>"), mots("C'est fait.")]).await;
     banc.regler("toujours-demander").await;
     let choisi = dossier();
     let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
     let question = banc.question(&tour, None).await;
-    assert_eq!(question["raison"], "sans-workspace");
+    assert_eq!(
+        (&question["raison"], &question["lieu"], &question["unique"]),
+        (&json!("niveau"), &json!("dedans"), &json!(false))
+    );
     banc.choisir("inbox", Some(choisi.path())).await;
     let suivante = banc.question(&tour, Some(&question)).await;
     assert_eq!(
@@ -698,13 +704,13 @@ async fn a_toujours_demander_le_dossier_choisi_repose_la_question() {
 /// Refusée, une écriture le reste : choisir un dossier ensuite ne la refait pas.
 #[tokio::test(flavor = "multi_thread")]
 async fn une_question_refusee_le_reste_apres_le_choix_d_un_dossier() {
+    let choisi = dossier();
     let banc = Banc::new(vec![
-        ecrire("site/page.html", "<p>"),
+        ecrire(choisi.path().join("site/page.html"), "<p>"),
         ecrire("note.txt", "1").derriere("choisi"),
         mots("C'est fait."),
     ])
     .await;
-    let choisi = dossier();
     let tour = banc.envoyer(UNE, "inbox", "Écris.").await;
     let question = banc.question(&tour, None).await;
     banc.repondre(&tour, &question, "deny").await;
@@ -724,6 +730,7 @@ async fn une_question_refusee_le_reste_apres_le_choix_d_un_dossier() {
 /// La question d'un sous-agent : le dossier choisi la règle aussi, et c'est là que lui, puis la conversation, écrivent.
 #[tokio::test(flavor = "multi_thread")]
 async fn le_sous_agent_qui_demandait_passe_lui_aussi_dans_le_dossier_choisi() {
+    let choisi = dossier();
     let banc = Banc::new(vec![
         appels(&[(
             "task",
@@ -734,11 +741,10 @@ async fn le_sous_agent_qui_demandait_passe_lui_aussi_dans_le_dossier_choisi() {
     ])
     .await;
     banc.modele.aux_sous_agents.lock().unwrap().extend([
-        ecrire("site/page.html", "<p>"),
+        ecrire(choisi.path().join("site/page.html"), "<p>"),
         ecrire("site/style.css", "p{}"),
         mots("Fait."),
     ]);
-    let choisi = dossier();
     let tour = banc.envoyer(UNE, "inbox", "Fais un site.").await;
     let question = banc.question(&tour, None).await;
     assert_eq!(question["qui"], "Faire le site");
@@ -753,17 +759,17 @@ async fn le_sous_agent_qui_demandait_passe_lui_aussi_dans_le_dossier_choisi() {
 /// Passé en fond, un sous-agent pose sa question lui-même : le dossier choisi la règle aussi.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_sous_agent_en_fond_suit_le_dossier_choisi() {
+    let choisi = dossier();
     let banc = Banc::new(vec![appels(&[(
         "task",
         json!({"description": "Faire le site", "prompt": "Écris.", "subagent_type": "general"}),
     )])])
     .await;
     banc.modele.aux_sous_agents.lock().unwrap().extend([
-        ecrire("site/page.html", "<p>").derriere("en fond"),
+        ecrire(choisi.path().join("site/page.html"), "<p>").derriere("en fond"),
         ecrire("site/style.css", "p{}"),
         mots("Fait."),
     ]);
-    let choisi = dossier();
     banc.envoyer(UNE, "inbox", "Fais un site.").await;
     banc.attendre_le_modele(2).await;
     banc.envoyer(UNE, "inbox", "Et sinon ?").await;
@@ -979,14 +985,14 @@ async fn la_page_dit_le_dossier_de_travail_de_chaque_conversation() {
 #[tokio::test(flavor = "multi_thread")]
 async fn hors_d_un_projet_chaque_conversation_a_son_dossier() {
     const NEUVE: &str = "aaaaaaaa-0000-4000-8000-000000000003";
+    let [recettes, site, parti] = [0; 3].map(|_| dossier());
     let banc = Banc::new(vec![
         ecrire("note.txt", "une"),
         mots("Fait."),
-        ecrire("note.txt", "autre"),
+        ecrire(site.path().join("note.txt"), "autre"),
         mots("Fait."),
     ])
     .await;
-    let [recettes, site, parti] = [0; 3].map(|_| dossier());
     let parti_la = parti.path().join("parti");
     fs::create_dir(&parti_la).unwrap();
     // Une conversation neuve, sans un message encore : son dossier l'attend.
@@ -1148,4 +1154,78 @@ async fn en_faire_un_projet_attend_la_fin_de_la_conversation_qui_y_travaille() {
     banc.finir(&tour).await;
     let fait = banc.poster("/api/agent/travaux/projet", demande).await;
     assert_eq!(fait["moved"][0]["id"], UNE);
+}
+
+/// Ce qu'un accord « tout l'ordinateur » ouvrait (Léo, 28/12) : sans dossier choisi, un script s'écrit dans les travaux sans rien
+/// demander, puis un fichier d'ailleurs se demande, chacun le sien.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_dossier_choisi_seuls_les_travaux_s_ecrivent_sans_demander() {
+    let documents = dossier();
+    fs::write(documents.path().join("lettre.txt"), "à vous").unwrap();
+    let banc = Banc::new(Vec::new()).await;
+    let travaux = banc.donnees.join("travaux");
+    let lettre = documents.path().join("lettre.txt");
+    let renomme = json!({"moves": [{"from": "script", "to": "rangé"}]});
+    let sortie = json!({"moves": [{"from": "rangé", "to": documents.path().join("sorti").to_string_lossy()}]});
+    banc.modele.reponses.lock().unwrap().extend([
+        ecrire("script/compter.py", "print(1)"),
+        // Renommé dans les travaux : libre aussi.
+        appels(&[("move", renomme)]),
+        ecrire(&lettre, "changée"),
+        ecrire(documents.path().join("neuf.txt"), "neuf"),
+        appels(&[("move", sortie)]),
+        mots("C'est fait."),
+    ]);
+    let tour = banc.envoyer(UNE, "inbox", "Compte les mots.").await;
+    let mut avant = None;
+    for refuse in ["lettre.txt", "neuf.txt", "sorti"] {
+        let question = banc.question(&tour, avant.as_ref()).await;
+        assert_eq!(
+            (&question["raison"], &question["unique"]),
+            (&json!("sans-workspace"), &json!(false)),
+            "{question}"
+        );
+        if question["rangement"].is_null() {
+            assert_eq!(question["lieu"], "dehors", "{question}");
+        }
+        assert!(question.to_string().contains(refuse), "{refuse} : {question}");
+        // Dès la première, le script est écrit et son dossier renommé, sans une question.
+        assert_eq!(lu(&travaux, "rangé/compter.py"), "print(1)");
+        banc.repondre(&tour, &question, "deny").await;
+        avant = Some(question);
+    }
+    banc.finir(&tour).await;
+    assert_eq!(lu(documents.path(), "lettre.txt"), "à vous");
+    assert!(!documents.path().join("neuf.txt").exists());
+    assert!(!documents.path().join("sorti").exists());
+    let retenus = banc.lire(&format!("/api/agent?project=inbox&conversation={UNE}")).await["retenus"].clone();
+    assert_eq!(retenus, json!([]));
+}
+
+/// Un projet qui a un nom et pas de dossier : « Autoriser » vaut pour le projet, la deuxième écriture ne redemande pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_projet_sans_dossier_ne_demande_qu_une_fois_pour_ecrire() {
+    let documents = dossier();
+    let banc = Banc::new(vec![
+        ecrire(documents.path().join("une.txt"), "1"),
+        ecrire(documents.path().join("deux.txt"), "2"),
+        mots("C'est fait."),
+    ])
+    .await;
+    let fait = banc.poster("/api/projects/save", json!({"name": "Site"})).await;
+    let projet = fait["project"]["id"].as_str().unwrap().to_string();
+    let tour = banc.envoyer(UNE, &projet, "Écris.").await;
+    let question = banc.question(&tour, None).await;
+    assert_eq!(
+        (&question["raison"], &question["lieu"], &question["unique"]),
+        (&json!("sans-workspace"), &json!("partout"), &json!(true)),
+        "{question}"
+    );
+    banc.repondre(&tour, &question, "allow").await;
+    // Finie sans une autre question.
+    banc.finir(&tour).await;
+    assert_eq!(
+        (lu(documents.path(), "une.txt"), lu(documents.path(), "deux.txt")),
+        ("1".into(), "2".into())
+    );
 }

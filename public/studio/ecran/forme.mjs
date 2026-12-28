@@ -1,13 +1,14 @@
 /**
  * La forme de l’écran : celle de la prise montrée ou de celle qui vient, et sa lumière.
  */
-import { formatOf, FORMATS } from '../../formats.mjs';
+import { formatOf, FORMATS, sizeLabel } from '../../formats.mjs';
 import { channelsOf, LIGHT_SIDE, lightPixels, paintLight } from '../../media-light.mjs';
 import { objectPicture } from '../../objects.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
 import { playerRoom } from '../../take-player.mjs';
 import { FRAME, promptless } from '../mots.mjs';
-import { frameSize, mediaOf, seconds } from '../valeurs.mjs';
+import { frameSize, mediaOf } from '../valeurs.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 export function forme(studio) {
   const { etat, underWay, current, drafts, refilming } = studio;
@@ -44,7 +45,11 @@ export function forme(studio) {
   }
   /** The take shown measured once its file is read (a record without its size): the screen follows. */
   function measuredOnScreen(record, width, height) {
-    if (!(width > 0 && height > 0) || sizeOfRecord(record)) return;
+    if (!(width > 0 && height > 0)) return;
+    // Sous l'écran, la taille lue dans le fichier lui-même.
+    const vraie = globalThis.document?.querySelector?.('#studio-view .studio-true-size');
+    if (vraie && studio.onStage()?.id === record.id) Object.assign(vraie, { textContent: sizeLabel({ width, height }), hidden: false });
+    if (sizeOfRecord(record)) return;
     measured.set(record.id, { width, height });
     const page = globalThis.document,
       frame = page?.querySelector?.('#studio-view .studio-frame');
@@ -94,7 +99,7 @@ export function forme(studio) {
   }
   /**
    * What will be made, at the top left of the screen (axolithe-design.md 25, 7 bis 13): its format
-   * and its length, « 16:9 - 05.17 S »; an image, its format; a sound, its length. Whether it is
+   * and its length, « 16:9 - 5,2 s »; an image, its format; a sound, its length. Whether it is
    * a draft or a final is said in the details of the creation (a click in the Sortie).
    */
   function readoutText(workflow = current(), { asked = false } = {}) {
@@ -104,10 +109,10 @@ export function forme(studio) {
       length = studio.lengthOf(workflow);
     if (etat.mode === 'audio') {
       const sound = studio.soundSeconds(workflow);
-      return sound ? seconds(sound) : '';
+      return sound ? dureeDite(sound) : '';
     }
     if (etat.mode === 'image') return shape.label;
-    return [shape.label, length ? seconds(length.value) : ''].filter(Boolean).join(' - ');
+    return [shape.label, length ? dureeDite(length.value) : ''].filter(Boolean).join(' - ');
   }
   function readout() {
     const text = document.querySelector?.('.studio-readout');

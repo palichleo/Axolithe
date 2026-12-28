@@ -43,6 +43,8 @@ pub fn inscrire(
 pub struct ALire {
     pub conversation: String,
     pub rang: i64,
+    /// Quand il a eu sa réponse : ce qui en est retenu date de là, même lu bien plus tard.
+    pub le: String,
     /// Le nom de son projet ; vide hors d'un projet.
     pub projet: String,
     pub message: Value,
@@ -53,19 +55,30 @@ pub struct ALire {
 }
 
 /// Le plus ancien message que peut lire le modèle du moment, qui répond `dehors` (vide : à la maison). Un service en ligne ne lit
-/// que ceux auxquels il a répondu ; les autres attendent, comme une conversation à la corbeille.
-pub fn prochain(connexion: &Connection, dehors: &str) -> Result<Option<ALire>, Probleme> {
+/// que ceux auxquels il a répondu ; les autres attendent, comme une conversation à la corbeille. Un message resté `rates` fois sans
+/// réponse passe après ceux qui l'ont moins été.
+pub fn prochain(
+    connexion: &Connection,
+    dehors: &str,
+    rates: impl Fn(&str, i64) -> usize,
+) -> Result<Option<ALire>, Probleme> {
     loop {
-        let inscrit: Option<(String, i64)> = connexion
-            .query_row(
-                "SELECT a.conversation, a.rang FROM a_retenir a JOIN conversations c ON c.id = a.conversation
-                 WHERE c.corbeille_le IS NULL AND ?1 IN ('', a.dehors) ORDER BY a.le, a.conversation, a.rang LIMIT 1",
-                [dehors],
-                |ligne| Ok((ligne.get(0)?, ligne.get(1)?)),
-            )
-            .optional()
-            .sql()?;
-        let Some((conversation, rang)) = inscrit else {
+        let inscrits: Vec<(String, i64, String)> = {
+            let mut requete = connexion
+                .prepare_cached(
+                    "SELECT a.conversation, a.rang, a.le FROM a_retenir a JOIN conversations c ON c.id = a.conversation
+                     WHERE c.corbeille_le IS NULL AND ?1 IN ('', a.dehors) ORDER BY a.le, a.conversation, a.rang",
+                )
+                .sql()?;
+            let lignes = requete
+                .query_map([dehors], |ligne| Ok((ligne.get(0)?, ligne.get(1)?, ligne.get(2)?)))
+                .sql()?;
+            lignes.collect::<rusqlite::Result<_>>().sql()?
+        };
+        let moins_rate = inscrits
+            .into_iter()
+            .min_by_key(|(conversation, rang, _)| rates(conversation, *rang));
+        let Some((conversation, rang, le)) = moins_rate else {
             return Ok(None);
         };
         let Some(message) = message_a(connexion, &conversation, rang)?.filter(ecrit_par_l_utilisateur) else {
@@ -80,6 +93,7 @@ pub fn prochain(connexion: &Connection, dehors: &str) -> Result<Option<ALire>, P
             message,
             conversation,
             rang,
+            le,
         }));
     }
 }
@@ -171,13 +185,12 @@ fn comme_lus(connexion: &Connection, lu: &ALire, trouves: &[Trouve]) -> Result<b
 }
 
 fn noter_un(connexion: &Connection, lu: &ALire, projet: Option<&str>, trouve: &Trouve) -> Result<(), Probleme> {
-    let maintenant = instants::maintenant();
     if trouve.texte.is_empty() {
         if let Some(ancien) = &trouve.remplace {
             connexion
                 .execute(
                     "UPDATE souvenirs SET oublie_le = ?2, oublie_conversation = ?3, oublie_rang = ?4 WHERE id = ?1",
-                    params![ancien, maintenant, lu.conversation, lu.rang],
+                    params![ancien, instants::maintenant(), lu.conversation, lu.rang],
                 )
                 .sql()?;
             super::rappels::faire_sortir(connexion, ancien)?;
@@ -202,7 +215,7 @@ fn noter_un(connexion: &Connection, lu: &ALire, projet: Option<&str>, trouve: &T
                 lu.rang,
                 trouve.texte,
                 trouve.dit,
-                maintenant
+                lu.le
             ],
         )
         .sql()?;

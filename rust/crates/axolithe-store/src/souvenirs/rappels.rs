@@ -86,6 +86,31 @@ pub fn donner(connexion: &Connection, conversation: &str, octets: usize) -> Resu
     ecrire(connexion, conversation, rang, &neufs)
 }
 
+/// Ce que pèsent, au plus, les souvenirs qui valent ensemble dans une conversation : ceux de partout, ceux d'un projet, ceux d'une
+/// de ses conversations. Au-delà de la place du modèle, il n'en reçoit qu'une partie au début (`les_plus_recents`).
+pub fn le_plus_lourd(souvenirs: &[Souvenir]) -> usize {
+    let mut partout = 0;
+    // Par projet : les siens, puis ceux de chacune de ses conversations.
+    let mut projets: HashMap<&str, (usize, HashMap<&str, usize>)> = HashMap::new();
+    for souvenir in souvenirs {
+        let lourd = poids(&souvenir.texte);
+        let projet = souvenir.projet.as_deref().unwrap_or_default();
+        match souvenir.ou {
+            Ou::Partout => partout += lourd,
+            Ou::Projet => projets.entry(projet).or_default().0 += lourd,
+            // Sa conversation effacée ou à la corbeille, aucune ne le reçoit.
+            Ou::Conversation => {
+                if let Some(conversation) = souvenir.conversation.as_deref() {
+                    *projets.entry(projet).or_default().1.entry(conversation).or_default() += lourd;
+                }
+            }
+        }
+    }
+    let plus =
+        |(siens, conversations): &(usize, HashMap<&str, usize>)| siens + conversations.values().max().unwrap_or(&0);
+    partout + projets.values().map(plus).max().unwrap_or(0)
+}
+
 /// Les premiers de `souvenirs` (du plus récent au plus ancien) qui tiennent dans `octets`, du plus ancien au plus récent.
 fn les_plus_recents(souvenirs: Vec<Souvenir>, octets: usize) -> Vec<(Souvenir, Option<String>)> {
     let mut reste = octets;

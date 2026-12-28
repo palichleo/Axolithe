@@ -41,10 +41,10 @@ function repliable(classe, lignes, { reste = 0, bulle = '', change = false, enti
  * `nom` : toute la demande en une phrase, lue à voix haute. `verbe` et `lignes` : ce qu'il veut faire, sur quoi (`mono` :
  * tel quel, en police fixe ; `bulle` : ce qu'elles abrègent) ; ou `titre`, une phrase seule. `ecrit` : `{lignes, reste, change}`, ce qui sera écrit, sous le
  * chemin. `phrase` : en gris, dessous. `corps` : ce qu'elle montre
- * encore. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
+ * encore. `bulleTitre` : la bulle du titre, une ligne chacune. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
  * `seule` : rien d'Axolithe au-dessus d'elle. `entier` : `ecrit` se voit sans rien déplier.
  */
-export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bulle = '', titre = '', ecrit = null, entier = false, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
+export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bulle = '', titre = '', bulleTitre = '', ecrit = null, entier = false, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
   const compte = noeud('span', { classe: 'demande-compte', hidden: true }),
     { objet, suite } = repliable(mono ? 'demande-objet mono' : 'demande-objet', lignes, { bulle }),
     contenu = ecrit && repliable('demande-objet mono demande-ecrit', ecrit.lignes, { ...ecrit, entier }),
@@ -57,7 +57,14 @@ export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bull
     noeud(
       'div',
       { classe: titre ? 'demande-dit seul' : 'demande-dit' },
-      titre ? noeud('strong', { classe: 'demande-titre', texte: titre }) : noeud('span', { classe: 'demande-verbe', texte: verbe }),
+      titre
+        ? noeud('strong', {
+            classe: 'demande-titre',
+            texte: titre,
+            // Ce que la phrase abrège (les noms des fichiers), une ligne chacun, au pointeur comme au clavier.
+            ...(bulleTitre ? { tabindex: '0', data: { tip: bulleTitre, tipLines: bulleTitre.split('\n').map(() => 'mono').join(' ') } } : {}),
+          })
+        : noeud('span', { classe: 'demande-verbe', texte: verbe }),
       !titre && objet,
       compte,
       noeud(

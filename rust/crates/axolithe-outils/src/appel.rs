@@ -68,6 +68,8 @@ pub struct Boite {
     extensions: String,
     /// Les outils que `avec_programmes` a remplacés, tels qu'un sous-agent les reçoit.
     sans_programmes: Vec<Box<dyn Outil>>,
+    /// Les programmes de la conversation, là où ils sont offerts ; un sous-agent les garde pour les reconnaître.
+    programmes: Option<Acces>,
 }
 
 impl Boite {
@@ -81,6 +83,7 @@ impl Boite {
             skills: String::new(),
             extensions: String::new(),
             sans_programmes: Vec::new(),
+            programmes: None,
         }
     }
 
@@ -96,7 +99,14 @@ impl Boite {
             }
         }
         self.outils.insert(rang + 1, Box::new(Arreter::new(acces.clone())));
+        self.programmes = Some(acces.clone());
         self
+    }
+
+    /// Un appel aux arguments `arguments` cite-t-il la sortie d'un programme de la conversation qui tourne encore ?
+    pub fn suit_un_programme(&self, arguments: &str) -> bool {
+        let programmes = self.programmes.as_ref();
+        programmes.is_some_and(|acces| acces.cite_une_sortie_en_cours(arguments))
     }
 
     /// La boîte d'un sous-agent : rien de ce qu'il lance ne lui survit.

@@ -931,6 +931,7 @@ async function studioPage(tools, routes = {}, options = {}) {
     return job.record ? { record: job.record } : { record: null, cancelled: job.state === 'cancelled', error: job.error };
   };
   const studio = setupStudio({
+    onAccount: options.onAccount,
     api: async (route, body) => {
       asked.push([route, body]);
       // (0.6.480) The generation engine while it is not ready (options.engine), as the server says it when asked; the
@@ -2574,13 +2575,13 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
 
     // The length set, on the line.
     const [time] = body.find('studio-span-time');
-    assert.equal(time.children[0].textContent, '05.04 S');
+    assert.equal(time.children[0].textContent, '5 s');
     // (0.6.861) A video with three lengths: one duration control, the sliding pill — the bar of
     // Réglages is gone. Moved to the longest by its keys: the line follows at once, without
     // drawing the Studio again.
     assert.equal(body.find('studio-bar').filter(item => item.dataset.ai === 'duration').length, 0);
     time.onkeydown({ key: 'End', preventDefault() {}, stopPropagation() {} });
-    assert.equal(time.children[0].textContent, '10.04 S');
+    assert.equal(time.children[0].textContent, '10 s');
 
     // A start image: its picto stays, small, in a badge; the former swap button is gone.
     await drop(0, 'a.png');
@@ -2629,7 +2630,7 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     // (Pas de Fin : ce modèle ne la prend pas. Le sujet gardé reste, grisé.)
     assert.deepEqual(words(), ['studio-piece-word:Début', 'studio-piece-word:Sujet']);
     assert.deepEqual(body.find('studio-swap'), []);
-    assert.equal(body.find('studio-span-time')[0].children[0].textContent, '10.04 S');
+    assert.equal(body.find('studio-span-time')[0].children[0].textContent, '10 s');
     // Back: the reference kept comes back with it.
     model('v');
     assert.deepEqual(badges(), ['@1']);
@@ -2698,9 +2699,9 @@ test('the screen: its format and length at the top left, no « i » (a click in 
     mode('image');
     assert.equal(readout(), '1:1');
     mode('audio');
-    assert.equal(readout(), '10.00 S');
+    assert.equal(readout(), '10 s');
     mode('video');
-    assert.equal(readout(), '16:9 - 05.04 S');
+    assert.equal(readout(), '16:9 - 5 s');
     // No « i » on the screen, nothing it opened.
     studio.show(clip);
     assert.deepEqual(body.find('studio-details-go'), []);
@@ -2798,7 +2799,7 @@ test('the floppy disk keeps the settings of the model; chosen again, it is as it
     // the rest as saved. (0.6.861) The length of the pill, its raw value.
     model('h');
     assert.equal(duration().attributes['aria-valuenow'], String(241 / 24));
-    assert.equal(duration().attributes['aria-valuetext'], '10.04 S');
+    assert.equal(duration().attributes['aria-valuetext'], '10 s');
     assert.equal(body.find('studio-seed')[0].children[1].value, '42');
     assert.equal(body.find('studio-lora-switch')[0].checked, true);
     assert.equal(disk().dataset.state, 'changed');
@@ -2833,7 +2834,7 @@ test('the settings saved for a model come back the first time the Studio shows i
     mode('video');
     // (0.6.861) The duration of a video with three lengths: the sliding pill, no bar of Réglages.
     const duration = body.find('studio-span-time')[0];
-    assert.equal(duration.attributes['aria-valuetext'], '10.04 S');
+    assert.equal(duration.attributes['aria-valuetext'], '10 s');
     assert.equal(body.find('studio-seed')[0].children[1].value, '7');
     assert.equal(body.find('studio-lora-row').length, 1);
   } finally {
@@ -3078,12 +3079,14 @@ test('the folder of the models not found: said in place of « pas sur cet ordina
   }
 });
 
-test('a model whose source asks for an account: « Télécharger » greyed, where its token goes said under it (0.6.480)', async () => {
+test('a model whose source asks for an account: « Ouvrir mon compte » leads to it, as in the chat, where its token goes said under it (0.6.480, 28/12)', async () => {
   const ltx = absentModel('ltx', 'LTX 2.5', { bytes: 41e9, does: 'Vidéos et prolongations.' });
   Object.assign(ltx.missing, { needsToken: true, page: 'https://huggingface.co/Lightricks/LTX-2' });
+  const asked = [];
   const page = await studioPage(
     { create_video: [ltx] },
     { 'downloads/start': () => assert.fail('nothing is downloaded') },
+    { onAccount: why => asked.push(why) },
   );
   try {
     page.mode('video');
@@ -3093,16 +3096,13 @@ test('a model whose source asks for an account: « Télécharger » greyed, wher
       'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
       'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.';
     const [get] = page.body.find('studio-get');
-    assert.deepEqual([labelOf(get), get.disabled, get.title], ['Télécharger · 38,2 Go', true, whole]);
+    assert.deepEqual([labelOf(get), Boolean(get.disabled), get.title], ['Ouvrir mon compte', false, whole]);
     const [line] = page.body.find('studio-absent-line');
-    assert.deepEqual(
-      [line.textContent, line.title],
-      ['LTX 2.5 demande un compte Hugging Face : Paramètres › Cloud › Hugging Face.', whole],
-    );
-    // Pressed all the same: why, in its bubble; nothing is downloaded.
+    assert.deepEqual([line.textContent, line.title], ['LTX 2.5 demande un compte Hugging Face.', whole]);
+    // Pressed: to the account, with why; nothing is downloaded.
     await get.onclick();
     await settle();
-    assert.equal(page.said.at(-1), whole);
+    assert.deepEqual(asked, [whole]);
     assert.equal(page.asked.filter(([route]) => route.startsWith('downloads')).length, 0);
   } finally {
     page.restore();
@@ -3444,12 +3444,17 @@ test('the engine stopped or failed, no model ready: that is said, not « vérifi
     engine = { state: 'stopped' };
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
-    assert.deepEqual(said(), [
-      'Moteur de génération arrêté : « Vérifier l’environnement », dans Paramètres › Application, le prépare.',
-    ]);
+    assert.deepEqual(said(), ['Le moteur de création est arrêté.']);
     // (22/12) Au milieu de l'écran, dans le Studio comme il sera : seule, la phrase laissait des boutons nus autour.
     assert.deepEqual([page.body.find('colonne').length, page.body.find('scene').length], [1, 1]);
     assert.equal(page.body.find('studio-stage')[0].children[0].className, 'asset-empty');
+    // « Préparer le moteur » fait ce que fait « Vérifier » dans les Paramètres, sans envoyer de réglage ; le Studio
+    // attend alors le moteur.
+    const prepare = page.body.find('studio-engine-prepare')[0];
+    assert.equal(prepare.children.at(-1).textContent, 'Préparer le moteur');
+    await prepare.onclick();
+    assert.deepEqual(page.asked.filter(([route]) => route === 'generation/test'), [['generation/test', {}]]);
+    assert.equal(page.body.find('studio-engine-go').length, 1);
     // A model not on this computer all the same (a new installation): the Studio whole, its download offered.
     tools.create_image = [absentModel('krea', 'Krea 2')];
     page.studio.invalidate({ tools: true });
@@ -5471,7 +5476,7 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     assert.equal(body.find('studio-slot')[0].children[0].children[0].src, '/portrait.webp');
     // (0.6.861) The length of a video set by Axolithe: the sliding pill wears the light, no bar.
     const duration = body.find('studio-span-time')[0];
-    assert.equal(duration.attributes['aria-valuetext'], '06.04 S');
+    assert.equal(duration.attributes['aria-valuetext'], '6 s');
     // It waits, « Refuser » beside « Générer »; nothing starts by itself.
     assert.equal(body.find('studio-decline').length, 1);
     assert.equal(asked.filter(([route]) => route.startsWith('tools/')).length, 0);
@@ -5541,7 +5546,7 @@ test('while Axolithe sets the Studio nothing answers; set, a field changed loses
     view.listeners.input({ isTrusted: true, type: 'input', target: early });
     await until(setAndWaiting(studio));
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
-    assert.equal(duration().attributes['aria-valuetext'], '06.04 S');
+    assert.equal(duration().attributes['aria-valuetext'], '6 s');
     assert.ok(litOf(studio).includes('kind'), 'a touch while it was set took nothing away');
     // Set: nothing is locked any more, the settings answer. (0.6.539) The field changed loses its light at once,
     // the others keep theirs; one changed by a script (not the user) keeps it until it is drawn again.
@@ -5553,7 +5558,7 @@ test('while Axolithe sets the Studio nothing answers; set, a field changed loses
     assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
     // (0.6.861) By the keys of the pill: the length moves to the next one.
     duration().onkeydown({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {} });
-    assert.equal(duration().attributes['aria-valuetext'], '08.04 S');
+    assert.equal(duration().attributes['aria-valuetext'], '8 s');
     // Drawn again, what was changed stays out, the rest stays lit.
     studio.studio.render();
     assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
@@ -5655,7 +5660,7 @@ test('Axolithe sets its proposal in the Studio and waits: « Générer » is the
     // written as it is made — no bar of Réglages.
     const duration = () => body.find('studio-span-time')[0];
     assert.equal(duration().attributes['aria-valuenow'], String(121 / 24));
-    assert.equal(duration().attributes['aria-valuetext'], '05.04 S');
+    assert.equal(duration().attributes['aria-valuetext'], '5 s');
     assert.equal(studio.studio.proposing(), true);
     // Nothing starts by itself: the pointer stops on « Générer », beside a way to decline.
     assert.equal(asked.filter(([route]) => route.startsWith('tools/')).length, 0);
@@ -5663,7 +5668,7 @@ test('Axolithe sets its proposal in the Studio and waits: « Générer » is the
     // The user lengthens it by the keys of the pill, then generates: the change goes first.
     const length = duration();
     length.onkeydown({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {} });
-    assert.equal(length.attributes['aria-valuetext'], '08.04 S');
+    assert.equal(length.attributes['aria-valuetext'], '8 s');
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
     assert.deepEqual(asked.find(([route]) => route === 'tools/revise')[1], {
@@ -5700,10 +5705,10 @@ test('while a take is made the Studio says beside its step how long since its go
     assert.equal(time().textContent, '');
     assert.equal(time().attributes?.['aria-hidden'], 'true', 'not read aloud every second with the step');
     studio.studio.follow('Génération · 5/8', 0.42, null, { ms: 72000, running: true });
-    assert.equal(time().textContent, '1 min 12 s');
+    assert.equal(time().textContent, '1 min 12');
     // Its file written: its time, which no longer moves.
     studio.studio.follow('Libération du moteur de génération…', 0.95, null, { ms: 73400, running: false });
-    assert.equal(time().textContent, '1 min 13 s');
+    assert.equal(time().textContent, '1 min 13');
     await studio.studio.settled({ record: null, error: 'Mémoire insuffisante.' });
     assert.equal(body.find('studio-elapsed').length, 0, 'nothing in the making, no time');
     // The next one counts from its own go, not from the last one's.
@@ -5739,20 +5744,20 @@ test('(0.6.200) while a take is made the bubble of its line says its step and it
     assert.deepEqual([step(), row().title], ['Génération en cours…', 'Génération en cours…']);
     const drawn = go();
     studio.follow('Génération · 5/8', 0.42, null, { ms: 72000, running: true });
-    assert.deepEqual([go() === drawn, row().title], [true, 'Génération · 5/8 · 1 min 12 s']);
-    // Drawn again: the words of its line, « Génération · 5/8 » and « 1 min 12 s ».
+    assert.deepEqual([go() === drawn, row().title], [true, 'Génération · 5/8 · 1 min 12']);
+    // Drawn again: the words of its line, « Génération · 5/8 » and « 1 min 12 ».
     studio.render();
-    assert.deepEqual([step(), body.find('studio-elapsed')[0].textContent, row().title], ['Génération · 5/8', '1 min 12 s', 'Génération · 5/8 · 1 min 12 s']);
+    assert.deepEqual([step(), body.find('studio-elapsed')[0].textContent, row().title], ['Génération · 5/8', '1 min 12', 'Génération · 5/8 · 1 min 12']);
     // A second later, by the count alone (no word from the server meanwhile): in its bubble too.
     const again = go();
-    for (let at = 0; at < 150 && body.find('studio-elapsed')[0].textContent === '1 min 12 s'; at++) await new Promise(resolve => setTimeout(resolve, 20));
+    for (let at = 0; at < 150 && body.find('studio-elapsed')[0].textContent === '1 min 12'; at++) await new Promise(resolve => setTimeout(resolve, 20));
     // (Une ou plusieurs secondes : une machine chargée en saute.)
     const later = body.find('studio-elapsed')[0].textContent;
-    assert.match(later, /^1 min (1[3-9]|[2-5]\d) s$/);
+    assert.match(later, /^1 min (1[3-9]|[2-5]\d)$/);
     assert.deepEqual([go() === again, row().title], [true, `Génération · 5/8 · ${later}`]);
     // Its file written: its time, which no longer moves.
     studio.follow('Libération du moteur de génération…', 0.95, null, { ms: 73400, running: false });
-    assert.equal(row().title, 'Libération du moteur de génération… · 1 min 13 s');
+    assert.equal(row().title, 'Libération du moteur de génération… · 1 min 13');
     // Over: « Générer » again, with its keys.
     await studio.settled({ record: null, error: 'Arrêtée.' });
     assert.equal(row(), undefined);
@@ -6067,7 +6072,7 @@ test('a replacement proposed in the chat is set in the Studio: model, video, cha
     assert.deepEqual([what(0), what(1)], ['PRISE 2 · VIDÉO', 'PRISE 1 · IMAGE']);
     runs[0].parameters = { frames: 161, fps: 24 };
     studio.studio.render();
-    assert.equal(what(0), 'PRISE 2 · 06.71 S');
+    assert.equal(what(0), 'PRISE 2 · 6,7 s');
     assert.equal(studio.prompt().value, prompt);
     // The screen has the shape of the video followed.
     assert.equal(body.find('studio-readout')[0]?.textContent ?? '1:1', '1:1');
@@ -8009,7 +8014,7 @@ const prolonger = (page, id = 'film') => takeMenuOf(page, id).entry('Prolonger')
 const cameraOf = (page, id = 'film') => takeMenuOf(page, id).entry('Changer d’angle');
 /**
  * (0.6.207, captures 98 and 98b) The clip a continuation goes on from, the first piece of its plateau: what its
- * case says (« À prolonger · PRISE 1 · 05.04 S »), none out of a continuation. A banner above the prompt before.
+ * case says (« À prolonger · PRISE 1 · 5 s »), none out of a continuation. A banner above the prompt before.
  */
 const prolonged = body => body.find('studio-prolong').map(piece => piece.find('studio-slot-pick')[0].title);
 /** Its window, opened by a click on its case when it is not: what it continues, the buttons of its foot. */
@@ -8042,14 +8047,14 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
     // prompt any more: its clip is the first piece of the plateau, in the place of the start of a new video,
     // the length it adds on its line of time, no « ⇄ ». (0.6.198) The clip by the number of its take.
     assert.equal(body.dataset.mode, 'video');
-    assert.deepEqual([body.find('studio-extending'), prolonged(body)], [[], ['À prolonger · PRISE 1 · 05.04 S']]);
+    assert.deepEqual([body.find('studio-extending'), prolonged(body)], [[], ['À prolonger · PRISE 1 · 5 s']]);
     const [frames] = body.find('studio-frames'),
       [piece] = body.find('studio-prolong');
     assert.deepEqual(
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-swap').length],
       ['Vidéo à prolonger et fin', ['studio-piece studio-prolong', 'studio-span is-both'], 0],
     );
-    assert.equal(body.find('studio-span-time')[0].children[0].textContent, '04.67 S');
+    assert.equal(body.find('studio-span-time')[0].children[0].textContent, '4,7 s');
     const [tile, word] = piece.children,
       [pick] = piece.find('studio-slot-pick');
     assert.deepEqual(
@@ -8058,7 +8063,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
     );
     assert.deepEqual(
       [pick.attributes['aria-label'], pick.attributes['aria-haspopup'], pick.attributes['aria-expanded'], pick.children[0].src, pick.find('studio-slot-badge')[0].children[0].glyph],
-      ['À prolonger · PRISE 1 · 05.04 S', 'dialog', 'false', '/film.jpg', 'forward'],
+      ['À prolonger · PRISE 1 · 5 s', 'dialog', 'false', '/film.jpg', 'forward'],
     );
     // Its window: what it continues, in the words of its banner of before; what it is; « Retirer », no
     // « Changer… » (no file is chosen for the clip of a continuation).
@@ -8067,7 +8072,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
       [opened.pane.attributes['aria-label'], opened.pane.children.map(part => part.className), opened.about, opened.ways],
       ['À prolonger', ['studio-window-title', 'studio-window-about', 'studio-window-foot'], 'Suite de la prise 1 : un renard court', ['Retirer']],
     );
-    assert.equal(opened.pane.find('studio-window-said')[0].textContent, 'PRISE 1 · 05.04 S');
+    assert.equal(opened.pane.find('studio-window-said')[0].textContent, 'PRISE 1 · 5 s');
     assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     // « Retirer » leaves the continuation, as « Annuler » of the banner did; so does the × of its case.
     opened.way('Retirer').onclick();
@@ -8274,7 +8279,7 @@ test('a continuation proposed by Axolithe stays one while it waits: another mode
     studio.show(runs[0]);
     assert.equal(body.find('studio-look-back').length, 1);
     const answer = studio.propose(continuation(), new AbortController().signal);
-    const proposed = { banner: 'À prolonger · PRISE 1 · 05.04 S', go: 'Créer', formats: 0, duration: '07.67 S' };
+    const proposed = { banner: 'À prolonger · PRISE 1 · 5 s', go: 'Créer', formats: 0, duration: '7,7 s' };
     // (0.6.204: until the pointer has set it all and given the Studio back, not a fixed 15 ms: with the whole
     // suite running beside it, its length was not always set yet, once in three runs.)
     await until(() => shown().duration === proposed.duration && page.page['studio-view'].inert === false);
@@ -8798,9 +8803,9 @@ test('a proposal whose model has a fixed length keeps it: the length left by ano
   // (0.6.861) The length of a free model: the sliding pill on the pieces line, no bar of Réglages.
   const duration = () => body.find('studio-span-time').filter(pill => pill.dataset?.ai === 'duration');
   try {
-    // Vidéo was shown with the other model: its length (05.04 S) is in the draft.
+    // Vidéo was shown with the other model: its length (5 s) is in the draft.
     page.mode('video');
-    assert.equal(duration()[0].attributes['aria-valuetext'], '05.04 S');
+    assert.equal(duration()[0].attributes['aria-valuetext'], '5 s');
     const answer = studio.propose(request, new AbortController().signal);
     await settle();
     assert.equal(body.find('studio-model-pick')[0].value, 'b');
@@ -9670,7 +9675,7 @@ test('a take asked in the Chat is followed on the screen of the Studio, the pane
     studio.watch();
     studio.render();
     assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 5/8');
-    assert.equal(body.find('studio-elapsed')[0]?.textContent, '1 min 15 s');
+    assert.equal(body.find('studio-elapsed')[0]?.textContent, '1 min 15');
     const drawn = body.find('studio-go')[0];
     studio.watch();
     assert.equal(body.find('studio-go')[0], drawn);
@@ -11492,20 +11497,20 @@ test('a file dropped or pasted on the column never goes to a case the page does 
   try {
     const { body, notices } = going;
     prolonger(going).onclick();
-    assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
+    assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 5 s']);
     const before = importedInto.length;
     drop(body, mp4('autre.mp4'));
     await settle();
     assert.deepEqual(
       [importedInto.length - before, notices.at(-1), prolonged(body)],
-      [0, 'Cette page part de la prise choisie dans les Prises : elle ne prend pas d’autre vidéo.', ['À prolonger · PRISE 1 · 05.04 S']],
+      [0, 'Cette page part de la prise choisie dans les Prises : elle ne prend pas d’autre vidéo.', ['À prolonger · PRISE 1 · 5 s']],
     );
     drop(body, png('fin.png'));
     await settle();
     // (The clip it goes on from is drawn as its first piece, the case « source » of the page: still that take.)
     assert.deepEqual(
       [importedInto.length - before, filled(body), prolonged(body)],
-      [1, ['source-0', 'end_image-0'], ['À prolonger · PRISE 1 · 05.04 S']],
+      [1, ['source-0', 'end_image-0'], ['À prolonger · PRISE 1 · 5 s']],
     );
     // Its only case of an image taken: said as such, and nothing goes behind the clip.
     drop(body, png('autre.png'));
@@ -11873,7 +11878,7 @@ test('« Revenir » gives back « Changer d’angle » as it was, not a continua
     assert.deepEqual(shown(), [1, 'Créer']);
     studio.show(runs[0]);
     prolonger(page).onclick();
-    assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
+    assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 5 s']);
     body.find('studio-look-back')[0].onclick();
     assert.deepEqual(shown(), [1, 'Créer']);
   } finally {
@@ -11892,7 +11897,7 @@ test('the × of « À refilmer » leaves its change of camera: a continuation is
     body.find('studio-prolong')[0].find('studio-slot-remove')[0].onclick();
     assert.equal(body.find('studio-refilm').length, 0);
     prolonger(page).onclick();
-    assert.deepEqual([body.find('studio-refilm').length, prolonged(body)], [0, ['À prolonger · PRISE 1 · 05.04 S']]);
+    assert.deepEqual([body.find('studio-refilm').length, prolonged(body)], [0, ['À prolonger · PRISE 1 · 5 s']]);
   } finally {
     page.restore();
   }
@@ -13040,6 +13045,28 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     assert.deepEqual([view.atelier.dataset.screen, empty()], ['media', true]);
   } finally {
     studio.restore();
+  }
+});
+
+test('(28/12) the size of the next creation is by « Créer », the true size of the take under the screen', async () => {
+  const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
+  const page = await studioPage(
+    { create_image: [image] },
+    {},
+    { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1344, height: 768 }] }] },
+  );
+  try {
+    await settle();
+    const [foot] = page.body.find('studio-prompt-foot'),
+      [next] = foot.find('studio-next'),
+      [bar] = page.body.find('studio-screen-bar');
+    // « Dimensions de la prochaine génération » : dans la colonne, avec « Créer » ; plus sous l'image.
+    assert.equal(next.find('format-mesure')[0].textContent, '1024 × 1024');
+    assert.equal(bar.find('format-bouton').length, 0);
+    // Sous l'image, sa vraie taille.
+    assert.equal(bar.find('studio-true-size')[0].textContent, '1344 × 768');
+  } finally {
+    page.restore();
   }
 });
 

@@ -14,7 +14,7 @@ export function ouvertureDesParametres(axolithe) {
   function openExaKey() {
     openSettings();
     axolithe.settingsTabs.select('cloud', { focus: true });
-    void state.cloudUI?.open('exa', true);
+    void state.cloudUI?.light('exa');
   }
   /** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
   async function showCloudAmount() {

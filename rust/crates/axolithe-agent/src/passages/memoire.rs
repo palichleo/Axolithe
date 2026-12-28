@@ -29,8 +29,23 @@ use super::demande::{Demander, Echec, Reponse, contenu, demander};
 /// Une question de quelques mots : bien plus long, le modèle ne répond plus.
 const DELAI: Duration = Duration::from_secs(120);
 
+/// Pourquoi les questions se sont arrêtées en route.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Panne {
+    /// Le modèle a répondu, et sa réponse ne se lit pas.
+    Illisible,
+    /// Il n'a pas répondu.
+    SansReponse(Echec),
+}
+
+impl From<Echec> for Panne {
+    fn from(echec: Echec) -> Panne {
+        Panne::SansReponse(echec)
+    }
+}
+
 /// Ce que `lu` donne à retenir, et la panne qui a coupé les questions : ce qui était déjà trouvé reste bon.
-pub async fn retenir<M: Demander>(modele: &M, lu: &ALire, arret: Option<&Annulation>) -> (Vec<Trouve>, Option<Echec>) {
+pub async fn retenir<M: Demander>(modele: &M, lu: &ALire, arret: Option<&Annulation>) -> (Vec<Trouve>, Option<Panne>) {
     let mut trouves = Vec::new();
     let message = cacher::dernier_message(&lu.message);
     // Des images seules, un collage seul : l'utilisateur n'a rien dit.
@@ -47,11 +62,11 @@ async fn chercher<M: Demander>(
     message: &str,
     trouves: &mut Vec<Trouve>,
     arret: Option<&Annulation>,
-) -> Result<(), Echec> {
+) -> Result<(), Panne> {
     let schema = modele.etat().local;
     let mut question = Question::new(lu, message);
     let texte = dire(modele, question.corps(schema), arret).await?;
-    let proposes = lire::proposes(&texte).ok_or_else(|| Echec::Autre("réponse illisible".into()))?;
+    let proposes = lire::proposes(&texte).ok_or(Panne::Illisible)?;
     *trouves = verifier::verifier(&question, lu, &proposes);
     // Une ligne après l'autre, tant qu'il en tombe une.
     while !question.gardes.is_empty() {
@@ -62,7 +77,12 @@ async fn chercher<M: Demander>(
         let Some(devient) = relire(modele, &question, ancien, arret).await? else {
             break;
         };
-        verifier::remplacer(message, trouves, ancien, &devient);
+        // Lu en retard, un message ne défait pas ce qui a été dit depuis.
+        if ancien.le > lu.le {
+            verifier::ecarter(trouves, ancien, &devient);
+        } else {
+            verifier::remplacer(message, trouves, ancien, &devient);
+        }
         question.gardes.retain(|garde| garde.id != ancien.id);
     }
     Ok(())

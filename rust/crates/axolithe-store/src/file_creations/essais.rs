@@ -77,6 +77,27 @@ fn ce_qu_attend_une_conversation_a_la_corbeille_attend_avec_elle() {
     assert_eq!(ids(&c), [("a".to_string(), "attend")]);
 }
 
+/// (28/12) Coupée en route, puis sa conversation mise à la corbeille : personne ne la voyait, et elle retenait les autres.
+#[test]
+fn une_ligne_coupee_a_la_corbeille_ne_retient_pas_la_file() {
+    let (base, dossier) = base();
+    let mut c = base.tenir();
+    let id = "22222222-2222-4333-8444-555555555555";
+    let entree = json!({ "id": id, "messages": [{ "role": "user", "content": "Un phare" }] });
+    let options = crate::conversations::Options::default();
+    crate::conversations::enregistrer(&mut c, dossier.path(), entree.as_object().unwrap(), &options).unwrap();
+    let jetee = Ligne {
+        conversation: id.into(),
+        ..une("a", None)
+    };
+    ajouter(&mut c, vec![jetee, une("b", None)]).unwrap();
+    assert!(partir(&c, "a", "x", None).unwrap());
+    crate::conversations::mettre_a_la_corbeille(&c, id, crate::conversations::Raison::Utilisateur, "").unwrap();
+    assert!(!partir(&c, "b", "y", None).unwrap());
+    remettre_celles_de_la_corbeille(&c).unwrap();
+    assert!(partir(&c, "b", "y", None).unwrap());
+}
+
 #[test]
 fn en_pause_rien_ne_part() {
     let (base, _dossier) = base();

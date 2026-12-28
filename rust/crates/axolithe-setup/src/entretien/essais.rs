@@ -1,15 +1,9 @@
-use super::*;
-use crate::essais_communs::{Muet, choix, faux_paquet};
-use crate::installation::{Provenance, installer_le_programme};
+use std::fs;
 
-async fn installe(ici: &Path, racine: &Path, choix_modifie: impl FnOnce(&mut Choix)) -> (Disposition, Choix, PathBuf) {
-    let mut choix = choix(racine);
-    choix_modifie(&mut choix);
-    let paquet = faux_paquet(ici, "0.7.0");
-    let provenance = Provenance::Locale(SourcePaquet::Fichier(paquet.clone()));
-    let (disposition, _) = installer_le_programme(&choix, &provenance, &Muet::new()).await.unwrap();
-    (disposition, choix, paquet)
-}
+use super::*;
+use crate::essais_communs::{Muet, faux_paquet, installe};
+use crate::installation::{Provenance, installer_le_programme};
+use crate::ouvert;
 
 #[tokio::test]
 async fn reparer_remet_ce_qui_manque_et_rien_d_autre() {
@@ -41,8 +35,27 @@ async fn desinstaller_garde_les_creations_sauf_case_cochee() {
     fs::create_dir_all(e.donnees.join("output")).unwrap();
     fs::write(e.donnees.join("output/image.png"), b"png").unwrap();
     fs::write(e.modeles.join("modele.gguf"), b"gguf").unwrap();
+    // Ce qui se retélécharge n'est pas à lui : compté avec le programme, il part avec lui.
+    for nom in [
+        "runtime/python/python.exe",
+        "engines/llama.cpp/llama-server.exe",
+        "mises-a-jour/plan.json",
+    ] {
+        let fichier = e.donnees.join(nom);
+        fs::create_dir_all(fichier.parent().unwrap()).unwrap();
+        fs::write(fichier, vec![0; 1000]).unwrap();
+    }
+    let avant = avant_desinstaller(&disposition).unwrap();
+    assert_eq!((avant.taille_donnees, avant.taille_modeles), (3, 4));
     let fait = desinstaller(&disposition, false, false).unwrap();
     assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    let mut gardes: Vec<_> = fs::read_dir(&e.donnees)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    gardes.sort();
+    assert_eq!(gardes, ["models", "output"]);
     assert!(!e.programme.exists());
     assert!(!e.configuration.join("dossiers.json").exists());
     if let Some(menu) = &e.menu {
@@ -140,7 +153,11 @@ async fn axolithe_ouvert_refuse_la_desinstallation() {
     let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = ecoute.local_addr().unwrap().port();
     let instance = choix.emplacements.donnees.join("axolithe.instance");
-    fs::write(&instance, format!(r#"{{"pid":1,"port":{port},"version":"0.7.0"}}"#)).unwrap();
+    fs::write(
+        &instance,
+        format!(r#"{{"pid":{},"port":{port},"version":"0.7.0"}}"#, std::process::id()),
+    )
+    .unwrap();
     assert_eq!(
         desinstaller(&disposition, false, false).unwrap_err().code,
         Code::InstallationAxolitheOuvert

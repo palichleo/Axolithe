@@ -4,8 +4,6 @@
 use axolithe_models::placement::Placement;
 use serde_json::{Value, json};
 
-use super::places;
-
 /// Ce que le moteur lit d'un coup (`--batch-size`) avant de rendre la main aux autres réponses, au lieu de 2 048. Mesuré le
 /// 24/12 à trois places : sur une carte, le premier mot vient trois fois plus tôt pendant que les autres lisent, et rien
 /// n'est perdu ; sur deux, qui se passent ces bouchées, la lecture perd un tiers.
@@ -24,6 +22,8 @@ pub struct Entrees<'a> {
     /// Le contexte de chaque réponse, combien il en écrit ensemble, et les couches sur la carte, une fois le placement passé.
     pub contexte: u32,
     pub places: u16,
+    /// La réserve que ses places se partagent (`places::total`, ou plus quand les cartes le tiennent).
+    pub reserve: u32,
     /// Un contexte en 16 bits, sans rien en dire : ce moteur refuse les 8 pour ce modèle, ou c'est la voix.
     pub seize: bool,
     /// Tout le modèle est sur une seule carte ; ne compte qu'avec plusieurs places.
@@ -37,6 +37,8 @@ pub struct Entrees<'a> {
     pub placement: &'a Placement,
     /// Les Mio de mémoire vive où le moteur range les conversations qui n'ont plus de place (reserve) ; avec plusieurs places.
     pub vive: u32,
+    /// L'utilisateur a réglé lui-même ce que le moteur garde en mémoire vive (`LLAMA_ARG_CACHE_RAM`) : à une place, son choix reste.
+    pub cache_regle: bool,
 }
 
 pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
@@ -55,10 +57,7 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
     if !entrees.seize {
         args.extend(HUIT_BITS.map(String::from));
     }
-    args.extend([
-        "--ctx-size".to_string(),
-        places::total(entrees.contexte, entrees.places).to_string(),
-    ]);
+    args.extend(["--ctx-size".to_string(), entrees.reserve.to_string()]);
     // Une carte que personne n'a pu mesurer : les couches laissées au placement de llama.cpp lui-même.
     if !entrees.placement.ajuste {
         args.extend(["--n-gpu-layers".to_string(), entrees.couches_gpu.to_string()]);
@@ -105,7 +104,7 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
         if std::mem::take(&mut passer) {
             continue;
         }
-        if argument == "--cache-ram" && entrees.places > 1 {
+        if argument == "--cache-ram" && (entrees.places > 1 || entrees.cache_regle) {
             passer = true;
         } else if argument != "--no-mmproj-offload" || !args.contains(argument) {
             args.push(argument.clone());
@@ -135,6 +134,7 @@ pub fn cle_placee(
 
 #[cfg(test)]
 mod essais {
+    use super::super::places;
     use super::*;
 
     fn entrees<'a>(placement: &'a Placement) -> Entrees<'a> {
@@ -144,6 +144,7 @@ mod essais {
             cle: "cle",
             contexte: 8192,
             places: 1,
+            reserve: 8192,
             seize: false,
             une_carte: true,
             couches_gpu: 999,
@@ -153,6 +154,7 @@ mod essais {
             remplacement: "",
             placement,
             vive: 12_288,
+            cache_regle: false,
         }
     }
 
@@ -175,11 +177,29 @@ mod essais {
         }
     }
 
+    /// L'utilisateur a réglé `LLAMA_ARG_CACHE_RAM` : ce que le placement en disait ne passe pas devant.
+    #[test]
+    fn le_cache_regle_par_l_utilisateur_reste() {
+        let placement = Placement {
+            args: vec!["--cache-ram".into(), "1024".into(), "--no-warmup".into()],
+            ..Placement::vide()
+        };
+        let mut donnees = entrees(&placement);
+        for (regle, fin) in [
+            (false, "--offline --cache-ram 1024 --no-warmup"),
+            (true, "--offline --no-warmup"),
+        ] {
+            donnees.cache_regle = regle;
+            assert!(arguments(&donnees).join(" ").ends_with(fin), "{regle}");
+        }
+    }
+
     #[test]
     fn plusieurs_places_ont_une_reserve_commune_en_plus_du_contexte_choisi() {
         let vide = Placement::vide();
         let mut donnees = entrees(&vide);
         (donnees.contexte, donnees.places) = (131_072, 3);
+        donnees.reserve = places::total(131_072, 3);
         for (une_carte, bouchee) in [(true, "--batch-size 512 "), (false, "")] {
             donnees.une_carte = une_carte;
             assert_eq!(

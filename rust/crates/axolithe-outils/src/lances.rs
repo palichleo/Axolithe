@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use axolithe_machine::programme::DES_COMMANDES;
+
 /// En minuscules ; un dossier vaut pour tout ce qu'il contient.
 const LANCENT: &[&str] = &[
     // Git : ses crochets et ses réglages, ceux d'un dépôt ou de tous.
@@ -53,10 +55,6 @@ const LANCENT: &[&str] = &[
     "documents/powershell",
     "microsoft.windowsterminal_8wekyb3d8bbwe",
     ".ssh",
-    // Là où le terminal trouve ses commandes : un fichier y prend le nom de l'une d'elles.
-    "roaming/npm",
-    ".local/bin",
-    ".cargo/bin",
     // La session qui s'ouvre : Windows, Linux, Mac.
     "start menu/programs/startup",
     ".config/autostart",
@@ -75,7 +73,8 @@ pub(crate) fn se_lance(chemin: &Path, racine: Option<&Path>) -> bool {
         .map(parties)
         .filter(|racine| chemin.starts_with(racine.as_str()))
         .map_or(0, |racine| racine.len());
-    LANCENT.iter().any(|nom| {
+    // Là où le terminal trouve ses commandes, un fichier prend le nom de l'une d'elles : la liste de qui les cherche.
+    LANCENT.iter().chain(&DES_COMMANDES).any(|nom| {
         let nom = format!("/{nom}/");
         chemin
             .match_indices('/')
@@ -131,6 +130,10 @@ mod essais {
             "maison/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
             "maison/AppData/Roaming/npm/npm.cmd",
             "maison/.local/bin/a",
+            "maison/.cargo/bin/a",
+            "maison/.bun/bin/a",
+            "maison/.deno/bin/a",
+            "/opt/homebrew/bin/a",
             "projet/.cursor/hooks.json",
             "projet/.gemini/settings.json",
             "projet/.codex/config.toml",

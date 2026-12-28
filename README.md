@@ -98,7 +98,7 @@ Measured on 27 December 2026 unless noted, on Windows 11, with an **RTX 3090** (
 - **Qwen 4.** Versions 0.7.362 to 0.7.371, same evening. One copied passage out of twelve dropped to 49 tokens/s. We don't know why.
 - **Context window.** This is the size that was open. Speed was measured after reading 14,000 to 18,000 tokens, not with a full window.
 - **Ten chats.** With a model that had been used once before. The very first time, Glimmer took 93 s.
-- **After an image.** In one trial out of two, the first image made the model re-read everything (19,039 tokens). This still has to be fixed.
+- **After an image.** In one trial out of two, the first image made the model re-read everything (19,039 tokens). Fixed since.
 
 </details>
 
@@ -167,10 +167,10 @@ Install it, make a 1024 × 1024 Krea 2 image, and [open an issue](../../issues/n
 
 Or hasn't been tried:
 
-- **8 GB cards.** Never tried on a real one. On an RTX 4070 SUPER held to 7 GiB, the first image worked and the second one failed. We are working on it.
+- **8 GB cards.** Never tried on a real one. On an RTX 4070 SUPER held to 7 GiB, an image worked. Several in a row have not been proven yet.
 - **Linux and macOS.** No installer. On Linux, creation has never run on a real card. Nothing has been tried on a real Mac.
 - **AMD and Intel.** No local creation. Chat has not been tried on these cards.
-- **MCP and skills.** Brand new. Not tried yet with a real server or a real model.
+- **MCP and skills.** New. Tried with local 9B and 30B models: no extension is started or called without your approval. No third-party extension has been tried yet. A small model does not always think of a skill by itself: name it.
 - **The Lab.** Image and video models only, and 8-bit only. No chat models yet.
 - **Online creation.** Only tried against fake services.
 - **LTX 2.5 in final quality** fails at a length of 9 frames.

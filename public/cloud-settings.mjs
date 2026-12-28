@@ -478,20 +478,14 @@ export function setupCloudSettings({
   function offerRow(account) {
     const actions = [];
     if (account.fiche) {
-      // « Continuer avec ChatGPT », « Se connecter », « Associer une clé » : ceux de la fiche, tels quels.
+      // « Continuer avec ChatGPT », « Se connecter », « Coller une clé » : ceux de la fiche, tels quels.
       actions.push(...ficheActions(fiche(account.fiche)));
-    } else
-      actions.push(
-        (() => {
-          const paste = button(
-            account.kind === 'download' ? 'Coller un jeton' : 'Coller une clé',
-            () => openAccount(account.id, true),
-            'bouton creux',
-          );
-          paste.dataset.opens = account.id;
-          return paste;
-        })(),
-      );
+    } else if (keyDraft.open && keyDraft.id === account.id) actions.push(keyBox(account, true));
+    else {
+      const paste = button('Coller une clé', () => openKey(account.id), 'bouton creux');
+      paste.dataset.opens = account.id;
+      actions.push(paste);
+    }
     const line = row(account.name, account.offer);
     line.classList.add('is-offer');
     const end = node('div', 'cloud-row-actions');
@@ -499,13 +493,18 @@ export function setupCloudSettings({
     line.append(end);
     return line;
   }
+  /** « Coller une clé » : le champ dans la ligne du compte, sans changer de page. */
+  function openKey(id) {
+    keyDraft = { open: true, id, focus: true };
+    render();
+  }
   function offersCard() {
     const { offers } = accountsOf({ cloud, remote, hf, exa });
     const rows = offers.map(offerRow);
-    // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Axolithe.
+    // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Axolithe, ouvert sur le premier nommé.
     const address = button('Ajouter', () => {
       onGo('ai');
-      queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
+      queueMicrotask(() => remoteUI?.newService?.('mistral'));
     });
     // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (parametres/comptes.mjs, addressLeft).
     address.dataset.opens = 'address';
@@ -694,7 +693,7 @@ export function setupCloudSettings({
   }
   /**
    * The account asked for is not connected, and others are (it would be under « Ajouter un compte »): its line is
-   * brought to the list, under what says why, with its action (« Coller un jeton »).
+   * brought to the list, under what says why, with its action (« Coller une clé »).
    */
   function litOffer(mine, offers) {
     if (!lit || !mine.length || mine.some(account => account.id === lit.id)) return null;
@@ -709,7 +708,13 @@ export function setupCloudSettings({
       target = opener?.closest?.('.cloud-row') ?? opener;
     if (!target) return;
     target.dataset.lit = 'true';
-    setTimeout(() => opener.isConnected !== false && opener.focus?.());
+    // Son champ s'il est ouvert, sinon son bouton ; la ligne en vue.
+    const champ = target.querySelector?.('input');
+    setTimeout(() => {
+      if (opener.isConnected === false) return;
+      (champ ?? opener).focus?.();
+      target.scrollIntoView?.({ block: 'nearest' });
+    });
   }
   function renderAdd() {
     const title = head('Ajouter un compte', { back: true });
@@ -921,21 +926,29 @@ export function setupCloudSettings({
     box.append(top, points, capRow, foot);
     return box;
   }
+  /**
+   * La clé d'un compte qui ne fait que créer (Runware), le jeton de Hugging Face, la clé d'Exa : un champ, Enregistrer.
+   * Toujours dans la ligne, et le geste s'appelle partout « Coller une clé » (28/12) ; la page d'un compte reste pour
+   * ses réglages, une fois connecté.
+   */
   function keyRow(account) {
-    // La clé d'un compte qui ne fait que créer (Runware), le jeton de Hugging Face, la clé d'Exa : un champ, Enregistrer.
-    const download = account.kind === 'download',
-      search = account.kind === 'search',
-      noun = download ? 'jeton' : 'clé',
-      title = download ? 'Jeton Hugging Face' : `Clé d’API ${account.name}`;
+    const download = account.kind === 'download';
     if (account.connected && !keyDraft.open)
       return row(
         download ? 'Jeton · enregistré' : 'Clé · enregistrée',
         '',
-        button(download ? 'Changer le jeton' : 'Changer la clé', () => {
+        button('Changer la clé', () => {
           keyDraft = { open: true, focus: true };
           render();
         }),
       );
+    return row('Coller une clé', '', keyBox(account, account.connected));
+  }
+  /** Le champ d'une clé, « Enregistrer » et ce qui l'entoure ; `annulable` : « Annuler » le referme. */
+  function keyBox(account, annulable) {
+    const download = account.kind === 'download',
+      search = account.kind === 'search',
+      title = download ? 'Jeton Hugging Face' : `Clé d’API ${account.name}`;
     const input = (field[download ? 'token' : 'key'] ??= node('input'));
     input.type = 'password';
     input.autocomplete = 'off';
@@ -968,14 +981,17 @@ export function setupCloudSettings({
         keep();
       }
     };
-    const box = node('div', 'cloud-key');
-    box.append(input, button('Enregistrer', keep, 'bouton clair'));
+    const box = node('div', 'cloud-key'),
+      enregistrer = button('Enregistrer', keep, 'bouton clair');
+    // (Ce que « amené ici pour ce compte » allume : lightUp.)
+    enregistrer.dataset.opens = account.id;
+    box.append(input, enregistrer);
     const leave = () => {
       keyDraft = { open: false };
       input.value = '';
       render();
     };
-    if (account.connected) box.append(button('Annuler', leave, 'bouton creux settings-head-button'));
+    if (annulable) box.append(button('Annuler', leave, 'bouton creux settings-head-button'));
     if (download) {
       const link = node('a', 'bouton doux', 'Créer un jeton');
       link.href = HF_TOKENS;
@@ -996,7 +1012,7 @@ export function setupCloudSettings({
       keyDraft.focus = false;
       queueMicrotask(() => input.focus?.());
     }
-    return row(download ? 'Coller un jeton' : `Coller une ${noun}`, '', box);
+    return box;
   }
   const saveToken = token =>
     act(async () => {
@@ -1217,7 +1233,7 @@ export function setupCloudSettings({
         [...(pages.home.querySelectorAll?.('button') ?? [])].find(item => item.dataset.opens === opener)?.focus?.();
       });
   }
-  function openAccount(id, key = false) {
+  function openAccount(id) {
     current = id;
     lit = null;
     openedConnected = null;
@@ -1226,7 +1242,7 @@ export function setupCloudSettings({
     page = 'account';
     error = '';
     show('account');
-    keyDraft = { open: key, focus: key };
+    keyDraft = { open: false };
     render();
   }
 
@@ -1274,9 +1290,12 @@ export function setupCloudSettings({
               : kind === 'data'
                 ? first(given => (given.privacy ?? []).length)
                 : null;
-      if (account) {
-        openAccount(account.id, kind === 'token' && !hf);
-        if (!(kind === 'token' && !hf)) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
+      if (kind === 'token' && !hf) {
+        // Pas encore de jeton : son champ, dans sa ligne de la liste.
+        await this.light(account.id);
+      } else if (account) {
+        openAccount(account.id);
+        pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
       } else go(kind === 'add' || (kind !== 'home' && !mine.length) ? 'add' : '');
       return page;
     },
@@ -1285,16 +1304,19 @@ export function setupCloudSettings({
       if (!cloud) await load().catch(() => null);
       lit = { id, why };
       go('');
+      // Un compte sans clé qui se colle : son champ déjà ouvert, le « bon champ » sans un clic de plus.
+      const offre = accountsOf({ cloud, remote, hf, exa }).offers.find(account => account.id === id);
+      if (offre && !offre.fiche) openKey(id);
     },
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
     fit: () => visible() && page === '' && fitHome(),
-    /** La page d'un compte, ouverte d'un autre onglet (le jeton de Hugging Face, depuis Modèles ; l'éditeur d'un
-     *  serveur quitté, depuis Axolithe) ; les comptes lus d'abord s'il le faut. */
-    async open(id, key = false) {
+    /** La page d'un compte, ouverte d'un autre onglet (l'éditeur d'un serveur quitté, depuis Axolithe) ; les comptes
+     *  lus d'abord s'il le faut. */
+    async open(id) {
       if (!cloud) await load().catch(() => null);
-      openAccount(id, key);
+      openAccount(id);
       // (0.6.730) Venu d'un autre onglet : le focus sur « ‹ Cloud », comme une sous-page ouverte ici.
-      if (!key) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
+      pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
     },
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,

@@ -6,7 +6,7 @@
 use std::process::ExitCode;
 
 use axolithe_core::Probleme;
-use axolithe_setup::assistant::{self, Options};
+use axolithe_setup::assistant::{self, Options, Remede};
 use axolithe_setup::disposition::Disposition;
 use axolithe_setup::installation;
 use axolithe_setup::parcours::{Etat, ModeleVoulu, Parcours};
@@ -20,6 +20,7 @@ fn main() -> ExitCode {
         .map(|e| e.temporaire)
         .unwrap_or_else(|_| std::env::temp_dir());
     let fenetre = cfg!(feature = "fenetre") && !options.sans_fenetre;
+    assistant::effacer_les_anciennes_copies(&temporaire);
     if assistant::par_une_copie(&options, fenetre) && assistant::relancer_depuis_une_copie(&options, &temporaire) {
         return ExitCode::SUCCESS;
     }
@@ -70,10 +71,12 @@ fn terminal(options: Options) -> ExitCode {
                     for retire in &fait.retires {
                         eprintln!("retiré : {}", retire.display());
                     }
+                    for laisse in &fait.laisses {
+                        eprintln!("laissé : {laisse}");
+                    }
                     for reste in &fait.restes {
                         eprintln!("reste : {reste}");
                     }
-                    effacer_l_original(&options);
                     if fait.restes.is_empty() {
                         ExitCode::SUCCESS
                     } else {
@@ -85,16 +88,25 @@ fn terminal(options: Options) -> ExitCode {
         }
         if options.reparer {
             let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
-            if let Some((paquet, _)) = assistant::plus_recent(&options, &version) {
-                return match entretien::mettre_a_jour(&disposition, paquet, |_, _| {}).await {
-                    Ok(neuve) => {
-                        eprintln!("✓ mis à jour : {version} → {neuve}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(probleme) => echec(&probleme),
-                };
-            }
-            let locale = assistant::source_pour_reparer(&options, &version, &emplacements.temporaire).await;
+            let remede = match assistant::plus_recent(&options, &version) {
+                Some((paquet, _)) => Some(Remede::PlusRecent(paquet)),
+                None => assistant::remede(&options, &version, &emplacements.temporaire, |_, _| {}).await,
+            };
+            let locale = match remede {
+                Some(Remede::PlusRecent(paquet)) => {
+                    let fait = entretien::mettre_a_jour(&disposition, paquet.clone(), |_, _| {}).await;
+                    assistant::oublier_le_telechargement(Some(&paquet), &emplacements.temporaire);
+                    return match fait {
+                        Ok(neuve) => {
+                            eprintln!("✓ mis à jour : {version} → {neuve}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(probleme) => echec(&probleme),
+                    };
+                }
+                Some(Remede::Sien(paquet)) => Some(paquet),
+                None => None,
+            };
             let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
             assistant::oublier_le_telechargement(locale.as_ref(), &emplacements.temporaire);
             return match fait {
@@ -276,11 +288,4 @@ async fn en_ligne(parcours: &Parcours, options: &Options, service: &str) -> Resu
     }
     eprintln!("✓ Modèle en ligne : {service}");
     Ok(())
-}
-
-/// L'installeur posé dans l'installation, une fois la copie de passage lancée : effacé avec le reste.
-fn effacer_l_original(options: &Options) {
-    if let Some(original) = &options.depuis_copie {
-        axolithe_setup::entretien::effacer_l_installeur(original);
-    }
 }

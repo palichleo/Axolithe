@@ -424,6 +424,40 @@ async fn animer_en_720p_garde_la_taille_choisie_en_passant_en_qualite_finale() {
     assert_eq!(recu["seed"], 42);
 }
 
+/// (28/12) La version finale d'un brouillon oubliait les personnages de la Distribution : une autre vidéo, sans un mot.
+#[tokio::test]
+async fn la_version_finale_d_un_brouillon_garde_ses_personnages() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let demande = json!({ "prompt": "Elle rit", "workflow": workflow_de("ltx25"), "stage": "draft", "seed": 42,
+        "cast": [{ "name": "Lina", "always": "manteau rouge, voix grave" }] });
+    let brouillon = banc
+        .createur
+        .proposer(&[appel("create_video", demande)], a_la_main())
+        .await
+        .unwrap();
+    banc.createur.accepter(accepter(&brouillon, "")).await.unwrap();
+    let prise = attendre(&banc).await["record"]["id"].clone();
+    let finale = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_video",
+                json!({ "reuse_output": prise, "stage": "final", "intention": "La version finale." }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(finale["cast"], "Lina: manteau rouge, voix grave.");
+    banc.createur.accepter(accepter(&finale, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    let recus = banc.moteur.recus();
+    assert_eq!(recus[1]["parameters"]["stage"], "final");
+    assert_eq!(recus[1]["parameters"]["seed"], 42);
+    assert_eq!(recus[1]["parameters"]["prompt"], recus[0]["parameters"]["prompt"]);
+}
+
 #[tokio::test]
 async fn un_choix_de_l_utilisateur_n_est_jamais_change_en_silence() {
     let dossier = axolithe_essais::dossier().unwrap();
@@ -1214,6 +1248,12 @@ async fn refaire_une_video_guidee_garde_sa_camera() {
     let prise = fini["record"]["id"].as_str().unwrap().to_string();
     let fiche = Value::Object(prises_de(&banc).await[0].clone());
     assert_eq!(fiche["parameters"]["guide_camera"], camera);
+
+    // La version finale de ce brouillon serait une autre vidéo, sans son relief : elle dit où la refaire.
+    assert_eq!(fiche["parameters"]["stage"], "draft");
+    let finale = appel("create_video", json!({ "reuse_output": prise, "stage": "final" }));
+    let refus = banc.createur.proposer(&[finale], a_la_main()).await.unwrap_err();
+    assert_eq!(refus.code, axolithe_core::Code::RefaireMaquette);
 
     // Le guide dessiné parti (il ne vit que quelques jours) : celui gardé avec la prise sert.
     std::fs::remove_file(&guide).unwrap();

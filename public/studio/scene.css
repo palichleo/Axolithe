@@ -288,6 +288,17 @@
   text-align: center;
   text-wrap: balance;
 }
+/* « Préparer le moteur » : sous la phrase, qui reste au milieu de l'écran. */
+.scene .studio-stage > .studio-engine-prepare {
+  position: absolute;
+  top: calc(50% + 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.scene .studio-stage > .studio-engine-prepare:not(:disabled) {
+  cursor: pointer;
+}
 .scene .studio-under {
   position: absolute;
   right: 18px;
@@ -454,6 +465,14 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+.scene .studio-true-size {
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  white-space: nowrap;
+}
+.scene .studio-true-size[hidden] {
+  display: none;
 }
 .scene .studio-tools > select,
 .scene .studio-tools > .glass-select {

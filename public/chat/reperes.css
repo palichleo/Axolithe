@@ -52,6 +52,10 @@ body:not([data-view='chat']) :is(.chat-chapters, .plan),
   flex-direction: column;
   gap: 2px;
 }
+/* Ses étapes gardent leur hauteur : sans quoi elles se serreraient au lieu de défiler. */
+.plan > li {
+  flex: none;
+}
 .plan > li {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);

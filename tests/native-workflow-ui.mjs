@@ -339,7 +339,7 @@ test('every static control used during settings initialization exists in the shi
   // (0.6.784, retour du 05/12) No block « Hugging Face » in this tab any more, nor « Ajouter un modèle »: the token is
   // asked for by the download that needs it (Paramètres › Cloud), and the button of the head is « Modèles cloud ».
   const tab = page.slice(0, page.indexOf('id="settings-panel-cloud"'));
-  assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller un jeton|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
+  assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller une clé|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
   assert.match(page, /<button type="button" id="models-cloud-open" class="bouton creux settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles en ligne<\/button>/);
   assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles en ligne<\/h2>/s);
   assert.match(html, /<symbol id="i-sliders"/);
@@ -546,7 +546,8 @@ test('the table: a row a usage, its model by default and the others, each a chip
     ],
   );
   // Two blocks, the « ? » of the first saying how the default changes; no word of the cloud without an account.
-  assert.deepEqual(find(f.$('workflow-list'), 'mx-group-title').map(item => words(item)[0]), ['Qui fait quoi', 'Vos modèles']);
+  // (28/12) Ce qui n'est pas encore sur cet ordinateur a son titre à lui.
+  assert.deepEqual(find(f.$('workflow-list'), 'mx-group-title').map(item => words(item)[0]), ['Qui fait quoi', 'Vos modèles', 'À télécharger']);
   assert.match(find(f.$('workflow-list'), 'mx-help')[0].title, /le chevron à côté de son nom, ou sa page/);
   // The four kinds: « Image » first, the others hidden; « 3D » shows its row.
   const shown = () => rows.filter(row => !row.hidden).map(row => row.dataset.usage);
@@ -984,6 +985,11 @@ test('a model to download: its page downloads it; a licence with conditions is r
   assert.equal(f.body().children[0].className, 'mx-ai mx-get');
   assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]).slice(0, 2), ['Krea 2 n’est pas encore sur cet ordinateur', '4,0 Go']);
   assert.deepEqual(get().children.map(item => item.textContent).filter(Boolean), ['Télécharger · 4,0 Go']);
+  // (28/12) Sans compte à demander : « Télécharger » sur la première ligne, « Localiser » à sa gauche, plus discret, et
+  // pas de deuxième ligne.
+  const premiere = find(f.body(), 'mx-ai-head')[0].children.filter(item => item.tagName === 'BUTTON');
+  assert.deepEqual(premiere.map(item => item.className), ['mx-btn bouton doux', 'mx-btn bouton clair model-download']);
+  assert.equal(find(f.body(), 'mx-steps').length, 0);
   assert.equal(get().title, 'Licences : Krea 2 Community License Agreement v.1 (à conditions) et Apache-2.0. En téléchargeant, vous les acceptez.');
   // The licence with conditions: the click downloads nothing and shows it, to accept or to refuse.
   await get().onclick();
@@ -1114,10 +1120,10 @@ test('a model behind a Hugging Face account: three steps, the token at the first
     ['3', 'Télécharger', ''],
   ]);
   // Step 1: no connection in one click (it asks for an application of its own): a link to make a token, and
-  // (0.6.730) « Coller un jeton », which leads to its one field, in Paramètres › Cloud › Hugging Face.
+  // (0.6.730) « Coller une clé », which leads to its one field, in Paramètres › Cloud › Hugging Face.
   const make = under(steps()[0]).find(item => item.tagName === 'A');
   assert.deepEqual([make.href, make.target, words(make).join('')], ['https://huggingface.co/settings/tokens', '_blank', 'Créer un jeton']);
-  const paste = f.button(steps()[0], 'Coller un jeton');
+  const paste = f.button(steps()[0], 'Coller une clé');
   assert.ok(paste && !under(steps()[0]).some(item => item.tagName === 'INPUT'), 'no field of the token here');
   // (0.6.784, retour du 05/12 : le jeton n'est demandé que là où il sert) Its download is not greyed: without a
   // token its click starts nothing and leads to Paramètres › Cloud, Hugging Face lit, with why.
@@ -1179,7 +1185,7 @@ test('« Modèles en ligne » without an account that creates: greyed with why, 
   assert.deepEqual([f.accounts, f.whys], [2, [why, why]]);
   // A model to download is a chip of the table, set apart, its size on it (0.6.784): MOSS Image, 5 Go.
   const moss = f.chip('image', 'MOSS Image');
-  assert.deepEqual([moss.dataset.state, find(moss, 'mx-state').map(item => item.textContent)], ['download', ['À télécharger · 5,0 Go']]);
+  assert.deepEqual([moss.dataset.state, find(moss, 'mx-state').map(item => item.textContent)], ['download', ['5,0 Go']]);
   assert.deepEqual(find(f.chip('image', 'Krea 2'), 'mx-chip-size'), []);
   moss.onclick();
   assert.equal(f.$('model-page-title').textContent, 'MOSS Image');
@@ -2359,7 +2365,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   // Its page: its download at the head, what it does, its files, their folder, its licence. Nothing of a creation.
   chip.onclick();
   assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent], ['modele', 'ZONOS3 Mini', 'LOCAL', 'Voix d’un personnage']);
-  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Axolithe le télécharge dans le dossier de la voix.']);
+  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Axolithe le télécharge dans le dossier de la voix.', 'Télécharger · 1,9 Go']);
   assert.deepEqual(find(f.body(), 'mx-group-title').map(item => item.textContent), ['Ce qu’il fait', 'Fichiers']);
   const lineOf = kind => find(f.body(), 'mx-line').find(row => row.dataset.voice === kind);
   assert.deepEqual(find(f.body(), 'mx-name').map(item => item.textContent), ['Voix d’un personnage', '2 fichiers', 'Dossier', 'Licence']);

@@ -144,7 +144,7 @@ async fn preparer(
     let boite = DeLaBoite {
         avant,
         ids: avis.iter().map(|un| un.id).collect(),
-        suite: None,
+        ..DeLaBoite::default()
     };
     Ok(Some((nouveau, boite)))
 }

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use axolithe_core::chemins::Dossiers;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Politique};
-use axolithe_essais::AU_PLUS;
+use axolithe_essais::{AU_PLUS, attendre_que};
 use axolithe_server::securite::cle_media;
 use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
@@ -665,6 +665,20 @@ async fn une_bobine_mise_de_cote_depuis_plus_de_trente_jours_part_au_lancement()
         .unwrap();
     drop(base);
     essai.lancer().await;
+    // Les corbeilles se vident une fois Axolithe ouvert, pas avant : attendre que la fiche soit partie.
+    let base = axolithe_store::Base::ouvrir(&essai.donnees.path().join("axolithe.sqlite")).unwrap();
+    attendre_que("la vieille bobine effacée après l'ouverture", async || {
+        let compte = "SELECT COUNT(*) FROM bobines WHERE id = ?1";
+        match base
+            .tenir()
+            .query_row(compte, [ancienne], |ligne| ligne.get::<_, i64>(0))
+        {
+            Ok(0) => Ok(()),
+            autre => Err(format!("{autre:?}")),
+        }
+    })
+    .await;
+    drop(base);
     let restaurer = |id: &str| json!({ "id": id });
     assert_eq!(
         essai

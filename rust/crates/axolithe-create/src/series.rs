@@ -3,6 +3,7 @@
 //! entre deux images, le modèle de chat local reste hors de la carte, et revient après la dernière, quand la série
 //! s'arrête, ou quand aucune image ne suit pendant une minute (la page partie).
 
+use axolithe_store::a_reprendre::GRAINE_MAX;
 use std::collections::VecDeque;
 
 use serde_json::{Value, json};
@@ -12,9 +13,6 @@ use axolithe_core::{Code, Probleme};
 use crate::createur::{Createur, Serie};
 use crate::demande::Contexte;
 use crate::proposition::{self, Depart, PlaceEnSerie, Proposition};
-
-/// Le plus grand entier que la page lit sans le changer : une graine n'est jamais plus grande.
-const GRAINE_MAX: u64 = 9_007_199_254_740_991;
 
 impl Createur {
     /// L'image suivante d'une série (`next`) : proposée comme celle du modèle, avec sa propre graine. La dernière finit
@@ -170,6 +168,10 @@ impl Createur {
         meme.graine_de_base = Some(json!(graine));
         if meme.changes.contains_key("seed") {
             meme.changes.insert("seed".into(), json!(graine));
+        }
+        // Refaite de son appel (Axolithe relancé, « Refaire »), elle reprend sa graine à elle, pas celle de la première.
+        if choisie {
+            meme.modifs.push(json!({ "seed": graine }));
         }
         meme.id = uuid::Uuid::new_v4().to_string();
         meme.jeton = uuid::Uuid::new_v4().to_string();

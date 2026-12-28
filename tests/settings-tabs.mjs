@@ -117,3 +117,18 @@ test('a tab chosen while searching leaves the search for that tab, at the click 
   ui.keydown({ target: ui.tabs[1], key: 'Home', preventDefault() {} });
   assert.deepEqual(done, ['leave', 'show update']);
 });
+
+test('(28/12) a sub-page whose title names another tab: that tab stays lit, the panel shown does not change', () => {
+  const ui = fakeTabs(['ai', 'cloud']);
+  for (const tab of ui.tabs) {
+    const on = new Set();
+    tab.classList = { toggle: (name, flag) => (flag ? on.add(name) : on.delete(name)), list: on };
+  }
+  const tabs = setupSettingsTabs({ list: ui.list });
+  tabs.place('cloud');
+  assert.deepEqual(ui.tabs.map(tab => [...tab.classList.list]), [['is-away'], ['is-place']]);
+  assert.equal(tabs.current(), 'ai');
+  // Its own tab, or none: as before.
+  tabs.place('ai');
+  assert.deepEqual(ui.tabs.map(tab => [...tab.classList.list]), [[], []]);
+});

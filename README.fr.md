@@ -96,7 +96,7 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 - **Qwen 4** : les nombres vont de la version 0.7.362 à la 0.7.371, le même soir. Un passage recopié sur douze est tombé à 49 jetons/s, sans que nous sachions pourquoi.
 - **Contexte** : c'est la place ouverte. La vitesse est mesurée après la lecture d'environ 14 000 à 18 000 jetons, pas avec un contexte plein.
 - **Dix conversations** : avec un modèle qui a déjà servi une fois. À sa toute première ouverture, Glimmer a mis 93 s.
-- **Après une création** : dans un essai sur deux, la première image a fait tout relire (19 039 jetons). C'est à corriger.
+- **Après une création** : dans un essai sur deux, la première image a fait tout relire (19 039 jetons). Corrigé depuis.
 
 </details>
 
@@ -163,11 +163,11 @@ Installez-le, créez une image Krea 2 en 1024 × 1024, puis [ouvrez un ticket](.
 
 ### Ce qui ne marche pas encore, ou n'a pas été essayé
 
-- **Cartes de 8 Go** : jamais essayé sur une vraie. Sur une RTX 4070 SUPER réduite à 7 Gio, la première image a marché, la deuxième a échoué. Nous y travaillons.
+- **Cartes de 8 Go** : jamais essayé sur une vraie. Sur une RTX 4070 SUPER réduite à 7 Gio, une image a marché. Plusieurs à la suite, ce n'est pas encore prouvé.
 - **L'interface est en français seulement.**
 - **Linux et Mac** : pas d'installeur publié. Sous Linux, la création n'a pas été essayée sur une vraie carte. Sur un vrai Mac, rien n'a été essayé.
 - **AMD et Intel** : pas de création sur l'ordinateur. Le chat avec ces cartes n'a pas été essayé.
-- **Extensions et skills** : tout neufs, pas encore essayés avec une vraie extension ni un vrai modèle.
+- **MCP et skills** : nouveau. Essayés avec des modèles locaux de 9B et de 30B : aucune extension n'est lancée ni appelée sans votre accord. Aucune extension d'un autre éditeur n'a encore été essayée. Un petit modèle ne pense pas toujours seul à un skill : nommez-le.
 - **Le Lab** convertit les modèles d'image et de vidéo, en 8 bits. Pas encore les modèles de chat, ni moins de 8 bits.
 - **La création en ligne** n'a été essayée que contre de faux services.
 - **LTX 2.5 en qualité finale** échoue avec une durée de 9 images.

@@ -201,7 +201,7 @@ fn un_fichier_dflash_dit_pourquoi_il_est_mis_de_cote() {
     assert_eq!(lent.dit(genre, &coupe), json!(["off", 30.0, 50.0]));
     // Il a fait tomber ce moteur, à un autre réglage ; un autre moteur ne l'a pas encore eu.
     let (tombe, _) = avec_deux(80.0);
-    tombe.constats().refuser(&tombe.cle_dflash(MOTEUR), false);
+    tombe.constats().retirer(&tombe.cle_dflash(MOTEUR));
     assert_eq!(tombe.dit(genre, &tombe.moment(32_768))[0], "refused");
     let (_, neuf) = tombe.cles(genre, 32_768, "b300/llama-server", None);
     tombe.ecrire(&neuf, 8, 90.0);
@@ -224,6 +224,9 @@ fn un_fichier_dflash_dit_pourquoi_il_est_mis_de_cote() {
     assert_eq!(serre.dit(genre, &a_la_main)[0], "noRoom");
     serre.constats().changer(&avec, |constat| constat.sans_place = true);
     assert_eq!(serre.dit(genre, &serre.moment(32_768))[0], "noRoom");
+    // Personne n'a mesuré la carte : rien ne dit qu'il n'y tient pas.
+    serre.constats().changer(&avec, |constat| constat.non_mesure = true);
+    assert_eq!(serre.dit(genre, &serre.moment(32_768))[0], "unmeasured");
 }
 
 /// La tête MTP n'est pas essayée d'elle-même aujourd'hui : ne pas dire qu'elle le sera bientôt.

@@ -41,6 +41,11 @@ function fixture(t, patch = {}) {
       if (route === 'projects') return Response.json({ projects: state.projects });
       if (state.refuse === route) throw new Error('Déjà pris.');
       if (route === 'agent/travaux') return Response.json(state.works ?? { path: '', travaux: [] });
+      // (lot 351) Ce que la suppression retirerait aux bobines : lu pour la question, rien n'est fait.
+      if (route === 'history/bobines') {
+        if (state.bobines === null) throw new Error('Illisible.');
+        return Response.json(state.bobines ?? { bobines: [] });
+      }
       // (0.6.937) The takes of each conversation, read for the panel: what it shows, not what is done.
       if (route === 'takes/conversations') return Response.json({ conversations: state.takes ?? [] });
       // La recherche dans ce qui a été dit (fenetre/recherche-dite.mjs).
@@ -1108,4 +1113,54 @@ test('dans la Corbeille, au clavier, restaurer ou effacer garde le clavier : la 
   assert.equal(tenue(), 'Titre a');
   await presser('Titre a', 'Restaurer');
   assert.equal(document.activeElement, retour);
+});
+
+test('(lot 351) supprimer une conversation dit quelles prises quittent une bobine, avec leurs vignettes ; sinon la question ne change pas', async t => {
+  const { state, calls, open, talks, menu, asking, press } = fixture(t),
+    demander = async () => press(menu(talks('A project').find(line => line.name === 'Past')).choice('Supprimer')),
+    garder = async () => press(leBouton(asking(), 'Garder'));
+  open();
+  await demander();
+  assert.equal(asking().textContent, 'Supprimer « Past » ?GarderSupprimer');
+  await garder();
+
+  state.bobines = { bobines: [{ nom: 'Le renard', prises: [{ de: 'past', cle: 'past/a/0', media: 'video', numero: 4, image: '/v.jpg' }] }] };
+  await demander();
+  assert.equal(asking().querySelector('.bobines-phrase').textContent, '1 vidéo sera retirée de la bobine «\u00a0Le renard\u00a0».');
+  assert.deepEqual(asking().querySelectorAll('.bobines-vignette').map(une => [une.getAttribute('aria-label'), une.dataset.tip]), [['Prise 4', 'Prise 4']]);
+  assert.deepEqual(calls, []);
+  await garder();
+
+  // La liste ne se lit pas : la question s'ouvre quand même, et le dit.
+  state.bobines = null;
+  await demander();
+  assert.equal(asking().querySelector('.bobines-phrase').textContent, 'Impossible de vérifier ce que vos bobines utilisent.');
+  await press(leBouton(asking(), 'Supprimer'));
+  assert.deepEqual(calls, [['delete', 'past']]);
+});
+
+test('(lot 351) dans la Corbeille, la ligne d’une conversation dit ce que « Supprimer définitivement » retire aux bobines', async t => {
+  const { $ } = poserPage(t),
+    demandes = [];
+  const jetees = [
+    { id: 'a', title: 'Le film', takes: 2, reason: 'user', deletedAt: '2026-12-25T10:00:00.000Z' },
+    { id: 'b', title: 'Des mots', takes: 0, reason: 'user', deletedAt: '2026-12-24T10:00:00.000Z' },
+  ];
+  const prise = (cle, media) => ({ de: 'a', cle, media, numero: null, image: null });
+  const { refreshTrash } = corbeille({
+    $,
+    state: { view: 'chat' },
+    node: (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text }),
+    api: async (route, body) => {
+      if (route === 'history/trash') return Response.json({ conversations: jetees });
+      demandes.push([route, body]);
+      return Response.json({ bobines: [{ nom: 'Le renard', prises: [prise('1', 'image'), prise('2', 'audio')] }] });
+    },
+    notice: () => {},
+  });
+  await refreshTrash();
+  assert.deepEqual(demandes, [['history/bobines', { ids: ['a'] }]]);
+  const [film, mots] = $('history-trash-list').children;
+  assert.equal(film.querySelector('.bobines-phrase').textContent, '2 prises seront retirées de la bobine «\u00a0Le renard\u00a0».');
+  assert.equal(mots.querySelector('.bobines-touchees'), null);
 });

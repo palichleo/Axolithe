@@ -122,6 +122,10 @@ pub const NOMS: [&str; 11] = [
     "worksheet",
 ];
 
+/// Ceux qui écrivent, renomment ou déplacent un fichier : ce qui se relit ensuite peut venir du modèle. (Une commande aussi, mais elle se
+/// demande, et l'utilisateur l'a lue.) Un essai exige que chaque outil neuf soit rangé d'un côté ou de l'autre.
+pub const ECRIVENT: [&str; 3] = ["edit", "write", "move"];
+
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.
 /// Les outils d'agent et l'outil des sous-agents (`task`), pour la conversation principale.
 pub fn avec_les_sous_agents(boite: Boite) -> Boite {
@@ -178,4 +182,39 @@ pub fn outils_d_agent(options: Options) -> Boite {
     Boite::new(workspace, outils)
         .avec_consignes(consignes)
         .avec_consignes_d_un_sous_agent(consignes_d_un_sous_agent)
+}
+
+#[cfg(test)]
+mod essais {
+    use std::path::Path;
+
+    use super::*;
+
+    /// Un outil neuf qui écrirait sans le dire laisserait le modèle rendre « déjà vue » une adresse qu'il a inventée.
+    #[test]
+    fn chaque_outil_dit_s_il_ecrit_des_fichiers() {
+        // `shell` écrit aussi : l'utilisateur a lu sa commande.
+        let n_ecrivent_pas = ["read", "glob", "grep", "shell", "webfetch", "websearch", "todowrite"];
+        let dossier = tempfile::tempdir().unwrap();
+        let toile = || web::Toile::pour_essais(&[], &[]).unwrap();
+        let boite = outils_d_agent(Options {
+            workspace: Workspace::dossier(dossier.path()).unwrap(),
+            creation: true,
+            limites: Limites {
+                octets: 8 * 1024,
+                dossier: None,
+            },
+            images: None,
+            interprete: Some(commande::Interprete::new(Path::new("bash"))),
+            web: Some(toile().into()),
+            recherche: Some(web::Exa::pour_essais(toile(), "https://exa.test/mcp")),
+        });
+        for outil in boite.outils() {
+            let nom = outil.spec().nom.as_str();
+            assert!(
+                ECRIVENT.contains(&nom) != n_ecrivent_pas.contains(&nom),
+                "{nom} : écrit-il des fichiers ? À ranger dans ECRIVENT, ou ici"
+            );
+        }
+    }
 }

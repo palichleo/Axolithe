@@ -203,7 +203,8 @@ impl<'a> Endroits<'a> {
                         couche.suivre(parent)
                     };
                     let dossier = workspace.a_lire(suivi);
-                    (dossier.reel, dossier.lieu)
+                    let lieu = workspace.lieu_de_ce_qui_bouge(&dossier);
+                    (dossier.reel, lieu)
                 })
                 .clone();
             du_reseau |= lieu == Lieu::Reseau;

@@ -20,6 +20,8 @@ use super::rangement::Rangement;
 use super::service::{Echec, Envoye, Fait, Panne, Suivi, chaine};
 use super::{Distant, Etape, depassement, estimer, registre, registre_de_cote, table, tenir};
 
+mod montrer;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EtatTravail {
     Verification,

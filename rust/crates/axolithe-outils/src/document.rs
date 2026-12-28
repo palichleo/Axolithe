@@ -25,6 +25,7 @@ mod xml;
 use std::path::Path;
 use std::sync::Arc;
 
+use axolithe_core::lisible::sans_invisible;
 use axolithe_core::textes::Raison;
 use axolithe_core::{Annulation, Code};
 use serde::{Deserialize, Serialize};
@@ -144,8 +145,10 @@ pub(crate) async fn extraire(chemin: &Path, genre: Genre, annulation: &Annulatio
         let (chemin, annulation) = (chemin.to_owned(), annulation.clone());
         tokio::task::spawn_blocking(move || lire(&mut Archive::ouvrir(&chemin, &annulation)?, genre))
     };
+    // Des signes qui ne se voient pas n'ont rien à dire au modèle que l'utilisateur ne lise aussi.
+    let visible = |texte: Arc<str>| -> Arc<str> { Arc::from(sans_invisible(&texte)) };
     let lu = match genre {
-        Genre::Pdf => return pdf::lire(chemin, annulation).await,
+        Genre::Pdf => return pdf::lire(chemin, annulation).await.map(visible),
         Genre::Word => de_l_archive(|archive, _| word::lire(archive)),
         Genre::Excel => de_l_archive(|archive, _| excel::lire(archive)),
         Genre::PowerPoint => de_l_archive(|archive, _| powerpoint::lire(archive)),
@@ -153,5 +156,5 @@ pub(crate) async fn extraire(chemin: &Path, genre: Genre, annulation: &Annulatio
     };
     lu.await
         .map_err(|erreur| Refus::Abime(erreur.to_string()))?
-        .map(Arc::from)
+        .map(|texte| visible(texte.into()))
 }

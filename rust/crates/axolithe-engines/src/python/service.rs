@@ -9,7 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axolithe_core::file::{File, Lieu};
 use axolithe_core::{Annulation, Code, Probleme};
@@ -19,6 +19,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
+use super::chrono::Releve;
 use super::environnement::{
     Environnement, EtatPreparation, OptionsEnvironnement, Os, Sortie, Systeme, bibliotheques_de_torch,
     dossier_ordinaire, environnement_verifie, variables,
@@ -299,6 +300,11 @@ impl MoteurPython {
 
     /// Démarre le moteur : son environnement préparé s'il le faut, ses réglages écrits, puis lancé.
     pub async fn demarrer(&self) -> Result<EtatMoteurCreation, Probleme> {
+        self.demarrer_depuis(Instant::now()).await
+    }
+
+    /// Le même, demandé à `depart` : ce qui s'est lu depuis compte dans ce que le journal dit de ce démarrage.
+    async fn demarrer_depuis(&self, depart: Instant) -> Result<EtatMoteurCreation, Probleme> {
         if self.0.fermeture.load(Ordering::SeqCst) {
             return Err(Probleme::new(Code::MoteurGenerationFerme));
         }
@@ -307,10 +313,12 @@ impl MoteurPython {
         {
             return Err(Probleme::new(code));
         }
+        let lu = depart.elapsed();
         let _un_a_la_fois = self.0.demarrage.lock().await;
         if self.0.moteur.etat().state == EtatMoteur::Ready {
             return Ok(self.0.moteur.etat());
         }
+        let mut releve = Releve::new(depart, lu);
         let reglages = self.reglages().clone();
         let donnees = &self.0.options.donnees;
         let dossier = self.0.environnement.dossier().to_path_buf();
@@ -337,12 +345,16 @@ impl MoteurPython {
         // à part est sautée tant que rien n'a changé.
         let python = match &reglages.python {
             Some(python) => python.clone(),
-            None => self.0.environnement.assurer(reglages.prechauffage).await?,
+            None => {
+                releve.preparation = Some(self.0.environnement.clone());
+                self.0.environnement.assurer(reglages.prechauffage).await?
+            }
         };
         self.0.pas_prepare.store(false, Ordering::SeqCst);
         if self.0.fermeture.load(Ordering::SeqCst) {
             return Err(Probleme::new(Code::MoteurGenerationFerme));
         }
+        releve.chrono.entrer("choix de la carte");
         let (de_la_carte, carte) = match &self.0.options.cartes {
             Some(cartes) => cartes().await,
             None => Default::default(),
@@ -352,7 +364,9 @@ impl MoteurPython {
             .map(|(nom, valeur)| (nom.into(), valeur))
             .chain(de_la_carte.into_iter().map(|(nom, valeur)| (nom.into(), valeur.into())))
             .collect();
-        self.0
+        releve.chrono.entrer("lancement");
+        let demarre = self
+            .0
             .moteur
             .demarrer(Demarrage {
                 python: Some(python),
@@ -360,7 +374,12 @@ impl MoteurPython {
                 variables,
                 carte,
             })
-            .await
+            .await;
+        releve.reussi = demarre.is_ok();
+        if releve.reussi {
+            releve.chrono.finir();
+        }
+        demarre
     }
 
     /// Une autre carte choisie pour la génération (`applyCards`) : le moteur démarré qui ne fait rien redémarre
@@ -414,7 +433,7 @@ impl MoteurPython {
     }
 
     async fn redemarrer(&self) -> Result<EtatMoteurCreation, Probleme> {
-        let depart = std::time::Instant::now();
+        let depart = Instant::now();
         let _en_chemin = EnChemin::partir(&self.0);
         self.0.moteur.fermer().await;
         self.0.tout_neuf.store(true, Ordering::SeqCst);
@@ -441,6 +460,7 @@ impl MoteurPython {
     /// Au lancement : le moteur démarre avec l'application si son environnement est là (ou un Python de
     /// l'utilisateur) ; une installation neuve ne télécharge rien tant qu'on ne le demande pas.
     pub async fn au_lancement(&self) {
+        let depart = Instant::now();
         let reglages = self.reglages().clone();
         let pret = reglages.python.is_some() || self.0.environnement.existe().unwrap_or(false);
         if self.0.fermeture.load(Ordering::SeqCst) || !pret || self.impossible().is_some() || self.demanderait_windows()
@@ -453,7 +473,7 @@ impl MoteurPython {
             return;
         }
         let fait = if reglages.active {
-            self.demarrer().await.map(|_| ())
+            self.demarrer_depuis(depart).await.map(|_| ())
         } else if reglages.python.is_none() {
             self.0.environnement.assurer(false).await.map(|_| ())
         } else {

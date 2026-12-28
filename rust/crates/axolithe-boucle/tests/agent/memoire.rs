@@ -24,6 +24,7 @@ pub(super) async fn retenu_ailleurs(monde: &Monde, mots: &'static str) {
         let lu = ALire {
             conversation: AILLEURS.into(),
             rang: rang as i64,
+            le: axolithe_store::instants::maintenant(),
             projet: String::new(),
             message,
             avant: Vec::new(),

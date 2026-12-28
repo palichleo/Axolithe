@@ -5,6 +5,7 @@ import { PIECE_WORDS as WORDS } from '../../pieces.mjs';
 import { screenKind } from '../../take-tile.mjs';
 import { FRAME, IMAGE_TYPES, promptless } from '../mots.mjs';
 import { frameSize, mediaOf } from '../valeurs.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 export function scene(studio) {
   const {
@@ -39,8 +40,7 @@ export function scene(studio) {
       seconds = Number(drafts.video?.[etat.extending ? 'extension' : 'length']);
     if (kind === 'video') {
       if (!Number.isFinite(seconds) || seconds <= 0) return 'une vidéo';
-      const whole = Math.round(seconds);
-      return `une vidéo de ${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+      return `une vidéo de ${dureeDite(seconds)}`;
     }
     return { image: 'une image', audio: 'un son', object: 'un objet 3D' }[kind] ?? 'une création';
   }
@@ -255,7 +255,8 @@ export function scene(studio) {
     // maquette « les boutons d'une prise », étape 4) As in the window of a take: the pictogram of its kind, its number.
     const said = numbered ? take : coming,
       kind = numbered ? screenKind(mediaOf(last), castMark(last)?.kind) : coming ? screenKind(mode) : '';
-    return { screen, box, frame, over, said: Number.isInteger(said) ? said : null, projet: numbered ? montage.projetDe(last) : '', kind, coming: Boolean(coming) };
+    // La prise montrée (rien tant qu'une autre se fait) : sa vraie taille se dit sous l'écran.
+    return { screen, box, frame, over, record: etat.working ? null : last, said: Number.isInteger(said) ? said : null, projet: numbered ? montage.projetDe(last) : '', kind, coming: Boolean(coming) };
   }
   /**
    * (0.6.255, lot 3) The take whose actions stand in a column at the right of the frame: the one on the screen (the

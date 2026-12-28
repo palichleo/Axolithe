@@ -205,8 +205,8 @@ export default {
       ],
       { etat: 'attente', etape: { genre: 'attend', resume: 'commande', accord: true, ms: 3000 }, attente: ACCORD },
     ),
-  'x-moteur': a => sansReponse(a, 'Note mes idées de galerie.', { code: 'moteur', erreur: 'Le moteur s’est arrêté.' }, 'Idées de galerie'),
-  'x-ctx': a => sansReponse(a, 'Résume tout le dossier en détail.', { code: 'contexte', contexte: 32_768, maximum: 262_144, erreur: 'La conversation ne tient plus.' }, 'Le brief'),
+  'x-moteur': a => sansReponse(a, 'Note mes idées de galerie.', { code: 'moteur-arrete', erreur: 'Le moteur s’est arrêté.' }, 'Idées de galerie'),
+  'x-ctx': a => sansReponse(a, 'Résume tout le dossier en détail.', { code: 'compaction-impossible', contexte: 32_768, maximum: 262_144, erreur: 'La conversation ne tient plus dans le modèle.' }, 'Le brief'),
   // La carte prise par une création arrêtée : dans le fil, au-dessus de la saisie de l'accueil, dans le petit chat.
   carte: Object.assign(
     async a => {
@@ -249,7 +249,7 @@ export default {
   ),
   'petit-moteur': Object.assign(
     async a => {
-      await sansReponse(a, 'Note mes idées de galerie.', { code: 'moteur', erreur: 'Le moteur s’est arrêté.' }, 'Idées de galerie');
+      await sansReponse(a, 'Note mes idées de galerie.', { code: 'moteur-arrete', erreur: 'Le moteur s’est arrêté.' }, 'Idées de galerie');
       await auPetitChat(a);
     },
     { seule: true },

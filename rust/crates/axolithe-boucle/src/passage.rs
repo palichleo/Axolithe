@@ -323,6 +323,8 @@ pub struct Entree<'a> {
     pub dites: &'a mut axolithe_agent::dites::Dites,
     /// Le contrôle de sa taille ; rien : la demande part telle quelle (fenêtre inconnue, ou rien à alléger).
     pub controle: Option<Controle<'a>>,
+    /// Les demandes parties : la même, sans fin, ne part plus. Rien : une seule demande, qui ne se refait pas.
+    pub envois: Option<&'a mut crate::conduite::sur_place::Envois>,
 }
 
 /// Chaque morceau reçu du modèle, tel quel (le flux de `/api/chat`), et la demande de la boucle quand il y en a une.
@@ -449,6 +451,9 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         }
     }
     *entree.dites = construit.dites;
+    if entree.envois.is_some_and(|envois| !envois.peut_partir(&charge)) {
+        return Err(Probleme::new(Code::BoucleMemeDemande));
+    }
     // Un service peut dire que ce modèle ne voit pas les images. Celle du message d'aujourd'hui : il est refusé, et le
     // dit. Celles d'avant faisaient refuser chaque message suivant : la demande repart en les disant en mots, comme à un
     // modèle connu pour ne pas les voir.

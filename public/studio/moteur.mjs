@@ -5,10 +5,11 @@ import { FINISH } from './mots.mjs';
 import { telechargementDuModele } from './telecharger.mjs';
 import { greyable } from './valeurs.mjs';
 
+const ARRETE = 'Le moteur de création est arrêté.';
 export function moteur(studio) {
   const {
     etat, api, node, notice, blocked, onChange, afterMove, button, aiTarget, folderGone, finishOn, invalidate, load,
-    redraw, current, inputs, kindsBar, grained, render,
+    redraw, current, inputs, kindsBar, grained, render, onAccount,
   } = studio;
   let released = false;
   // (0.6.480) The next reading of the tools while the generation engine starts (waitEngine).
@@ -45,6 +46,7 @@ export function moteur(studio) {
     },
     redraw,
     pressGo: go => studio.pressGo(go),
+    onAccount,
   });
   /** The generation engine starts, or is installed the first time: no model is ready meanwhile. */
   const engineStarts = () => ['starting', 'installing'].includes(etat.info?.engine?.state);
@@ -59,9 +61,27 @@ export function moteur(studio) {
     const error = String(engine.error ?? '').trim(),
       said = error.length > 240 ? error.slice(0, 239).trimEnd() + '…' : error;
     if (said) return 'Moteur de génération indisponible : ' + said;
-    return (
-      'Moteur de génération arrêté : « Vérifier l’environnement », dans Paramètres › Application, le prépare.'
-    );
+    return ARRETE;
+  }
+  /**
+   * « Préparer le moteur », sous la phrase du moteur arrêté : ce que fait « Vérifier » dans Paramètres › Application
+   * (le serveur le démarre, et l'installe s'il manque). Aucun réglage n'est envoyé. null : rien à presser.
+   */
+  function engineAction() {
+    if (engineDown() !== ARRETE) return null;
+    const prepare = button('bouton clair studio-engine-prepare', 'Préparer le moteur', async () => {
+      prepare.disabled = true;
+      try {
+        await api('generation/test', {});
+        // La demande est partie : le Studio attend le moteur, et relit les outils jusqu'à ce qu'il réponde.
+        etat.info.engine = { state: 'starting' };
+        redraw();
+      } catch (failure) {
+        prepare.disabled = false;
+        notice(failure.message);
+      }
+    });
+    return prepare;
   }
   /**
    * The Studio while its engine starts (ten seconds at each launch, minutes the first time it is installed), in the
@@ -100,7 +120,7 @@ export function moteur(studio) {
    * line under it and its bar. Nothing moves when the Studio comes. `said`: why nothing can be made, in the middle of
    * the screen.
    */
-  function shell(go = null, said = '') {
+  function shell(go = null, said = '', action = null) {
     // (22/12) Le même dessin que le Studio prêt (« neuf ») : sans lui, les dix secondes où le moteur démarre montraient
     // les boutons nus du navigateur.
     const write = node('section', 'studio-block is-input studio-write neuf colonne'),
@@ -127,6 +147,7 @@ export function moteur(studio) {
     write.append(...[kindsBar(), line, field, pieces].filter(Boolean));
     const stage = node('div', 'studio-stage');
     if (said) stage.append(node('p', 'asset-empty', said));
+    if (action) stage.append(action);
     screen.append(stage);
     // (0.6.474) With the line under the screen (studio/scene.css, .studio-under), empty, and its bar: as tall as it will be.
     preview.append(
@@ -175,5 +196,5 @@ export function moteur(studio) {
     desk.append(said, ...shell());
     return desk;
   }
-  return { release, telechargement, engineStarts, engineDown, engineWait, shell, skeleton };
+  return { release, telechargement, engineStarts, engineDown, engineAction, engineWait, shell, skeleton };
 }

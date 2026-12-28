@@ -1,0 +1,74 @@
+/* (lot 351) Sous une question de suppression : la phrase, puis les vignettes, deux rangées au plus. */
+.bobines-touchees {
+  min-width: 0;
+  text-align: left;
+}
+.bobines-phrase {
+  margin: 0;
+  color: var(--ivoire);
+  overflow-wrap: anywhere;
+}
+.bobines-prises {
+  /* Deux rangées de 34 px et leur écart. */
+  max-height: 72px;
+  margin-top: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(transparent, #000 var(--avant, 0px), #000 calc(100% - var(--apres, 0px)), transparent);
+}
+.bobines-prises[data-plusieurs] {
+  /* Deux rangées, chacune sous le nom de sa bobine. */
+  max-height: 110px;
+}
+.bobines-prises[data-avant] {
+  --avant: 18px;
+}
+.bobines-prises[data-apres] {
+  --apres: 18px;
+}
+.bobines-nom {
+  margin: 0 0 2px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 16px;
+}
+.bobines-grille {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bobines-grille + .bobines-nom {
+  margin-top: 6px;
+}
+.bobines-vignette {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 60px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--survol);
+  color: var(--gris-2);
+}
+.bobines-vignette > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Dans le panneau des projets : la question et ses deux boutons sur la première ligne, le bloc en dessous. */
+.projets-ligne.projets-question.avec-bobines {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+.projets-question > .bobines-touchees {
+  flex: 0 0 100%;
+  padding-right: 6px;
+}
+#history-delete-bobines {
+  margin-top: 12px;
+}
+.history-trash-what > .bobines-touchees {
+  margin-top: 4px;
+  font-size: var(--t-petit);
+}

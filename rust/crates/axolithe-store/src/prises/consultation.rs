@@ -77,6 +77,28 @@ pub fn liste(
     Ok(liste)
 }
 
+/// Les créations encore là de ces conversations, de la base et de la session, celles d'une conversation à la
+/// corbeille comprises : la question de sa suppression définitive montre ce qui part avec elle.
+pub fn de_ces_conversations(
+    connexion: &Connection,
+    session: &Session,
+    ids: &[String],
+) -> Result<Vec<Map<String, Value>>, Probleme> {
+    let filtre = "c.conversation IN (SELECT value FROM json_each(?1))";
+    let mut creations: Vec<Map<String, Value>> = lire_creations(connexion, filtre, &[&json!(ids).to_string()])?
+        .iter()
+        .filter(|lue| lue.vivante())
+        .map(|lue| lue.creation(Vue::Retirees))
+        .collect();
+    for gardee in session.creations(None) {
+        if ids.iter().any(|id| gardee["conversationId"] == id.as_str()) {
+            creations.retain(|creation| creation.get("id") != gardee.get("id"));
+            creations.push(gardee);
+        }
+    }
+    Ok(creations)
+}
+
 /// La plus récente d'abord ; à date égale, l'ordre d'avant (celui des identifiants) reste.
 pub fn trier(liste: &mut [Map<String, Value>]) {
     liste.sort_by(|a, b| date(b).cmp(date(a)));

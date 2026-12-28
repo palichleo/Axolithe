@@ -23,10 +23,15 @@ pub enum Etat {
     Muet,
 }
 
-/// Le port d'Axolithe ouvert sur ces données : `axolithe.instance` le dit, et il répond.
+/// Le port d'Axolithe ouvert sur ces données : `axolithe.instance` le dit, et il répond. Planté, il laisse son fichier : son
+/// port peut alors être à un autre programme, que personne n'a à fermer.
 pub fn port(donnees: &Path) -> Option<u16> {
     des_deux(donnees, "axolithe.instance").iter().find_map(|fichier| {
         let instance = disposition::lire_json::<Value>(fichier)?;
+        let numero = instance["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
+        if numero.is_some_and(|pid| !axolithe_machine::processus::vivant(pid)) {
+            return None;
+        }
         u16::try_from(instance["port"].as_u64()?)
             .ok()
             .filter(|port| repond(*port))
@@ -109,6 +114,26 @@ mod essais {
         );
         // Un autre programme sur ce port : jamais arrêté.
         assert_eq!(ce_qu_il_dit(1, &json!({ "bonjour": 1 })), Etat::Muet);
+    }
+
+    #[test]
+    fn un_axolithe_plante_n_est_pas_ouvert_meme_si_un_autre_a_pris_son_port() {
+        let ici = tempfile::tempdir().unwrap();
+        let autre = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dire = |pid: u32| {
+            let instance = json!({ "pid": pid, "port": autre.local_addr().unwrap().port() });
+            std::fs::write(ici.path().join("axolithe.instance"), instance.to_string()).unwrap();
+            port(ici.path()).is_some()
+        };
+        assert!(dire(std::process::id()));
+        // Un processus fini : son numéro ne vit plus.
+        let mut fini = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        fini.wait().unwrap();
+        assert!(!dire(fini.id()));
     }
 
     #[test]

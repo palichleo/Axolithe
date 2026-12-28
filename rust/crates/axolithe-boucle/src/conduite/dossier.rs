@@ -95,7 +95,8 @@ impl Conduite {
                     }
                 }
             }
-            if self.demander_un_dossier(&perdu, encore).await? == Choix::Refuser {
+            // Une suite que rien ne montre encore ne demande rien : personne ne verrait la question. Elle se fait sans fichiers.
+            if self.vivant.cachee() || self.demander_un_dossier(&perdu, encore).await? == Choix::Refuser {
                 self.se_passer_de_fichiers().await;
             } else {
                 self.relire_le_dossier().await;

@@ -5,6 +5,8 @@ use axolithe_agent::reflexion::Reflexion;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::conduite::Ancienne;
+
 /// Où en est un tour (ARCHITECTURE.md § 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -316,6 +318,9 @@ pub struct Fin {
     /// Le tour a fini sur une réponse (son nom peut être demandé).
     #[serde(default)]
     pub complet: bool,
+    /// La réponse refaite n'a écrit aucun mot ni lancé aucun outil : celle d'avant est toujours là (`conduite/ancienne.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ancienne: bool,
 }
 
 impl Fin {
@@ -364,6 +369,9 @@ pub struct Donnees {
     pub attente: Option<Attente>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin: Option<Fin>,
+    /// « Régénérer » retient encore la réponse d'avant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ancienne: Option<Ancienne>,
     /// La proposition dont la création se fait maintenant : une page qui revient montre sa carte et la suit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creation: Option<Value>,

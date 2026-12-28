@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::carte::EtatCarte;
 use super::patience::{Patience, Signes};
+use super::retrait::ouvertures;
 use super::veille::Veille;
 use super::{Moteur, places};
 use crate::etat::EtatModele;
@@ -33,11 +34,15 @@ impl Moteur {
         };
         let mut lues = Vec::new();
         for carte in cartes {
-            lues.extend((self.options.lire_carte)(carte).await);
+            let lue = (self.options.lire_carte)(carte.clone()).await;
+            lues.extend(lue.map(|lue| (carte, lue)));
         }
         if lues.is_empty() {
             return;
         }
+        let libres = lues.iter().map(|(carte, lue)| (carte.clone(), lue.libre)).collect();
+        let lues: Vec<EtatCarte> = lues.into_iter().map(|(_, lue)| lue).collect();
+        let creation = self.creation_en_cours();
         let marges = |carte: &EtatCarte| carte.libre / marge_de_carte(carte.totale);
         let deborde = lues.iter().any(|carte| marges(carte) < CARTE_PLEINE);
         let mut interieur = self.verrou();
@@ -45,6 +50,7 @@ impl Moteur {
             return;
         }
         interieur.constat.deborde = deborde;
+        interieur.constat.libres = libres;
         let (constat, places) = (interieur.constat.cle.clone(), interieur.places);
         let avis = deborde.then(|| {
             // Des couches choisies à la main le restent : à l'utilisateur de les baisser.
@@ -59,14 +65,26 @@ impl Moteur {
             interieur.ajouter_a_l_avis(avis);
         }
         drop(interieur);
+        // À côté d'une création, une carte pleine ne dit rien de ce réglage.
+        if creation {
+            return self.dire_la_carte(avis);
+        }
         let crans = f64::from(self.options.constats.lire(&constat).crans);
         let a_l_aise = lues.iter().all(|carte| marges(carte) >= crans + 2.0);
         if deborde && places > 1 {
             // Ses places s'en vont, dès la première fois : la marge de ce réglage ne bouge pas.
-            self.options.constats.refuser(&places::cle(&constat), false);
+            let restent = self.options.constats.retirer(&places::cle(&constat));
+            self.ecrire(&format!(
+                "La carte a débordé avec {places} réponses à la fois : une seule pendant {}, puis un nouvel essai.",
+                ouvertures(restent)
+            ));
         } else {
             self.options.constats.carte(&constat, deborde && !a_la_main, a_l_aise);
         }
+        self.dire_la_carte(avis);
+    }
+
+    fn dire_la_carte(&self, avis: Option<String>) {
         if let Some(avis) = avis {
             self.ecrire(&avis);
             self.avertir();

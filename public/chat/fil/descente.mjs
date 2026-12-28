@@ -105,7 +105,18 @@ export function descenteDuFil({ zone, view = globalThis }) {
       if (cache > marge) tenue = { ligne, la: zone.scrollTop + marge };
       if (bouge > 0) zone.scrollTo({ top: zone.scrollTop + bouge, behavior: calme() ? 'instant' : 'smooth' });
     },
-    /** Le fil suit sa fin : il y est, ou presque. Pas tant qu'il montre le début d'une trace plus haute que lui : elle en sortirait. */
-    presDeLaFin: () => reste() - zone.scrollTop < PRES && !(tenue?.ligne.offsetParent && zone.scrollTop <= tenue.la + 1),
+    /**
+     * Le fil suit-il sa fin ? Il y est, ou presque ; ou il la suivait (`colle`) et n'est pas remonté depuis : une réponse qui
+     * grandit d'un coup, avant que le défilement soit lu, l'en éloigne sans que vous ayez bougé. Seul qui remonte le décolle.
+     * (`zone.repere` : où il était la dernière fois, lu ici ou posé par `pinChat`.) Pas tant qu'il montre le début d'une trace
+     * plus haute que lui : elle en sortirait.
+     */
+    presDeLaFin(colle = false) {
+      const haut = zone.scrollTop,
+        remonte = haut < zone.repere - 1;
+      zone.repere = haut;
+      if (tenue?.ligne.offsetParent && haut <= tenue.la + 1) return false;
+      return reste() - haut < PRES || (colle && !remonte);
+    },
   };
 }

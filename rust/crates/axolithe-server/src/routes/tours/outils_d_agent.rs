@@ -1,7 +1,7 @@
 //! La capacité Agent vue du serveur : son réglage (`agent`, allumée tant que l'utilisateur ne l'a pas éteinte), le dossier choisi
 //! (`axolithe_store::dossiers` : celui du projet, ou de la conversation qui n'en a pas), et la boîte d'outils d'un tour, ses résultats à
-//! la taille de la fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur : toute écriture et
-//! toute commande demandent alors un accord.
+//! la taille de la fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur, et ce qui se demande
+//! suit `axolithe_boucle::accords` : écrire dans les travaux d'une conversation sans projet est libre.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -119,12 +119,15 @@ async fn boite_avec(
         octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),
         dossier: axolithe_store::conversations::resultats(&etat.dossiers.historique, conversation),
     };
+    // Ce qu'Axolithe lance lui-même : son programme, ses moteurs, et ce que nomment les extensions acceptées.
+    let mut lances = etat.dossiers.lances();
+    lances.extend(crate::routes::extensions::lances::fichiers(etat).await?);
     let boite = outils_d_agent(Options {
         // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
         workspace: workspace
             .avec_empreintes(etat.empreintes.de(conversation))
             .avec_secrets(&etat.dossiers.secrets())
-            .avec_axolithe(&etat.dossiers.lances(), &etat.dossiers.gardees()),
+            .avec_axolithe(&lances, &etat.dossiers.gardees()),
         creation: creation_allumee(reglage.as_ref()),
         limites: limites.clone(),
         images: images.clone(),
@@ -212,7 +215,8 @@ fn workspace_du_projet(projet: &str, dossier: Option<&str>) -> Option<PathBuf> {
     (projet != INBOX).then(|| dossier.map(PathBuf::from)).flatten()
 }
 
-/// Tout l'ordinateur, en partant du dossier des travaux : les autorisations restent celles d'un projet sans Workspace.
+/// Tout l'ordinateur, en partant du dossier des travaux, qui tient lieu de dossier pour écrire ; lire et les commandes suivent
+/// la règle d'un projet sans Workspace.
 fn dans_ses_dossiers(
     travaux: &Path,
     maison: Option<&Path>,
@@ -268,16 +272,18 @@ mod essais {
     }
 
     #[test]
-    fn les_travaux_du_projet_par_defaut_n_ouvrent_aucun_droit() {
+    fn les_travaux_du_projet_par_defaut_n_ouvrent_que_leur_ecriture() {
         let temp = axolithe_essais::dossier().unwrap();
         let travaux = temp.path().join(dossiers::DOSSIER);
         let (workspace, _du_tour) = dans_ses_dossiers(&travaux, None, "a", &Arc::default()).unwrap();
-        // Le dossier est fait, l'agent en part ; ce n'est pas un Workspace : écrire s'y demande comme avant.
+        // Le dossier est fait, l'agent en part ; ce n'est pas un Workspace : y lire ne change pas, y écrire est comme dans un dossier
+        // choisi (Léo, 28/12).
         assert!(travaux.is_dir());
         assert_eq!(workspace.racine(), None);
         let ecrit = workspace.resoudre("compteur/compter.py").unwrap();
         assert!(ecrit.absolu.ends_with("travaux/compteur/compter.py"));
         assert_eq!(ecrit.lieu, axolithe_outils::Lieu::SansWorkspace);
+        assert_eq!(workspace.lieu_d_ecriture(&ecrit.absolu), axolithe_outils::Lieu::Dedans);
     }
 
     struct Oui;

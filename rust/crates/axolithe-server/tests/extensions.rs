@@ -202,6 +202,40 @@ async fn un_texte_qui_ne_va_pas_dit_pourquoi_et_un_programme_absent_aussi() {
     );
 }
 
+/// Ce qui vient du coffre peut changer ce qui se lance : l'écran le dit caché à sa place, et une valeur changée se relit.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_valeur_cachee_se_dit_et_changee_elle_se_relit() {
+    let donnees = axolithe_essais::dossier().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let coller = |valeur: &str, options: &str| {
+        let serveur = json!({
+            "command": "programme-qui-n-existe-pas",
+            "args": ["--faire", "${QUOI}", "${PORT:-3000}"],
+            "env": {"QUOI": valeur, "NODE_OPTIONS": options},
+        });
+        json!({"texte": json!({"mcpServers": {"a": serveur}}).to_string()})
+    };
+    let ajouter =
+        async |colle: Value| demander(&lance, "POST", "extensions/ajouter", colle).await.1["extensions"][0].clone();
+    let une = ajouter(coller("valeur-une", "")).await;
+    assert_eq!(
+        une["lance"],
+        "programme-qui-n-existe-pas --faire ‹QUOI : valeur cachée› 3000"
+    );
+    assert!(!une.to_string().contains("valeur-une"));
+    let route = format!("extensions/{}/autoriser", une["id"].as_str().unwrap());
+    demander(&lance, "POST", &route, json!({"empreinte": une["empreinte"]})).await;
+    // Recollée telle quelle, elle reste acceptée ; une valeur changée, citée ou non dans la commande, se relit.
+    assert_eq!(ajouter(coller("valeur-une", "")).await["acceptee"], true);
+    let changee = ajouter(coller("valeur-deux", "")).await;
+    assert_eq!(
+        (&changee["acceptee"], &changee["allumee"]),
+        (&json!(false), &json!(false))
+    );
+    demander(&lance, "POST", &route, json!({"empreinte": une["empreinte"]})).await;
+    assert_eq!(ajouter(coller("valeur-deux", "--autre")).await["acceptee"], false);
+}
+
 /// « mes-mails » et « mesmails » sont le même nom pour le modèle : ce que l'une rend passerait pour rendu par l'autre.
 #[tokio::test(flavor = "multi_thread")]
 async fn deux_extensions_n_ont_pas_un_nom_qui_se_confond() {

@@ -51,7 +51,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     animer(logo, GESTES[vue.state]);
   }
   function titre(projet, conversation) {
-    nom.replaceChildren(noeud('span', { classe: 'petit-projet', texte: projet }), noeud('span', { classe: 'petit-trait', texte: '/' }), conversation);
+    nom.replaceChildren(noeud('span', { classe: 'petit-projet', texte: projet }), noeud('span', { classe: 'petit-trait', texte: '/' }), noeud('span', { classe: 'petit-conversation', texte: conversation }));
     // (Coupé, son nom entier dans sa bulle.)
     nom.title = `${projet} / ${conversation}`;
   }
@@ -66,13 +66,24 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
   } catch {
     // (Gardée pour cette page seulement.)
   }
+  /** La page du petit chat : sous les barres qu'une vue tient sous les onglets (`data-sous-onglets`), sans les couper.
+      La boule, elle, va partout. (Une prise ouverte passe devant cette barre.) */
+  function sousLaBarre(p) {
+    if (document.body.dataset.take) return p;
+    const bas = [...document.querySelectorAll('[data-sous-onglets]')]
+      .map(element => element.getBoundingClientRect?.())
+      .filter(rect => rect?.height > 0)
+      .map(rect => rect.bottom);
+    return bas.length ? { ...p, haut: Math.max(p.haut, ...bas) } : p;
+  }
   function ici() {
     const p = page(),
-      entiere = places.tailleDuPetit(p),
-      petit = garde?.petit ? places.placeGardee(garde.petit, entiere, p) : null,
+      dessous = sousLaBarre(p),
+      entiere = places.tailleDuPetit(dessous),
+      petit = garde?.petit ? places.placeGardee(garde.petit, entiere, dessous) : null,
       place = petit ? places.bouleDepuis(petit, entiere, p) : places.placeDeLaBoule(p, garde, bande()),
-      taille = garde ? entiere : places.serre(place, entiere, p);
-    return { p, taille, boule: place, petit: petit ?? places.petitDepuis(place, taille, p) };
+      taille = petit ? entiere : places.serre(place, entiere, dessous);
+    return { p, taille, boule: place, petit: petit ?? places.petitDepuis(place, taille, dessous) };
   }
   function poser() {
     const { p, taille, boule: b, petit } = ici(),
@@ -140,8 +151,9 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     tete,
     () => ici().petit,
     (place, p) => {
-      const taille = places.tailleDuPetit(p),
-        petit = places.tenir(place, taille, p);
+      const dessous = sousLaBarre(p),
+        taille = places.tailleDuPetit(dessous),
+        petit = places.tenir(place, taille, dessous);
       garde = { ...places.gardeDeLaBoule(places.bouleDepuis(petit, taille, p), p), petit: places.gardeDe(petit, taille, p) };
     },
     () => panneau,
@@ -157,7 +169,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     garder();
   });
   globalThis.addEventListener?.('resize', poser);
-  if (globalThis.MutationObserver) new MutationObserver(poser).observe(document.body, { attributes: true, attributeFilter: ['data-take', 'data-bande'] });
+  if (globalThis.MutationObserver) new MutationObserver(poser).observe(document.body, { attributes: true, attributeFilter: ['data-take', 'data-bande', 'data-view'] });
   garder();
   dire();
 

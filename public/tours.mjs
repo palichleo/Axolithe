@@ -557,6 +557,8 @@ export async function tourParLeServeur(t) {
     const lu = await termine;
     await file;
     const fin = lu?.fin ?? {};
+    // « Régénérer » sans un mot de plus : la réponse d'avant est toujours là, quoi qu'il soit arrivé à la nouvelle.
+    if (fin.ancienne) t.poser({ ancienne: true });
     // Interrompu sans « Arrêter » ni ici ni dans une autre fenêtre : le serveur arrêté ou relancé pendant le tour.
     if (lu?.etat === 'interrompu' && !signal.aborted && !fin.arrete) throw new Error('La connexion a été interrompue.');
     if (lu?.etat === 'interrompu') throw Object.assign(new Error('Interrompu.'), { name: 'AbortError', fin });

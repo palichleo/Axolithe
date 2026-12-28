@@ -41,6 +41,9 @@ export const ECRANS_D_ENTRETIEN = {
     const d = etat.depart.desinstaller ?? {},
       r = etat.retirer,
       partent = [r.donnees && T.donnees, r.modeles && T.modeles].filter(Boolean),
+      restent = r.donnees === r.modeles ? '' : r.donnees ? T.modeles : T.donnees,
+      gardes = (r.donnees ? 0 : (d.octetsDonnees ?? 0)) + (r.modeles && !d.modelesAVous ? 0 : (d.octetsModeles ?? 0)),
+      combien = gardes > 0 ? taille(gardes) : '',
       octets = (r.donnees ? (d.octetsDonnees ?? 0) : 0) + (r.modeles ? (d.octetsModeles ?? 0) : 0);
     const reglage = (nom, cle, dessous, combien, aVous) =>
       rang(
@@ -56,7 +59,7 @@ export const ECRANS_D_ENTRETIEN = {
           reglage(T.aussiDonnees, 'donnees', chemin(d.donnees ?? ''), d.tailleDonnees, false),
           reglage(T.aussiModeles, 'modeles', d.modelesAVous ? T.modelesAVous : chemin(d.modeles ?? ''), d.tailleModeles, Boolean(d.modelesAVous)),
         ),
-        note(partent.length ? T.perdu(liste(partent)) : T.toutReste, partent.length > 0),
+        note(partent.length ? T.perdu(liste(partent), restent, combien) : T.toutReste(combien), partent.length > 0),
       ],
       retour: etat.depart.mode === 'desinstaller' ? doux(T.annuler, () => envoyer({ type: 'fermer' })) : doux(T.retour, () => aller('deja'), { classe: 'echap' }),
       valider: noir(partent.length ? T.desinstallerEt(octets > 0 ? taille(octets) : '') : T.desinstaller, () => actions.soigner('desinstaller', { type: 'desinstaller', ...r })),
@@ -110,3 +113,36 @@ export const ECRANS_D_ENTRETIEN = {
     };
   },
 };
+
+/** Ce que l'écran nomme au plus : il ne défile pas. */
+const NOMMES = 3;
+const fermer = () => noir(T.fermer, () => envoyer({ type: 'fermer' }));
+
+/** Des chemins, ou « chemin : raison », en rangs : le nom d'abord ; au-delà de `NOMMES`, leur nombre. */
+function nommes(lignes) {
+  const nommer = ligne => {
+    const ou = ligne.split(' : ')[0],
+      nom = ou.split(/[\\/]/).at(-1);
+    return rang({ nom, dessous: nom === ou ? '' : chemin(ou) });
+  };
+  const autres = lignes.length - NOMMES;
+  return rangs(...lignes.slice(0, NOMMES).map(nommer), autres > 0 && rang({ nom: T.autres(autres), classe: 'pale' }));
+}
+
+/** Retiré en partie : ce qui n'a pas pu l'être, nommé, et de quoi finir. */
+export function resteARetirer(restes, reessayer = () => actions.soigner('desinstaller', { type: 'desinstaller', ...etat.retirer })) {
+  return { place: 'moyenne', lumiere: 0, titre: T.resteTitre, phrase: T.restesQuoiFaire, liste: nommes(restes), gestes: [oui(T.reessayer, reessayer), fermer()] };
+}
+
+/** Désinstallé : ce qui est gardé parce que ce n'était pas coché, et ce qui est laissé exprès. */
+export function desinstalle({ gardees, laisses }) {
+  const phrase = [...(gardees ? [T.gardees + ' ', chemin(gardees)] : []), ...(laisses.length ? [`${gardees ? '\n' : ''}${T.laisses}`] : [])];
+  return {
+    place: laisses.length ? 'moyenne' : 'grande',
+    lumiere: 0,
+    titre: T.desinstalle,
+    phrase: phrase.length > 0 && phrase,
+    liste: laisses.length > 0 && nommes(laisses),
+    gestes: [fermer()],
+  };
+}

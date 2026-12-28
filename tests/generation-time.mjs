@@ -6,10 +6,10 @@ import { elapsedClock, generationTime, takeTime } from '../public/generation-tim
  * The time a take took to make (0.6.93, public/generation-time.mjs): counted by the server from the
  * user's go to the file written, written the same everywhere, never taken for the length of a clip.
  */
-test('the time of a generation is written « 42 s », « 2 min 05 s », « 1 h 02 min »: the whole seconds gone by', () => {
+test('the time of a generation is written « 42 s », « 2 min 05 », « 1 h 02 »: the whole seconds gone by', () => {
   assert.deepEqual(
     [0, 999, 42000, 59999, 60000, 125400, 3599999, 3600000, 3725000, 7265000].map(generationTime),
-    ['0 s', '0 s', '42 s', '59 s', '1 min 00 s', '2 min 05 s', '59 min 59 s', '1 h 00 min', '1 h 02 min', '2 h 01 min'],
+    ['0 s', '0 s', '42 s', '59 s', '1 min', '2 min 05', '59 min 59', '1 h', '1 h 02', '2 h 01'],
   );
   // Nothing measured: nothing said.
   for (const value of [undefined, null, NaN, -1, '42']) assert.equal(generationTime(value), '');
@@ -65,14 +65,14 @@ test('while a take is made its time goes on between two answers of the server, n
   counted.update({ ms: 42000, running: true });
   assert.equal(counted.text, '42 s');
   clock.pass(18000);
-  assert.equal(counted.text, '1 min 00 s');
+  assert.equal(counted.text, '1 min');
   assert.equal(clock.intervals.size, 1, 'one count, however many answers');
   // Its file is written: the server says its time, which no longer moves.
   counted.update({ ms: 72500, running: false });
-  assert.equal(counted.text, '1 min 12 s');
+  assert.equal(counted.text, '1 min 12');
   assert.equal(clock.intervals.size, 0);
   clock.pass(5000);
-  assert.equal(said.at(-1), '1 min 12 s');
+  assert.equal(said.at(-1), '1 min 12');
   // Another take on the same clock: from nothing again.
   counted.reset();
   counted.update({ ms: 2000, running: true });

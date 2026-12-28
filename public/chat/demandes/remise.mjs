@@ -83,6 +83,7 @@ export function suiteDite(prevu) {
   return `${seul ? 'Votre fichier redevient' : 'Vos fichiers redeviennent'} comme ${sens === 'remettre' ? 'avant' : 'après cette réponse'}${sauf}`;
 }
 
+const COUPE = '« Rétablir » rend ce qu’il y a aujourd’hui';
 const sansPoint = phrase => phrase.replace(/\.$/, '');
 /**
  * Ce que montre « 213 fichiers », d'après la prévision et ce que le serveur dit des fichiers de la réponse : d'abord ce qui ne
@@ -95,12 +96,16 @@ export function groupesDe({ sens, laisses = [], commande = false }, fichiers) {
     bougent = fichiers.filter(({ etat, chemin }) => etat !== (remettre ? 'remis' : 'fait') && !restent.has(chemin)),
     place = ({ quoi, chemin, de }) => (quoi !== 'deplace' ? { ici: chemin } : remettre ? { ici: chemin, apres: de } : { ici: de, apres: chemin }),
     groupe = (siens, un, plusieurs) => (siens.length ? [{ titre: `${siens.length.toLocaleString('fr-FR')} ${sansPoint(siens.length > 1 ? plusieurs : un)}`, rangs: siens.map(place) }] : []),
-    de = quoi => bougent.filter(fichier => fichier.quoi === quoi);
+    // (Un fichier qu'elle créait, coupé aussi, reste dit « sera supprimé » : c'est ce qui compte.)
+    coupes = remettre ? bougent.filter(({ coupe, quoi }) => coupe && quoi !== 'cree') : [],
+    de = quoi => bougent.filter(fichier => fichier.quoi === quoi && !coupes.includes(fichier));
   return [
     ...parRaison(laisses).map(({ siens, dit }) => ({ titre: `${compte(siens.length, 'fichier')} ${sansPoint(dit)}`, rangs: siens.map(({ chemin }) => ({ ici: chemin })) })),
     ...(commande && remettre ? [{ titre: 'Ce que ses commandes ont changé d’autre ne revient pas', rangs: [] }] : []),
     ...(remettre
       ? [
+          // Ce qu'il y a là n'est ni l'ancien, ni ce qu'Axolithe écrivait : gardé, au cas où.
+          ...groupe(coupes, `avait été coupé en s’écrivant : ${COUPE}`, `avaient été coupés en s’écrivant : ${COUPE}`),
           ...groupe(de('cree'), 'sera supprimé : créé par Axolithe', 'seront supprimés : créés par Axolithe'),
           ...groupe(de('deplace'), 'revient à sa place', 'reviennent à leur place'),
           ...groupe(de('modifie'), SENS.remettre.un, SENS.remettre.plusieurs),
@@ -140,11 +145,13 @@ function blocDesFichiers({ debut, fin, reponses }, prevu, fichiers) {
 /** La question, d'après la prévision (`prevu`) et les `fichiers` de la réponse : `remettre()` et `laisser()`, ses deux réponses. */
 export function blocDeRemise(prevu, fichiers, { remettre, laisser }) {
   const { oui } = SENS[prevu.sens],
+    { seul } = fichiersDits(prevu),
+    coupe = seul && prevu.sens === 'remettre' && prevu.reviennent && fichiers.some(fichier => fichier.coupe) ? ', Axolithe avait été coupé en l’écrivant' : '',
     reponses = [
-      { mot: oui, suite: suiteDite(prevu), eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
+      { mot: oui, suite: suiteDite(prevu) + coupe, eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
       { mot: 'Ne rien changer', sortie: true, action: laisser },
     ];
-  return blocDesFichiers({ debut: `${oui} ${fichiersDits(prevu).seul ? 'le' : 'les'} `, fin: prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?', reponses }, prevu, fichiers);
+  return blocDesFichiers({ debut: `${oui} ${seul ? 'le' : 'les'} `, fin: prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?', reponses }, prevu, fichiers);
 }
 
 /** Les deux gestes qui font partir une réponse, par leur icône (chat/saisie/repartir.mjs, `takeBack`). */

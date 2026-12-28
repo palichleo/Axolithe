@@ -313,9 +313,13 @@ function laVue(t, { messages = [], vivant = null, api = async () => ({ json: asy
   const { $, corps } = poserPage(t),
     zone = $('chat-area'),
     [racine, principal] = ['vue-sous-agent', 'messages'].map($),
-    panneau = $('chat-panel');
+    panneau = $('chat-panel'),
+    // La tête de la conversation et son chemin « projet / conversation », que la barre du sous-agent continue.
+    chemin = element('span'),
+    tete = element('div');
   corps.append(panneau);
-  panneau.append(zone);
+  tete.append(chemin);
+  panneau.append(tete, zone);
   zone.append(principal, racine);
   const saisie = { prompt: element('textarea'), modele: element('button'), joindre: element('button'), arret: element('button'), envoi: element('button'), vides: [], vider: texte => saisie.vides.push(texte) };
   saisie.prompt.placeholder = 'Écrivez à Axolithe…';
@@ -329,6 +333,7 @@ function laVue(t, { messages = [], vivant = null, api = async () => ({ json: asy
     principal,
     zone,
     panneau,
+    tete: () => chemin,
     titre: () => 'Le site vitrine',
     api,
     notice: texte => dits.push(texte),
@@ -367,9 +372,9 @@ test('sa conversation s’ouvre à la place de la principale, sous une barre qui
   v.vue.ouvrir({ conversationId: 'c1', nom: 'Tests des exports', principale: 'p' });
   assert.deepEqual([v.vue.ouverte(), v.vue.conversation(), v.vue.principale(), v.vue.nom()], [true, 'c1', 'p', 'Tests des exports']);
   assert.deepEqual([v.racine.hidden, v.principal.hidden, v.panneau.dataset.vue, v.zone.scrollTop], [false, true, 'sous-agent', 0]);
-  // La barre, au-dessus de la conversation : « Le site vitrine / Tests des exports ».
+  // Un seul chemin : la barre suit celui de la tête, « Le site vitrine / Tests des exports ».
   const { barre, retour, fil } = v.vue.elements;
-  assert.deepEqual([barre.hidden, barre.textContent, barre.parentElement], [false, 'Le site vitrine/Tests des exports', v.panneau]);
+  assert.deepEqual([barre.hidden, barre.textContent, [...barre.parentElement.children].indexOf(barre)], [false, 'Le site vitrine/Tests des exports', 1]);
   assert.equal(retour.getAttribute('aria-label'), 'Revenir à la conversation principale');
   // La saisie lui écrit ; le modèle et « Joindre » éteints avec leur raison.
   assert.equal(v.saisie.prompt.placeholder, SAISIE);

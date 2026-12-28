@@ -759,7 +759,7 @@ async fn une_preparation_arretee_au_bout_de_son_heure_le_dit_en_francais() {
             .error
             .starts_with("La préparation de l’environnement Python a dépassé une heure")
     );
-    assert!(statut.error.contains("Relancez-la avec « Vérifier l’environnement »"));
+    assert!(statut.error.contains("Relancez-la avec « Installer »"));
 }
 
 #[test]

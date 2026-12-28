@@ -12,8 +12,8 @@ use tokio::sync::Mutex as MutexAsync;
 use super::memoire::{self, ARappeler};
 use super::vivant::{oublier_les_finis, une_reponse_en_cours};
 use super::{
-    Commence, Conduite, Nouveau, Reponse, Services, Suivis, Verdict, Vivant, a_garder, arrivees, creation, regard,
-    remise, repartir, sous_agents, suite,
+    Commence, Conduite, Nouveau, Reponse, Services, Suivis, Verdict, Vivant, a_garder, ancienne, arrivees, creation,
+    regard, remise, repartir, sous_agents, suite,
 };
 use crate::tour::{Attente, Compteurs, Donnees, EtatTour};
 use axolithe_agent::transcription;
@@ -181,8 +181,16 @@ async fn commencer_dedans(
             (transcription::appels_fermes(&messages.unwrap_or_default()), None, None)
         }
     };
+    // « Régénérer » : la réponse d'avant ne part de la conversation qu'au premier mot, ou au premier outil, de la nouvelle.
+    let (mut retenue, mut avant_de_refaire) = (None, None);
     let message = if nouveau.regenerer {
+        let avant = messages.clone();
         let depart = repartir::couper(messages, incomplete, &nouveau.message)?;
+        if avant[depart.rang + 1..].iter().any(|m| m["role"] == "assistant") {
+            retenue = Some(ancienne::retenir(&services, &conversation, &avant[..depart.rang]).await?);
+            // (L'historique éteint, seule la mémoire la tient.)
+            avant_de_refaire = (!historique).then_some(avant);
+        }
         messages = depart.restent;
         services.modeles.repartie(&conversation);
         depart.message
@@ -203,13 +211,18 @@ async fn commencer_dedans(
         }
     });
     // Les messages qui attendaient dans la boîte (écrits pendant la réponse d'avant) passent avant celui-ci.
+    let mut relance = None;
     let boite = match boite {
+        Some(boite) if boite.a_prendre => {
+            // Tout a été retiré depuis : plus rien à lancer.
+            let sortis = arrivees::sortir(&services, &conversation).await?;
+            let (sien, boite) = sortis.ok_or_else(|| Probleme::new(Code::BoucleTourEnCours))?;
+            pris.clone_from(&boite.ids);
+            relance = Some(sien.nouveau);
+            boite
+        }
         Some(boite) => boite,
-        None if nouveau.regenerer => arrivees::DeLaBoite {
-            avant: Vec::new(),
-            ids: Vec::new(),
-            suite: None,
-        },
+        None if nouveau.regenerer => arrivees::DeLaBoite::default(),
         None => {
             let conversation = conversation.clone();
             let avant = services
@@ -221,12 +234,16 @@ async fn commencer_dedans(
             arrivees::DeLaBoite {
                 avant: arrivees::messages_de(&avant),
                 ids,
-                suite: None,
+                ..arrivees::DeLaBoite::default()
             }
         }
     };
     crate::bilan::clore(&mut messages);
-    let mut message = message;
+    // Son message tel qu'il est dans la boîte : modifié jusqu'au dernier instant, c'est celui-là.
+    let mut message = match &relance {
+        Some(sien) => sien["message"].clone(),
+        None => message,
+    };
     if rappel {
         message[axolithe_store::suite::CHAMP] = json!(true);
     }
@@ -237,7 +254,8 @@ async fn commencer_dedans(
     };
     messages.extend(boite.avant);
     messages.push(message);
-    remettre_les_copies(&mut messages, &nouveau.copies);
+    let copies = relance.as_ref().and_then(|sien| sien["copies"].as_object());
+    remettre_les_copies(&mut messages, copies.unwrap_or(&nouveau.copies));
     suite::poser_le_venu(&mut messages, suite.as_ref().and_then(|suite| suite.venu.as_ref()));
     let vu_depuis = if famille.is_none() && suite.is_none() {
         regard::depuis(&services.base, &conversation, nouveau.regenerer).await?
@@ -261,6 +279,7 @@ async fn commencer_dedans(
         note: String::new(),
         attente: None,
         fin: None,
+        ancienne: retenue,
         creation: None,
         plan: None,
         personnage: None,
@@ -292,6 +311,7 @@ async fn commencer_dedans(
         messages,
         revision,
         livres: rappel,
+        avant_de_refaire,
         a_rappeler: match a_retenir {
             0 => ARappeler::Relire,
             _ => ARappeler::Donner,
@@ -301,7 +321,10 @@ async fn commencer_dedans(
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.a_effacer = boite.ids;
     conduite.ecrire(EtatTour::Recu, None, true).await?;
-    sous_agents::suivre(&gardes, &conversation, &conduite.messages);
+    // (Retenue, la réponse d'avant garde ses sous-agents en fond : ils s'arrêteront quand elle partira.)
+    if conduite.donnees().ancienne.is_none() {
+        sous_agents::suivre(&gardes, &conversation, &conduite.messages);
+    }
     let repartie = nouveau.regenerer.then(|| a_garder(&conduite.messages));
     gardes.push(vivant.clone());
     drop(gardes);

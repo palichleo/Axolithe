@@ -82,10 +82,14 @@ impl Reponses {
 
 /// Ce que la page montre au-dessus de la saisie : la question, et le nombre de réponses déjà faites ; `qui` : le sous-agent en fond
 /// qui la pose.
-fn question(id: &str, faites: u32, qui: Option<&str>) -> Value {
+/// `sur_place` : ce n'est pas leur nombre, rien n'avance.
+fn question(id: &str, faites: u32, qui: Option<&str>, sur_place: bool) -> Value {
     let mut question = json!({"kind": "continuer", "id": id, "reponses": faites});
     if let Some(qui) = qui {
         question["qui"] = json!(qui);
+    }
+    if sur_place {
+        question["surPlace"] = json!(true);
     }
     question
 }
@@ -101,10 +105,12 @@ impl Conduite {
             () = annulation.annulee() => return Err(Arret::Arrete),
         };
         // Un autre membre de la famille a posé la question pendant l'attente et l'utilisateur a dit de continuer.
-        if !reponses.depasse() {
+        let sur_place = self.sur_place.tourne();
+        if !reponses.depasse() && !sur_place {
             return Ok(());
         }
         let mut pose = Pose::neuve();
+        pose.sur_place = sur_place && !reponses.depasse();
         let mut continuer = None;
         let famille = self.famille.as_ref().filter(|_| !self.vivant.en_fond());
         if let Some(principale) = famille.and_then(|famille| famille.accords.clone()) {
@@ -114,6 +120,7 @@ impl Conduite {
             continuer = self.demander_de_continuer(pose, None, None).await?;
         }
         if continuer == Some(true) {
+            self.sur_place.repartir();
             Ok(())
         } else {
             Err(Arret::Arrete)
@@ -151,7 +158,7 @@ impl Conduite {
     ) -> Result<Option<bool>, Arret> {
         let reponses = self.reponses_du_tour.clone();
         let faites = reponses.faites().saturating_sub(1);
-        let montree = question(&pose.id, faites, self.nom_montre(None));
+        let montree = question(&pose.id, faites, self.nom_montre(None), pose.sur_place);
         let suspendue = self.vivant.etape_suspendue();
         self.vivant.etape_commence(Genre::Attend, "");
         let reprise = effet.and_then(|effet| self.a_reprendre(effet.appel(), None));
@@ -172,7 +179,10 @@ impl Conduite {
         self.changer(|d| d.attente = None);
         let continuer = match choix {
             Some(Choix::Autoriser) => {
-                reponses.continuer();
+                // Un bloc de plus seulement quand c'est lui qui manquait.
+                if !pose.sur_place {
+                    reponses.continuer();
+                }
                 Some(true)
             }
             None if !self.vivant.annulation.est_annulee() => None,

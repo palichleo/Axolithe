@@ -19,6 +19,7 @@ import { LAYOUT_NAMES, layoutOf } from './layout-boxes.mjs';
 import { detailWord } from './objects.mjs';
 import { CHOICE_NAMES, VALUE_NAMES } from './setting-names.mjs';
 import { cloudTake } from './studio-cloud.mjs';
+import { dureeDite } from './durees.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 /** « Bruitages » for « Bruitages (MOSS-SoundEffect v2) »: a model without what its brackets add; whole otherwise. */
@@ -28,11 +29,6 @@ export const shortModel = name => {
 };
 /** A number as the page writes it: « 4,5 », « 0,8 », « 24 ». */
 export const figure = value => String(Math.round(Number(value) * 1000) / 1000).replace('.', ',');
-/** « 05.04 S » under a minute, « 1:45 » beyond (reference-maquettes.md, « Durées, en mono »). */
-export const lengthWord = value =>
-  value >= 60
-    ? Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2, '0')
-    : (Math.round(value * 100) / 100).toFixed(2).padStart(5, '0') + ' S';
 /** « PNG · 1,4 Mo »: the kind of a file by its name (or its type), and its size when it is known. */
 export function fileWord(name, { bytes = null, type = '' } = {}) {
   const extension = /\.([a-z0-9]{2,5})$/i.exec(String(name ?? ''))?.[1] ?? String(type).split('/')[1] ?? '';
@@ -83,7 +79,7 @@ export function essentials(record, media, { width, height, seconds } = {}, now =
     });
   }
   if (media === 'video' || media === 'audio') {
-    const value = seconds > 0 ? lengthWord(seconds) : 'Non disponible';
+    const value = seconds > 0 ? dureeDite(seconds) : 'Non disponible';
     lines.push({ key: 'length', label: 'Durée', value, mono: true });
   }
   if (media === 'object') {
@@ -187,7 +183,7 @@ function setting(key, parameters) {
     case 'scale':
     case 'multiplier':
       return {
-        label: key === 'scale' ? 'Agrandissement' : 'Multiplicateur',
+        label: key === 'scale' ? 'Upscale' : 'Multiplicateur',
         value: '×' + NBSP + figure(value),
         mono: true,
       };

@@ -236,7 +236,13 @@ export function setupModelsUI(kit) {
       control.append(icon('cloud'), words);
     } else {
       if (['download', 'downloading'].includes(chip.state)) control.append(icon('download'));
-      control.append(node('span', '', chip.short));
+      const words = node('span', '', chip.short);
+      control.append(words);
+      // Le nom coupé faute de place : la bulle le dit entier, devant ce qu'elle disait (lu au passage du pointeur).
+      control.addEventListener?.('pointerover', () => {
+        const coupe = words.scrollWidth > words.clientWidth + 1 && !chip.title.startsWith(chip.name);
+        if (control.dataset.tip !== undefined) control.dataset.tip = coupe ? chip.name + ' · ' + chip.title : chip.title;
+      });
       // (0.6.784, retour du 05/12) Not on this computer yet: its size written on its chip, in gigabytes.
       if (chip.state === 'download' && chip.bytes > 0)
         control.append(node('span', 'mx-chip-size', sizeText(chip.bytes)));
@@ -376,7 +382,14 @@ export function setupModelsUI(kit) {
     }
     if (voice && !rows.some(row => row.id === 'sound')) card.append(voiceRow());
 
-    const list_ = node('div', 'mx-card mx-models');
+    const list_ = node('div', 'mx-card mx-models'),
+      offered_ = node('div', 'mx-card mx-models');
+    // Sa version, à droite d'un modèle qui est sur cet ordinateur (« Turbo · INT8 ») ; '' : le serveur n'en dit pas.
+    const versionOf = id => {
+      const own = (kit.get().lines ?? []).flatMap(line => line.workflows ?? []).find(item => item.id === id),
+        used = own?.versions?.find(version => version.used);
+      return (used ? [used.name, used.format] : [own?.version]).filter(Boolean).join(' · ');
+    };
     if (voice) {
       const { model } = voice,
         state = voiceState(),
@@ -391,14 +404,16 @@ export function setupModelsUI(kit) {
     for (const { chip, usages, does, kinds } of models.values()) {
       const control = button('', () => openModel(chip.id, control), 'mx-chip mx-model'),
         words = does.map((label, at) => (at ? label.charAt(0).toLocaleLowerCase('fr') + label.slice(1) : label)).join(', '),
+        // « À télécharger » : ce qui n'est pas encore sur cet ordinateur, sa taille à droite.
+        absent = chip.where !== 'cloud' && ['download', 'downloading'].includes(chip.state),
         state =
           chip.where === 'cloud'
             ? chip.price
-            : chip.state === 'download' && chip.bytes > 0
-              ? 'À télécharger · ' + sizeText(chip.bytes)
-              : chip.state === 'downloading'
-                ? 'Téléchargement en cours'
-                : '';
+            : chip.state === 'downloading'
+              ? 'Téléchargement en cours'
+              : chip.state === 'download'
+                ? chip.bytes > 0 ? sizeText(chip.bytes) : ''
+                : versionOf(chip.id);
       control.dataset.model = chip.id;
       control.dataset.usage = usages[0];
       control.dataset.usages = usages.join(' ');
@@ -416,7 +431,7 @@ export function setupModelsUI(kit) {
         node('span', 'mx-state', state),
         icon('chevron'),
       );
-      list_.append(control);
+      (absent ? offered_ : list_).append(control);
     }
     const none = node('p', 'mx-none-kind', 'Aucun modèle de ce genre sur cet ordinateur.');
 
@@ -429,9 +444,13 @@ export function setupModelsUI(kit) {
         tab.setAttribute('aria-checked', String(on));
         tab.tabIndex = on ? 0 : -1;
       }
-      for (const item of [...card.children, ...list_.children])
+      for (const item of [...card.children, ...list_.children, ...offered_.children])
         item.hidden = !(item.dataset.kinds ?? '').split(' ').includes(kind);
       none.hidden = [...list_.children].some(item => !item.hidden);
+      list_.hidden = !none.hidden;
+      // Le watermark, sous la liste, ne concerne que les films : il ne se montre que sous « Vidéo » (creation.css).
+      list.closest?.('[data-settings-panel]')?.setAttribute('data-kind', kind);
+      offered.hidden = ![...offered_.children].some(item => !item.hidden);
     };
     for (const [id, label, glyph] of KINDS) {
       const tab = button('', () => {
@@ -439,6 +458,8 @@ export function setupModelsUI(kit) {
         apply();
       }, 'mx-kind');
       tab.dataset.kind = id;
+      // (La recherche d'un réglage ouvre son genre : « data-settings-click » du watermark, index.html.)
+      tab.id = 'mx-kind-' + id;
       tab.setAttribute('role', 'radio');
       tab.append(icon(glyph), node('span', '', label));
       tabs.append(tab);
@@ -455,10 +476,12 @@ export function setupModelsUI(kit) {
 
     const who = node('section', 'mx-group mx-who'),
       yours = node('section', 'mx-group mx-yours'),
+      offered = node('section', 'mx-group mx-yours mx-offered'),
       head = node('h3', 'mx-group-title', 'Qui fait quoi');
     head.append(help);
     who.append(head, card);
     yours.append(node('h3', 'mx-group-title', 'Vos modèles'), list_, none);
+    offered.append(node('h3', 'mx-group-title', 'À télécharger'), offered_);
     const foot = node('div', 'mx-legend');
     // (Decision of 05/12: a word of the cloud only when an account brings its models.)
     if (cloud) {
@@ -479,7 +502,7 @@ export function setupModelsUI(kit) {
       restore.dataset.nativeControl = 'true';
       foot.append(restore);
     }
-    list.replaceChildren(tabs, who, yours, foot);
+    list.replaceChildren(tabs, who, yours, offered, foot);
     apply();
     kit.setBusy();
   }
@@ -849,13 +872,13 @@ export function setupModelsUI(kit) {
   }
   /**
    * Step 1 without the connection in one click: the token of a Hugging Face account. (0.6.730) It is typed in one place
-   * only, the page of Hugging Face in Paramètres › Cloud (« Coller un jeton » leads there, its field ready); its state
+   * only, the line of Hugging Face in Paramètres › Cloud (« Coller une clé » leads there, its field ready); its state
    * is the same everywhere (GET /api/downloads, `hasToken`).
    */
   function tokenStep(hasToken, name = 'Ce modèle') {
     const holder = node('div', 'mx-token'),
       paste = button(
-        'Coller un jeton',
+        'Coller une clé',
         () => kit.goToken(`${name} se télécharge avec votre jeton Hugging Face.`),
         'mx-btn bouton clair',
       );
@@ -907,6 +930,10 @@ export function setupModelsUI(kit) {
     locate.id = 'model-files-locate';
     locate.dataset.nativeControl = 'true';
     locate.title = 'Vous avez déjà ses fichiers ? Désignez-les.';
+    // « Télécharger » sur la première ligne, « Localiser » à sa gauche, plus discret. Une deuxième ligne ne sert qu'au
+    // compte demandé par le fabricant (ses trois pas) et à l'avancée d'un téléchargement.
+    const enTete = !gated && state.state !== 'downloading';
+    if (enTete) locate.className = 'mx-btn bouton doux';
     head.append(mark, words, locate);
     block.append(head);
     const steps = node('div', 'mx-steps');
@@ -926,8 +953,10 @@ export function setupModelsUI(kit) {
       // (0.6.784, retour du 05/12) No token kept: its click leads to Paramètres › Cloud, Hugging Face lit
       // (downloadControl); it was greyed until the token was pasted.
       if (gated && !hasToken) get.title = 'Demande votre jeton Hugging Face : il se colle dans l’onglet Cloud.';
+      if (enTete && !get.title) get.title = 'Le téléchargement reprend où il en était si vous l’arrêtez.';
     }
-    if (gated) {
+    if (enTete) head.append(get);
+    else if (gated) {
       const open = offer?.page ? outLink('Ouvrir sa page', offer.page) : null;
       steps.append(
         tokenStep(hasToken, name),
@@ -954,7 +983,7 @@ export function setupModelsUI(kit) {
       only.append(about, get);
       steps.append(only);
     }
-    block.append(steps);
+    if (!enTete) block.append(steps);
     if (kit.licenseAsked() === record.id && state.state === 'download' && restrictedOf(offer?.files).length)
       block.append(confirmBlock(record, offer));
     return block;
@@ -1275,6 +1304,11 @@ export function setupModelsUI(kit) {
       withIcon(get, 'download', 'Télécharger · ' + sizeText(model.left));
       get.id = 'voice-download';
       get.dataset.nativeControl = 'true';
+      // Sur la première ligne, comme celui d'un modèle de création.
+      get.title = 'Le téléchargement reprend où il en était si vous l’arrêtez.';
+      head.append(get);
+      block.append(head);
+      return block;
     }
     about.append(node('div', 'mx-sub', 'Le téléchargement reprend où il en était si vous l’arrêtez.'));
     only.append(about, get);

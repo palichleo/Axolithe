@@ -38,6 +38,18 @@ export function setupSettingsTabs({ list, onShow = () => {}, onLeaveSearch = () 
     }
   }
 
+  /**
+   * Le titre d'une sous-page nomme un autre onglet que le sien (« Cloud / Un serveur à une adresse », dans Axolithe) :
+   * c'est lui qui reste allumé. '' : l'onglet montré. Le panneau montré, lui, ne change pas.
+   */
+  function place(name) {
+    const other = name && name !== current?.dataset.settingsTab ? name : '';
+    for (const tab of tabs) {
+      tab.classList.toggle('is-place', tab.dataset.settingsTab === other);
+      tab.classList.toggle('is-away', Boolean(other) && tab === current);
+    }
+  }
+
   /** A dot on a tab that asks to be looked at (a llama.cpp more recent than the one installed). */
   function mark(name, flag) {
     tabs.find(tab => tab.dataset.settingsTab === name)?.classList.toggle('has-news', !!flag);
@@ -65,6 +77,7 @@ export function setupSettingsTabs({ list, onShow = () => {}, onLeaveSearch = () 
     select,
     matches,
     mark,
+    place,
     current: () => current?.dataset.settingsTab || '',
     /** The settings were opened: the tab shown is reported as shown again. */
     opened: () => onShow(current?.dataset.settingsTab || ''),

@@ -208,11 +208,22 @@ async fn une_panne_entre_la_trace_et_le_changement_ne_ment_pas() {
     fs::remove_file(monde.a("neuf.txt")).unwrap();
     assert_eq!(actes[0].constater(), Issue::PasFait);
     assert_eq!(actes[1].constater(), Issue::PasFait);
-    // Coupé pendant : ni l'un ni l'autre, et personne ne prétend le savoir.
+    // Coupé pendant : ni l'un ni l'autre. Ce qu'il y a là est noté tel quel, et coupé : jamais dit fait ni pas fait.
     fs::write(monde.a("a.txt"), "Moo").unwrap();
     fs::write(monde.a("neuf.txt"), "").unwrap();
-    assert_eq!(actes[0].constater(), Issue::Inconnu);
-    assert_eq!(actes[1].constater(), Issue::Inconnu);
+    for (acte, laisse) in actes.iter().zip([&b"Moo"[..], b""]) {
+        let Issue::Fait(Some(arrivee)) = acte.constater() else {
+            panic!("une écriture coupée dit ce qu'elle a laissé");
+        };
+        assert!(arrivee.coupe);
+        assert_eq!(arrivee.etat.unwrap().empreinte, Some(Contenu::de(laisse).empreinte));
+    }
+    // L'ancien contenu jamais gardé : rien ne peut revenir, et personne ne prétend savoir où elle en est.
+    let mut sans_l_ancien = actes[0].clone();
+    if let Acte::Ecrit { avant, .. } = &mut sans_l_ancien {
+        *avant = Avant::Perdu(Perte::PasGarde);
+    }
+    assert_eq!(sans_l_ancien.constater(), Issue::Inconnu);
 }
 
 /// Sur un disque débranché, Windows dit « introuvable » de tout : ni retiré, ni jamais écrit pour autant.

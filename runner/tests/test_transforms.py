@@ -237,6 +237,39 @@ class TransformTests(unittest.TestCase):
         # One written a moment ago may be the creation of another worker: left alone.
         self.assertTrue(recent.exists())
 
+    def test_a_video_too_long_is_refused_before_it_is_begun(self):
+        from runner.pipelines import realesrgan, rife
+        from unittest import mock
+        from runner.video import stream
+
+        for module, component, weights, parameters in (
+            (realesrgan, 'upscaler', self.upscaler, {}),
+            (rife, 'interpolator', self.interpolator, {'multiplier': 2}),
+        ):
+            job = dict(
+                mediaType='video',
+                components={component: str(weights)},
+                parameters=parameters,
+                references=[dict(input='source', role='source_video', path=str(self.video))],
+            )
+            module.preflight(job, {})
+            with mock.patch.object(stream, 'MAX_FRAMES', 1), self.assertRaisesRegex(ValueError, 'too long'):
+                module.preflight(job, {})
+
+    def test_an_enlarged_logo_keeps_what_is_see_through(self):
+        import numpy as np
+        from PIL import Image
+
+        pixels = np.zeros((40, 60, 4), dtype=np.uint8)
+        pixels[10:30, 10:50] = (220, 30, 30, 255)
+        logo = Path(self.folder.name) / 'logo.png'
+        Image.fromarray(pixels).save(logo)
+        _, path = self.run_job('realesrgan_image', 'image', 'upscaler', self.upscaler, {}, 'source_image', logo)
+        with Image.open(path) as image:
+            self.assertEqual((image.mode, image.size), ('RGBA', (120, 80)))
+            alpha = np.asarray(image.getchannel('A'))
+        self.assertEqual((alpha[0, 0], alpha[40, 60], alpha[79, 119]), (0, 255, 0))
+
     def test_image_upscale_doubles_and_respects_the_maximum_side(self):
         from PIL import Image
 

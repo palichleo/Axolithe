@@ -40,8 +40,12 @@ use axolithe_store::Base;
 use axolithe_store::accords::Retenu;
 use axolithe_store::prises::Session;
 
+#[path = "agent/ancienne.rs"]
+mod ancienne;
 #[path = "agent/anciennes.rs"]
 mod anciennes;
+#[path = "agent/attente_montree.rs"]
+mod attente_montree;
 #[path = "agent/changements.rs"]
 mod changements;
 #[path = "agent/dites.rs"]
@@ -60,6 +64,8 @@ mod memoire;
 mod memoire_pleine;
 #[path = "agent/montrer.rs"]
 mod montrer;
+#[path = "agent/ordre.rs"]
+mod ordre;
 #[path = "agent/programmes.rs"]
 mod programmes;
 #[path = "agent/questions.rs"]
@@ -68,6 +74,8 @@ mod questions;
 mod repartir;
 #[path = "agent/skills.rs"]
 mod skills;
+#[path = "agent/sur_place.rs"]
+mod sur_place;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 /// Les réponses d'un tour, au plus, dans ces essais (`PASSAGES_MAX` ailleurs) : la limite se voit vite.
@@ -97,6 +105,8 @@ struct FauxModele {
     portes: Mutex<HashMap<String, Annulation>>,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
+    /// Il dit être tombé en devinant à chaque réponse coupée (`Modeles::tombe_en_devinant`).
+    tombe: std::sync::atomic::AtomicBool,
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
     trops: std::sync::atomic::AtomicU32,
     reussies: std::sync::atomic::AtomicU32,
@@ -183,6 +193,11 @@ impl Fournisseur for FauxModele {
             let probleme = Probleme::new(axolithe_core::Code::MoteurRefuseRequete)
                 .avec("statut", 400)
                 .avec("texte", texte);
+            return async move { Err(Echec::dit(probleme)) }.boxed();
+        }
+        // Une réponse `{"coupee": true}` : la connexion avec le moteur est coupée.
+        if morceaux.first().is_some_and(|m| m.get("coupee").is_some()) {
+            let probleme = Probleme::new(axolithe_core::Code::BoucleConnexionCoupee);
             return async move { Err(Echec::dit(probleme)) }.boxed();
         }
         // Une réponse `{"trop": true}` : le service refuse pour trop de demandes à la fois (429).
@@ -328,6 +343,11 @@ impl Modeles for ModelesAgent {
 
     fn creation_tient_le_chat(&self) -> bool {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
+        let tombe = self.modele.tombe.load(std::sync::atomic::Ordering::SeqCst);
+        async move { tombe }.boxed()
     }
 
     fn repartie(&self, conversation: &str) {

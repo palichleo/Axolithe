@@ -89,6 +89,7 @@ const surCeFichier = ({ raison }) => raison === 'se-lance' || raison === 'd-axol
 function raisonDite(demande) {
   // (Une commande lancée pour durer : ce qu'elle a de plus, après le reste.)
   if (demande.continue === true) return [raisonDite({ ...demande, continue: false }), 'Continuera après la réponse, jusqu’à ce que vous l’arrêtiez.'].filter(Boolean).join(' ');
+  if (demande.surPlace) return 'Axolithe refait la même chose, sans rien trouver de neuf.';
   if (demande.kind === 'continuer') return `Axolithe a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
   if (['conversations', 'skill', 'extension'].includes(demande.genre)) return String(demande.pourquoi ?? '');
@@ -118,7 +119,7 @@ export function phraseDe(demande) {
   const qui = visible(quiDemande(demande));
   // Coupé avec Axolithe, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là. (En fond, il demande lui-même, et dit
   // combien de réponses il a faites.)
-  if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Axolithe s’est fermé.`;
+  if (qui && demande.kind === 'continuer' && !demande.reponses && !demande.surPlace) return `Le sous-agent « ${qui} » attendait votre accord quand Axolithe s’est fermé.`;
   // (D'un rangement, seulement ce qui compte pour répondre : ce qui se lance tout seul, un accord qui vaut plus que lui.)
   const range = estUnRangement(demande);
   return [qui && `Demandé par « ${qui} ».`, (!range || surCeFichier(demande) || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]

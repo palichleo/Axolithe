@@ -209,7 +209,9 @@ export function listeDeLaMemoire({ racine, gestes, projets, notice, ouvrirConver
     const cible = vers ?? (tenu && { id: tenu.closest('[data-souvenir]')?.dataset.souvenir, role: tenu.dataset.role }),
       montres = [...enService(), ...oubliees.values()],
       parties = [];
-    if (!lue.allumee && lue.possible) parties.push(noeud('p', { classe: 'settings-note souvenirs-note', texte: 'Éteinte : rien n’est retenu, rien n’est montré au modèle.' }));
+    const note = texte => parties.push(noeud('p', { classe: 'settings-note souvenirs-note', texte }));
+    if (!lue.allumee && lue.possible) note('Éteinte : rien n’est retenu, rien n’est montré au modèle.');
+    else if (lue.allumee && lue.possible && lue.partiel && enService().length) note('Votre modèle n’a pas la place de tous les lire : il reçoit d’abord les plus récents.');
     if (montres.length) parties.push(...groupesDe(montres, projets()).map(groupe));
     else parties.push(noeud('section', { classe: 'settings-block' }, noeud('div', { classe: 'settings-card' }, noeud('p', { classe: 'history-trash-empty', texte: 'Aucun souvenir.' }))));
     if (enService().length) parties.push(tout());

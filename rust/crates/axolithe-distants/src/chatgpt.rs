@@ -560,6 +560,11 @@ impl From<Probleme> for RefusDeJeton {
     }
 }
 
+/// La fiche du coffre tient un compte connecté. (Déconnectée, elle ne garde que l'identifiant de l'ordinateur.)
+pub fn compte_connecte(fiche: &Value) -> bool {
+    vrai_de(fiche, "refresh_token") || vrai_de(fiche, "access_token")
+}
+
 /// Le compte ChatGPT de l'utilisateur : sa connexion, ses jetons (dans le coffre), ses modèles, ses réponses.
 pub struct CompteChatGpt {
     coffre: Arc<dyn Coffre>,
@@ -627,8 +632,7 @@ impl CompteChatGpt {
     /// `expired` : sa session a fini d'elle-même, et personne ne s'est connecté ni déconnecté depuis.
     pub async fn statut(&self) -> Result<Value, Probleme> {
         let fiche = self.fiche().await?;
-        let connecte = vrai_de(&Value::Object(fiche.clone()), "refresh_token")
-            || vrai_de(&Value::Object(fiche.clone()), "access_token");
+        let connecte = compte_connecte(&Value::Object(fiche.clone()));
         let courriel = if connecte {
             fiche
                 .get("email")

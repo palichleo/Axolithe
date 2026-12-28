@@ -4,7 +4,6 @@ import test from 'node:test';
 import { poserPage } from './fixtures/page.mjs';
 import { filmALire } from '../public/chat/film/a-lire.mjs';
 import { FilmALire } from '../public/chat/film/lecteur.mjs';
-import { duree } from '../public/chat/film/mots.mjs';
 import { volumes } from '../public/chat/film/volume.mjs';
 
 /** Laisse finir tout ce qui n'attend pas l'heure. */
@@ -252,8 +251,4 @@ test('ce qu’il joue : chaque plan à sa place, ses trous, ses sons d’une pri
     { id: 's1', debut: 0.5, fin: 4.5, de: 0, volume: 1.5, adresse: '/media/r7' },
     { id: 's2', debut: 1, fin: 2, de: 2, volume: 1, adresse: '/son/pluie' },
   ]);
-});
-
-test('une durée se dit au centième, avec son unité jusqu’à la minute', () => {
-  assert.deepEqual([8, 8.04, 28.04, 59.996, 65.5].map(duree), ['08.00\u00a0S', '08.04\u00a0S', '28.04\u00a0S', '1:00.00', '1:05.50']);
 });

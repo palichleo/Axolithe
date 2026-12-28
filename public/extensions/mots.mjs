@@ -12,7 +12,7 @@ export function etatDit(extension) {
 /** Les noms de ses clés, jamais leurs valeurs ; '' : elle n'en a pas. */
 export function clesDites({ variables, entetes, requete }) {
   const noms = [...(variables ?? []), ...(entetes ?? []), ...(requete ? ['la fin de l’adresse'] : [])];
-  return noms.length ? `Au coffre : ${noms.join(', ')}` : '';
+  return noms.length ? `Au coffre, valeurs cachées : ${noms.join(', ')}` : '';
 }
 
 const allumees = extensions => extensions.filter(extension => extension.acceptee && extension.allumee).length;

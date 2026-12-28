@@ -29,6 +29,13 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
   }
   // (0.6.802) Where each sub-page shown was opened from, when that is another sub-page: panel → Map(page → page).
   const origins = new WeakMap();
+  // Une sous-page ouverte depuis un autre onglet (« Installer » de la dictée, dans Application) : « ‹ » le nomme et y
+  // ramène. Panneau → { page, tab, name }.
+  const elsewhere = new WeakMap();
+  const elsewhereOf = panel => {
+    const kept = panel && elsewhere.get(panel);
+    return kept && kept.page === panel.dataset.page ? kept : null;
+  };
   const originsOf = panel => {
     if (!origins.has(panel)) origins.set(panel, new Map());
     return origins.get(panel);
@@ -46,7 +53,7 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     back.dataset.settingsTab ??= back.textContent.trim();
     const to = backOf(panel, name),
       title = to && pageNamed(panel, to)?.querySelector?.('.settings-panel-title')?.textContent.trim(),
-      said = title || back.dataset.settingsTab;
+      said = elsewhereOf(panel)?.name || title || back.dataset.settingsTab;
     // (A « ‹ » without words is named by its own page: left as it is.)
     if (!said) return;
     if (back.textContent.trim() !== said) {
@@ -67,10 +74,12 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
    * `way: false`: the page shown keeps no way back but its tab (a tab whose pages lead their own way: Modèles, Cloud,
    * whose « ‹ » have their own code).
    */
-  function show(panel, name, { focus = false, way = true } = {}) {
+  function show(panel, name, { focus = false, way = true, from: other = null } = {}) {
     if (!panel) return;
     const from = panel.dataset.page || '';
     if (!pageNamed(panel, name)) name = '';
+    if (other && name) elsewhere.set(panel, { ...other, page: name });
+    else if (elsewhere.get(panel)?.page !== name) elsewhere.delete(panel);
     const kept = originsOf(panel);
     if (!name) kept.clear();
     else if (from !== name) {
@@ -104,8 +113,12 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     if (control.dataset.settingsGo) return void onGo(control.dataset.settingsGo);
     const panel = control.closest('[data-settings-panel]');
     // « ‹ »: where one came from. (What its attribute names is no longer read: a page is filed under none.)
-    if (control.dataset.settingsOpen === undefined)
-      return void show(panel, backOf(panel, panel.dataset.page || ''), { focus: true });
+    if (control.dataset.settingsOpen === undefined) {
+      const other = elsewhereOf(panel);
+      if (!other) return void show(panel, backOf(panel, panel.dataset.page || ''), { focus: true });
+      show(panel, '');
+      return void onGo(other.tab);
+    }
     show(panel, control.dataset.settingsOpen, { focus: true });
   });
 
@@ -141,6 +154,8 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
         if (panel.dataset.page) show(panel, '');
     },
     page: panelName => panelNamed(panelName)?.dataset.page || '',
+    /** L'onglet d'où la sous-page montrée a été ouverte, quand ce n'est pas le sien. */
+    elsewhere: panelName => elsewhereOf(panelNamed(panelName))?.tab || '',
     /** (0.6.802) Where « ‹ » of the page shown in a tab leads ('' : the tab). */
     back: panelName => backOf(panelNamed(panelName), panelNamed(panelName)?.dataset.page || ''),
   };

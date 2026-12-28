@@ -20,6 +20,15 @@ fn chaque_place_de_plus_ajoute_sa_part() {
     }
 }
 
+/// Monter le contexte ne réduit jamais la réserve commune.
+#[test]
+fn la_reserve_voulue_ne_retrecit_pas_quand_le_contexte_monte() {
+    for places in 1..=AU_PLUS {
+        let voulues = [32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576].map(|contexte| voulue(contexte, places));
+        assert!(voulues.is_sorted(), "{places} : {voulues:?}");
+    }
+}
+
 #[test]
 fn un_moteur_sans_reserve_commune_ou_sans_pause_ne_sait_pas() {
     let vrai = "-kvu,  --kv-unified, -no-kvu, --no-kv-unified\n\

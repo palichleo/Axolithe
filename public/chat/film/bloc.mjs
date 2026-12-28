@@ -6,7 +6,8 @@ import { boutonIcone } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
 import { wholeWhenCut } from '../../help-tips.mjs';
 import { garnir } from './garnir.mjs';
-import { duree, plansDits } from './mots.mjs';
+import { dureeDite } from '../../durees.mjs';
+import { plansDits } from './mots.mjs';
 import { ligneDePlan } from './plan.mjs';
 
 /** `arreter()` : ses plans quittent la file ; le reste : les gestes d'une ligne (plan.mjs). */
@@ -21,7 +22,7 @@ export function blocDuFilm({ arreter, ...gestes }) {
   /** Les trous de la bobine : le film dure plus que la somme de ses plans. */
   let trous = 0;
   wholeWhenCut(nom);
-  const totaliser = () => (total.textContent = duree([...lignes.values()].reduce((somme, ligne) => somme + ligne.secondes(), Math.max(0, trous))));
+  const totaliser = () => (total.textContent = dureeDite([...lignes.values()].reduce((somme, ligne) => somme + ligne.secondes(), Math.max(0, trous))));
 
   return {
     element,

@@ -6,7 +6,8 @@
 //! Le modèle ne blanchit pas la sienne en la faisant répéter : un outil qui la redit (« File not found: … »), la tâche
 //! qu'il écrit à un sous-agent, une note qu'Axolithe ajoute ne comptent pas. Ni en la recomposant de morceaux, qu'aucun
 //! de ses messages ne contient alors en entier : ce qu'une commande affiche et ce qu'un sous-agent rapporte ne comptent
-//! pas, un fichier non plus dès que la conversation a pu en écrire un. Une page ou une recherche ne redisent que ce que
+//! pas, un fichier non plus dès que la conversation a pu en écrire ou en renommer un (un dossier nommé comme un site et un
+//! fichier nommé comme une page font une adresse à eux deux). Une page ou une recherche ne redisent que ce que
 //! le web contient.
 //!
 //! Deux adresses sont les mêmes à leur protocole, leur `www.`, leur fragment (`#…`) et leur `/` final près ; un
@@ -18,7 +19,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use axolithe_outils::{sous_agent, web, workspace};
+use axolithe_outils::{ECRIVENT, sous_agent, web, workspace};
 use regex::Regex;
 use serde_json::Value;
 use url::Url;
@@ -132,7 +133,7 @@ pub fn vue(messages: &[Value], adresse: &str) -> bool {
         } else if message["role"] != "system" {
             ecrite |= contient();
             // Avant de regarder ce qu'il lit : des appels du même message peuvent se faire ensemble.
-            a_ecrit |= appels(message).any(|[_, nom, _]| est(nom, &["write", "edit", sous_agent::NOM]));
+            a_ecrit |= appels(message).any(|[_, nom, _]| est(nom, &ECRIVENT) || est(nom, &[sous_agent::NOM]));
             for [id, nom, ecrit] in appels(message) {
                 if est(nom, &[web::lire::NOM, web::chercher::NOM]) {
                     du_web.insert(id);

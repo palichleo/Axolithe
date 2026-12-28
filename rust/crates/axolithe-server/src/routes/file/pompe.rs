@@ -12,6 +12,11 @@ use axolithe_store::file_creations::{self, DEPARTS_COUPES, EtatDeLigne, Ligne};
 use axolithe_store::{bobines, instants};
 use serde_json::{Value, json};
 
+mod ecriture;
+
+pub(super) use ecriture::Suite;
+use ecriture::{ecrire, regler};
+
 use super::chat;
 use crate::etat::{Etat, Interieur};
 use crate::routes::{tours, traces};
@@ -62,7 +67,10 @@ async fn reprendre(etat: &Etat) -> Result<(), Probleme> {
             })
             .await?;
     }
-    Ok(())
+    // Celles d'une conversation à la corbeille attendent avec elle : laissée « en cours », une seule retenait toute la file.
+    etat.base
+        .faire(|connexion| file_creations::remettre_celles_de_la_corbeille(connexion))
+        .await
 }
 
 async fn avancer(faible: Weak<Interieur>) {
@@ -84,6 +92,11 @@ async fn avancer(faible: Weak<Interieur>) {
         if let Some((ligne, travail)) = etat.a_creer.prendre_la_partie() {
             let appel = ligne.appel.clone().unwrap_or_default();
             suivre(&etat, &ligne, &appel, &travail).await;
+            continue;
+        }
+        if !regler(&etat).await {
+            drop(etat);
+            tokio::time::sleep(PAS * 4).await;
             continue;
         }
         let (attend, partie) = match suivante(&etat).await {
@@ -737,33 +750,6 @@ async fn finir(etat: &Etat, ligne: &Ligne, fiche: &Value) -> Result<(), Probleme
         .await
 }
 
-/// Ce qu'une ligne devient.
-enum Suite {
-    /// Faite, arrêtée, ou plus rien à faire (son plan est fait, ou parti avec sa bobine).
-    Finie,
-    /// À refaire du début : son départ n'a rien laissé.
-    Attend {
-        essais: i64,
-    },
-    Echouee(String),
-}
-
-/// Écrit ce que devient une ligne, et le dit aux pages ; vrai : la file avance.
-async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
-    let id = id.to_string();
-    let ecrite = etat.base.faire(move |connexion| match suite {
-        Suite::Finie => file_creations::finir(connexion, &id),
-        Suite::Echouee(raison) => file_creations::echouer(connexion, &id, &raison),
-        Suite::Attend { essais } => file_creations::attendre(connexion, &id, essais),
-    });
-    if let Err(probleme) = ecrite.await {
-        tracing::warn!("file des créations non écrite : {probleme}");
-        return false;
-    }
-    super::dire(etat).await;
-    true
-}
-
 async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
     chat::echouee(etat, ligne, &probleme.texte()).await;
     traces::echouee(etat, ligne, &probleme.texte()).await;
@@ -786,9 +772,9 @@ mod essais {
     use axolithe_core::chemins::Dossiers;
     use axolithe_store::traces::Lieu;
 
-    const CONVERSATION: &str = "11111111-2222-4333-8444-777777777777";
+    pub(super) const CONVERSATION: &str = "11111111-2222-4333-8444-777777777777";
 
-    async fn un_serveur() -> (
+    pub(super) async fn un_serveur() -> (
         axolithe_essais::Dossier,
         axolithe_essais::Dossier,
         crate::serveur::Lance,
@@ -806,7 +792,7 @@ mod essais {
         (donnees, public, lance)
     }
 
-    async fn la_file(etat: &Etat) -> Vec<Ligne> {
+    pub(super) async fn la_file(etat: &Etat) -> Vec<Ligne> {
         etat.base
             .faire(|connexion| file_creations::toutes(connexion))
             .await

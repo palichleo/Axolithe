@@ -443,6 +443,7 @@ def _generate(job, config, report, key, loras, holder):
 
     from runner import preview
     from runner.media import open_image, save_image
+    from runner.see_through import shown
     from runner.models import qwen_image
     from runner.models.ladder import short
     from runner.models.pool import require
@@ -453,7 +454,7 @@ def _generate(job, config, report, key, loras, holder):
         raise RuntimeError('Native Qwen-Image-Edit requires CUDA')
     p = job['parameters']
     paths = images_of(job)
-    images = [open_image(path).convert('RGB') for path in paths]
+    images = [shown(open_image(path)) for path in paths]
     width, height = made_size(p, images[0].size)
     megapixels = width * height / 1024**2
     reserve = RESERVE_GIB + RESERVE_PER_MEGAPIXEL_GIB * megapixels

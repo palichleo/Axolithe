@@ -17,6 +17,7 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_models::arbre::DEVINEURS;
 use serde::{Deserialize, Serialize};
 
+use crate::avant::Avant;
 use crate::canal::Telechargeable;
 use crate::chemins_longs;
 use crate::disposition::{self, Actuelle, Disposition, Installation, Integration};
@@ -92,6 +93,8 @@ pub struct Journal {
     pub modeles_crees: bool,
     pub version_creee: bool,
     pub outils_poses: bool,
+    #[serde(default)]
+    pub avant: Avant,
     /// `actuelle.json` avant la bascule (rien : pas encore d'installation).
     pub actuelle_avant: Option<Actuelle>,
     pub integration: Integration,
@@ -261,7 +264,15 @@ pub async fn installer_le_programme(
                     (g.donnees_creees && g.donnees == dossier) || (g.modeles_crees && g.modeles == dossier)
                 })
             };
+            let deja = disposition.installation().filter(|deja| deja.donnees == e.donnees);
+            let connue = deja.map(|deja| deja.avant).or_else(|| {
+                gardes
+                    .as_ref()
+                    .filter(|g| g.donnees == e.donnees)
+                    .map(|g| g.avant.clone())
+            });
             Journal {
+                avant: Avant::noter(e, connue),
                 choix: choix.clone(),
                 version: String::new(),
                 installation_existante: disposition.racine.join(disposition::INSTALLATION).is_file(),
@@ -492,6 +503,7 @@ async fn installer_avec_journal(
                     .is_some_and(|d| d.donnees_creees && d.donnees == e.donnees),
             modeles_crees: journal.modeles_crees
                 || deja.as_ref().is_some_and(|d| d.modeles_crees && d.modeles == e.modeles),
+            avant: journal.avant.clone(),
             integration: integration.clone(),
             ancienne: deja.as_ref().and_then(|deja| deja.ancienne.clone()),
         })
@@ -536,7 +548,9 @@ async fn installer_avec_journal(
 /// Défait ce que le journal dit avoir été créé, et seulement cela ; rend ce qui n'a pas pu l'être.
 pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
     let mut restes = integration::retirer(&journal.integration, &journal.choix.emplacements.programme);
-    let mut noter = |quoi: &Path, erreur: std::io::Error| restes.push(format!("{} : {erreur}", quoi.display()));
+    let noter = |restes: &mut Vec<String>, quoi: &Path, erreur: std::io::Error| {
+        restes.push(format!("{} : {erreur}", quoi.display()))
+    };
     if journal.basculee(disposition) {
         let remis = match &journal.actuelle_avant {
             Some(avant) => disposition
@@ -545,7 +559,7 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
             None => fs::remove_file(disposition.racine.join(disposition::ACTUELLE)),
         };
         if let Err(erreur) = remis {
-            noter(&disposition.racine.join(disposition::ACTUELLE), erreur);
+            noter(&mut restes, &disposition.racine.join(disposition::ACTUELLE), erreur);
         }
     }
     if !journal.version.is_empty() && journal.version_creee {
@@ -554,7 +568,7 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
             paquet::avec_suffixe(&disposition.version(&journal.version), ".partie"),
         ] {
             if let Err(erreur) = sur::effacer_dossier(&dossier) {
-                noter(&dossier, erreur);
+                noter(&mut restes, &dossier, erreur);
             }
         }
     }
@@ -579,6 +593,10 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
             let _ = fs::remove_dir(&e.donnees);
         }
     }
+    // Il reste quelque chose d'une première installation : son journal reste aussi, pour recommencer.
+    if !restes.is_empty() && !journal.installation_existante {
+        return restes;
+    }
     let _ = fs::remove_file(journal_de(disposition));
     if !journal.installation_existante {
         souvenirs::fini(&e.configuration);
@@ -588,12 +606,12 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
         let _ = fs::remove_dir(disposition.versions());
         if cfg!(target_os = "macos") {
             if let Err(erreur) = sur::effacer_dossier(&e.programme) {
-                noter(&e.programme, erreur);
+                noter(&mut restes, &e.programme, erreur);
             }
         } else if let Err(erreur) = fs::remove_dir(&disposition.racine)
             && erreur.kind() != std::io::ErrorKind::NotFound
         {
-            noter(&disposition.racine, erreur);
+            noter(&mut restes, &disposition.racine, erreur);
         }
     }
     restes

@@ -62,6 +62,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/history/restore", ecriture(rendre))
         .route("/api/history/erase", ecriture(effacer))
         .route("/api/history/clear", ecriture(tout_supprimer))
+        .route("/api/history/bobines", ecriture(bobines_touchees::lire))
         .route("/api/attachments", ecriture(joindre))
         .route("/api/attachments/{conversation}/{fichier}", lecture(piece_jointe))
         .route(
@@ -97,6 +98,8 @@ pub fn routes() -> Router<Etat> {
             lecture(image_d_objet),
         )
 }
+
+mod bobines_touchees;
 
 // ——— Ce que les routes partagent ———
 
@@ -149,6 +152,8 @@ async fn exiger_historique(etat: &Etat) -> Result<(), Probleme> {
     }
 }
 
+mod expirees;
+
 #[cfg(test)]
 mod essais;
 
@@ -166,7 +171,7 @@ fn lieux(etat: &Etat) -> (std::path::PathBuf, std::path::PathBuf, std::path::Pat
 }
 
 /// Ce que le serveur fait des fiches à son lancement : les pièces jointes de conversations jamais enregistrées
-/// (30 jours après), ce qui a attendu 30 jours dans les corbeilles, et ce que Windows tenait au passage d'avant.
+/// (30 jours après). Les corbeilles, elles, se regardent une fois Axolithe ouvert (`corbeilles_en_continu`).
 pub async fn au_lancement(etat: &Etat) {
     let historique = etat.dossiers.historique.clone();
     let elaguees = etat
@@ -188,12 +193,12 @@ pub async fn au_lancement(etat: &Etat) {
     {
         tracing::warn!("dossiers de conversations jamais enregistrées : {erreur}");
     }
-    passer_les_corbeilles(etat).await;
 }
 
 /// Ce qui a attendu 30 jours dans les corbeilles des conversations, des prises et des bobines, effacé pour de bon, et ce que
 /// Windows tenait au passage d'avant ; les anciens résultats de l'agent, au même âge.
 async fn passer_les_corbeilles(etat: &Etat) {
+    let vieilles = expirees::effacer(etat).await;
     let session = etat.session.clone();
     let (historique, sorties, donnees) = lieux(etat);
     let occupe = creation_en_cours(etat);
@@ -210,7 +215,9 @@ async fn passer_les_corbeilles(etat: &Etat) {
         })
         .await;
     match fait {
-        Ok((purgees, suites)) => {
+        Ok((purgees, mut suites)) => {
+            let purgees = purgees + vieilles.effacees.len();
+            suites.ajouter(vieilles);
             apres_un_effacement(etat, &suites).await;
             if purgees > 0 {
                 tracing::info!("corbeilles : {purgees} fiche(s) effacée(s) après 30 jours");
@@ -252,12 +259,21 @@ async fn finir_apres_l_essai(etat: &Etat) {
     }
 }
 
-/// Les corbeilles regardées toutes les six heures tant qu'Axolithe reste ouvert, pas seulement à son lancement ;
-/// jamais sous une création, une réponse ou un modèle qui change : dix minutes plus tard alors. Finit à l'arrêt.
+/// Les corbeilles regardées une fois la fenêtre ouverte, puis toutes les six heures tant qu'Axolithe reste ouvert. Ces
+/// passages-là, jamais sous une création, une réponse ou un modèle qui change : dix minutes plus tard alors. Finit à l'arrêt.
 pub async fn corbeilles_en_continu(etat: Etat) {
     const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
     const REMIS_DE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
     finir_apres_l_essai(&etat).await;
+    /// La fenêtre demande tout d'un coup à son ouverture : le premier passage attend qu'elle soit servie.
+    const D_ABORD: std::time::Duration = std::time::Duration::from_secs(5);
+    tokio::select! {
+        () = tokio::time::sleep(D_ABORD) => {}
+        () = etat.arret.annulee() => return,
+    }
+    // Sans regarder ce qui tourne : un modèle qui se charge à l'ouverture remettrait à plus tard, à chaque fois, la fin d'un
+    // effacement coupé.
+    passer_les_corbeilles(&etat).await;
     let mut attente = TOUTES_LES;
     loop {
         tokio::select! {
@@ -583,6 +599,8 @@ async fn conversation(State(etat): State<Etat>, Path(id): Path<String>) -> Resul
         .faire(move |connexion| {
             let mut fiche = conversations::lire(connexion, &historique, &id)?;
             if let Some(messages) = fiche["messages"].as_array_mut() {
+                // Une réponse qui se refait : celle d'avant ne paraît plus, même pas encore retirée.
+                axolithe_boucle::conduite::cacher_l_ancienne(connexion, &id, messages)?;
                 axolithe_store::souvenirs::etapes::poser(connexion, &id, messages)?;
             }
             Ok(fiche)

@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Conduite, suite};
+use super::{Conduite, ancienne, sous_agents, suite};
 use crate::evenement::EvenementTour;
 use crate::passage;
 use crate::tour::{Effet, EtatTour};
@@ -21,8 +21,18 @@ impl Conduite {
         en_cours: Option<&Effet>,
         conversation: bool,
     ) -> Result<(), Probleme> {
+        // Ce qui vous attend se montre toujours : un tour encore caché ne demande rien.
+        debug_assert!(
+            etat != EtatTour::Attente || !self.vivant.cachee(),
+            "une question que rien ne montre"
+        );
         let rapport = self.rapport_a_deposer(etat);
-        let donnees = self.donnees();
+        let mut donnees = self.donnees();
+        // « Régénérer » : tant que la nouvelle réponse n'a ni mot ni outil, la conversation garde l'ancienne, et rien ne s'y
+        // écrit. La première écriture d'après la retire, avec tout ce qu'elle avait laissé.
+        let retenue = donnees.ancienne.is_some() && !self.a_dit_quelque_chose(&donnees);
+        let partie = (conversation && !retenue).then(|| donnees.ancienne.take()).flatten();
+        let remplace = partie.map(|ancienne| ancienne.echange);
         if conversation {
             // Les étapes finies depuis la dernière écriture rejoignent le message d'Axolithe, gardées avec lui.
             let debut = suite::debut(&self.messages);
@@ -76,10 +86,10 @@ impl Conduite {
         if let (false, Some(entree)) = (self.historique, &gardee) {
             self.vivant.garder_ceci(Value::Object(entree.clone()));
         }
-        let a_ecrire = gardee.filter(|_| self.historique && !donnees.cachee);
+        let a_ecrire = gardee.filter(|_| self.historique && !donnees.cachee && !retenue);
         let dossier = self.services.historique_dossier.clone();
         // Les messages de la boîte que cette écriture met dans la conversation : ils partent de la boîte avec elle.
-        let effaces = if conversation {
+        let effaces = if conversation && !retenue {
             self.a_effacer.clone()
         } else {
             Vec::new()
@@ -110,6 +120,13 @@ impl Conduite {
                         return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
                     }
                     Some(mut entree) => {
+                        if let Some(echange) = remplace {
+                            let id = &ligne.conversation;
+                            entree.insert(
+                                "revision".into(),
+                                ancienne::retirer(&transaction, &dossier, id, echange)?,
+                            );
+                        }
                         let options = conversations::Options {
                             onglet: "serveur".into(),
                             exiger_projet: true,
@@ -174,8 +191,15 @@ impl Conduite {
                 .0 = etat;
         }
         let ecrite = ecrite?;
-        if conversation {
+        if conversation && !retenue {
             self.a_effacer.clear();
+        }
+        if remplace.is_some() {
+            self.changer(|d| d.ancienne = None);
+            self.avant_de_refaire = None;
+            // Ses sous-agents en fond partent avec elle.
+            sous_agents::suivre(&self.vivants.lock().await, &self.vivant.conversation, &self.messages);
+            self.services.modeles.repartie(&self.vivant.conversation);
         }
         if let Some(resume) = &ecrite {
             self.revision = resume.get("revision").and_then(Value::as_i64);

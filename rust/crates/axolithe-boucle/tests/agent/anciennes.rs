@@ -6,6 +6,9 @@ use axolithe_store::reglages::{self, Cle};
 
 use super::*;
 
+#[path = "anciennes_ouvertes.rs"]
+mod ouvertes;
+
 const LOGO: &str = "22222222-2222-4222-8222-222222222222";
 const DEMANDE: &str = "Reprends le renard violoniste du logo, en turquoise.";
 

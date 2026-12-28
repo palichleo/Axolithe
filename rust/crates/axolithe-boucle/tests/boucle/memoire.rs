@@ -30,6 +30,7 @@ async fn retenu_ailleurs(monde: &Monde, mots: &'static str, remplace: Option<Str
         let lu = ALire {
             conversation: AILLEURS.into(),
             rang: rang as i64,
+            le: axolithe_store::instants::maintenant(),
             projet: String::new(),
             message,
             avant: Vec::new(),
@@ -61,7 +62,7 @@ async fn couper_la_memoire(monde: &Monde) {
 
 /// Le message que la mémoire lirait maintenant.
 async fn a_lire(monde: &Monde) -> Option<ALire> {
-    monde.services.base.faire(|c| prochain(c, "")).await.unwrap()
+    monde.services.base.faire(|c| prochain(c, "", |_, _| 0)).await.unwrap()
 }
 
 /// Lu, sans rien y trouver.
@@ -251,7 +252,12 @@ async fn un_message_s_inscrit_quand_sa_reponse_finit() {
 async fn un_message_s_inscrit_avec_le_service_qui_y_a_repondu() {
     let monde = monde(vec![oui(), oui()]);
     let lu = async |dehors: &'static str| {
-        let lu = monde.services.base.faire(move |c| prochain(c, dehors)).await.unwrap()?;
+        let lu = monde
+            .services
+            .base
+            .faire(move |c| prochain(c, dehors, |_, _| 0))
+            .await
+            .unwrap()?;
         Some(lu.message["content"].clone())
     };
     un_tour(&monde, nouveau("Un ?")).await;

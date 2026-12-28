@@ -1,6 +1,6 @@
 //! Les corbeilles, ce qui traverse plusieurs fiches : une conversation ou une prise effacée pour de bon ne laisse
-//! rien (« Il faut pas une seule trace de ce qui a été supprimé ») ; ce qui a attendu 30 jours part au lancement, les souvenirs
-//! oubliés aussi ;
+//! rien (« Il faut pas une seule trace de ce qui a été supprimé ») ; ce qui a attendu 30 jours part une fois Axolithe ouvert, les
+//! souvenirs oubliés aussi (`purge`) ;
 //! un projet supprimé envoie tout ce qui est à lui dans « Sans projet ».
 //!
 //! Chaque effacement est une transaction : la ligne, les prises, leurs numéros gardés seuls, leurs vignettes, et
@@ -12,6 +12,10 @@ use std::path::Path;
 use axolithe_core::{Code, Probleme};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
+
+mod purge;
+
+pub use purge::{purger, purger_une};
 
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
@@ -96,6 +100,21 @@ pub fn effacer_conversation(
     pourquoi: &Pourquoi<'_>,
     occupe: bool,
 ) -> Result<Option<Suites>, Probleme> {
+    let suites = effacer_sans_vider(connexion, session, dossiers, id, pourquoi)?;
+    if suites.is_some() {
+        vider(connexion, session, dossiers, occupe);
+    }
+    Ok(suites)
+}
+
+/// La même, ce qui est à faire hors de la base laissé à `vider`.
+fn effacer_sans_vider(
+    connexion: &mut Connection,
+    session: &Session,
+    dossiers: &Dossiers<'_>,
+    id: &str,
+    pourquoi: &Pourquoi<'_>,
+) -> Result<Option<Suites>, Probleme> {
     let transaction = connexion.transaction().sql()?;
     let effacee = conversations::effacer(&transaction, id, pourquoi.raison, pourquoi.evenement, pourquoi.onglet)?;
     let Some(effacee) = effacee else {
@@ -111,7 +130,6 @@ pub fn effacer_conversation(
     )?;
     transaction.commit().sql()?;
     session.oublier_conversation(id);
-    vider(connexion, session, dossiers, occupe);
     Ok(Some(Suites {
         origines: origines(id, &parties),
         effacees: vec![id.to_owned()],
@@ -153,58 +171,12 @@ pub fn vider(connexion: &Connection, session: &Session, dossiers: &Dossiers<'_>,
     bilan
 }
 
-/// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon, les copies de la base aussi
-/// vieilles aussi ; puis ce que Windows tenait au passage d'avant. Combien, et ce qui en reste à faire.
-pub fn purger(
-    connexion: &mut Connection,
-    session: &Session,
-    dossiers: &Dossiers<'_>,
-    maintenant_ms: i64,
-    occupe: bool,
-) -> Result<(usize, Suites), Probleme> {
-    let mut purgees = 0;
-    let mut suites = Suites::default();
-    for id in conversations::expirees(connexion, maintenant_ms)? {
-        let pourquoi = Pourquoi {
-            raison: conversations::EXPIREE,
-            evenement: "purgée",
-            onglet: "",
-        };
-        match effacer_conversation(connexion, session, dossiers, &id, &pourquoi, occupe) {
-            Ok(Some(siennes)) => {
-                purgees += 1;
-                suites.origines.extend(siennes.origines);
-                suites.effacees.extend(siennes.effacees);
-                suites.touchees.extend(siennes.touchees);
-            }
-            Ok(None) => {}
-            Err(erreur) => tracing::warn!("purge d'une conversation : {erreur}"),
-        }
+impl Suites {
+    pub fn ajouter(&mut self, siennes: Suites) {
+        self.origines.extend(siennes.origines);
+        self.effacees.extend(siennes.effacees);
+        self.touchees.extend(siennes.touchees);
     }
-    for entree in prises::corbeille(connexion, None)? {
-        let depuis = entree["deletedAt"].as_str().and_then(crate::instants::ms);
-        if depuis.is_some_and(|depuis| maintenant_ms - depuis > conversations::CORBEILLE_MS) {
-            match effacer_prise(
-                connexion,
-                session,
-                dossiers,
-                entree.get("conversationId"),
-                entree.get("id"),
-                occupe,
-            ) {
-                Ok(Some(origines)) => {
-                    purgees += 1;
-                    suites.origines.extend(origines);
-                }
-                Ok(None) => {}
-                Err(erreur) => tracing::warn!("purge d'une prise : {erreur}"),
-            }
-        }
-    }
-    souvenirs::gestes::purger(connexion, maintenant_ms)?;
-    effacement::effacer_les_vieilles(connexion, maintenant_ms);
-    vider(connexion, session, dossiers, occupe);
-    Ok((purgees, suites))
 }
 
 /// Un projet supprimé : ses conversations vont dans « Sans projet », leurs prises y prennent les numéros qui

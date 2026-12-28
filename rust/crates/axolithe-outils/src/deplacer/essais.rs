@@ -31,6 +31,75 @@ fn une_copie_ne_prend_jamais_une_place_et_l_original_ne_part_qu_apres_elle() {
     );
 }
 
+/// Le courant coupé pendant un déplacement vers un autre disque, à chaque endroit où il peut l'être. Au retour, rien de ce qui est
+/// peut-être le seul exemplaire ne s'efface.
+#[test]
+fn un_deplacement_coupe_ne_perd_jamais_le_seul_exemplaire() {
+    use crate::changements::Issue;
+    let quand = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let ecrire = |chemin: &Path, contenu: &str, plus: u64| {
+        fs::write(chemin, contenu).unwrap();
+        let fichier = fs::OpenOptions::new().write(true).open(chemin).unwrap();
+        fichier.set_modified(quand + Duration::from_secs(plus)).unwrap();
+    };
+    // (ce qui est au départ, à l'arrivée, sous le nom de travail) → ce qu'on y retrouve, et ce qui en est dit.
+    type Endroits = [Option<&'static str>; 3];
+    let cas: [(Endroits, Endroits, &str); 6] = [
+        ([Some("film"), None, Some("fi")], [Some("film"), None, None], "pas fait"),
+        (
+            [Some("film"), None, Some("film")],
+            [Some("film"), None, None],
+            "pas fait",
+        ),
+        // L'original parti, le nom de la copie pas encore écrit : elle est le film.
+        ([None, None, Some("film")], [None, Some("film"), None], "fait"),
+        ([None, None, Some("fi")], [None, None, Some("fi")], "inconnu"),
+        // Un autre fichier a pris une des deux places depuis.
+        (
+            [Some("à moi"), None, Some("film")],
+            [Some("à moi"), Some("film"), None],
+            "fait",
+        ),
+        (
+            [None, Some("à moi"), Some("film")],
+            [None, Some("à moi"), Some("film")],
+            "inconnu",
+        ),
+    ];
+    for (avant, apres, voulue) in cas {
+        let temp = tempfile::tempdir().unwrap();
+        let (de, vers) = (temp.path().join("a"), temp.path().join("b"));
+        let endroits = [de.clone(), vers.clone(), copie_de(&de, &vers).unwrap()];
+        ecrire(&de, "film", 0);
+        let acte = Acte::Deplace {
+            de: de.clone(),
+            vers: vers.clone(),
+            dit: ["a".into(), "b".into()],
+            etat: Etat::leger(&de).ok(),
+        };
+        fs::remove_file(&de).unwrap();
+        for (endroit, contenu) in endroits.iter().zip(avant) {
+            if let Some(contenu) = contenu {
+                // (Une clé USB n'a que des secondes paires.)
+                ecrire(
+                    endroit,
+                    contenu,
+                    u64::from(contenu == "film" && endroit == &endroits[2]),
+                );
+            }
+        }
+        let dite = match acte.constater() {
+            Issue::Fait(Some(_)) => "fait",
+            Issue::Fait(None) => "fait sans le dire",
+            Issue::PasFait => "pas fait",
+            Issue::Inconnu => "inconnu",
+        };
+        let la = endroits.each_ref().map(|endroit| fs::read_to_string(endroit).ok());
+        assert_eq!(la, apres.map(|contenu| contenu.map(str::to_owned)), "{avant:?}");
+        assert_eq!(dite, voulue, "{avant:?}");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn un_original_qui_ne_part_pas_ne_laisse_pas_de_double() {

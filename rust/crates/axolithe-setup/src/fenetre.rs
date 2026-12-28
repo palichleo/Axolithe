@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod milieu;
 mod page;
@@ -29,7 +29,7 @@ use crate::disposition::Disposition;
 use crate::emplacements::{Choisis, Emplacements};
 use crate::installation::{self, Travail};
 use crate::machine::{self, Bilan};
-use crate::parcours::{ModeleVoulu, Parcours};
+use crate::parcours::{self, ModeleVoulu, Parcours};
 use crate::verrou::{self, Installeur};
 use crate::version::Version;
 use crate::{entretien, integration, souvenirs, suite, taille_en_mots};
@@ -177,8 +177,6 @@ struct Etat {
     parcours: Mutex<Option<Arc<Parcours>>>,
     proxy: EventLoopProxy<Message>,
     execution: tokio::runtime::Runtime,
-    /// La dernière vue du parcours envoyée (dix fois par seconde au plus).
-    dernier_envoi: Mutex<Option<Instant>>,
     /// La page de la connexion en cours (ChatGPT, OpenRouter), pour « Rouvrir la page ».
     page_de_connexion: Mutex<Option<String>>,
     /// Le modèle choisi avant que l'installation ait commencé (la machine encore lue).
@@ -206,14 +204,7 @@ impl Etat {
         garde(&self.parcours).clone()
     }
 
-    fn envoyer_le_parcours(&self, force: bool) {
-        {
-            let mut dernier = garde(&self.dernier_envoi);
-            if !force && dernier.is_some_and(|quand| quand.elapsed() < Duration::from_millis(100)) {
-                return;
-            }
-            *dernier = Some(Instant::now());
-        }
+    fn envoyer_le_parcours(&self) {
         if let Some(parcours) = self.parcours() {
             let mut vue = json!(parcours.vue());
             if vue["fini"] == true {
@@ -362,7 +353,6 @@ fn ouvrir(options: Options) -> Result<(), String> {
         parcours: Mutex::new(None),
         proxy,
         execution,
-        dernier_envoi: Mutex::new(None),
         page_de_connexion: Mutex::new(None),
         modele_en_attente: Mutex::new(None),
         saisie: Mutex::new(None),
@@ -442,7 +432,11 @@ fn fermer(etat: &Arc<Etat>, controle: &mut ControlFlow) {
     if etat.ecrit.load(Ordering::SeqCst) {
         return;
     }
-    if etat.parcours().is_some_and(|parcours| !parcours.vue().fini) {
+    // (Annulée, elle ne demande plus rien : ce qui n'a pas pu partir est déjà dit.)
+    if etat.parcours().is_some_and(|parcours| {
+        let vue = parcours.vue();
+        !vue.fini && !vue.annulee
+    }) {
         return etat.envoyer(json!({ "type": "quitter" }));
     }
     *controle = ControlFlow::Exit;
@@ -570,7 +564,10 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
                 let pour = etat.clone();
                 etat.execution.spawn(async move {
                     let restes = parcours.annuler().await;
-                    *garde(&pour.parcours) = None;
+                    // Il reste quelque chose : le parcours reste là, « Réessayer » refait le même retrait.
+                    if restes.is_empty() {
+                        *garde(&pour.parcours) = None;
+                    }
                     pour.envoyer(json!({ "type": "annulee", "restes": restes }));
                 });
             }
@@ -960,31 +957,15 @@ fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
             Ok(provenance) => provenance,
             Err(probleme) => return pour.erreur("installer", &probleme),
         };
-        let parcours = Parcours::new(choix, provenance, avis_de(&pour));
+        let (avis, nouvelles) = parcours::avis();
+        let parcours = Parcours::new(choix, provenance, avis);
         *garde(&pour.parcours) = Some(parcours.clone());
         parcours.lancer();
         if let Some((modele, conseil)) = garde(&pour.modele_en_attente).take() {
             parcours.choisir_modele(modele, conseil);
         }
-        suivre_le_parcours(&pour).await;
+        nouvelles.suivre(move || pour.envoyer_le_parcours());
     });
-}
-
-fn avis_de(etat: &Arc<Etat>) -> Box<dyn Fn() + Send + Sync> {
-    let pour = etat.clone();
-    Box::new(move || pour.envoyer_le_parcours(false))
-}
-
-/// La dernière vue toujours dite, même entre deux envois rapprochés.
-async fn suivre_le_parcours(etat: &Etat) {
-    loop {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let Some(parcours) = etat.parcours() else { return };
-        etat.envoyer_le_parcours(true);
-        if parcours.vue().fini {
-            return;
-        }
-    }
 }
 
 /// Ce qui restait d'une installation coupée : seulement cela, avec les choix d'alors.
@@ -997,14 +978,15 @@ fn terminer(etat: &Arc<Etat>) {
         return etat.envoyer(json!({ "type": "rien-ne-reste" }));
     };
     let coffre = axolithe_core::coffre::ChoixCoffre::de_l_environnement();
-    let Some(parcours) = Parcours::reprendre(&disposition, suite, avis_de(etat), coffre) else {
+    let (avis, nouvelles) = parcours::avis();
+    let Some(parcours) = Parcours::reprendre(&disposition, suite, avis, coffre) else {
         return;
     };
     *garde(&etat.parcours) = Some(parcours.clone());
     let pour = etat.clone();
     etat.execution.spawn(async move {
         parcours.lancer();
-        suivre_le_parcours(&pour).await;
+        nouvelles.suivre(move || pour.envoyer_le_parcours());
     });
 }
 
@@ -1025,7 +1007,6 @@ fn choisir_fichier(etat: &Arc<Etat>, quoi: Fichier) {
             {
                 pour.erreur("moteur", &probleme);
             }
-            pour.envoyer_le_parcours(true);
             return;
         }
         let taille = std::fs::metadata(&chemin).map(|m| m.len()).unwrap_or(0);

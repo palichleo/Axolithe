@@ -9,6 +9,8 @@ use super::secrets::porte_un_secret;
 use super::*;
 use crate::passages::demande::essais::Faux;
 
+mod retard;
+
 fn garde(texte: &str, ou: Ou) -> Souvenir {
     Souvenir {
         id: format!("id de {texte}"),
@@ -28,6 +30,7 @@ fn a_lire(message: Value, gardes: &[(&str, Ou)]) -> ALire {
     ALire {
         conversation: "c".into(),
         rang: 0,
+        le: String::new(),
         projet: "Site".into(),
         message,
         avant: Vec::new(),
@@ -62,7 +65,7 @@ async fn avec(lu: &ALire, reponses: &[&str]) -> Vec<Trouve> {
     sans_panne(retenir(&Faux::disant(true, reponses), lu, None).await)
 }
 
-fn sans_panne((trouves, panne): (Vec<Trouve>, Option<Echec>)) -> Vec<Trouve> {
+fn sans_panne((trouves, panne): (Vec<Trouve>, Option<Panne>)) -> Vec<Trouve> {
     assert!(panne.is_none(), "{panne:?}");
     trouves
 }
@@ -361,9 +364,10 @@ async fn une_panne_garde_ce_qui_est_trouve() {
     faux.reponses.lock().unwrap().push_back(Err(refus.clone()));
     let (trouves, panne) = retenir(&faux, &lu, None).await;
     assert_eq!(court(&trouves), [("Est allergique aux noix.", Ou::Partout, false)]);
-    assert_eq!(panne, Some(refus));
+    assert_eq!(panne, Some(Panne::SansReponse(refus)));
     let (trouves, panne) = retenir(&Faux::disant(true, &["Je ne sais pas."]), &lu, None).await;
-    assert!(trouves.is_empty() && panne.is_some());
+    assert!(trouves.is_empty());
+    assert_eq!(panne, Some(Panne::Illisible));
 }
 
 /// Rien de neuf ne dit ce changement : la ligne devient ce que la relecture en dit, et sert là où elle servait.
@@ -646,6 +650,6 @@ fn une_reponse_se_lit_dans_des_mots_ou_des_accents_graves() {
 async fn un_service_en_ligne_ne_recoit_pas_de_schema_et_une_reponse_illisible_est_une_erreur() {
     let lu = a_lire(dit("je suis végétarien"), &[]);
     let faux = Faux::disant(false, &["Rien de spécial."]);
-    assert!(matches!(retenir(&faux, &lu, None).await.1, Some(Echec::Autre(_))));
+    assert!(matches!(retenir(&faux, &lu, None).await.1, Some(Panne::Illisible)));
     assert!(faux.demandes()[0]["corps"].get("response_format").is_none());
 }

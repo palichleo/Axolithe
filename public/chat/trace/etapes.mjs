@@ -10,6 +10,7 @@ import { ouvreUnTour } from '../../transcript.mjs';
 import { tailles } from './jauge.mjs';
 import { rangementDe, rangementDit } from './rangement.mjs';
 import { estUnePage, estUneRecherche, raisonDite } from './web.mjs';
+import { dureeDite as ecrite } from '../../durees.mjs';
 
 /** Chaque genre : son icône (`k-…`), et son verbe pendant, après, et quand il n'a pas eu lieu. */
 const GENRES = {
@@ -59,7 +60,7 @@ export function dureeDite(ms) {
 /** Le temps d'une réponse, qui part de zéro : « 0 s », « 27 s », « 1 min 48 ». */
 export function tempsDit(ms) {
   const secondes = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-  return secondes < 60 ? `${secondes} s` : `${Math.floor(secondes / 60)} min ${String(secondes % 60).padStart(2, '0')}`;
+  return ecrite(secondes);
 }
 
 const objet = valeur => (valeur && typeof valeur === 'object' && !Array.isArray(valeur) ? valeur : null);
@@ -203,6 +204,9 @@ const surUneLigne = texte => {
 export const EFFACEE = 'conversation effacée';
 export const effacee = etape => Boolean(etape.conversation?.effacee);
 
+/** Un motif qui prend tout (étoiles seules, avec ou sans « .* », à toute profondeur). */
+const TOUT = /^(?:\*\*\/)*\*{1,2}(?:\.\*)?$/;
+
 /** Ce que l'étape vise, sur une ligne. */
 export function objetDit(etape) {
   if (etape.genre === 'retient') return etape.souvenir.texte;
@@ -216,6 +220,8 @@ export function objetDit(etape) {
   if (etape.genre === 'pense') return (etape.vivante ? paragraphes(etape.texte).at(-1) : '') || etape.resume || paragraphes(etape.texte)[0] || '';
   if (estUnePage(etape)) return [etape.web.titre, etape.web.site].filter(Boolean).join(' · ');
   if (estUneRecherche(etape)) return etape.recherche.requete;
+  // « **/* » ne se lit pas : il a cherché partout.
+  if (etape.genre === 'cherche' && TOUT.test(etape.resume.trim())) return 'tous les fichiers';
   if (etape.nombre > 1) return `${etape.nombre} × ${etape.resume}`.trim();
   const range = rangementDe(etape);
   return surUneLigne(etape.vise ?? (range ? rangementDit(range) : etape.resume));

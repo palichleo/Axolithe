@@ -30,6 +30,8 @@ pub struct Reprise {
 pub(super) struct Depart {
     pub restent: Vec<Value>,
     pub message: Value,
+    /// Où était ce message.
+    pub rang: usize,
 }
 
 pub(super) fn perimee(code: Code) -> Probleme {
@@ -59,6 +61,12 @@ pub(super) fn couper(mut messages: Vec<Value>, incomplete: bool, voulu: &Value) 
             .ok_or_else(|| perimee(Code::ConversationPerimee))?;
         messages.pop();
     }
+    couper_a(messages, rang)
+}
+
+/// Repart du message au rang `rang`.
+pub(super) fn couper_a(mut messages: Vec<Value>, rang: usize) -> Result<Depart, Probleme> {
+    let rien = || Probleme::new(Code::BoucleRienARegenerer);
     let mut suite = messages.split_off(rang);
     let message = suite.remove(0);
     // Faite à la main depuis : elle n'est pas de sa réponse, et partirait avec elle.
@@ -71,6 +79,7 @@ pub(super) fn couper(mut messages: Vec<Value>, incomplete: bool, voulu: &Value) 
     Ok(Depart {
         restent: messages,
         message,
+        rang,
     })
 }
 
@@ -175,7 +184,9 @@ impl Boucle {
             }
         };
         let gardee = Value::Object(entree.clone());
-        let Depart { mut restent, message } = couper(messages_de(&gardee), gardee["incomplete"] == true, &message)?;
+        let Depart {
+            mut restent, message, ..
+        } = couper(messages_de(&gardee), gardee["incomplete"] == true, &message)?;
         restent.push(message);
         self.services.modeles.repartie(&conversation);
         entree.insert("id".into(), json!(conversation));

@@ -98,12 +98,13 @@ export function plusRecente(version, installee) {
 /**
  * Ce que le bloc dit après une recherche : « À jour » seulement quand elle a eu sa réponse. Une source muette, ou qui
  * répond une erreur, est « Vérification impossible », sa raison dans la bulle ; celle du lancement, pas encore revenue, ne
- * dit rien et ne compte pas (`faite`).
+ * dit rien et ne compte pas (`faite`). `refused` : la dernière version n'a pas démarré ici, on n'est donc pas à jour.
  */
-export function ditDeLaRecherche({ available = false, error = '', checked = true } = {}, heure = '') {
+export function ditDeLaRecherche({ available = false, error = '', checked = true, refused = '' } = {}, heure = '') {
   if (available) return { mot: '', raison: '', faite: true };
   if (error) return { mot: 'Vérification impossible', raison: 'Vérification impossible : ' + error, faite: true };
   if (checked === false) return { mot: '', raison: '', faite: false };
+  if (refused) return { mot: `La ${refused} n’a pas démarré ici`, raison: 'La version suivante vous sera proposée. Pour essayer encore celle-ci, lancez son installateur.', faite: true };
   return { mot: 'À jour · vérifié à ' + heure, raison: '', faite: true };
 }
 

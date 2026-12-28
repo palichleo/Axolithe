@@ -178,17 +178,10 @@ body .composer[data-question] {
   margin-bottom: 6px;
 }
 
-/* Trop long, chacun défile dans son bloc ; ce qui reste, au-dessus et au-dessous, s'estompe. */
+/* Trop long, chacun défile dans son bloc ; ce qui reste, au-dessus et au-dessous, s'estompe (composants/fondu.css). */
 :is(.interroge-lignes, .interroge-remarques) {
   position: relative;
   flex: 0 1 auto;
-  mask-image: linear-gradient(transparent, #000 var(--avant, 0px), #000 calc(100% - var(--apres, 0px)), transparent);
-}
-:is(.interroge-lignes, .interroge-remarques)[data-avant] {
-  --avant: 26px;
-}
-:is(.interroge-lignes, .interroge-remarques)[data-apres] {
-  --apres: 18px;
 }
 /* Les réponses. Un seul fond clair, qui glisse de l'une à l'autre. */
 .interroge-lignes {

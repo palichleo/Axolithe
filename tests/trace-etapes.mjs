@@ -17,6 +17,7 @@ import {
   etapesDuTour,
   ligneDite,
   motifDit,
+  objetDit,
   paragraphes,
   penseesDuTour,
   regroupees,
@@ -147,7 +148,7 @@ test('une étape qui n’a pas fait ce qu’elle devait le dit : son signe, son 
   assert.deepEqual([dite(refusee), ligneDite(refusee).barre, ligneDite(refusee).fort], [['refuse', 'Écrire', 'C:/a.txt', 'Refusé'], true, true]);
   for (const [etape, attendu, motif] of [
     [{ genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 }, ['rate', 'Lancé', 'npm test', 'Échec · 2 s'], 'code 1'],
-    [{ genre: 'commande', ms: 120_000, resume: 'npm run build', issue: 'delai' }, ['rate', 'Lancé', 'npm run build', 'Délai dépassé · 2 min 00'], ''],
+    [{ genre: 'commande', ms: 120_000, resume: 'npm run build', issue: 'delai' }, ['rate', 'Lancé', 'npm run build', 'Délai dépassé · 2 min'], ''],
     [{ genre: 'commande', ms: 4000, resume: 'npm start', issue: 'arrete' }, ['arrete', 'Lancé', 'npm start', 'Arrêté · 4 s'], ''],
     [{ genre: 'commande', resume: 'npm start', issue: 'arrete' }, ['arrete', 'Lancé', 'npm start', 'Arrêté'], ''],
     [{ ...page('a.test', { erreur: 'Request failed with status code: 404' }), issue: 'echec' }, ['rate', 'Lu', 'a.test', 'Échec · < 1 s'], 'Page introuvable (404)'],
@@ -367,4 +368,10 @@ test('une commande coupée par un arrêt d’Axolithe, puis la réponse reprise 
 test('une référence ou une prise regardée se dit « Regardé », un fichier « Lu »', () => {
   for (const resume of ['#ref1', '#img2, #ref3', 'PRISE 3, PRISE 4', 'Prise · Z-Image', 'Prise']) assert.equal(dite({ genre: 'lit', ms: 900, resume })[1], 'Regardé', resume);
   for (const resume of ['notes.md', 'Prises.txt', '#refs']) assert.equal(dite({ genre: 'lit', ms: 900, resume })[1], 'Lu', resume);
+});
+
+test('(28/12) un motif qui prend tout se dit « tous les fichiers » ; un autre reste tel qu’il est', () => {
+  const vise = resume => objetDit({ genre: 'cherche', ms: 1, resume });
+  assert.deepEqual(['**/*', '*', '*.*', '**', '**/*.*'].map(vise), Array(5).fill('tous les fichiers'));
+  assert.deepEqual(['*.png', 'src/**/*', '**/*.rs'].map(vise), ['*.png', 'src/**/*', '**/*.rs']);
 });

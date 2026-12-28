@@ -456,8 +456,13 @@ impl Affectation {
 
 fn planificateur(lues: &[CarteLue]) -> Arc<Planificateur> {
     // `CUDA_VISIBLE_DEVICES` mis par l'utilisateur : son choix reste, aucun moteur ne reçoit rien.
-    let propre = std::env::var_os("CUDA_VISIBLE_DEVICES").is_some();
-    Arc::new(Planificateur::new(cartes::cartes_nommees(lues), propre))
+    let voulu = std::env::var_os("CUDA_VISIBLE_DEVICES");
+    let mut planificateur = Planificateur::new(cartes::cartes_nommees(lues), voulu.is_some());
+    if let Some(voulu) = voulu {
+        let par_le_bus = std::env::var_os("CUDA_DEVICE_ORDER").is_some_and(|ordre| ordre == "PCI_BUS_ID");
+        planificateur = planificateur.voyant(&voulu.to_string_lossy(), par_le_bus);
+    }
+    Arc::new(planificateur)
 }
 
 async fn qui_suffisent(etat: &Etat, planificateur: &Planificateur, config: ConfigLlm) -> Option<Vec<Vec<String>>> {

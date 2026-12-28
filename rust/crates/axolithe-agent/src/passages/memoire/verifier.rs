@@ -56,17 +56,7 @@ pub fn verifier(question: &Question<'_>, lu: &ALire, proposes: &[Propose]) -> Ve
 /// `ancien` ne tient plus : ce qu'il `devient` prend sa place ; vide, il est oublié. Il reste quand la réponse se contredit, et quand
 /// le changement vaut moins loin que lui (« pour cette fois, réponds longuement ») : il sert encore ailleurs.
 pub fn remplacer(message: &str, trouves: &mut Vec<Trouve>, ancien: &Souvenir, devient: &str) {
-    // La chose neuve qui dit ce changement ne fait qu'un avec lui : la même phrase, ou la moitié au moins de ses mots nouveaux (de ceux
-    // de l'ancien quand il ne devient rien). À égalité, la première dite.
-    let mut siens = mots(&ancien.texte);
-    if !devient.is_empty() {
-        siens = &mots(devient) - &siens;
-    }
-    let portes = |un: &Trouve| mots(&un.texte).intersection(&siens).count();
-    let en_dit_assez = |un: &Trouve| portes(un) > 0 && 2 * portes(un) >= siens.len();
-    let le_dit = |un: &Trouve| un.remplace.is_none() && (meme_phrase(&un.texte, devient) || en_dit_assez(un));
-    let neuves = trouves.iter_mut().rev().filter(|un| le_dit(un));
-    let neuve = neuves.max_by_key(|un| portes(un));
+    let neuve = qui_le_dit(trouves, ancien, devient);
     // Seul à le dire, il se tient s'il garde un mot de l'ancien sans le redire tout entier.
     let redit = commence_par(devient, &ancien.texte);
     let se_tient = devient.is_empty() || (!redit && part_dite(&ancien.texte, devient) > 0.0);
@@ -80,7 +70,7 @@ pub fn remplacer(message: &str, trouves: &mut Vec<Trouve>, ancien: &Souvenir, de
         ou: ancien.ou,
         remplace: Some(ancien.id.clone()),
     };
-    match neuve {
+    match neuve.map(|rang| &mut trouves[rang]) {
         None => trouves.push(change),
         Some(neuve) if etendue(neuve.ou) < etendue(ancien.ou) => {}
         // Il ne devient rien qui s'écrive : la chose neuve suffit.
@@ -91,6 +81,29 @@ pub fn remplacer(message: &str, trouves: &mut Vec<Trouve>, ancien: &Souvenir, de
             *neuve = change;
         }
     }
+}
+
+/// `recent`, dit après le message lu, le contredit : c'est ce que le message disait qui ne tient plus, sauf là où `recent` ne sert pas.
+pub fn ecarter(trouves: &mut Vec<Trouve>, recent: &Souvenir, devient: &str) {
+    if let Some(rang) = qui_le_dit(trouves, recent, devient)
+        && etendue(trouves[rang].ou) <= etendue(recent.ou)
+    {
+        trouves.remove(rang);
+    }
+}
+
+/// La chose neuve qui dit qu'`ancien` `devient` cela, et ne fait qu'un avec ce changement : la même phrase, ou la moitié au moins de
+/// ses mots nouveaux (de ceux de l'ancien quand il ne devient rien). À égalité, la première dite.
+fn qui_le_dit(trouves: &[Trouve], ancien: &Souvenir, devient: &str) -> Option<usize> {
+    let mut siens = mots(&ancien.texte);
+    if !devient.is_empty() {
+        siens = &mots(devient) - &siens;
+    }
+    let portes = |un: &Trouve| mots(&un.texte).intersection(&siens).count();
+    let en_dit_assez = |un: &Trouve| portes(un) > 0 && 2 * portes(un) >= siens.len();
+    let le_dit = |un: &Trouve| un.remplace.is_none() && (meme_phrase(&un.texte, devient) || en_dit_assez(un));
+    let neuves = (0..trouves.len()).rev().filter(|rang| le_dit(&trouves[*rang]));
+    neuves.max_by_key(|rang| portes(&trouves[*rang]))
 }
 
 /// Ce que le modèle a écrit, en une ligne ; rien quand ça ne se garde pas.

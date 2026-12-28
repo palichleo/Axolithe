@@ -799,11 +799,14 @@ async fn rien_ne_part_chez_un_service_choisi_en_route() {
 
 /// « Régénérer » et « Modifier » retirent de la conversation l'échange qu'ils reprennent. La lecture que cet échange avait lancée
 /// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne, et
-/// rien d'elle ne reste.
+/// rien d'elle ne reste. (« Régénérer » ne le retire qu'au premier mot de la nouvelle réponse : elle s'arrête à ce mot.)
 #[tokio::test(flavor = "multi_thread")]
 async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
     let cas = ["une page l'enregistre", "en pause", "modifier", "regenerer"].into_iter();
-    for (cas, places) in cas.flat_map(|cas| [(cas, 1), (cas, 4)]) {
+    // Sauf « Régénérer » à une seule case : la lecture la garde jusqu'au premier mot, et la réponse attend le fichier en cours,
+    // qui dure ici tout l'essai.
+    let tous = cas.flat_map(|cas| [(cas, 1), (cas, 4)]);
+    for (cas, places) in tous.filter(|&essaye| essaye != ("regenerer", 1)) {
         let banc = Banc::new().await;
         banc.a_la_fois(places);
         banc.parler("Bonjour.").await;
@@ -856,6 +859,13 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
             }
         } else {
             garder(&avant).await;
+        }
+        if cas == "regenerer" {
+            attendre_que("la lecture partie au premier mot", async || {
+                let etat = banc.vue().await["etat"].clone();
+                if etat.is_null() { Ok(()) } else { Err(etat) }
+            })
+            .await;
         }
         assert_eq!(banc.vue().await["etat"], Value::Null, "{cas}");
         attendre_que("le fichier en cours lâché", async || {

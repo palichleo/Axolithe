@@ -273,6 +273,27 @@ async fn la_meme_creation_se_fait_plusieurs_fois_d_un_seul_accord() {
     assert!(refus.is_err());
 }
 
+/// (28/12) « × 3 » coupée à sa deuxième, puis refaite de son appel : la graine 42 revenait, et l'image avec elle.
+#[tokio::test]
+async fn une_repetition_reprise_garde_la_graine_de_la_suivante() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let demande = json!({ "prompt": "Un renard", "seed": 42 });
+    let vue = proposer(&banc, "create_image", &demande, false).await;
+    let vue = reviser(&banc, &vue, &json!({ "nombre": 3 })).await;
+    creer(&banc, &vue).await;
+    let deuxieme = banc
+        .createur
+        .suivante(vue["series"]["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(deuxieme["plan"]["parameters"]["seed"], 43);
+    let refaite = proposer(&banc, "create_image", &demande, false).await;
+    let (refaite, entiere) = banc.createur.reprendre_les_modifs(refaite, &deuxieme).await;
+    assert!(entiere);
+    assert_eq!(refaite["plan"]["parameters"]["seed"], 43);
+}
+
 /// Une vidéo aussi ; sans graine choisie, chaque prise a la sienne.
 #[tokio::test]
 async fn une_video_se_fait_plusieurs_fois_avec_des_graines_differentes() {
@@ -368,6 +389,97 @@ async fn un_autre_modele_garde_la_taille_la_graine_et_le_nombre_choisis() {
         .await
         .unwrap_err();
     assert_eq!(refus.code, axolithe_core::Code::NombrePasIci);
+}
+
+/// Un second modèle d'une famille livrée, à l'utilisateur : le même sous un autre nom.
+fn jumeau(dossier: &std::path::Path, famille: &str, nom: &str) -> String {
+    let livre = commun::depot().join(format!("runner/workflows/{}.json", workflow_de(famille)));
+    let mut lu: Value = serde_json::from_slice(&std::fs::read(livre).unwrap()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    lu["id"] = json!(id);
+    lu["name"] = json!(nom);
+    std::fs::write(dossier.join(format!("workflows/{id}.json")), lu.to_string()).unwrap();
+    id
+}
+
+fn notes(vue: &Value) -> Vec<&str> {
+    vue["notes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// (28/12) Un choix n'est jamais changé en silence : la taille qu'un autre modèle ne fait pas devient la plus proche, et sa
+/// carte le dit ; un réglage qui n'a de sens que pour l'ancien ne suit pas, et se dit aussi.
+#[tokio::test]
+async fn ce_qu_un_autre_modele_ne_fait_pas_se_dit_sur_la_carte() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let vue = proposer(&banc, "create_image", &json!({ "prompt": "Un renard" }), false).await;
+    let vue = reviser(&banc, &vue, &json!({ "width": 1000, "height": 1000, "steps": 12 })).await;
+    let autre = reviser(&banc, &vue, &json!({ "workflow": workflow_de("moss") })).await;
+    assert_eq!(ligne(&autre, "taille").unwrap()["mot"], "1024 × 1024");
+    assert_eq!(
+        notes(&autre),
+        [
+            "Taille : 1000 × 1000 → 1024 × 1024, la plus proche que MOSS Image permet.",
+            "Étapes : 12 n’est pas repris, MOSS Image a son propre réglage.",
+        ]
+    );
+    // Ce qu'il fait aussi suit, sans un mot.
+    let vue = proposer(&banc, "create_image", &json!({ "prompt": "Un renard" }), false).await;
+    let vue = reviser(&banc, &vue, &json!({ "width": 1536, "height": 1536 })).await;
+    let autre = reviser(&banc, &vue, &json!({ "workflow": workflow_de("moss") })).await;
+    assert_eq!(ligne(&autre, "taille").unwrap()["mot"], "1536 × 1536");
+    assert!(notes(&autre).is_empty(), "{autre}");
+}
+
+/// « × 4 » reste quand le nouveau modèle sait le faire ; quand il n'en fait qu'un autre, sa carte le dit.
+#[tokio::test]
+async fn l_agrandissement_choisi_suit_le_changement_de_modele() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let (image, _) = sources(&banc).await;
+    let second = jumeau(dossier.path(), "seedvr2", "SeedVR2 à moi");
+    let demande = json!({ "source": image, "workflow": workflow_de("seedvr2") });
+    for (facteur, vers, mot, dit) in [
+        (4, second.as_str(), "× 4", None),
+        (4, &workflow_de("realesrgan_image"), "× 4", None),
+        (
+            3,
+            &workflow_de("realesrgan_image"),
+            "× 4",
+            Some("Agrandissement : × 3 → × 4, ce que fait Upscale rapide (Real-ESRGAN ×4)."),
+        ),
+    ] {
+        let vue = proposer(&banc, "upscale", &demande, true).await;
+        let vue = reviser(&banc, &vue, &json!({ "scale": facteur })).await;
+        let autre = reviser(&banc, &vue, &json!({ "workflow": vers })).await;
+        assert_eq!(ligne(&autre, "taille").unwrap()["mot"], mot, "{facteur} vers {vers}");
+        assert_eq!(notes(&autre), dit.into_iter().collect::<Vec<_>>());
+    }
+}
+
+/// Les LoRA choisis suivent dans la même famille ; pour une autre, ils ne vont pas, et la carte le dit.
+#[tokio::test]
+async fn les_lora_choisis_suivent_dans_leur_famille_ou_se_disent() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let second = jumeau(dossier.path(), "krea2", "Krea à moi");
+    let vue = proposer(&banc, "create_image", &json!({ "prompt": "Un renard" }), false).await;
+    let choisis = json!([{ "name": "aquarelle.safetensors", "strength": 0.8 }]);
+    let vue = reviser(&banc, &vue, &json!({ "styles": choisis })).await;
+    let frere = reviser(&banc, &vue, &json!({ "workflow": second })).await;
+    assert_eq!(frere["styles"], choisis);
+    assert!(notes(&frere).is_empty(), "{frere}");
+    let autre = reviser(&banc, &frere, &json!({ "workflow": workflow_de("moss") })).await;
+    assert!(autre.get("styles").is_none());
+    assert_eq!(
+        notes(&autre),
+        ["LoRA laissé de côté : aquarelle, il est fait pour Krea à moi."]
+    );
 }
 
 /// Un modèle qui n'est pas sur l'ordinateur reste dans la liste, avec sa raison ; le demander la dit.

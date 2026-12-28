@@ -282,3 +282,21 @@ async fn sans_historique_la_suite_part_aussi() {
     let recu = monde.modele.recus.lock().unwrap()[3]["messages"].to_string();
     assert!(recu.contains(PRISE) && recu.contains("Tokyo."), "{recu}");
 }
+
+/// Une proposition laissée là un jour attend encore : elle finissait en erreur, sans que l'utilisateur ait rien fait.
+#[tokio::test]
+async fn une_proposition_attend_aussi_longtemps_qu_il_le_faut() {
+    let creations = Arc::new(FaussesCreations::default());
+    creations.finie.store(true, Ordering::SeqCst);
+    let (monde, id) = un_tour_qui_propose(creations).await;
+    attendre_la_proposition(&monde, &id, PROPOSITION).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(49 * 60 * 60)).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let vue = attendre_la_proposition(&monde, &id, PROPOSITION).await;
+    assert_eq!(vue["etat"], "attente", "{vue}");
+    generer(&monde, &id, PROPOSITION).await;
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert!(fini["fin"]["erreur"].is_null(), "{fini}");
+}

@@ -35,6 +35,7 @@ pub mod arrivees;
 mod base;
 pub mod bilan;
 pub mod changements;
+pub mod cles;
 pub mod colle;
 pub mod compact;
 pub mod conversations;

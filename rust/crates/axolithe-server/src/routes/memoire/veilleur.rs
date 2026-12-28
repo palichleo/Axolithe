@@ -2,6 +2,7 @@
 //! et demande au modèle s'il y a quelque chose à retenir. Un travail de fond : ce que l'utilisateur attend lui reprend la
 //! place aussitôt, et le message se relit ensuite. Rien n'est gardé ici : un arrêt d'Axolithe ne perd rien.
 
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 
 use axolithe_agent::passages::demande::{Demander, Echec, EtatModele as EtatDuPassage, Reponse};
-use axolithe_agent::passages::memoire::retenir;
+use axolithe_agent::passages::memoire::{Panne, retenir};
 use axolithe_core::Probleme;
 use axolithe_core::file::{Demande, Genre, Lieu, Politique, Rang};
 use axolithe_engines::etat::EtatModele;
@@ -22,6 +23,43 @@ use crate::routes::tours::{PourUnPassage, cases_du_chat, compte, modele_actuel};
 
 /// Ce que le veilleur attend au plus avant de regarder de nouveau : une question ratée se repose après.
 const REGARD: Duration = Duration::from_secs(30);
+/// Un service qui ne répond pas est redemandé de moins en moins souvent : cette attente double, tant de fois au plus.
+const DOUBLEMENTS: u32 = 4;
+
+/// Ce que le veilleur sait des questions restées sans réponse d'un service. Rien n'en est gardé : relancé, il les repose.
+#[derive(Default)]
+struct Veille {
+    /// Celles de suite.
+    pannes: u32,
+    /// Les messages lus depuis le lancement.
+    lus: u64,
+    /// Pour chaque message sans réponse : combien de fois, et `lus` la dernière.
+    rates: HashMap<(String, i64), (usize, u64)>,
+}
+
+impl Veille {
+    fn attente(&self) -> Duration {
+        REGARD * 2_u32.pow(self.pannes.saturating_sub(1).min(DOUBLEMENTS))
+    }
+
+    fn lu(&mut self, message: &ALire) {
+        (self.pannes, self.lus) = (0, self.lus + 1);
+        self.rates.remove(&(message.conversation.clone(), message.rang));
+    }
+
+    /// Le service n'a pas répondu pour `message`. Vrai : il a répondu pour un autre depuis la fois d'avant, c'est donc ce message
+    /// qu'il refuse.
+    fn sans_reponse(&mut self, message: &ALire) -> bool {
+        self.pannes += 1;
+        let lus = self.lus;
+        let (fois, alors) = self
+            .rates
+            .entry((message.conversation.clone(), message.rang))
+            .or_insert((0, lus));
+        *fois += 1;
+        std::mem::replace(alors, lus) < lus
+    }
+}
 
 /// Ce qui réveille le veilleur : une réponse finie, un modèle prêt.
 #[derive(Default)]
@@ -37,11 +75,12 @@ pub fn au_lancement(etat: &Etat) {
     let etat = etat.clone();
     tokio::spawn(async move {
         let veiller = async {
+            let mut veille = Veille::default();
             loop {
-                if let Err(probleme) = tout_lire(&etat).await {
+                if let Err(probleme) = tout_lire(&etat, &mut veille).await {
                     tracing::warn!("Mémoire : {probleme}");
                 }
-                let _ = tokio::time::timeout(REGARD, etat.a_retenir.0.notified()).await;
+                let _ = tokio::time::timeout(veille.attente(), etat.a_retenir.0.notified()).await;
             }
         };
         tokio::select! {
@@ -52,9 +91,9 @@ pub fn au_lancement(etat: &Etat) {
 }
 
 /// Lit chaque message qui attend, tant qu'un modèle peut répondre.
-async fn tout_lire(etat: &Etat) -> Result<(), Probleme> {
-    while pret(etat) && prochain(etat, dehors(etat)).await?.is_some() {
-        if lire_le_prochain(etat).await?.is_break() {
+async fn tout_lire(etat: &Etat, veille: &mut Veille) -> Result<(), Probleme> {
+    while pret(etat) && prochain(etat, dehors(etat), veille).await?.is_some() {
+        if lire_le_prochain(etat, veille).await?.is_break() {
             break;
         }
     }
@@ -62,9 +101,11 @@ async fn tout_lire(etat: &Etat) -> Result<(), Probleme> {
 }
 
 /// Le message que peut lire un modèle qui répond `dehors` ; aucun, et rien n'attend plus, quand la mémoire est éteinte.
-async fn prochain(etat: &Etat, dehors: String) -> Result<Option<ALire>, Probleme> {
+async fn prochain(etat: &Etat, dehors: String, veille: &Veille) -> Result<Option<ALire>, Probleme> {
+    let rates = veille.rates.clone();
+    let combien = move |conversation: &str, rang: i64| rates.get(&(conversation.to_owned(), rang)).map_or(0, |un| un.0);
     let prochain = move |connexion: &mut _| match souvenirs::allumee(connexion)? {
-        true => a_retenir::prochain(connexion, &dehors),
+        true => a_retenir::prochain(connexion, &dehors, combien),
         false => a_retenir::vider(connexion).map(|()| None),
     };
     etat.base.faire(prochain).await
@@ -107,7 +148,7 @@ fn pret(etat: &Etat) -> bool {
 }
 
 /// Pose la question pour le prochain message, et écrit ce qui y est trouvé. `Break` : plus rien à demander pour l'instant.
-async fn lire_le_prochain(etat: &Etat) -> Result<ControlFlow<()>, Probleme> {
+async fn lire_le_prochain(etat: &Etat, veille: &mut Veille) -> Result<ControlFlow<()>, Probleme> {
     let demande = Demande::new(Genre::Memoire, &cases_du_chat(etat), true)
         .de_rang(Rang::Fond)
         .de("memoire");
@@ -120,7 +161,7 @@ async fn lire_le_prochain(etat: &Etat) -> Result<ControlFlow<()>, Probleme> {
     }
     // Lu une fois la place obtenue : il a pu être modifié, ou d'autres souvenirs écrits, depuis.
     let ici = dehors(etat);
-    let Some(message) = prochain(etat, ici.clone()).await? else {
+    let Some(message) = prochain(etat, ici.clone(), veille).await? else {
         return Ok(ControlFlow::Break(()));
     };
     let (fournisseur, vue) = modele_actuel(etat).await?;
@@ -144,15 +185,19 @@ async fn lire_le_prochain(etat: &Etat) -> Result<ControlFlow<()>, Probleme> {
     };
     drop(place);
     let Some(panne) = panne else {
+        veille.lu(&message);
         ecrire(etat, message, trouves, false).await?;
         return Ok(ControlFlow::Continue(()));
     };
     // Le modèle parti en route, ou un autre choisi, ce message n'y est pour rien.
     if pret(etat) && dehors(etat) == ici {
         // Ni quand il répond trop tard parce qu'il travaille pour d'autres.
-        let occupe = panne == Echec::Delai && etat.file.combien(Lieu::ModeleChat) > 0;
-        tracing::info!("Message non lu par la mémoire : {panne:?}, modèle occupé : {occupe}");
-        if !occupe {
+        let occupe = panne == Panne::SansReponse(Echec::Delai) && etat.file.combien(Lieu::ModeleChat) > 0;
+        // Ni quand un service refuse ou ne se joint pas : il se relira.
+        let un_service = panne != Panne::Illisible && etat.distants.modele.connexion().is_some();
+        let compte = !occupe && (!un_service || veille.sans_reponse(&message));
+        tracing::info!("Message non lu par la mémoire : {panne:?}, modèle occupé : {occupe}, un essai : {compte}");
+        if compte {
             ecrire(etat, message, trouves, true).await?;
         }
     }

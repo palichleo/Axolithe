@@ -1,5 +1,6 @@
 //! Ce que chaque lancement a montré, gardé d'une fois à l'autre (`moteur-constats.json`, dans les données) : ses
-//! dernières réponses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
+//! dernières réponses, ce que la tête MTP a deviné juste, la place à laisser en plus sur une carte qui a débordé, et ce qui y
+//! a été retiré (`retrait.rs`). Une réponse écrite pendant que la carte sert à autre chose n'y est pas : elle ne dit rien. Un
 //! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien. Le temps de ses
 //! ouvertures (`lecture.rs`) ne tient qu'au modèle et au moteur : il est gardé sous leur clé à eux.
 
@@ -13,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use super::garde::Garde;
 use super::lecture::{Facon, Lectures};
 use super::places::EnCours;
+use super::retrait::Retrait;
+
+mod retraits;
+pub use retraits::Regle;
 
 /// Les réponses gardées : les plus vieilles s'effacent.
 const GARDEES: usize = 40;
@@ -22,8 +27,6 @@ const JETONS_UTILES: f64 = 32.0;
 const LUS_UTILES: f64 = 512.0;
 /// La place laissée en plus, au plus, en marges de carte (`placement::marge_de_carte`).
 const CRANS: u32 = 6;
-/// Assez de refus pour ne plus essayer. La mémoire peut manquer une fois à cause d'un autre programme.
-pub const REFUSE: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -40,12 +43,23 @@ pub struct Constat {
     pub acceptes: u64,
     /// Les marges de carte à laisser libres en plus : elle a débordé tant de fois de suite.
     pub crans: u32,
-    /// Les essais des mots devinés, ou de plusieurs places, arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou
-    /// la mémoire manque (un).
-    pub refus: u32,
+    /// Et depuis quand : elles sont rendues une à une.
+    #[serde(skip_serializing_if = "Retrait::vide")]
+    pub marge: Retrait,
+    /// Les mots devinés, ou plusieurs places, retirés : le moteur est tombé avec, ou la mémoire ou la carte a manqué.
+    #[serde(skip_serializing_if = "Retrait::vide")]
+    pub chute: Retrait,
+    /// Les mots devinés, retirés parce qu'ils faisaient perdre du temps. Revenus, ils se mesurent de nouveau depuis rien.
+    #[serde(skip_serializing_if = "Retrait::vide")]
+    pub lenteur: Retrait,
+    #[serde(default = "Regle::d_avant")]
+    pub regle: Regle,
     /// La dernière fois, deviner les mots suivants ne tenait pas sur la carte à côté du modèle entier.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sans_place: bool,
+    /// Et cela sans avoir été mesuré : la mémoire de ses cartes ne se lit pas.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub non_mesure: bool,
     /// Ce moteur ne sait pas se servir de ce fichier DFLASH.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inconnu: bool,
@@ -60,8 +74,12 @@ pub struct Suivi {
     pub cle: String,
     /// Sa carte est pleine : ses vitesses ne sont pas celles de ce réglage.
     pub deborde: bool,
-    /// Il s'est ouvert sans une des cartes de ce réglage, prise par un autre programme : pareil.
-    pub sans_une_carte: bool,
+    /// Un autre programme tenait une de ses cartes à l'ouverture, qu'il s'en passe ou non : pareil.
+    pub carte_prise: bool,
+    /// Une création tournait quand la réponse en cours a commencé : elle ne dit rien.
+    pub creation: bool,
+    /// Ce que ses cartes avaient de libre une fois le modèle prêt ; vide : personne ne le sait.
+    pub libres: Vec<(Option<String>, f64)>,
     /// Les réponses qu'il écrit : ensemble, elles ne disent pas sa vitesse.
     pub en_cours: EnCours,
     /// Ce que la réponse en cours a lu : jetons, secondes.
@@ -79,6 +97,11 @@ impl Suivi {
         }
     }
 
+    /// Une de ses réponses a compté.
+    pub fn a_repondu(&self) -> bool {
+        self.compte
+    }
+
     /// Ce qu'il y a à garder de cette mesure ; rien : la réponse n'est pas finie, ou ne dit rien de ce réglage.
     pub fn noter(&mut self, mesure: Mesure) -> Option<Note> {
         if let Mesure::Lus { jetons, par_s } = mesure
@@ -87,7 +110,7 @@ impl Suivi {
         {
             self.lecture = Some(self.lecture.map_or(par_s, |vue| vue.max(par_s)));
         }
-        if self.deborde || self.sans_une_carte {
+        if self.deborde || self.carte_prise {
             return None;
         }
         match mesure {
@@ -203,11 +226,6 @@ impl Constats {
         });
     }
 
-    /// Ce modèle s'est arrêté tout seul en devinant les mots suivants, ou avec plusieurs places, faute de mémoire ou non.
-    pub fn refuser(&self, cle: &str, memoire: bool) {
-        self.changer(cle, |constat| constat.refus += if memoire { 1 } else { REFUSE });
-    }
-
     /// Comment lire le fichier de ce modèle à cette ouverture (`Lectures::ouvrir`).
     pub fn facon_de_lire(&self, cle: &str) -> Facon {
         let mut facon = Facon::Cache;
@@ -226,13 +244,17 @@ impl Constats {
     }
 
     /// Le modèle est prêt : sa carte a débordé, et il faudra lui laisser une marge de plus ; ou elle a de la place à
-    /// revendre (`a_l_aise`), et une marge lui est rendue.
+    /// revendre (`a_l_aise`), et une marge lui est rendue. Un modèle qui remplit sa carte n'en a jamais : elle lui est rendue
+    /// aussi, après quelques ouvertures sans débordement.
     pub fn carte(&self, cle: &str, deborde: bool, a_l_aise: bool) {
         self.changer(cle, |constat| {
             if deborde {
                 constat.crans = (constat.crans + 1).min(CRANS);
+                constat.marge.retirer();
             } else if a_l_aise {
                 constat.crans = constat.crans.saturating_sub(1);
+            } else {
+                constat.sans_deborder();
             }
         });
     }
@@ -305,8 +327,8 @@ mod essais {
                     constats.garder("a", note);
                 }
             }
-            for (deborde, sans_une_carte) in [(true, false), (false, true)] {
-                (suivi.deborde, suivi.sans_une_carte) = (deborde, sans_une_carte);
+            for (deborde, carte_prise) in [(true, false), (false, true)] {
+                (suivi.deborde, suivi.carte_prise) = (deborde, carte_prise);
                 assert_eq!(suivi.noter(Mesure::Ecrits { jetons: 400.0, par_s }), None);
             }
             // La lecture d'avant une réponse trop courte dit quand même sa vitesse.
@@ -324,12 +346,13 @@ mod essais {
                 [0.0, 0.0, 200.0, 2.0],
             ]
         );
-        assert_eq!((relu.lancements, relu.refus), (2, 0));
+        assert_eq!((relu.lancements, relu.refuse()), (2, false));
         assert_eq!((relu.acceptes, relu.proposes, relu.crans), (12, 16, 2));
-        constats.refuser("a", true);
-        assert_eq!(constats.lire("a").refus, 1);
-        constats.refuser("a", false);
-        assert!(constats.lire("a").refus >= REFUSE);
+        assert_eq!(constats.retirer("a"), 1);
+        assert!(constats.lire("a").refuse());
+        constats.calme("a");
+        assert!(!constats.lire("a").refuse());
+        assert_eq!(constats.retirer("a"), 2, "l'attente double");
         // Les plus vieilles réponses s'effacent.
         for rang in 0..GARDEES + 3 {
             let passage = [0.0, 0.0, 100.0 + rang as f64, 2.0];

@@ -9,13 +9,14 @@ MAX_FPS = 240
 def preflight(job, config):
     """Reads the layout of the model and the length of the video on CPU, before the chat model is unloaded."""
     from runner.models import rife
-    from runner.video.stream import probe
+    from runner.video.stream import fits, probe
 
     rife.layout(rife.state_dict(job['components']['interpolator']))
     # The first check runs before the sources are copied; generation checks again with them.
     if not job['references']:
         return
     info = probe(job['references'][0]['path'])
+    fits(info)
     multiplier = job['parameters']['multiplier']
     if job['parameters'].get('mode', 'smooth') == 'smooth' and info['fps'] * multiplier > MAX_FPS:
         raise ValueError(f'The smoothed video would exceed {MAX_FPS} fps; use a smaller multiplier')

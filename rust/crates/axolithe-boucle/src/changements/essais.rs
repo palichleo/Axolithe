@@ -485,13 +485,80 @@ async fn un_arret_entre_l_annonce_et_l_issue_se_lit_sur_le_disque_avant_de_remet
         .iter()
         .map(|fichier| (fichier["nom"].as_str().unwrap(), &fichier["raison"]))
         .collect();
-    assert_eq!(dits, [("fait.txt", &Value::Null), ("coupe.txt", &json!("interrompu"))]);
+    assert_eq!(dits, [("fait.txt", &Value::Null), ("coupe.txt", &Value::Null)]);
+    assert_eq!(
+        [&fichiers[0]["coupe"], &fichiers[1]["coupe"]],
+        [&Value::Null, &json!(true)]
+    );
+    // L'ancien contenu est gardé : il revient, et ce que la coupure avait laissé reste gardé à son tour.
+    assert_eq!(monde.laisses("un", Sens::Remettre), (2, vec![]));
+    assert_eq!(monde.lire("fait.txt").as_deref(), Some("avant"));
+    assert_eq!(monde.lire("coupe.txt").as_deref(), Some("avant"));
+    assert_eq!(monde.laisses("un", Sens::Retablir), (2, vec![]));
+    assert_eq!(monde.lire("coupe.txt").as_deref(), Some("Mooavant"));
+}
+
+/// Le courant coupé pendant une écriture. Ce qui y est encore au retour, rien, ou un fichier que vous avez repris depuis : l'ancien
+/// revient dans les deux premiers cas, et le vôtre ne bouge pas.
+#[tokio::test]
+async fn une_ecriture_coupee_rend_l_ancien_contenu_et_ne_touche_pas_a_ce_que_vous_avez_fait_depuis() {
+    let monde = Monde::new(&[
+        ("roman.txt", "chapitre un"),
+        ("parti.txt", "avant"),
+        ("repris.txt", "avant"),
+    ]);
+    let journal = monde.historique().join(ICI).join("changements").join("journal.jsonl");
+    for nom in ["roman.txt", "parti.txt", "repris.txt", "neuf.txt"] {
+        monde.ecrire("un", nom, "Axolithe").await;
+    }
+    let texte = fs::read_to_string(&journal).unwrap();
+    let annonces: Vec<&str> = texte.lines().filter(|ligne| !ligne.contains("\"issue\"")).collect();
+    fs::write(&journal, annonces.join("\n")).unwrap();
+    monde.mettre("roman.txt", "\0\0\0\0\0\0\0\0");
+    fs::remove_file(monde.a("parti.txt")).unwrap();
+    monde.mettre("repris.txt", "\0\0\0");
+    monde.mettre("neuf.txt", "Axo");
+    let coupes = |vue: &[Value]| -> Vec<bool> {
+        let fichiers = vue[0]["fichiers"].as_array().unwrap();
+        fichiers.iter().map(|fichier| fichier["coupe"] == true).collect()
+    };
+    assert_eq!(coupes(&monde.vue()), [true; 4]);
+    monde.mettre("repris.txt", "récrit par moi");
     assert_eq!(
         monde.laisses("un", Sens::Remettre),
-        (1, vec![laisse("coupe.txt", "interrompu")])
+        (3, vec![laisse("repris.txt", "change")])
     );
-    assert_eq!(monde.lire("fait.txt").as_deref(), Some("avant"));
-    assert_eq!(monde.lire("coupe.txt").as_deref(), Some("Mooavant"));
+    assert_eq!(monde.lire("roman.txt").as_deref(), Some("chapitre un"));
+    assert_eq!(monde.lire("parti.txt").as_deref(), Some("avant"));
+    assert_eq!(monde.lire("repris.txt").as_deref(), Some("récrit par moi"));
+    assert_eq!(monde.lire("neuf.txt"), None);
+    assert_eq!(monde.laisses("un", Sens::Retablir).0, 3);
+    assert_eq!(monde.lire("roman.txt").as_deref(), Some("\0\0\0\0\0\0\0\0"));
+    assert_eq!(monde.lire("neuf.txt").as_deref(), Some("Axo"));
+}
+
+/// Au retour d'une coupure, un autre programme tient le fichier : on ne conclut rien pour toujours, il se relit la fois suivante.
+#[cfg(windows)]
+#[tokio::test]
+async fn une_ecriture_coupee_sur_un_fichier_tenu_se_relit_la_fois_suivante() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let monde = Monde::new(&[("roman.txt", "chapitre un")]);
+    let journal = monde.historique().join(ICI).join("changements").join("journal.jsonl");
+    monde.ecrire("un", "roman.txt", "Axolithe").await;
+    let texte = fs::read_to_string(&journal).unwrap();
+    let annonces: Vec<&str> = texte.lines().filter(|ligne| !ligne.contains("\"issue\"")).collect();
+    fs::write(&journal, annonces.join("\n")).unwrap();
+    monde.mettre("roman.txt", "\0\0\0");
+    let tenu = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(monde.a("roman.txt"))
+        .unwrap();
+    assert_eq!(monde.vue()[0]["fichiers"][0]["raison"], json!("interrompu"));
+    drop(tenu);
+    assert_eq!(monde.vue()[0]["fichiers"][0]["coupe"], json!(true));
+    assert_eq!(monde.laisses("un", Sens::Remettre), (1, vec![]));
+    assert_eq!(monde.lire("roman.txt").as_deref(), Some("chapitre un"));
 }
 
 /// Le disque d'un changement coupé est débranché : rien n'en est conclu, le journal attend son retour.

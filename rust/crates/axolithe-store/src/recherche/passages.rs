@@ -1,6 +1,7 @@
 //! Ce que l'index trouve : les passages les plus proches des mots cherchés, et la conversation entière d'un passage.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -43,6 +44,8 @@ pub struct Ouverte {
     pub fiche: Fiche,
     /// Ses messages, dans l'ordre : écrit par l'utilisateur ou non, et ce qu'il dit.
     pub messages: Vec<(bool, String)>,
+    /// Parmi eux, les siens : l'échange de ce passage.
+    pub ici: Range<usize>,
 }
 
 /// Le nom d'une conversation : celui qui lui a été donné, sinon les premiers mots de son premier message.
@@ -214,11 +217,25 @@ pub fn ouvrir(connexion: &Connection, numero: i64, sauf: &str) -> Result<Option<
     let Some(Passage { fiche, .. }) = trouve else {
         return Ok(None);
     };
-    let messages = crate::conversations::messages_de(connexion, &fiche.id)?;
-    let messages = messages.iter().filter_map(|message| {
+    let echange: i64 = connexion
+        .query_row(
+            "SELECT echange FROM passages WHERE numero = ?1",
+            params![numero],
+            |ligne| ligne.get(0),
+        )
+        .sql()?;
+    let mut messages: Vec<(bool, String)> = Vec::new();
+    let (mut ici, mut ecrits) = (0..0, -1);
+    for message in &crate::conversations::messages_de(connexion, &fiche.id)? {
         let lui = ecrit_par_l_utilisateur(message);
         if !lui && (message["role"] != "assistant" || message["internal"] == true) {
-            return None;
+            continue;
+        }
+        if lui {
+            ecrits += 1;
+            if ecrits == echange {
+                ici = messages.len()..messages.len();
+            }
         }
         let dit = mots_et_images(message).0;
         let dit = if lui {
@@ -226,12 +243,14 @@ pub fn ouvrir(connexion: &Connection, numero: i64, sauf: &str) -> Result<Option<
         } else {
             dit.trim().to_string()
         };
-        (!dit.is_empty()).then_some((lui, dit))
-    });
-    Ok(Some(Ouverte {
-        messages: messages.collect(),
-        fiche,
-    }))
+        if !dit.is_empty() {
+            messages.push((lui, dit));
+        }
+        if ecrits == echange {
+            ici.end = messages.len();
+        }
+    }
+    Ok(Some(Ouverte { fiche, messages, ici }))
 }
 
 /// Une conversation trouvée par l'utilisateur : la sienne, et le passage où sont ses mots.

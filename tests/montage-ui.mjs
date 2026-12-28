@@ -5177,7 +5177,7 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « Archives du proj
   assert.deepEqual(
     find(tiles[3], 'library-foot')[0].children.map(child => [child.className, child.textContent]),
     [
-      ['library-type', '30.00 S'],
+      ['library-type', '30 s'],
       ['library-marks', ''],
     ],
   );

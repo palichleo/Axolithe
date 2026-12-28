@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use axolithe_models::besoin::Mesure;
 use axolithe_models::placement::Placement;
+use axolithe_models::profils::Lancement;
 use regex::Regex;
 use serde_json::json;
 
@@ -37,6 +39,46 @@ pub fn total(contexte: u32, places: u16) -> u32 {
         return contexte;
     }
     contexte + u32::from(places - 1) * (contexte / 8).max(PART_MIN)
+}
+
+/// Le plus grand contexte proposé sous `GRAND` (public/settings-controls.mjs) : celui d'en dessous qui donne le plus.
+const PROPOSE: u32 = 131_072;
+
+/// La réserve voulue : jamais moins que ce qu'un contexte plus petit donnerait. À onze places, 128 K en donne plus que 256 K n'en
+/// donnait : au plus grand réglage, les conversations étaient rangées plus souvent.
+pub fn voulue(contexte: u32, places: u16) -> u32 {
+    total(contexte, places).max(total(contexte.min(PROPOSE), places))
+}
+
+/// Les places choisies reçoivent la réserve voulue quand les cartes la tiennent sans rien bouger ; sinon elles gardent la leur,
+/// toutes. `une` : le modèle à une place ; `choisi` : à ces places ; `placer` : le même, avec cette réserve.
+pub fn elargir(
+    contexte: u32,
+    places: u16,
+    une: &Placement,
+    choisi: Placement,
+    logis: &Logis,
+    placer: impl FnOnce(u32) -> Placement,
+) -> (u32, Placement) {
+    let (reserve, voulue) = (total(contexte, places), voulue(contexte, places));
+    if places > 1 && voulue > reserve {
+        let autre = placer(voulue);
+        if garde_tout(une, &autre) && logis.garde(&une.prises, &autre.prises) {
+            return (voulue, autre);
+        }
+    }
+    (reserve, choisi)
+}
+
+/// La même demande avec cette réserve : la conversation suit sa longueur, le reste ne bouge pas.
+pub fn a_reserve(mut demande: Lancement, reserve: u32) -> Lancement {
+    let part = f64::from(reserve) / f64::from(demande.contexte);
+    demande.mesure = demande.mesure.map(|mesure| Mesure {
+        contexte: mesure.contexte * part,
+        ..mesure
+    });
+    demande.contexte = reserve;
+    demande
 }
 
 /// Ce moteur garde-t-il son contexte entier à chaque réponse, et sait-il en mettre une en pause quand la réserve est

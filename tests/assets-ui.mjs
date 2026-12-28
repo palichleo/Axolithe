@@ -921,14 +921,14 @@ test('(0.6.611) a clip: its length, at its format; (0.6.913) its reading at the 
   await ui.viewOutput(take({ generation_time: { total_ms: 125400, prepare_ms: 3100, engine_ms: 122300 } }), 0);
   const meta = linesOf($('media-metadata'));
   assert.deepEqual(Object.keys(meta), ['Modèle', 'Format', 'Durée', 'Date']);
-  assert.deepEqual([meta['Format'], meta['Durée']], ['9:16 · 1088 × 1920', '24.71 S']);
+  assert.deepEqual([meta['Format'], meta['Durée']], ['9:16 · 1088 × 1920', '24,7 s']);
   const more = linesOf($('media-more-list'));
   assert.deepEqual(
     [more['Temps de génération'], more['Version'], more['Images par seconde'], more['Son']],
-    ['2 min 05 s', 'Vidéo finale', '24', 'Gardé'],
+    ['2 min 05', 'Vidéo finale', '24', 'Gardé'],
   );
   // At its format in its box (0.6.912: 28 px around it). (0.6.913) Its reading as the maquette has it: ▶, its time
-  // (« 00.00 », then « / 24.71 S » in grey), its line, its sound, the full screen.
+  // (« 00.00 », then « / 24.71 s » in grey), its line, its sound, the full screen.
   const size = $('media-frame').style;
   assert.deepEqual(
     [size['--frame-left'], size['--frame-top'], size['--frame-width'], size['--frame-height']],
@@ -945,17 +945,17 @@ test('(0.6.611) a clip: its length, at its format; (0.6.913) its reading at the 
     bar.children[1].children.map(item => [item.className, item.textContent]),
     [
       ['take-player-passed', '00.00'],
-      ['take-player-length', ' / 24.71 S'],
+      ['take-player-length', ' / 24.71 s'],
     ],
   );
   assert.equal(bar.children.at(-1).attributes['aria-label'], 'Plein écran');
   assert.equal($('original-video').src, '/clip.mp4');
   // A take of before: the engine's time alone was kept, said as such, never as the whole of it.
   await ui.viewOutput(take({ generation_duration_ms: 116300 }), 0);
-  assert.equal(linesOf($('media-more-list'))['Temps du moteur'], '1 min 56 s');
+  assert.equal(linesOf($('media-more-list'))['Temps du moteur'], '1 min 56');
   // (0.6.141) A clip continued: « Durée » is that of its file, the clip it continues counted.
   await ui.viewOutput(take({ frames: 241, continuation: { overlapFrames: 9, sourceFrames: 121, newFrames: 232 } }), 0);
-  assert.equal(linesOf($('media-metadata'))['Durée'], '14.71 S');
+  assert.equal(linesOf($('media-metadata'))['Durée'], '14,7 s');
   // Nothing measured: said so.
   await ui.viewOutput(take({}), 0);
   assert.equal(linesOf($('media-more-list'))['Temps de génération'], 'Non mesuré');
@@ -977,7 +977,7 @@ test('(0.6.611) a sound: its wave on the scene is a slider; (0.6.913) read by th
   };
   await ui.viewOutput(sound, 0);
   assert.deepEqual(Object.keys(linesOf($('media-metadata'))), ['Modèle', 'Durée', 'Date']);
-  assert.equal(linesOf($('media-metadata'))['Durée'], '10.00 S');
+  assert.equal(linesOf($('media-metadata'))['Durée'], '10 s');
   assert.equal($('media-box').dataset.media, 'audio');
   const wave = $('media-wave');
   assert.deepEqual(
@@ -988,7 +988,7 @@ test('(0.6.611) a sound: its wave on the scene is a slider; (0.6.913) read by th
   // Read as a clip is, at the foot of its box (its full screen left out by the page); nothing of it in the bar.
   const player = $('take-player');
   assert.deepEqual([player.hidden, player.marks.has('is-audio')], [false, true]);
-  assert.equal(player.children[1].children[1].children[1].textContent, ' / 10.00 S');
+  assert.equal(player.children[1].children[1].children[1].textContent, ' / 10.00 s');
   assert.equal(
     $('media-take-actions').children.some(item => /media-sound/.test(item.className)),
     false,

@@ -166,6 +166,7 @@ codes! {
     ExtensionInconnue => "extension-inconnue", 404;
     ExtensionARelire => "extension-a-relire", 409;
     ExtensionCles => "extension-cles", 409;
+    ExtensionValeurCachee => "extension-valeur-cachee", 409;
     ExtensionProgrammeAbsent => "extension-programme-absent", 502;
     ExtensionPasLancee => "extension-pas-lancee", 502;
     ExtensionValeurManque => "extension-valeur-manque", 502;
@@ -760,6 +761,7 @@ codes! {
     CompactRubriqueEtat => "compact-rubrique-etat", 200;
     CompactRubriqueSuite => "compact-rubrique-suite", 200;
     CompactionImpossible => "compaction-impossible", 409;
+    BoucleMemeDemande => "boucle-meme-demande", 502;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;
@@ -1341,6 +1343,7 @@ codes! {
     InstallationDossierRefuse => "installation-dossier-refuse", 400;
     InstallationCheminTropLong => "installation-chemin-trop-long", 400;
     InstallationAxolitheOuvert => "installation-axolithe-ouvert", 409;
+    InstallationDossierAbsent => "installation-dossier-absent", 409;
     InstallationOccupee => "installation-occupee", 409;
     InstallationFichierTenu => "installation-fichier-tenu", 500;
     InstallationProgrammeDisparu => "installation-programme-disparu", 404;

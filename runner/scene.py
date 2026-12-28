@@ -80,12 +80,13 @@ def _checked(params):
 
 
 def _key(params):
+    from runner.media import turned
     from runner.models.conditioning import stamp
 
     digest = hashlib.sha256()
     digest.update(Path(params['image']).read_bytes())
     model = [stamp(Path(params['depth']) / name)[1:] for name in DEPTH_FILES]
-    about = [VERSION, digest.hexdigest(), model, params['width'], params['height']]
+    about = [VERSION, digest.hexdigest(), model, params['width'], params['height'], *turned(params['image'])]
     return hashlib.sha256(json.dumps(about).encode()).hexdigest()
 
 
@@ -125,10 +126,11 @@ def disparity(image_path, width, height, folder):
     import torch
 
     from runner.media import open_image
+    from runner.see_through import shown
 
     processor, model = _depth_model(folder)
     with open_image(image_path) as image:
-        inputs = processor(images=framed(image.convert('RGB'), width, height), return_tensors='pt')
+        inputs = processor(images=framed(shown(image), width, height), return_tensors='pt')
     with torch.inference_mode():
         predicted = model(**inputs).predicted_depth
     resized = torch.nn.functional.interpolate(

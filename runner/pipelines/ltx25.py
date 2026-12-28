@@ -716,11 +716,12 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 from diffusers.pipelines.ltx2.pipeline_ltx2_condition import LTX2VideoCondition
 
                 from runner.media import open_image
+                from runner.see_through import shown
 
                 for ref in job['references']:
                     if ref['role'] in ('start_image', 'end_image'):
                         with open_image(ref['path']) as image:
-                            images[ref['input']] = image.convert('RGB')
+                            images[ref['input']] = shown(image)
 
             def conditions(refining):
                 """The images and source frames that guide this pass. The refining pass holds

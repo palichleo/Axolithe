@@ -88,6 +88,10 @@ impl Conduite {
         self.vivant.etape_finie(None);
         // Arrêtée pendant les mots d'Axolithe au-dessus d'une carte : la carte n'est jamais venue.
         self.plan_jamais_montre();
+        let donnees = self.donnees();
+        if donnees.ancienne.is_some() && !self.a_dit_quelque_chose(&donnees) {
+            return self.garder_l_ancienne(etat, fin).await;
+        }
         if etat == EtatTour::Fini {
             self.montrer_quand_meme().await;
         }

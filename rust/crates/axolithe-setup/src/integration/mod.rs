@@ -60,16 +60,9 @@ pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Proble
 /// le dossier de cette installation ; `dossiers.json`, commun à la machine, n'est retiré que s'il la désigne (une
 /// autre installation a pu le réécrire depuis, et le lit encore si elle est d'avant).
 pub fn retirer(posee: &Integration, programme: &Path) -> Vec<String> {
-    let mut restes = Vec::new();
-    let dossiers = posee.dossiers.as_ref().filter(|fichier| designe(fichier, programme));
-    for fichier in [&posee.menu, &posee.bureau, &posee.icone, &dossiers.cloned()]
-        .into_iter()
-        .flatten()
-    {
-        if let Err(erreur) = retirer_fichier(fichier) {
-            restes.push(format!("{} : {erreur}", fichier.display()));
-        }
-    }
+    let mut restes = retirer_les_raccourcis(posee);
+    let dossiers = posee.dossiers.as_ref().filter(|_| la_derniere(posee, programme));
+    restes.extend(dossiers.and_then(|fichier| retire(fichier)));
     if let Some(dossier) = dossiers.and_then(|fichier| fichier.parent()) {
         // Le dossier de configuration, s'il ne tient plus rien.
         let _ = fs::remove_dir(dossier);
@@ -81,6 +74,26 @@ pub fn retirer(posee: &Integration, programme: &Path) -> Vec<String> {
         restes.push(format!("{cle} : {erreur}"));
     }
     restes
+}
+
+/// Les raccourcis et l'icône seulement : ce qui ouvrirait un programme qui s'en va.
+pub fn retirer_les_raccourcis(posee: &Integration) -> Vec<String> {
+    let poses = [&posee.menu, &posee.bureau, &posee.icone].into_iter().flatten();
+    poses.filter_map(|fichier| retire(fichier)).collect()
+}
+
+/// Aucune autre installation n'a pris sa place sur cet ordinateur (`dossiers.json` dit la dernière).
+pub fn la_derniere(posee: &Integration, programme: &Path) -> bool {
+    posee
+        .dossiers
+        .as_ref()
+        .is_none_or(|fichier| designe(fichier, programme))
+}
+
+/// Retire `fichier` ; sa phrase s'il reste.
+fn retire(fichier: &Path) -> Option<String> {
+    let erreur = retirer_fichier(fichier).err()?;
+    Some(format!("{} : {erreur}", fichier.display()))
 }
 
 /// Le système tel qu'une version d'avant le changement de nom l'a rempli : sa clé, ou l'un de ses raccourcis, le dit.

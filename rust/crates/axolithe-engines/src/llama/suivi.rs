@@ -139,12 +139,11 @@ impl Moteur {
             if sans_places {
                 contexte.comptes.une_seule();
                 let cle = places::cle(&self.verrou().constat.cle);
-                self.options.constats.refuser(&cle, manque && chargeait);
+                self.laisser(&mut contexte, cle, "écrire plusieurs réponses à la fois");
             }
             let devinait = lance.devine && !sans_places;
-            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent. Un devineur à part, même choisi :
-            // ce moteur s'en souvient à tous les réglages. La mémoire qui manque à l'ouverture a droit à un autre essai ; en
-            // pleine réponse, non : la réponse se refait, et retomberait.
+            // Un essai arrêté tout seul : retiré à ces réglages. Un devineur à part, même choisi : à tous, sauf si c'est la
+            // mémoire qui a manqué à l'ouverture. Rien ne dit qu'il en est la cause : il se réessaie plus tard (retrait.rs).
             let automatique = contexte.lancement.options.mtp == Mtp::Auto;
             let pose = contexte.devineur.as_ref().and_then(|devineur| devineur.fichier.clone());
             let essai_mtp = devinait && !port_pris && correction.is_none() && (automatique || pose.is_some());
@@ -153,12 +152,9 @@ impl Moteur {
                 && (essai_mtp || manque || (refuse && correction.is_none()))
                 && contexte.devineur.take().is_some();
             if essai_mtp && !contexte.arret.est_annulee() {
-                let cle = self.verrou().constat.cle.clone();
-                let manque = manque && chargeait;
-                self.options.constats.refuser(&cle, manque);
-                if let Some(pose) = pose.filter(|_| !manque) {
-                    self.options.constats.refuser(&pose, false);
-                }
+                let pose = pose.filter(|_| !(manque && chargeait));
+                let cle = pose.unwrap_or_else(|| self.verrou().constat.cle.clone());
+                self.laisser(&mut contexte, cle, "deviner les mots suivants");
             }
             if chargeait
                 && (sans_places
@@ -204,6 +200,9 @@ impl Moteur {
             }
             if chargeait {
                 self.rater_l_essai(&contexte.reglage);
+            }
+            if contexte.arret.est_annulee() {
+                self.bien_finir(&contexte, &lance);
             }
             let mut interieur = self.verrou();
             contexte.arret.annuler();

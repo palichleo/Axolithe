@@ -130,7 +130,8 @@ def save_video(pixels, config, job, metadata, audio=None):
                     str(muxed),
                 ],
                 capture_output=True,
-                timeout=300,
+                # (The whole source is written again: ten minutes of it were given up after five, the new part lost.)
+                timeout=300 + 5 * continuation['sourceFrames'] / p['fps'],
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             )
             if process.returncode:

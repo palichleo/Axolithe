@@ -77,7 +77,7 @@ function serveur() {
     else if (adresse === 'tools/actions' || adresse === 'tools/cancel' || adresse === 'file/retirer') reponse = {};
     else if (/^gallery\/[^/]+\?images=0$/.test(adresse)) reponse = { runs: dit.prises };
     else throw new Error('Route inattendue : ' + adresse);
-    return { json: async () => reponse };
+    return { json: async () => reponse, blob: async () => reponse };
   };
   /** Ce qui est parti à cette adresse. */
   dit.partis = adresse => dit.envoyes.filter(([route, corps]) => route === adresse && corps !== undefined).map(([, corps]) => corps);
@@ -320,6 +320,7 @@ test('payante : « Créer · 0,42 $ », son accord de prix part avec, et « Lanc
   const fin = tour(view, payante());
   assert.equal(attendue().querySelector('.demande-titre').textContent, 'Créer une image pour 0,42 $');
   assert.match(attendue().querySelector('.demande-phrase').textContent, /Débité sur votre compte OpenRouter\./);
+  assert.doesNotMatch(attendue().querySelector('.demande-phrase').textContent, /image.* part/, 'seuls vos mots partent');
   assert.deepEqual(motsDesBoutons(attendue()), ['Créer · 0,42 $', 'Refuser', 'Lancer directement']);
   const direct = leBouton(attendue(), 'Lancer directement');
   assert.deepEqual([direct.getAttribute('aria-disabled'), direct.dataset.tip], ['true', 'Une création payante se demande toujours.']);
@@ -329,6 +330,37 @@ test('payante : « Créer · 0,42 $ », son accord de prix part avec, et « Lanc
   leBouton(attendue(), 'Créer · 0,42 $').click();
   await fin;
   assert.deepEqual(s.partis('tours/t1/reponse'), [{ requestId: 'r1', decision: 'execute', permission: 'once', approvalToken: 'j1', cloudAgreement: 'a1' }]);
+});
+
+test('payante, avec des images : la demande dit combien partent, chez qui, et les montre telles qu’elles partiront', async t => {
+  const { s, reponse, tour, attendue } = monter(t),
+    vues = [];
+  for (const rang of [0, 1]) s.routes[`tools/sent/r1/${rang}`] = () => (vues.push(rang), new Blob(['x']));
+  void tour(reponse(), payante({ requestId: 'r1', referenceCount: 2 })).catch(() => {});
+  await souffle();
+  assert.match(attendue().querySelector('.demande-phrase').textContent, /2 de vos images partent chez OpenRouter\./);
+  assert.deepEqual(vues, [0, 1]);
+  const places = () => attendue().tous().filter(un => un.classList.contains('creation-part'));
+  assert.equal(places().length, 2);
+  // L'adresse faite pour une image est rendue dès qu'elle est chargée.
+  const rendues = t.mock.method(URL, 'revokeObjectURL');
+  const [image] = places()[0].tous();
+  assert.match(image.src, /^blob:/);
+  image.onload();
+  assert.deepEqual(rendues.mock.calls.map(appel => appel.arguments[0]), [image.src]);
+});
+
+test('payante : une image qui ne se lit pas garde sa place, sa raison en bulle', async t => {
+  const { s, reponse, tour, attendue } = monter(t);
+  s.routes['tools/sent/r1/0'] = () => new Blob(['x']);
+  s.routes['tools/sent/r1/1'] = () => {
+    throw new Error('Image introuvable.');
+  };
+  void tour(reponse(), payante({ requestId: 'r1', referenceCount: 2 })).catch(() => {});
+  await souffle();
+  const places = attendue().tous().filter(un => un.classList.contains('creation-part'));
+  assert.deepEqual(places.map(place => [place.classList.contains('perdue'), place.dataset.tip ?? '']), [[false, ''], [true, 'Image introuvable.']]);
+  assert.equal(places[1].getAttribute('aria-label'), 'Image 2 sur 2 qui part chez OpenRouter : Image introuvable.');
 });
 
 test('« Lancer directement » : les prochaines partiront sans demander, et celle-ci part', async t => {
@@ -1354,12 +1386,12 @@ test('une vidéo : son fichier d’origine, lu à la demande, par le lecteur d�
 test('un son se lit dans son cadre, qui dit sa durée ; rien n’en est lu avant', t => {
   const { poserLaPrise, reponse } = monter(t),
     cadre = ajouter(reponse().generations, { media: 'audio', secondes: 6.04 });
-  assert.equal(motDe(cadre.element), '06.04\u00a0S');
+  assert.equal(motDe(cadre.element), '6 s');
   poserLaPrise(cadre, prise('s1', 2, { mediaType: 'audio', parameters: { seconds: 6.04 } }), 0);
   const son = cadre.element.querySelector('audio');
   assert.deepEqual([son.getAttribute('src'), son.getAttribute('preload')], ['/media/s1', 'none']);
   assert.ok(leBouton(cadre.element, 'Lire Prise 2'));
-  assert.equal(cadre.element.querySelector('.creation-temps').textContent, '06.04\u00a0S');
+  assert.equal(cadre.element.querySelector('.creation-temps').textContent, '6 s');
 });
 
 /* ---------- les petites pièces */
@@ -1479,4 +1511,16 @@ test('montrée aussi au Studio : acceptée dans le Chat, elle s’y arrête comm
     await fin;
     assert.deepEqual(raisons.map(raison => raison === ACCEPTEE), [acceptee], bouton);
   }
+});
+
+test('(28/12) la demande dit le texte qui sera créé, entier dans sa bulle ; d’une série, le premier une fois, tous dans la bulle', async t => {
+  poserPage(t);
+  const { demandeDeCreation } = await import('../public/chat/creations/demande.mjs');
+  const gestes = { creer() {}, refuser() {}, changer() {} };
+  const texte = request => demandeDeCreation(request, gestes).element.querySelector('.creation-texte');
+  const un = texte(demande());
+  assert.deepEqual([un.textContent, un.dataset.tip], ['Un phare', 'Un phare']);
+  const serie = texte(demande({ call: appel('appel1', { prompt: 'Un phare, le soir', series: ['Un phare, de jour'] }) }));
+  assert.deepEqual([serie.textContent, serie.dataset.tip], ['Un phare, le soir', '1. Un phare, le soir\n2. Un phare, de jour']);
+  assert.equal(texte(demande({ call: appel('appel1', {}, 'upscale') })), null);
 });

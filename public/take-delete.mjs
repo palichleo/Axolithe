@@ -43,6 +43,27 @@ export function montageWords(names, many = false) {
   return `Elle sert dans ${list.length} bobines : ${list.map(name => `« ${name} »`).join(', ')}`;
 }
 
+/** (lot 351) Comment se dit une prise : un, plusieurs, et son genre ; un mélange a le mot commun. */
+export const KINDS = {
+  image: ['image', 'images', 'e'],
+  video: ['vidéo', 'vidéos', 'e'],
+  audio: ['son', 'sons', ''],
+  object: ['objet 3D', 'objets 3D', ''],
+};
+
+/**
+ * (lot 351) La phrase de la question d'une conversation : `medias`, le genre de chaque prise qui quittera une bobine
+ * (chacune une fois), `names`, les bobines. '' quand il n'y en a pas.
+ */
+export function removalWords(medias, names) {
+  if (!medias.length || !names.length) return '';
+  const [one, several, e] = (medias.every(media => media === medias[0]) && KINDS[medias[0]]) || ['prise', 'prises', 'e'],
+    count = medias.length,
+    said = count > 1 ? `${several} seront retiré${e}s` : `${one} sera retiré${e}`,
+    where = names.length > 1 ? `de ${names.length} bobines` : `de la bobine «\u00a0${names[0]}\u00a0»`;
+  return `${count} ${said} ${where}.`;
+}
+
 /**
  * The question on a take. `node(tag, className, text)` and `icon(name)` draw it; `onKeep` (✕, Échap) and
  * `onDelete` (the light bin) answer it.

@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use axolithe_core::file::{Acces, Demande, File, Genre, Lieu, Politique};
 use axolithe_core::{Annulation, Code};
-use axolithe_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme};
+use axolithe_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme, VERSION_UV};
 use axolithe_engines::python::etat::EtatMoteur;
 use axolithe_engines::python::materiel::Materiel;
 use axolithe_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
@@ -121,6 +121,14 @@ fn faux_moteur(mode: &str) -> ExitCode {
                     &mut sortie,
                     &json!({ "event": "progress", "id": id, "data": { "pid": enfant.id() } }),
                 );
+            }
+            // Il avance dix fois, sans hâte, puis se tait aussi longtemps qu'on le dit.
+            ("generate", "avancer") => {
+                for pas in 1..=10 {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let avancee = json!({ "step": pas, "total": 10 });
+                    dire(&mut sortie, &json!({ "event": "progress", "id": id, "data": avancee }));
+                }
             }
             ("generate", _) => {
                 dire(
@@ -420,7 +428,37 @@ async fn une_demande_derriere_une_longue_attend_son_tour() {
         .demander(Methode::Preflight, json!({ "attente": 60000 }), options)
         .await
         .unwrap_err();
-    assert_eq!(refus.texte(), "Le moteur Python a dépassé le délai.");
+    assert_eq!(
+        refus.texte(),
+        "Le moteur des créations ne répondait plus : il a été relancé. Réessayez."
+    );
+    moteur.demarrer(demarrage()).await.unwrap();
+    assert_ne!(pid(&moteur).await, lui);
+    moteur.fermer().await;
+}
+
+/// (28/12) Agrandir une longue vidéo était arrêté au bout d'une heure, à 90 %, alors qu'il avançait. Seul un moteur qui ne
+/// dit plus rien l'est.
+async fn une_creation_qui_avance_n_est_jamais_arretee() {
+    let moteur = demarre("normal").await;
+    let lui = pid(&moteur).await;
+    // Deux secondes de silence permises, trois secondes de travail au moins.
+    let options = || OptionsDemande {
+        delai: Some(Duration::from_secs(2)),
+        ..OptionsDemande::default()
+    };
+    let depart = std::time::Instant::now();
+    let faite = moteur
+        .demander(Methode::Generate, json!({ "essai": "avancer" }), options())
+        .await
+        .unwrap();
+    assert_eq!(faite["method"], "generate");
+    assert!(depart.elapsed() > Duration::from_secs(2), "plus long que son délai");
+    assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
+    // Après sa dernière avancée, plus un mot : il est arrêté.
+    let muette = json!({ "essai": "avancer", "attente": 60000 });
+    let refus = moteur.demander(Methode::Generate, muette, options()).await.unwrap_err();
+    assert_eq!(refus.code, axolithe_core::Code::PythonDelaiDepasse);
     moteur.demarrer(demarrage()).await.unwrap();
     assert_ne!(pid(&moteur).await, lui);
     moteur.fermer().await;
@@ -947,6 +985,85 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     service.fermer().await;
 }
 
+/// Une création demandée pendant que le Python privé se prépare (un « uv sync » pas fini) : elle l'attend, sans délai
+/// qui la coupe, puis se fait avec le moteur qui démarre.
+async fn une_creation_demandee_pendant_la_preparation_l_attend_puis_se_fait() {
+    let dossier = tempfile::tempdir().unwrap();
+    let runtime = dossier.path().join("donnees").join("runtime");
+    // Préparé par une version d'avant : l'environnement et uv sont là, à vérifier comme à chaque ouverture.
+    std::fs::create_dir_all(runtime.join("venv")).unwrap();
+    std::fs::write(runtime.join("venv").join("pyvenv.cfg"), "home = x").unwrap();
+    std::fs::create_dir_all(runtime.join("uv").join(VERSION_UV)).unwrap();
+    std::fs::write(runtime.join("uv").join(VERSION_UV).join("uv"), "uv des essais").unwrap();
+    // Linux : rien à demander à Windows.
+    let systeme = Systeme {
+        os: Os::Linux,
+        x64: true,
+    };
+    let lache = Arc::new(tokio::sync::Notify::new());
+    let mut environnement = OptionsEnvironnement::new(PathBuf::from("."), runtime);
+    environnement.systeme = systeme;
+    environnement.executeur = {
+        let lache = lache.clone();
+        Arc::new(move |appel| {
+            let lache = lache.clone();
+            Box::pin(async move {
+                if appel.arguments.first().is_some_and(|argument| argument == "sync") {
+                    lache.notified().await;
+                }
+                Ok(Sortie::default())
+            })
+        })
+    };
+    let file = File::new();
+    let mut options = OptionsMoteurPython::new(
+        PathBuf::from("."),
+        dossier.path().join("donnees"),
+        dossier.path().join("sorties"),
+    );
+    options.systeme = systeme;
+    options.nvidia = Arc::new(|| Box::pin(async { Some(vec![carte_nvidia()]) }));
+    options.environnement = Some(environnement);
+    let mut moteur = Options::new(PathBuf::from("."));
+    moteur.arret = Duration::from_millis(500);
+    moteur.commande = Some(Arc::new(|_python, _demarrage| {
+        Commande::new(std::env::current_exe().unwrap())
+            .variable(MODE, "normal")
+            .avec_entree()
+    }));
+    options.moteur = Some(moteur);
+    let service = MoteurPython::new(options, file.clone());
+
+    let lancement = {
+        let service = service.clone();
+        tokio::spawn(async move { service.au_lancement().await })
+    };
+    let en_preparation = || {
+        let etat = service.etat();
+        if etat.state == EtatMoteur::Installing {
+            Ok(())
+        } else {
+            Err(format!("{etat:?}"))
+        }
+    };
+    attendre_vu("la préparation en cours", en_preparation).await;
+    let creation = {
+        let (service, file) = (service.clone(), file.clone());
+        tokio::spawn(async move {
+            service.verifier(json!({ "seed": 7 }), None).await?;
+            creer(&service, &file, json!({ "seed": 7 }), None).await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!creation.is_finished(), "elle attend le moteur");
+    assert!(service.etat().progress.is_some_and(|dit| dit.contains("bibliothèques")));
+    lache.notify_one();
+    let reponse = tokio::time::timeout(AU_PLUS, creation).await.unwrap().unwrap();
+    assert_eq!(reponse.unwrap()["params"]["seed"], json!(7));
+    lancement.await.unwrap();
+    service.fermer().await;
+}
+
 type Futur = fn() -> BoxFuture<'static, ()>;
 
 fn main() -> ExitCode {
@@ -967,7 +1084,7 @@ fn main() -> ExitCode {
     }
     // Sous Linux et Mac, ce programme garde aussi ses faux moteurs (`axolithe garde` dans Axolithe).
     processus::definir_gardien(std::env::current_exe().unwrap(), vec!["garde".into()]);
-    let essais: [(&'static str, Futur); 16] = [
+    let essais: [(&'static str, Futur); 18] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -985,6 +1102,9 @@ fn main() -> ExitCode {
         }),
         ("une_demande_derriere_une_longue_attend_son_tour", || {
             Box::pin(une_demande_derriere_une_longue_attend_son_tour())
+        }),
+        ("une_creation_qui_avance_n_est_jamais_arretee", || {
+            Box::pin(une_creation_qui_avance_n_est_jamais_arretee())
         }),
         ("un_film_occupe_le_moteur", || Box::pin(un_film_occupe_le_moteur())),
         ("une_demande_arretee_dans_la_file_la_quitte", || {
@@ -1012,6 +1132,10 @@ fn main() -> ExitCode {
         (
             "sans_visual_c_le_lancement_ne_demande_rien_la_premiere_creation_une_fois",
             || Box::pin(sans_visual_c_le_lancement_ne_demande_rien_la_premiere_creation_une_fois()),
+        ),
+        (
+            "une_creation_demandee_pendant_la_preparation_l_attend_puis_se_fait",
+            || Box::pin(une_creation_demandee_pendant_la_preparation_l_attend_puis_se_fait()),
         ),
     ];
     jouer_les_essais(

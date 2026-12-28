@@ -67,8 +67,10 @@ impl Dossiers {
 
     /// Ce que les outils du modèle ne lisent ni n'écrivent, quelle que soit l'autorisation : les clés des services (sans
     /// coffre du système) et le secret des médias.
-    pub fn secrets(&self) -> [PathBuf; 2] {
-        [self.donnees.join(crate::coffre::FICHIER), self.secret_medias()]
+    pub fn secrets(&self) -> [PathBuf; 3] {
+        let cles = [crate::coffre::FICHIER, crate::coffre::ABIME].map(|nom| self.donnees.join(nom));
+        let [fichier, abime] = cles;
+        [fichier, abime, self.secret_medias()]
     }
 
     /// Ce qu'Axolithe garde dans ses données, que les outils du modèle n'écrivent jamais sans demander : vos conversations, la
@@ -294,6 +296,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "axolithe.verrou",
     "axolithe.instance",
     "cles.json",
+    "cles.json.abime",
     "update-status.json",
     "update-session.json",
     "update-session.rejected.json",
@@ -320,6 +323,18 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "conversation-gardee",
     "skills",
     "extensions",
+];
+
+/// De `ENTREES_DES_DONNEES`, ce qui se retélécharge ou se refait seul : la désinstallation l'emporte toujours. Rien de ce que
+/// l'utilisateur a fait ou choisi n'y est.
+pub const SE_REFONT: &[&str] = &[
+    "engines",
+    "runtime",
+    "tmp",
+    "generation-cache",
+    "model-cache",
+    "mises-a-jour",
+    "update-status.json",
 ];
 
 #[cfg(test)]
@@ -376,6 +391,13 @@ mod essais {
             "Conversations",
         ] {
             assert!(!tient(libre), "{libre}");
+        }
+        // Ce que la désinstallation emporte sans le demander est parmi ses entrées, jamais à l'utilisateur.
+        for nom in SE_REFONT {
+            assert!(
+                ENTREES_DES_DONNEES.contains(nom) && !A_L_UTILISATEUR.contains(nom),
+                "{nom}"
+            );
         }
         // Un programme de travail, sans installation : ses moteurs sont protégés pareil.
         assert_eq!(dossiers.lances_avec(None).len(), lances.len() - 3);

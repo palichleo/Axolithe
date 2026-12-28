@@ -14,9 +14,21 @@ const LES_MOINS_UTILES: [f64; 15] = [
 /// Un clip plus court ne se propose pas.
 const LA_PLUS_COURTE: f64 = 0.5;
 
-/// Une durée telle que l'interface l'écrit (« 06.04 s »).
+/// Une durée telle que l'interface l'écrit (public/durees.mjs) : « 1,4 s », « 6 s », « 1 min 26 », « 2 min ».
 pub fn mot(secondes: f64) -> String {
-    format!("{secondes:05.2} s")
+    let dixiemes = (secondes * 10.0).round().max(0.0);
+    if dixiemes < 600.0 {
+        return format!("{} s", dixiemes / 10.0).replace('.', ",");
+    }
+    // (Arrondie avant d'être coupée en minutes : 119,6 s dit « 2 min », jamais « 1 min 60 ».)
+    let total = (dixiemes / 10.0).round() as u64;
+    let (heures, minutes, reste) = (total / 3600, total / 60 % 60, total % 60);
+    match (heures, minutes, reste) {
+        (0, _, 0) => format!("{minutes} min"),
+        (0, _, _) => format!("{minutes} min {reste:02}"),
+        (_, 0, _) => format!("{heures} h"),
+        _ => format!("{heures} h {minutes:02}"),
+    }
 }
 
 /// Les durées rondes entre ces bornes, `n` au plus.
@@ -88,9 +100,21 @@ mod essais {
     use super::*;
 
     #[test]
-    fn une_duree_s_ecrit_en_deux_et_deux_chiffres() {
-        assert_eq!(mot(145.0 / 24.0), "06.04 s");
-        assert_eq!(mot(120.0), "120.00 s");
+    fn une_duree_s_ecrit_comme_sur_la_page() {
+        // Les mêmes cas que tests/durees.mjs.
+        for (secondes, dit) in [
+            (145.0 / 24.0, "6 s"),
+            (1.37, "1,4 s"),
+            (0.0, "0 s"),
+            (59.96, "1 min"),
+            (86.0, "1 min 26"),
+            (119.6, "2 min"),
+            (125.0, "2 min 05"),
+            (3900.0, "1 h 05"),
+            (7200.0, "2 h"),
+        ] {
+            assert_eq!(mot(secondes), dit, "{secondes}");
+        }
     }
 
     #[test]

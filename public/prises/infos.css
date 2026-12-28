@@ -12,7 +12,8 @@
   flex-direction: column;
   box-sizing: border-box;
   width: 368px;
-  height: var(--box-height, 720px);
+  /* Jusqu'à la barre du bas (64 px, vue.css) : arrêté avec la prise, il ne laissait qu'un filet à « Ses images ». */
+  bottom: 80px;
   overflow: hidden;
   border-radius: var(--r-bloc);
   background: var(--panneau);

@@ -12,6 +12,11 @@ use crate::installation::{Choix, Provenance};
 use crate::source;
 use crate::version::Version;
 
+mod copie;
+mod reparation;
+pub use copie::{effacer_les_anciennes_copies, par_une_copie, relancer_depuis_une_copie};
+pub use reparation::{Remede, remede};
+
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "installer-axolithe",
@@ -196,32 +201,11 @@ pub async fn provenance(options: &Options) -> Result<Provenance, Probleme> {
     };
     match canal::offre(&lu, &rien, &canal::DernierVu::default())? {
         Offre::Nouvelle { paquet, .. } => Ok(Provenance::Canal(paquet)),
-        Offre::Rien => Err(Probleme::new(Code::InstallationSansPaquet).avec(
+        Offre::Rien | Offre::Refusee(_) => Err(Probleme::new(Code::InstallationSansPaquet).avec(
             "systeme",
             format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         )),
     }
-}
-
-/// Le paquet de la version `version` pour la réparer : donné, porté, posé à côté ; sinon celui du canal, s'il est
-/// de cette version (téléchargé et vérifié dans le dossier temporaire).
-pub async fn source_pour_reparer(options: &Options, version: &str, temporaire: &Path) -> Option<source::SourcePaquet> {
-    if let Some(locale) = source::locale(&options.installeur(), options.paquet.as_deref())
-        && source::manifeste(&locale).is_ok_and(|m| m.version == version)
-    {
-        return Some(locale);
-    }
-    let (adresse, signature) = options.adresses();
-    let lu = source::lire_canal(&adresse, &signature, &options.canal).await.ok()?;
-    if lu.version != version {
-        return None;
-    }
-    let paquet = lu.paquet()?.clone();
-    let vers = temporaire.join(source::nom_du_paquet(version));
-    source::telecharger(&paquet, &vers, &axolithe_core::Annulation::new(), |_, _| {})
-        .await
-        .ok()?;
-    Some(source::SourcePaquet::Fichier(vers))
 }
 
 /// Le paquet que cet installeur porte, quand il est plus récent que la version installée : il la met à jour.
@@ -241,63 +225,5 @@ pub fn oublier_le_telechargement(source: Option<&source::SourcePaquet>, temporai
         && chemin.starts_with(temporaire)
     {
         let _ = std::fs::remove_file(chemin);
-    }
-}
-
-/// Désinstaller efface l'installeur posé dans l'installation : sous Windows, un programme qui tourne ne s'efface pas,
-/// la copie de passage le fait (`relancer_depuis_une_copie`). La fenêtre peut toujours mener à « Désinstaller », qu'elle
-/// ait été ouverte par « Applications installées » (`--entretien`) ou d'un double-clic sur `Installer Axolithe.exe` du
-/// dossier d'installation (sans option : il restait alors, « 1 élément n'a pas pu être retiré ») ; le terminal, par
-/// `--desinstaller` seulement.
-pub fn par_une_copie(options: &Options, fenetre: bool) -> bool {
-    options.desinstaller || fenetre
-}
-
-/// Un installeur posé dans une installation (pour réparer, désinstaller) se relance depuis une copie de passage :
-/// sous Windows, un programme qui tourne ne s'efface pas. Rend vrai si la copie a pris le relais.
-pub fn relancer_depuis_une_copie(options: &Options, temporaire: &Path) -> bool {
-    if options.depuis_copie.is_some() {
-        return false;
-    }
-    let Ok(programme) = std::env::current_exe() else {
-        return false;
-    };
-    if crate::disposition::Disposition::de_l_outil(&programme).is_none() {
-        return false;
-    }
-    let copie = temporaire.join(format!(
-        "installer-axolithe-{}{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    if std::fs::create_dir_all(temporaire).is_err() || std::fs::copy(&programme, &copie).is_err() {
-        return false;
-    }
-    let mut commande = std::process::Command::new(&copie);
-    commande
-        .args(std::env::args_os().skip(1))
-        .arg("--depuis-copie")
-        .arg(&programme);
-    commande.spawn().is_ok()
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn la_fenetre_passe_toujours_par_une_copie_pour_pouvoir_desinstaller() {
-        let options = |arguments: &[&str]| {
-            Options::parse_from(std::iter::once("installer-axolithe").chain(arguments.iter().copied()))
-        };
-        // Un double-clic sur `Installer Axolithe.exe` du dossier d'installation : la fenêtre, sans option.
-        assert!(par_une_copie(&options(&[]), true));
-        assert!(par_une_copie(&options(&["--entretien"]), true));
-        // Le terminal : seulement pour désinstaller.
-        assert!(par_une_copie(&options(&["--sans-fenetre", "--desinstaller"]), false));
-        assert!(!par_une_copie(&options(&["--sans-fenetre", "--reparer"]), false));
-        // Déjà la copie, ou un installeur qui n'est pas posé dans une installation : aucune copie n'est lancée.
-        let copie = options(&["--depuis-copie", "C:/Axolithe/Installer Axolithe.exe"]);
-        assert!(!relancer_depuis_une_copie(&copie, Path::new("inutilise")));
     }
 }

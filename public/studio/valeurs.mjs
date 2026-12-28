@@ -74,12 +74,6 @@ export const leaf = name =>
     .split(/[\\/]/)
     .pop()
     .replace(/\.safetensors$/i, '');
-// A length as the Studio writes it everywhere (axolithe-design.md 27): two figures before the
-// point, two after (« 05.17 s »); in capitals on the screen (« 05.17 S »). The value is the true
-// one, from the frames the model makes (5 s asked can be 5.17 s made).
-const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
-// A length as everywhere: « 05.17 S » (16/11: no small « s » in the settings any more).
-export const seconds = value => twoFigures(value) + ' S';
 export const sizeKey = size => size.width + 'x' + size.height;
 /** The frame of a ratio, as large as its box allows. */
 export function frameSize(ratio, box = FRAME) {

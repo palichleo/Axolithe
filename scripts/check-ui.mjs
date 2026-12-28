@@ -57,6 +57,9 @@ const pause = ms => {
   }
   return new Promise(resolve => setTimeout(resolve, ms));
 };
+/** La hauteur du petit chat au-dessus de la boule : 560, moins quand une barre de la page se tient sous les onglets. */
+const HAUTEUR_DU_PETIT_CHAT = `Math.round(Math.min(560, document.getElementById('agent-open').getBoundingClientRect().top - 16 - 8 -
+  Math.max(...[document.getElementById('window-bar'), ...document.querySelectorAll('[data-sous-onglets]')].map(e => e.getBoundingClientRect().bottom))))`;
 // (0.6.742) Whether the bubble of the page is on the screen (public/help-tips.mjs, seenNow): then only it takes the
 // first Échap.
 const BUBBLE_SEEN = `(() => { const b = document.getElementById('help-bubble');
@@ -3700,7 +3703,7 @@ try {
           voir('panneau pas en vue de sous-agent', document.getElementById('chat-panel').dataset.vue === 'sous-agent');
           voir('barre « ' + barre?.textContent + ' »', Boolean(barre?.checkVisibility()) && barre.textContent === titre + '/' + ${JSON.stringify(NOM)});
           voir('retour', retour?.textContent === titre && retour.getAttribute('aria-label') === 'Revenir à la conversation principale');
-          voir('barre pas au-dessus du fil', Boolean(barre) && Math.abs(barre.getBoundingClientRect().bottom - zone.getBoundingClientRect().top) <= 1);
+          voir('barre hors du chemin de la conversation', barre?.closest('#conv-head') !== null && barre.getBoundingClientRect().bottom <= zone.getBoundingClientRect().top + 1);
           const consigne = fil?.firstElementChild;
           voir('sa consigne (' + consigne?.textContent + ')', consigne?.querySelector('.consigne-de')?.textContent === 'Axolithe lui a demandé' && consigne.querySelector('.texte')?.textContent.trim() === 'Trouve les exports.');
           const reponse = fil?.querySelector('article.message.assistant');
@@ -4498,7 +4501,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       () =>
         voir(
-          reponse(`memes('lignes', lignes.slice(3, 6).map(dite), [['Lancé', 'npm test', 'Échec · 2 s'], ['Lancé', 'npm run build …', 'Délai dépassé · 2 min 00'], ['Écrire', 'C:/Windows/essai.txt', 'Refusé']]);
+          reponse(`memes('lignes', lignes.slice(3, 6).map(dite), [['Lancé', 'npm test', 'Échec · 2 s'], ['Lancé', 'npm run build …', 'Délai dépassé · 2 min'], ['Écrire', 'C:/Windows/essai.txt', 'Refusé']]);
           if (lignes.length !== 7) return faux;
           memes('signes', lignes.slice(3, 6).map(ligne => ligne.querySelector('.ligne-signe [role="img"]')?.getAttribute('aria-label')), ['Raté', 'Raté', 'Refusé']);
           voir('son code en bulle', lignes[3].querySelector('.ligne-bout').dataset.tip === 'code 1');
@@ -4772,7 +4775,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (![...(formats?.options ?? [])].some(option => option.value === '9:16' && !option.disabled)) return false;
       put(formats, '9:16');
       if (was !== models().value) put(models(), was);
-      return document.querySelector('#studio-view .studio-tools .format-bouton').textContent.startsWith('9:16');
+      return document.querySelector('#studio-view .studio-next .format-bouton').textContent.startsWith('9:16');
     })()`), 3000);
     if (!chosen) throw new Error('le Studio ne passe pas à 9:16 en vidéo');
   };
@@ -7367,8 +7370,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (!near(read.scene.width, 1180 * scale) || !near(read.scene.height, 720 * scale))
         wanted.push(`la boîte mesure ${read.scene.width} × ${read.scene.height}`);
       if (!near(read.scene.left, (width - 1180 * scale) / 2 - 194)) wanted.push('la boîte n’est pas allée à gauche');
-      if (!near(read.panel.width, 368) || !near(read.panel.height, read.scene.height) || !near(read.panel.top, read.scene.top))
-        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}, pas la hauteur de la boîte`);
+      // (28/12) Du haut de la boîte jusqu'à 16 px au-dessus de la barre du bas : arrêté avec la boîte, « Ses images »
+      // d'un personnage n'était qu'un filet.
+      if (!near(read.panel.width, 368) || !near(read.panel.top, read.scene.top) || !near(read.bar.top - (read.panel.top + read.panel.height), 16))
+        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}, pas du haut de la boîte à la barre du bas`);
       if (!near(read.panel.left - read.scene.right, 20)) wanted.push('pas 20 px entre la boîte et le panneau');
       // (Maquette « l-prise ») A band across the whole foot of the page, under the box and the panel.
       if (!near(read.bar.left, 0) || !near(read.bar.width, width) || !near(read.bar.bottom, height) || read.bar.top < read.scene.bottom - 1)
@@ -8198,8 +8203,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               }
             },
             piece = n => `document.querySelector('#bobine-view .montage-piece[data-id="${plan(n)}"]')`;
-          // Le bouton du format à la place des deux listes : le rapport, puis la taille.
-          const words = await js(`[...document.querySelectorAll('#studio-view .studio-tools .format-bouton > span')]
+          // Le bouton du format à la place des deux listes (28/12 : sous « Créer ») : le rapport, puis la taille.
+          const words = await js(`[...document.querySelectorAll('#studio-view .studio-next .format-bouton > span')]
             .map(text => text.textContent).join(' | ')`);
           if (!/^9:16 \| ./.test(words)) found.push('les listes disent « ' + words + ' »');
           if (clip) {
@@ -10146,7 +10151,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
       return '';
     })()`;
-    // (22/12, maquette) Un clic sur la boule ouvre le petit chat : 404 × 560, au-dessus d'elle, sur son bord droit, à
+    // (22/12, maquette) Un clic sur la boule ouvre le petit chat : 404 × 560 (moins sous une barre de la page), au-dessus d'elle, sur son bord droit, à
     // 16 px ; entier aux quatre tailles ; « Écrivez à Axolithe… » tant que rien de regardé n'est à l'écran.
     await run(
       'Conversation : la boule ouvre le petit chat, 404 × 560 au-dessus d’elle, entier aux quatre tailles, « Écrivez à Axolithe… »',
@@ -10162,7 +10167,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             return [box.width, box.height, ball.right - box.right, ball.top - box.bottom].map(Math.round).join(); })()`);
         await until(() => js(`document.body.dataset.chat === 'open'`), 2000);
         // (Il s'ouvre depuis la boule, en 0,38 s.)
-        const first = await until(async () => ((await standing()) === '404,560,0,16' ? true : ''), 1500);
+        const attendu = `404,${await js(HAUTEUR_DU_PETIT_CHAT)},0,16`,
+          first = await until(async () => ((await standing()) === attendu ? true : ''), 1500);
         if (first !== true) wrong.push(`ouvert à (largeur, hauteur, bord droit, au-dessus) ${await standing()}`);
         for (const [width, height] of sizes) {
           await viewport(width, height);
@@ -10600,7 +10606,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           page = await js(`[innerWidth, innerHeight]`);
         if (names.length < 20) wrong.push('les états de la fenêtre n’ont pas été écrits');
         // (22/12) Sa taille, 404 × 560, et plus petite, comme une petite page la laisse (chat/boule.mjs).
-        if (opening[2] !== 404 || opening[3] !== 560) wrong.push('ouverte à ' + opening.join(', '));
+        if (opening[2] !== 404 || opening[3] !== (await js(HAUTEUR_DU_PETIT_CHAT))) wrong.push('ouverte à ' + opening.join(', '));
         const sizes = [['à l’ouverture', opening[2], opening[3]], ['dans une petite page', 320, 300]];
         for (const name of names) {
           const stands = await js(`window.__held.states[${JSON.stringify(name)}]()`);
@@ -12620,8 +12626,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             'ChatGPT|Claude|OpenRouter|Exa|Runware|Hugging Face|Mistral, OpenAI, Groq…';
       })()`), { within: 2500 });
     // (22/12) Le champ de la clé partait avec la fiche du compte dessiné après : « Enregistrer », sans rien où écrire.
-    await run('Cloud : « Associer une clé » de Claude ouvre son champ, prêt à écrire ; « Annuler » le referme', () =>
-      js(`(() => { const go = [...document.querySelectorAll('#cloud-home button')].find(button => button.textContent === 'Associer une clé'); go?.click(); return Boolean(go); })()`),
+    await run('Cloud : « Coller une clé » de Claude ouvre son champ, prêt à écrire ; « Annuler » le referme', () =>
+      js(`(() => { const go = [...document.querySelectorAll('#cloud-home button')].find(button => button.textContent === 'Coller une clé' && button.closest('.cloud-row')?.textContent.startsWith('Claude')); go?.click(); return Boolean(go); })()`),
       () => js(`(() => {
         const field = document.querySelector('#cloud-home .provider-key input');
         return field?.getBoundingClientRect().width > 200 && document.activeElement === field && field.closest('.cloud-row').textContent.startsWith('Claude');
@@ -14244,7 +14250,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           else if (parseFloat(getComputedStyle(said).fontSize) < 12) wrong.push(format + ' : mots sous 12 px');
           else if (said.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(said).lineHeight)) wrong.push(format + ' sur deux lignes');
           if (Math.abs(edge.width / edge.height / (w / h) - 1) > 0.04) wrong.push(format + ' : cadre de ' + Math.round(edge.width) + ' × ' + Math.round(edge.height));
-          const face = document.querySelector('#studio-view .studio-tools .format-bouton')?.textContent ?? '';
+          const face = document.querySelector('#studio-view .studio-next .format-bouton')?.textContent ?? '';
           if (!face.startsWith(format)) wrong.push(format + ' : le bouton dit ' + face);
           for (const part of frame.querySelectorAll('.studio-blank > *')) {
             if (getComputedStyle(part).display === 'none') continue;
@@ -14274,7 +14280,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         },
         picker = () =>
           js(`JSON.stringify((() => {
-            const face = document.querySelector('#studio-view .studio-tools .format-bouton'), panel = document.querySelector('.format-panneau'),
+            const face = document.querySelector('#studio-view .studio-next .format-bouton'), panel = document.querySelector('.format-panneau'),
               p = panel?.getBoundingClientRect(), corner = panel?.querySelector('.format-coin')?.getBoundingClientRect();
             return { open: Boolean(panel?.matches(':popover-open')), whole: Boolean(p) && p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
               formats: panel?.querySelectorAll('.format-liste button').length ?? 0, points: panel?.querySelectorAll('.format-champ rect').length ?? 0,
@@ -14289,7 +14295,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       // (Its fold over: the Studio is out of reach while it moves.)
       await until(() => js(`!document.documentElement.dataset.viewMove && !document.documentElement.dataset.switch && !document.body.dataset.switch`), 2000);
       await wait(300);
-      const face = await point('#studio-view .studio-tools .format-bouton');
+      const face = await point('#studio-view .studio-next .format-bouton');
       if (face) {
         await mouseAt(face, true);
         await wait(300);
@@ -14590,7 +14596,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return document.body.dataset.view === 'chat' && !!film && !!asked &&
           film.closest('article').querySelector('.message-body').textContent.trim() === ${JSON.stringify(filmSaid)} &&
           said(film, '.film-numero') === '1 | 2 | 3' && said(film, '.film-prompt').startsWith('Plan large : la fusée') &&
-          said(film, '.film-plan .duree') === '10.00 S | 10.00 S | 10.00 S' && said(film, '.film-compte') === '3 plans' && said(film, '.film-total') === '30.00 S' &&
+          said(film, '.film-plan .duree') === '10 s | 10 s | 10 s' && said(film, '.film-compte') === '3 plans' && said(film, '.film-total') === '30 s' &&
           // (Cette copie n'a aucun modèle : le film se demande quand même, avec LTX 2.5.)
           said(asked, '.demande-titre') === 'Créer les 3 plans' && said(asked, '[data-cle="modele"]') === 'LTX 2.5' &&
           said(asked, '.demande-gestes .bouton') === 'Créer | Refuser | Ouvrir dans le Studio' && !film.querySelector('.creation-dite');
@@ -15255,7 +15261,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     return before === after && body.scrollWidth <= body.clientWidth + 1 && root.scrollHeight <= innerHeight + 1 && root.scrollWidth <= innerWidth + 1 &&
       side.scrollHeight <= side.clientHeight + 1 && side.getBoundingClientRect().bottom <= innerHeight + 1 && document.getElementById('settings').scrollTop === 0; })()`,
     token = `(await (await fetch('/api/bootstrap?brief=1')).json()).token`;
-  await run('onglet Modèles : le tableau des usages', () => click('#settings-tab-workflows'), () =>
+  // (28/12) Une étape d'avant a pu laisser le genre « Vidéo » (la recherche du watermark l'ouvre) : « Image » d'abord.
+  await run('onglet Modèles : le tableau des usages', async () => (await click('#settings-tab-workflows')) && ofKind('image'), () =>
     js(`(() => {
       const rows = ${usageRows}, panel = document.getElementById('settings-panel-workflows');
       // (0.6.785) « Voix d'un personnage », the model of the voice, after what makes the sounds. (22/12) « Upscale » twice:
@@ -15280,7 +15287,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         !panel.querySelector('[data-settings-open="ajouter"]') && !/Ajouter un modèle|Hugging Face|jeton/i.test(panel.innerText) &&
         !/cloud|en ligne/i.test(document.getElementById('workflow-list').innerText) &&
         [...document.querySelectorAll('#workflow-list .mx-default .mx-chip')].every(item => / (Go|Mo)$/.test(item.querySelector('.mx-chip-size')?.textContent ?? '') && Boolean(item.querySelector('svg'))) &&
-        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => /^À télécharger · /.test(item.querySelector('.mx-state').textContent)) &&
+        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.closest('.mx-offered') && / (Go|Mo)$/.test(item.querySelector('.mx-state').textContent)) &&
         rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
     })()`), { within: 4000 });
   // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
@@ -15433,7 +15440,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         does = getComputedStyle(document.getElementById('model-page-does'));
       return document.getElementById('model-page-title').textContent === 'LTX 2.5' && steps.length === 3 &&
         steps.map(step => step.dataset.state).join('|') === '|waiting|' &&
-        field?.tagName === 'BUTTON' && field.textContent === 'Coller un jeton' &&
+        field?.tagName === 'BUTTON' && field.textContent === 'Coller une clé' &&
         !body.querySelector('input[type="password"]') &&
         Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && !get.disabled &&
         / Go$/.test(get.textContent) &&

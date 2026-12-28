@@ -1,0 +1,10 @@
+/* Une zone qui défile dans son bloc (.fondu, composants/fondu.mjs) : le bord d’où il en reste s’estompe. */
+.fondu {
+  mask-image: linear-gradient(transparent, #000 var(--avant, 0px), #000 calc(100% - var(--apres, 0px)), transparent);
+}
+.fondu[data-avant] {
+  --avant: 26px;
+}
+.fondu[data-apres] {
+  --apres: 18px;
+}

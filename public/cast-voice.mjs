@@ -9,6 +9,7 @@
  *   création en cours est dite par le serveur au clic.
  * - La réplique « Dire » est dite par le personnage : le serveur prend la voix gardée dans sa fiche (`member`).
  */
+import { dureeDite } from './durees.mjs';
 let known = null;
 let reading = null;
 
@@ -144,7 +145,7 @@ export function voiceLine({
     if (samples.length) {
       const group = Object.assign(node('optgroup'), { label: 'Enregistrements' });
       for (const sample of samples)
-        group.append(option('sample:' + sample.id, `${sample.name} · ${String(sample.seconds).replace('.', ',')} s`));
+        group.append(option('sample:' + sample.id, `${sample.name} · ${dureeDite(sample.seconds)}`));
       pick.append(group);
     }
     if (voices.length) {

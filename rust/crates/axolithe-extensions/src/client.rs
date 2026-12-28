@@ -14,6 +14,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::erreur::apporte_par;
+use crate::lances::ou_il_tourne;
 use crate::message::{self, ANCIENNES, Epoque, MODERNE, MODERNES, VERSION_INCONNUE};
 use crate::outils::{pour_un_entete, valeur_de};
 use crate::reseau::{Convenu, Reseau};
@@ -167,9 +168,7 @@ impl Client {
         else {
             return Err(Erreur::PasLance("not a program".into()));
         };
-        let dossier = sien
-            .as_ref()
-            .map_or_else(|| dossier.to_path_buf(), |sien| dossier.join(sien));
+        let dossier = ou_il_tourne(sien.as_ref(), dossier);
         let absent = || Erreur::ProgrammeAbsent {
             programme: commande.clone(),
             avec: apporte_par(commande),

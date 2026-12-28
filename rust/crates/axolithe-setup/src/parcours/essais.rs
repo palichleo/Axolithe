@@ -105,6 +105,79 @@ async fn jusqu_a_la_fin(parcours: &Parcours) -> Vue {
     .await
 }
 
+/// Le programme se pose sur un fil qui ne rend pas la main : l'écran l'apprend quand même, sans attendre la fin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn une_nouvelle_s_entend_sans_attendre_la_fin_du_travail() {
+    let (avis, nouvelles) = avis();
+    let (montrer, montree) = std::sync::mpsc::channel();
+    nouvelles.suivre(move || {
+        let _ = montrer.send(());
+    });
+    // L'écoute attend déjà quand le travail commence.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let entendue = tokio::spawn(async move {
+        avis();
+        montree.recv_timeout(Duration::from_secs(5))
+    });
+    entendue.await.unwrap().expect("entendue pendant le travail");
+}
+
+/// Raté, réessayé et raté encore, réessayé et réussi, puis un modèle choisi après la fin : la dernière vue montrée est
+/// toujours la vraie. L'écran attendait sinon pour toujours, sans « Ouvrir Axolithe ».
+#[tokio::test]
+async fn ce_qui_repart_apres_la_fin_se_montre_jusqu_au_bout() {
+    let ici = crate::essais_communs::tempdir().unwrap();
+    let choix = choix(&ici.path().join("racine"));
+    let programme = &choix.emplacements.programme;
+    let genant = programme.join(disposition::VERSIONS);
+    std::fs::create_dir_all(programme).unwrap();
+    std::fs::write(&genant, b"un fichier, pas un dossier").unwrap();
+    let (avis, nouvelles) = avis();
+    let parcours = Parcours::avec_coffre(
+        choix.clone(),
+        Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.0"))),
+        avis,
+        ChoixCoffre::Memoire,
+    );
+    let ecran = Arc::new(Mutex::new(serde_json::Value::Null));
+    let (vu, ecrit) = (Arc::downgrade(&parcours), ecran.clone());
+    let suivi = nouvelles.suivre(move || *ecrit.lock().unwrap() = json!(vu.upgrade().map(|p| p.vue())));
+    // Une fois plus rien en cours, l'écran montre la même chose que le parcours.
+    let montree = async |quoi: &str| {
+        attendre_que(quoi, async || {
+            let (vraie, montree) = (parcours.vue(), ecran.lock().unwrap().clone());
+            if vraie.fini && json!(vraie) == montree {
+                Ok(vraie)
+            } else {
+                Err(format!("{vraie:?}, montrée : {montree}"))
+            }
+        })
+        .await
+    };
+    parcours.lancer();
+    assert!(!montree("ratée").await.programme);
+    parcours.reessayer(Travail::Programme);
+    let vue = montree("ratée encore").await;
+    assert!(matches!(vue.elements[0].etat, Etat::Echec { .. }), "{vue:?}");
+    std::fs::remove_file(&genant).unwrap();
+    parcours.reessayer(Travail::Programme);
+    let vue = montree("réussie").await;
+    assert!(vue.programme && vue.elements[0].etat == Etat::Pret, "{vue:?}");
+    let fichier = ici.path().join("essai.gguf");
+    gguf(&fichier);
+    let modele = ModeleVoulu::Fichier {
+        modele: fichier,
+        projecteur: None,
+    };
+    parcours.choisir_modele(modele.clone(), None);
+    assert_eq!(montree("le modèle pris").await.modele, Some(modele));
+    // Le parcours parti, plus personne n'écoute.
+    parcours.annuler().await;
+    drop(parcours);
+    let fini = tokio::task::spawn_blocking(move || suivi.join());
+    tokio::time::timeout(AU_PLUS, fini).await.unwrap().unwrap().unwrap();
+}
+
 /// Un fichier qui commence comme un GGUF.
 fn gguf(chemin: &std::path::Path) {
     std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
@@ -199,6 +272,59 @@ async fn annulee_une_installation_neuve_ne_laisse_rien() {
     assert!(!choix.emplacements.configuration.join("dossiers.json").exists());
 }
 
+/// Un autre Axolithe a mis des clés sur cet ordinateur : annuler une première installation n'en retire aucune, seulement ce
+/// qu'elle a posé.
+#[tokio::test]
+async fn annulee_elle_ne_retire_du_coffre_que_ce_qu_elle_y_a_pose() {
+    use axolithe_core::coffre::{Coffre, CoffreEnMemoire, NomDeCle};
+    let ici = crate::essais_communs::tempdir().unwrap();
+    let choix = choix(&ici.path().join("racine"));
+    let coffre = Arc::new(CoffreEnMemoire::default());
+    let d_un_autre = [NomDeCle::HuggingFace, NomDeCle::Exa, NomDeCle::Claude];
+    for cle in d_un_autre {
+        coffre.ecrire(cle, "d’un autre").unwrap();
+    }
+    let compte = r#"{"client_id":"ici","access_token":"d’un autre"}"#;
+    coffre.ecrire(NomDeCle::ChatGpt, compte).unwrap();
+    let parcours = Parcours::avec_coffre(
+        choix.clone(),
+        Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.0"))),
+        Box::new(|| {}),
+        ChoixCoffre::Memoire,
+    );
+    parcours.avec_ce_coffre(coffre.clone());
+    parcours.lancer();
+    jusqu_a_la_fin(&parcours).await;
+    // Ce que cette installation pose : OpenRouter, un autre service, et une autre clé Claude à la place de celle d'avant.
+    let axolithe = parcours.axolithe().await.unwrap();
+    let connexions = &axolithe.distants().await.connexions;
+    for saisie in [
+        json!({ "preset": "openrouter", "model": "m", "key": "la-sienne" }),
+        json!({ "preset": "mistral", "model": "m", "key": "la-sienne" }),
+        json!({ "preset": "claude", "model": "m", "key": "la-nouvelle" }),
+    ] {
+        connexions.garder(&saisie).await.unwrap();
+    }
+    let autre_service = connexions.du_fournisseur("mistral").await.unwrap().unwrap();
+    let autre_service = NomDeCle::Connexion(autre_service.connexion.id);
+    drop(axolithe);
+    let lire = |cle| coffre.lire(cle).unwrap();
+    assert!(lire(NomDeCle::OpenRouter).is_some() && lire(autre_service).is_some());
+    let restes = parcours.annuler().await;
+    assert!(restes.is_empty(), "{restes:?}");
+    assert_eq!((lire(NomDeCle::OpenRouter), lire(autre_service)), (None, None));
+    for cle in [NomDeCle::HuggingFace, NomDeCle::Exa] {
+        assert_eq!(lire(cle).as_deref(), Some("d’un autre"), "{}", cle.nom());
+    }
+    assert_eq!(
+        lire(NomDeCle::Claude).as_deref(),
+        Some("la-nouvelle"),
+        "d’un autre avant : elle reste"
+    );
+    assert_eq!(lire(NomDeCle::ChatGpt).as_deref(), Some(compte));
+    assert!(!choix.emplacements.donnees.exists());
+}
+
 #[test]
 fn la_place_s_additionne_par_disque() {
     let ici = crate::essais_communs::tempdir().unwrap();
@@ -241,7 +367,7 @@ async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
     parcours.lancer();
     // Le faux programme ne sait rien reprendre : la reprise rate, le reste est fait.
     let vue = jusqu_a_la_fin(&parcours).await;
-    assert!(vue.programme);
+    assert!(vue.programme && vue.retirable, "une première installation se retire");
     parcours.suspendre(AU_PLUS).await;
     let disposition = Disposition::depuis_dossier(&choix.emplacements.programme);
     assert!(disposition.installation().is_some(), "rien n'a été retiré");
@@ -262,6 +388,7 @@ async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
     suite::ecrire(&disposition, &reste).unwrap();
     let reste = suite::lire(&disposition).expect("un modèle à prendre est une suite");
     let reprise = Parcours::reprendre(&disposition, reste, Box::new(|| {}), ChoixCoffre::Memoire).unwrap();
+    assert!(!reprise.vue().retirable, "reprise, « Tout retirer » ne retirerait rien");
     reprise.lancer();
     jusqu_a_la_fin(&reprise).await;
     let axolithe = reprise.axolithe().await.unwrap();

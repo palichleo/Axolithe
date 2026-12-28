@@ -6,7 +6,8 @@ import { layoutCaption } from '../../layout-boxes.mjs';
 import { PIECE_WORDS as WORDS } from '../../pieces.mjs';
 import { flightStart, fly } from '../glisser.mjs';
 import { BUSY_HERE, PROPOSE, ROLES } from '../mots.mjs';
-import { mediaOf, seconds } from '../valeurs.mjs';
+import { mediaOf } from '../valeurs.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 export function prolonger(studio) {
   const {
@@ -22,7 +23,7 @@ export function prolonger(studio) {
       media = mediaOf(record),
       length = media === 'video' ? lengthOfRecord(record, false) : null;
     if (!Number.isInteger(take) && !etat.runs.some(item => item.id === record.id)) return record.name || { video: 'Vidéo', image: 'Image' }[media] || 'Son';
-    return 'PRISE ' + (Number.isInteger(take) ? numeroDe(record, take) : numberOf(record)) + ' · ' + (length ? seconds(length) : { video: 'VIDÉO', image: 'IMAGE' }[media] ?? 'SON');
+    return 'PRISE ' + (Number.isInteger(take) ? numeroDe(record, take) : numberOf(record)) + ' · ' + (length ? dureeDite(length) : { video: 'VIDÉO', image: 'IMAGE' }[media] ?? 'SON');
   }
   /**
    * (0.6.207, captures 98 and 98b; his answers 3 and 4 of 21/11) The clip a continuation goes on from, the first

@@ -3,6 +3,7 @@
  */
 import { shortDate } from '../project-navigation.mjs';
 import { forgetCopies } from '../session-copies.mjs';
+import { blocDesBobines, lireLesBobines } from './bobines-touchees.mjs';
 import { UNTITLED } from './registre.mjs';
 
 /**
@@ -47,12 +48,17 @@ export function corbeille(axolithe) {
    * Every conversation to the bin (Paramètres › Application), its question first. (0.6.937) One conversation goes there
    * from the panel of the bar, after the question that takes the place of its line (project-navigation.mjs).
    */
-  function confirmHistoryDeletion() {
+  async function confirmHistoryDeletion() {
+    // (lot 351) Lu avant d'ouvrir : la fenêtre arrive entière, rien n'y saute.
+    const dit = await lireLesBobines(api, { toutes: true });
     // To the bin, 30 days (0.6.103): said as it is, no longer « supprimée … définitivement ».
     $('history-delete-title').textContent = 'Mettre tout l’historique à la corbeille ?';
     $('history-delete-description').textContent =
       'Toutes les conversations iront 30 jours dans la corbeille (Paramètres › Application), avec leurs prises. Ensuite, conversations et médias seront effacés. L’échange affiché sera fermé ; le brouillon de saisie sera conservé.';
     $('history-delete-error').hidden = true;
+    const bloc = blocDesBobines(dit);
+    $('history-delete-bobines').replaceChildren(...(bloc ? [bloc] : []));
+    $('history-delete-bobines').hidden = !bloc;
     if (!$('history-delete-dialog').open) $('history-delete-dialog').showModal();
   }
   /** « Mettre à la corbeille » of the question of Paramètres › Application: every conversation. */
@@ -128,6 +134,9 @@ export function corbeille(axolithe) {
     } catch {
       return;
     }
+    // (lot 351) Ce que « Supprimer définitivement » retire aux bobines, sur la ligne de chaque conversation qui a des prises.
+    const avecPrises = items.filter(item => !item.kind && item.takes > 0),
+      dit = avecPrises.length ? await lireLesBobines(api, { ids: avecPrises.map(item => item.id) }) : null;
     list.replaceChildren(
       ...items.map(item => {
         const row = node('li', 'history-trash-item'),
@@ -139,6 +148,8 @@ export function corbeille(axolithe) {
           node('span', 'history-trash-title', item.title || 'Sans titre'),
           node('span', 'history-trash-why', [binnedWhy(item), shortDate(item.deletedAt), ...emporte(item)].join(' · ')),
         );
+        const bloc = avecPrises.includes(item) && blocDesBobines(dit, item.id);
+        if (bloc) what.append(bloc);
         back.type = 'button';
         erase.type = 'button';
         back.onclick = () => void restoreFromTrash(item);

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::changements::Carnet;
 use crate::js::est_uuid;
-use crate::{Sql, apercus, conversations, feuilles, session_maj};
+use crate::{Sql, apercus, conversations, feuilles, instants, session_maj};
 
 /// Un fichier n'est plus là. Faux : Windows le tient encore.
 fn parti(chemin: &Path) -> bool {
@@ -29,6 +29,9 @@ pub enum Quoi {
     Tout,
     /// Un fichier, par son chemin dans ce dossier.
     Fichier(String),
+    /// Une pièce jointe rendue à la saisie avec son message, qui n'est jamais parti : elle attend cet instant (en millisecondes), au
+    /// cas où il repartirait.
+    PieceRendue(String, i64),
     /// Le résultat entier d'un outil, d'avant qu'il soit gardé là : dans `tmp/agent/`.
     AncienResultat(String),
     /// Ce qu'une réponse partie y a gardé entre ces deux instants : les versions de ses maquettes, ses changements.
@@ -47,6 +50,7 @@ impl Reste {
         match &self.quoi {
             Quoi::Tout => json!({ "conversation": id }),
             Quoi::Fichier(nom) => json!({ "conversation": id, "file": nom }),
+            Quoi::PieceRendue(nom, quand) => json!({ "conversation": id, "file": nom, "after": quand }),
             Quoi::AncienResultat(nom) => json!({ "conversation": id, "result": nom }),
             Quoi::Entre(depuis, jusqu_a) => json!({ "conversation": id, "since": depuis, "until": jusqu_a }),
         }
@@ -57,7 +61,11 @@ impl Reste {
         let conversation = texte("conversation").filter(|id| est_uuid(id))?;
         let dedans = |nom: Option<String>| nom.filter(|nom| reste_dedans(nom));
         let quoi = if valeur.get("file").is_some() {
-            Quoi::Fichier(dedans(texte("file"))?)
+            let nom = dedans(texte("file"))?;
+            match valeur.get("after").and_then(Value::as_i64) {
+                Some(quand) => Quoi::PieceRendue(nom, quand),
+                None => Quoi::Fichier(nom),
+            }
         } else if valeur.get("result").is_some() {
             Quoi::AncienResultat(dedans(texte("result"))?)
         } else if let (Some(depuis), Some(jusqu_a)) = (texte("since"), texte("until")) {
@@ -88,7 +96,19 @@ impl Reste {
                     .is_none_or(|donnees| session_maj::oublier(donnees, id));
                 Ok(conversations::effacer_dossier(historique, id) && session)
             }
-            Quoi::Fichier(nom) => Ok(parti(&conversations::dossier(historique, id).join(nom))),
+            // Jointe de nouveau depuis : une image garde le même nom, et un message la montre.
+            Quoi::Fichier(nom) | Quoi::PieceRendue(nom, _) if conversations::piece_nommee(connexion, id, nom)? => {
+                Ok(true)
+            }
+            // La conversation supprimée, plus rien ne l'attend : elle part tout de suite, et sa ligne de la file avec elle.
+            Quoi::PieceRendue(_, quand)
+                if instants::maintenant_ms() < *quand && conversations::existe(connexion, id)? =>
+            {
+                Ok(false)
+            }
+            Quoi::Fichier(nom) | Quoi::PieceRendue(nom, _) => {
+                Ok(parti(&conversations::dossier(historique, id).join(nom)))
+            }
             Quoi::AncienResultat(nom) => {
                 let donnees = historique.parent().unwrap_or(historique);
                 Ok(parti(&conversations::anciens_resultats(donnees).join(nom)))

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use axolithe_core::ancien_nom::{retrouve, tient_une_base};
 use serde::{Deserialize, Serialize};
 
+use crate::avant::Avant;
 use crate::disposition::{self, Installation};
 use crate::emplacements::Emplacements;
 
@@ -29,6 +30,8 @@ pub struct Gardes {
     pub modeles: PathBuf,
     pub donnees_creees: bool,
     pub modeles_crees: bool,
+    #[serde(default)]
+    pub avant: Avant,
 }
 
 fn oublier(configuration: &Path, nom: &str) {
@@ -59,9 +62,23 @@ pub fn commencee(configuration: &Path) -> Option<PathBuf> {
     crate::installation::interrompue(&note.programme).map(|_| note.programme)
 }
 
-/// Axolithe s'en va, ses créations ou ses modèles restent : où ils sont. Rien ne reste : rien n'est noté.
+/// Le disque de `dossier`, un dossier de `installation`, répond : le plus extérieur des dossiers de celle-ci qui le
+/// contient est là, ou celui qui le tient y est. (Un dossier déjà retiré, rangé dans un autre, ne passe pas pour débranché.)
+pub fn joignable(dossier: &Path, installation: &Installation) -> bool {
+    let hote = [&installation.programme, &installation.donnees, &installation.modeles]
+        .into_iter()
+        .filter(|hote| dossier.starts_with(hote))
+        .min_by_key(|hote| hote.components().count())
+        .map_or(dossier, |hote| hote.as_path());
+    hote.exists() || hote.parent().is_some_and(Path::is_dir)
+}
+
+/// Axolithe s'en va, ses créations ou ses modèles restent : où ils sont. Rien ne reste : rien n'est noté. Un disque qui ne
+/// répond pas est noté : ce qu'il tient ne se voit pas.
 pub fn garder(configuration: &Path, installation: &Installation) {
-    if !gardees(&installation.donnees) && !rempli(&installation.modeles) {
+    let (donnees, modeles) = (&installation.donnees, &installation.modeles);
+    let joignables = joignable(donnees, installation) && joignable(modeles, installation);
+    if joignables && !gardees(donnees) && !rempli(modeles) {
         return;
     }
     let note = Gardes {
@@ -70,6 +87,7 @@ pub fn garder(configuration: &Path, installation: &Installation) {
         modeles: installation.modeles.clone(),
         donnees_creees: installation.donnees_creees,
         modeles_crees: installation.modeles_crees,
+        avant: installation.avant.clone(),
     };
     if let Err(probleme) = disposition::ecrire_json(&configuration.join(GARDES), &note) {
         tracing::warn!("dossiers gardés non notés : {probleme}");

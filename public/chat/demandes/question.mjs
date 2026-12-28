@@ -6,6 +6,7 @@
  * ni clic le temps d'être vue (`SOURDE`) : ils étaient pour la saisie.
  */
 import { eteint, icone, noeud } from '../../composants/noeud.mjs';
+import { direCeQuiReste } from '../../composants/fondu.mjs';
 
 const SOURDE = 700;
 /** Une réponse d'une ligne ; trop nombreuses, la dernière visible est coupée au milieu de ses lettres. */
@@ -43,7 +44,7 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
     fond = noeud('span', { classe: 'interroge-fond', 'aria-hidden': 'true' }),
     // Sous un filet, ce qui ne fait rien ; quand on peut écrire, le filet est au-dessus de la case.
     filet = () => noeud('hr', { classe: 'interroge-filet' }),
-    lignes = noeud('div', { classe: 'interroge-lignes defile' }, fond, ...choix.slice(images.length).flatMap(un => (un.sortie && !enMots ? [filet(), un.element] : [un.element]))),
+    lignes = noeud('div', { classe: 'interroge-lignes defile fondu' }, fond, ...choix.slice(images.length).flatMap(un => (un.sortie && !enMots ? [filet(), un.element] : [un.element]))),
     lien = phrase.find(morceau => typeof morceau !== 'string'),
     ouvrir = lien && noeud('button', { classe: 'interroge-lien', type: 'button', 'aria-expanded': 'false', texte: lien.mot, onclick: () => montrerLaListe(!liste) }),
     element = noeud(
@@ -180,8 +181,7 @@ export function blocDeQuestion({ nom, phrase, precision = '', corps = null, imag
   /** Ce qui défile dans son bloc : il en reste au-dessus, au-dessous de ce qui se voit. */
   function voir() {
     for (const zone of zones) {
-      zone.toggleAttribute('data-avant', zone.scrollTop > 3);
-      zone.toggleAttribute('data-apres', basDe(zone) - zone.clientHeight - zone.scrollTop > 3);
+      direCeQuiReste(zone, basDe(zone));
     }
   }
   for (const zone of zones) zone.addEventListener('scroll', voir);

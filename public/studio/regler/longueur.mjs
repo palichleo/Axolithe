@@ -6,7 +6,8 @@ import { settingName } from '../../setting-names.mjs';
 import { dureeReglable, plusProche } from '../duree.mjs';
 import { touchesDesSortes } from '../modele.mjs';
 import { ADD, BUSY_HERE, DETAIL_TIPS, PICTO, ROLES } from '../mots.mjs';
-import { greyable, seconds } from '../valeurs.mjs';
+import { greyable } from '../valeurs.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 export function longueur(studio) {
   const {
@@ -47,7 +48,7 @@ export function longueur(studio) {
         nom: etat.extending ? 'Durée ajoutée' : 'Durée',
         liste: length.list,
         valeur: length.value,
-        dit: seconds,
+        dit: dureeDite,
         change: value => setDuration(lengthOf(workflow), length.list.indexOf(value)),
         eteint: locked() ? whyNot() || BUSY_HERE : '',
         classe: 'studio-span-time studio-duration',
@@ -140,7 +141,7 @@ export function longueur(studio) {
           count: list.length,
           index: Math.max(0, list.indexOf(length.value)),
           share: place => (high > low ? (list[place] - low) / (high - low) : 1),
-          text: place => seconds(list[place]),
+          text: place => dureeDite(list[place]),
           onInput: place => setDuration(length, place),
         }),
       );
@@ -177,7 +178,7 @@ export function longueur(studio) {
         count: list.length,
         index: list.indexOf(plusProche(list, Number(store.seconds ?? sound.default ?? low))),
         share: place => (high > low ? (list[place] - low) / (high - low) : 1),
-        text: place => seconds(list[place]),
+        text: place => dureeDite(list[place]),
         onInput: place => {
           store.seconds = list[place];
           readout();

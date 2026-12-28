@@ -12,6 +12,10 @@ use axolithe_store::refaire::Resultat;
 use axolithe_store::traces::{Lieu, Trace};
 use serde_json::{Value, json};
 
+mod refaire;
+
+use refaire::{a_refaire, a_sa_place};
+
 use super::billets::Billet;
 use super::{dit, ligne_neuve};
 use crate::etat::Etat;
@@ -80,7 +84,6 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
     if confiee.accord.proposition != dit(&confiee.demande, "requestId") {
         return Err(Probleme::new(Code::AppelExpire));
     }
-    let appel = appel(&confiee);
     let (conversation, historique) = (ligne.conversation.clone(), etat.dossiers.historique.clone());
     let lue = etat
         .base
@@ -91,20 +94,15 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let (appel, avant) = a_refaire(&confiee, &messages);
     let refaite = a_reprendre::proposer(etat, &ligne.conversation, &messages, appel, !confiee.gardee).await?;
-    let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, &confiee.demande).await;
+    let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, &avant).await;
     let meme_modele = super::pompe::du_modele(&refaite, &dit(&confiee.demande, "workflowName"));
     if !entiere || meme_modele.is_err() {
         let _ = etat.createur.arreter(Some(&dit(&refaite, "requestId")), None);
         return Err(meme_modele.err().unwrap_or_else(|| Probleme::new(Code::AppelExpire)));
     }
-    confiee.accord.proposition = dit(&refaite, "requestId");
-    confiee.accord.jeton = Some(dit(&refaite, "approvalToken"));
-    let question = confiee.demande.get("question").cloned();
-    confiee.demande = refaite;
-    if let Some(question) = question {
-        confiee.demande["question"] = question;
-    }
+    a_sa_place(&mut confiee, refaite);
     etat.createur.garder_pour_la_file(&confiee.accord.proposition);
     redemander(etat, &ligne.id, &confiee).await?;
     Ok(confiee)

@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 use crate::couche::Couche;
 use crate::workspace::plus_proche_reel;
 
+mod retour;
+
 /// Un contenu plus lourd n'est pas gardé.
 pub const CONTENU_MAX: u64 = 10 * 1024 * 1024;
 /// Un dossier déplacé qui tient plus que cela ne se compare pas.
@@ -341,6 +343,10 @@ pub struct Arrivee {
     /// qu'un autre du même nom se crée.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dossiers: Vec<PathBuf>,
+    /// D'une écriture : Axolithe a été coupé en la faisant, et ce fichier n'est ni celui d'avant, ni celui qu'il écrivait. `etat` est
+    /// ce qui y était au retour ; rien : plus de fichier. L'ancien contenu est gardé, il peut revenir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coupe: bool,
 }
 
 /// Ce qu'un acte annoncé est devenu.
@@ -398,6 +404,7 @@ impl Acte {
     pub fn a_laisse(&self, arrivee: Option<&Arrivee>) -> Option<Etat> {
         let vu = arrivee.and_then(|arrivee| arrivee.etat.clone());
         match self {
+            Acte::Ecrit { .. } if arrivee.is_some_and(|arrivee| arrivee.coupe) => vu,
             Acte::Ecrit { apres, .. } => vu.or_else(|| Some(Etat::du_contenu(apres))),
             Acte::Deplace { .. } => vu,
             Acte::Retire { .. } | Acte::Rien { .. } => None,
@@ -417,7 +424,8 @@ impl Acte {
         }
     }
 
-    /// Ce qu'il est devenu, d'après le disque seul : son annonce n'a pas eu de suite, ou il a échoué en route.
+    /// Ce qu'il est devenu, d'après le disque seul : son annonce n'a pas eu de suite, ou il a échoué en route. Rien de ce qui
+    /// pourrait être le seul exemplaire d'un fichier ne s'efface ici.
     pub fn constater(&self) -> Issue {
         let contenu = |chemin: &Path, voulu: &Contenu| {
             fs::metadata(chemin).is_ok_and(|infos| infos.is_file() && infos.len() == voulu.taille)
@@ -430,7 +438,8 @@ impl Acte {
                 _ if contenu(chemin, apres) => Issue::Fait(None),
                 Avant::Absent if absent(chemin) => Issue::PasFait,
                 Avant::Garde(avant) if contenu(chemin, avant) => Issue::PasFait,
-                Avant::Absent | Avant::Garde(_) | Avant::Perdu(_) => Issue::Inconnu,
+                Avant::Absent | Avant::Garde(_) => retour::coupee(chemin),
+                Avant::Perdu(_) => Issue::Inconnu,
             },
             Acte::Rien { .. } => Issue::Fait(None),
             Acte::Retire { chemin, .. } if absent(chemin) => Issue::Fait(None),
@@ -439,20 +448,17 @@ impl Acte {
             } if contenu(chemin, garde) => Issue::PasFait,
             Acte::Retire { .. } => Issue::Inconnu,
             Acte::Deplace { de, vers, etat, .. } => {
-                // Une copie vers un autre disque, coupée avant de prendre son nom : la chose est restée à sa place.
-                if let Some(copie) = crate::deplacer::copie_de(de, vers) {
-                    let _ = fs::remove_file(copie);
+                // Une copie vers un autre disque, coupée avant de prendre son nom.
+                if let Some(issue) = retour::copie_restee(de, vers, etat.as_ref()) {
+                    return issue;
                 }
                 let (reste, arrive) = (Etat::leger(de).ok(), Etat::leger(vers).ok());
-                let mut a_lire = CONTENU_MAX;
+                let le_sien = |ici: &Etat| etat.as_ref().is_some_and(|parti| parti.est_reste(ici));
                 match (reste, arrive) {
                     // Toujours à sa place : renommer se fait d'un coup, ou pas du tout.
                     (Some(_), None) => Issue::PasFait,
-                    (Some(reste), Some(_)) if etat.as_ref() == Some(&reste) => Issue::PasFait,
-                    (None, Some(arrive)) if etat.as_ref() == Some(&arrive) => Issue::Fait(Some(Arrivee {
-                        etat: Etat::lire(vers, &mut a_lire).ok(),
-                        dossiers: Vec::new(),
-                    })),
+                    (Some(reste), Some(_)) if le_sien(&reste) => Issue::PasFait,
+                    (None, Some(arrive)) if le_sien(&arrive) => retour::arrive(vers),
                     (_, _) => Issue::Inconnu,
                 }
             }
@@ -556,7 +562,7 @@ pub(crate) fn suivre(
                 empreinte: Some(apres.empreinte),
                 ..etat
             }),
-            dossiers: Vec::new(),
+            ..Arrivee::default()
         })),
         // Refusé d'emblée : personne n'y a touché.
         Err(_) if Etat::leger(&reel).ok() == vu => Issue::PasFait,

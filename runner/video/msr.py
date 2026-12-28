@@ -108,9 +108,10 @@ def pipeline_class():
                 from diffusers.pipelines.ltx2.pipeline_ltx2_condition import LTX2VideoCondition
 
                 from runner.media import open_image
+                from runner.see_through import shown
 
                 with open_image(ref['path']) as source:
-                    image = source.convert('RGB')
+                    image = shown(source)
                 frames = [image] * self.msr_frames
                 pixels, _, _, _ = self.preprocess_conditions(
                     [LTX2VideoCondition(frames=frames, index=0, crf=0)],

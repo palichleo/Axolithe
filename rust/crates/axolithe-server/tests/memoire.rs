@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+#[path = "memoire/limites.rs"]
+mod limites;
+
 const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const DEUX: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 const ZOE: &str = "Je m'appelle Zoé.";
@@ -31,6 +34,8 @@ struct Vu {
     conversations: Vec<Value>,
     /// Une question qui dit « porte » n'a sa réponse qu'une fois celle-ci ouverte.
     ouverte: bool,
+    /// Le service refuse les questions (« trop de demandes »).
+    refuse: bool,
 }
 
 type Partage = Arc<Mutex<Vu>>;
@@ -111,6 +116,12 @@ async fn faux_modele(vu: Partage) -> String {
                 let (genre, dit) = if consigne.starts_with("You keep the memory of Axolithe") {
                     let message = message_lu(&demande);
                     vu.lock().unwrap().questions.push(demande);
+                    if vu.lock().unwrap().refuse {
+                        let _ = prise
+                            .write_all(b"HTTP/1.1 429 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
                     while message.contains("porte") && !vu.lock().unwrap().ouverte {
                         let parti = tokio::time::timeout(Duration::from_millis(20), prise.read(&mut [0u8; 1])).await;
                         if parti.is_ok() {
@@ -273,7 +284,7 @@ impl Banc {
     /// Plus rien à lire, et aucune question en cours.
     async fn tout_est_lu(&self) {
         attendre_que("tout est lu", async || {
-            let prochain = |connexion: &mut _| axolithe_store::souvenirs::a_retenir::prochain(connexion, "");
+            let prochain = |connexion: &mut _| axolithe_store::souvenirs::a_retenir::prochain(connexion, "", |_, _| 0);
             let reste = self.lance.etat.base.faire(prochain).await.unwrap();
             let demandes = self.lance.etat.file.en_cours();
             let demande = demandes.iter().any(|(genre, _)| *genre == Genre::Memoire);

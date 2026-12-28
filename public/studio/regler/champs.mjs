@@ -109,10 +109,10 @@ export function champs(studio) {
     row.append(node('span', 'studio-bar-label', label), track, value);
     return row;
   }
-  function message(text) {
+  function message(text, action = null) {
     // (22/12) Le Studio comme il sera, et la raison au milieu de l'écran : seule, elle laissait des boutons nus.
     const panel = node('div', 'studio-desk is-empty');
-    panel.append(...studio.shell(null, text));
+    panel.append(...studio.shell(null, text, action));
     return panel;
   }
   /**

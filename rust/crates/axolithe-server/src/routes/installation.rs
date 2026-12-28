@@ -144,6 +144,8 @@ enum Recherche {
     /// Celle du lancement n'a pas encore répondu.
     PasEncore,
     Faite,
+    /// Faite, et la dernière version n'a pas démarré ici.
+    Refusee(Version),
     /// La source n'a pas répondu, ou a répondu une erreur : sa phrase.
     Echec(String),
 }
@@ -213,7 +215,7 @@ impl Installation {
     }
 
     /// `{ available, version, date, size }` (`date` : `2026-12-22`, vide : pas dite ; `size` en octets) ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
-    /// répondu, et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
+    /// répondu, `refused` (la version qui n'a pas démarré ici), et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
     fn vue(&self) -> Value {
         if let Some(proposee) = garde(&self.offre).as_ref() {
             return json!({
@@ -226,6 +228,7 @@ impl Installation {
         match &*garde(&self.recherche) {
             Recherche::PasEncore => json!({ "available": false, "checked": false }),
             Recherche::Faite => json!({ "available": false }),
+            Recherche::Refusee(version) => json!({ "available": false, "refused": version.to_string() }),
             Recherche::Echec(texte) => json!({ "available": false, "error": texte }),
         }
     }
@@ -250,6 +253,10 @@ impl Installation {
             Ok(Offre::Rien) => {
                 *garde(&self.offre) = None;
                 Recherche::Faite
+            }
+            Ok(Offre::Refusee(version)) => {
+                *garde(&self.offre) = None;
+                Recherche::Refusee(version)
             }
             Err(probleme) => {
                 tracing::info!("mises à jour : {probleme}");
@@ -647,6 +654,10 @@ mod essais {
             json!({ "available": false, "checked": false })
         );
         assert_eq!(installee(Recherche::Faite).vue(), json!({ "available": false }));
+        assert_eq!(
+            installee(Recherche::Refusee(Version::lire("0.7.9").unwrap())).vue(),
+            json!({ "available": false, "refused": "0.7.9" })
+        );
         let texte = "La source de https://exemple/canal.json répond 404.";
         assert_eq!(
             installee(Recherche::Echec(texte.into())).vue(),

@@ -242,9 +242,12 @@ export function setupSettingsSearch({
       note.textContent = neighbour && found.length ? NEIGHBOUR_NOTE : '';
       note.hidden = !(neighbour && found.length);
     }
+    // Une recherche, ou sa fin, remonte en haut. Sans recherche, rien ne bouge : les réglages arrivés après coup
+    // ramenaient en haut une ligne qu'on venait d'amener en vue (« Ouvrir mon compte »).
+    const cherchait = Boolean(dialog.classList?.contains?.('is-searching'));
     dialog.classList?.toggle('is-searching', terms.length > 0);
     empty.hidden = found.length > 0 || !terms.length;
-    scroller.scrollTop = 0;
+    if (terms.length || cherchait) scroller.scrollTop = 0;
     onRefresh(terms.length > 0);
   }
   function reset() {

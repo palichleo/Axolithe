@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { descenteDuFil } from '../public/chat/fil/descente.mjs';
+import { pinChat } from '../public/chat/fil/ecrire.mjs';
 
 /**
  * Un fil de `haut` pixels à l'écran : ce qui précède la réponse (`avant`), ses mots (`mots`), sa ligne (34), sa trace ouverte, ce
@@ -253,4 +254,37 @@ test('ouverte et refermée dix fois, elle n’a pas bougé d’un pixel : les re
       f.basculer(trace);
       assert.ok(Math.abs(f.ecran() - ici) < 1, `${fois} : ${f.ecran()} au lieu de ${ici}`);
     }
+});
+
+test('une réponse qui grandit d’un coup ne décroche pas le fil ; seul qui remonte le décolle', () => {
+  const f = fil({ avant: 2000, mots: 200 });
+  let colle = true;
+  // La page : à chaque défilement lu, elle redemande (app.js).
+  const lu = () => (colle = f.descente.presDeLaFin(colle));
+  pinChat(f.zone);
+  lu();
+  // Le fil est à sa fin ; avant que son défilement soit lu, la demande ajoute 120 pixels.
+  f.descente.suivre(f.ligne, true);
+  f.grandir(320);
+  assert.ok(f.zone.scrollHeight - 600 - f.zone.scrollTop > 100, 'il est à plus de 100 pixels de sa fin');
+  assert.equal(lu(), true);
+  // Remonté pour lire : décollé. Redescendre un peu ne recolle pas, revenir près de la fin si.
+  f.zone.scrollTop -= 200;
+  assert.equal(lu(), false);
+  f.zone.scrollTop += 50;
+  assert.equal(lu(), false);
+  f.zone.scrollTop = f.zone.scrollHeight - 600 - 40;
+  assert.equal(lu(), true);
+});
+
+test('une conversation courte à la place d’une longue : le fil posé à sa fin n’est pas « remonté »', () => {
+  const f = fil({ avant: 5000 });
+  pinChat(f.zone);
+  f.descente.presDeLaFin(true);
+  // La même zone, une autre conversation, posée à sa fin ; puis 120 pixels avant que le défilement soit lu.
+  let contenu = 1600;
+  Object.defineProperty(f.zone, 'scrollHeight', { get: () => contenu });
+  pinChat(f.zone);
+  contenu += 120;
+  assert.equal(f.descente.presDeLaFin(true), true);
 });

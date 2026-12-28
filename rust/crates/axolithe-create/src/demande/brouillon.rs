@@ -122,6 +122,10 @@ impl Createur {
         {
             return Err(Probleme::new(Code::BrouillonPasRepris));
         }
+        // Le relief qui l'a guidé est de sa taille à lui : sans lui, la version finale serait une autre vidéo.
+        if axolithe_agent::passages::refaire::guidee(parametres) {
+            return Err(Probleme::new(Code::RefaireMaquette));
+        }
         if args.get("stage").and_then(Value::as_str) != Some("final")
             || args
                 .keys()

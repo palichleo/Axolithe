@@ -112,21 +112,21 @@ const vignette = async nom => `data:image/webp;base64,${(await readFile(join(IMA
 
 const SERIE = { prompt: 'Le même phare, le soir', series: ['Le même phare, dans la brume', 'Le même phare, de jour'] };
 const TROIS = 'Trois lumières pour le même phare.';
-const video = a => demande('create_video', VIDEO, [regle('modele', 'LTX 2.5', 'Wan 2.2'), FORMAT, regle('duree', '06.04 s', '03.04 s', '10.04 s'), regle('son', 'Avec le son', 'Sans le son'), NOMBRE]);
+const video = a => demande('create_video', VIDEO, [regle('modele', 'LTX 2.5', 'Wan 2.2'), FORMAT, regle('duree', '6 s', '3 s', '10 s'), regle('son', 'Avec le son', 'Sans le son'), NOMBRE]);
 
 export default {
-  'c-image': a => propose(a, PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', demande('create_image', IMAGE, REGLAGES)),
+  'c-image': a => propose(a, PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', demande('create_image', IMAGE, REGLAGES, { args: { prompt: 'Un phare isolé sur un rocher noir, de nuit, sa lampe allumée sous une aurore boréale verte et violette ; la mer calme reflète le faisceau, quelques étoiles, un grand ciel au-dessus, style photographie, objectif grand angle, lumière douce et froide.' } })),
   'c-serie': a =>
     propose(a, 'Fais trois versions du phare.', 'Trois lumières pour le même phare : le soir, dans la brume, de jour.', demande('create_image', IMAGE, REGLAGES.slice(0, 3), { args: SERIE, series: { id: 'serie', index: 1, total: 3 } })),
   'c-video': async a => {
     const image = await vignette('nuit');
     await propose(a, ANIME, 'Un plan fixe de six secondes : le faisceau tourne, l’aurore ondule, la mer reste calme.', { ...video(a), cadre: { ...VIDEO, image } });
   },
-  'c-son': a => propose(a, 'Ajoute le bruit du ressac.', 'Un ressac régulier, avec un peu de vent.', demande('create_audio', { media: 'audio', secondes: 8 }, [regle('modele', 'MOSS-SoundEffect v2', 'ACE-Step 1.5'), regle('duree', '08.00 s', '04.00 s', '16.00 s')])),
+  'c-son': a => propose(a, 'Ajoute le bruit du ressac.', 'Un ressac régulier, avec un peu de vent.', demande('create_audio', { media: 'audio', secondes: 8 }, [regle('modele', 'MOSS-SoundEffect v2', 'ACE-Step 1.5'), regle('duree', '8 s', '4 s', '16 s')])),
   'c-objet': a => propose(a, 'Fais l’hélice du bateau en 3D.', 'Une hélice à trois pales, en titane anodisé.', demande('create_object', { media: 'object' }, [regle('modele', 'TRELLIS', 'TRELLIS.2'), regle('finesse', 'Finesse normale', 'Finesse légère', 'Finesse fine')])),
   'c-cloud': a =>
     propose(a, 'La même vidéo, en plus fin, avec un modèle cloud.', 'Le même plan, envoyé à un modèle en ligne.', {
-      ...demande('create_video', { media: 'video', format: '16:9', secondes: 6 }, [regle('modele', 'Modèle cloud'), regle('format', '16:9', '1:1'), regle('duree', '06.00 s', '10.00 s')]),
+      ...demande('create_video', { media: 'video', format: '16:9', secondes: 6 }, [regle('modele', 'Modèle cloud'), regle('format', '16:9', '1:1'), regle('duree', '6 s', '10 s')]),
       cloud: { accountName: 'OpenRouter', priceLabel: '0,42 $', price: 0.42, limits: ['L’image de début est envoyée.'], agreement: { token: 'accord', usd: 0.42 } },
     }),
   'r-charge': a => seCree(a, PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', demande('create_image', IMAGE, REGLAGES), { phase: 'chargement', fraction: null, progress: 'Chargement du modèle…' }),

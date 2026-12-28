@@ -118,17 +118,39 @@ fn sans_effet_sur_les_fichiers(args: &[&str]) -> bool {
     args.iter().any(|a| a.eq_ignore_ascii_case("-whatif")) || (cibles.peek().is_some() && cibles.all(hors_du_disque))
 }
 
-/// `git clean`, et `git rm` sauf de l'index seul ; pas leur essai à blanc.
+/// git retire ou remplace des fichiers du disque sans avoir gardé ce qu'ils contenaient : ceux qu'il ne suit pas, un travail pas
+/// encore enregistré, une remise. Pas un essai à blanc, ni ce qui ne touche qu'à son index ou à ses branches.
 fn git_efface(args: &[&str]) -> bool {
     let Some((sous_commande, options)) = apres_les_options(args, &["-C", "-c"]).split_first() else {
         return false;
     };
-    let a_blanc = options
-        .iter()
-        .any(|a| *a == "--dry-run" || (a.starts_with('-') && !a.starts_with("--") && a.contains('n')));
+    let chemins = options.iter().position(|a| *a == "--");
+    let (options, apres) = options.split_at(chemins.unwrap_or(options.len()));
+    // Une option entière, ou sa lettre, seule ou groupée.
+    let dite = |entiere: &str, lettre: char| {
+        options
+            .iter()
+            .any(|a| *a == entiere || (a.starts_with('-') && !a.starts_with("--") && a.contains(lettre)))
+    };
+    let nomme = |quoi: &[&str]| options.first().is_some_and(|premier| quoi.contains(premier));
+    if dite("--dry-run", 'n') {
+        return false;
+    }
     match *sous_commande {
-        "clean" => !a_blanc,
-        "rm" => !a_blanc && !options.contains(&"--cached"),
+        "clean" => true,
+        "rm" => !dite("--cached", '\0'),
+        "reset" => dite("--hard", '\0'),
+        "restore" => !dite("--staged", 'S') || dite("--worktree", 'W'),
+        // Une branche se nomme seule ; avec un second nom, ou après `--`, ce sont des fichiers.
+        "checkout" => {
+            let noms = options.iter().filter(|a| !a.starts_with('-')).count();
+            let une_branche = ["--orphan", "--track"].iter().any(|option| dite(option, 'b')) || dite("", 'B');
+            dite("--force", 'f') || apres.len() > 1 || options.contains(&".") || (noms > 1 && !une_branche)
+        }
+        "switch" => dite("--discard-changes", 'f') || dite("--force", 'f'),
+        "mv" => dite("--force", 'f'),
+        "stash" => nomme(&["drop", "clear"]),
+        "worktree" => nomme(&["remove"]),
         _ => false,
     }
 }

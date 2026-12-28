@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use axolithe_machine::processus::Lignes;
-use axolithe_models::profils;
+use axolithe_models::profils::{self, AUTRES};
 
 use super::ajustement::dire_en_partie;
-use super::constats::{self, Note};
+use super::constats::{self, Mesure, Note};
 use super::{Moteur, lecture, places};
 use crate::etat::EtatModele;
 use crate::texte::{debut, sans_couleurs};
@@ -115,36 +115,63 @@ impl Moteur {
     }
 
     /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements, quand
-    /// ils viennent d'une réponse écrite seule.
-    fn noter_la_mesure(&self, id: u64, ligne: &str) {
+    /// ils viennent d'une réponse écrite seule. Celle qu'une création ou un autre programme a pu ralentir ne dit rien du modèle :
+    /// elle ne compte ni pour ce qui devine ses mots, ni contre.
+    fn noter_la_mesure(self: &Arc<Self>, id: u64, ligne: &str) {
         let (mesure, commence) = (constats::mesure(ligne), places::commence(ligne));
         let creation = (commence || mesure.is_some()) && self.creation_en_cours();
         let mut interieur = self.verrou();
         if interieur.est_le_sien(id) {
-            if let Some(mesuree) = interieur.mesuree.as_mut().filter(|_| commence) {
-                mesuree.creation = creation;
+            if commence {
+                interieur.constat.creation = creation;
             }
+            // Il répond : cette ouverture se passe bien sans ce qu'elle laisse de côté.
+            if matches!(mesure, Some(Mesure::Ecrits { .. })) {
+                for cle in std::mem::take(&mut interieur.laisses) {
+                    self.options.constats.calme(&cle);
+                }
+            }
+            let ralentie = creation || interieur.constat.creation;
             let seule = interieur.constat.en_cours.seule(ligne);
             let Some(mesure) = mesure.filter(|_| seule) else { return };
-            let note = interieur.constat.noter(mesure);
+            let note = interieur.constat.noter(mesure).filter(|_| !ralentie);
             let cle = interieur.constat.cle.clone();
             let mesuree = match &note {
                 Some(Note::Reponse { passage, .. }) => {
-                    let mesuree = interieur
-                        .mesuree
-                        .as_mut()
-                        .and_then(|mesuree| mesuree.avec(passage, creation));
+                    let mesuree = interieur.mesuree.as_mut().and_then(|mesuree| mesuree.avec(passage));
                     mesuree.map(|mesuree| (mesuree, *passage))
                 }
                 Some(Note::Devines { .. }) | None => None,
             };
+            let libres = interieur.constat.libres.clone();
             drop(interieur);
-            if let Some((mesuree, passage)) = mesuree {
-                self.mesurer(&mesuree, passage);
+            let Some(note) = note else { return };
+            let garder = move |moteur: &Moteur| {
+                if let Some((mesuree, passage)) = mesuree {
+                    moteur.mesurer(&mesuree, passage);
+                }
+                moteur.options.constats.garder(&cle, note);
+            };
+            if libres.is_empty() {
+                return garder(self);
             }
-            if let Some(note) = note {
-                self.options.constats.garder(&cle, note);
+            let moteur = self.clone();
+            tokio::spawn(async move {
+                if !moteur.place_perdue(&libres).await {
+                    garder(&moteur);
+                }
+            });
+        }
+    }
+
+    /// Un autre programme (un jeu) a-t-il pris de la place sur ces cartes depuis que le modèle est prêt ? Lui n'en prend plus.
+    async fn place_perdue(&self, libres: &[(Option<String>, f64)]) -> bool {
+        for (carte, avant) in libres {
+            let lue = (self.options.lire_carte)(carte.clone()).await;
+            if lue.is_some_and(|lue| lue.libre < avant - AUTRES) {
+                return true;
             }
         }
+        false
     }
 }

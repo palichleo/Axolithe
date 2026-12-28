@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_machine::affectation::CARTE_INCONNUE;
 use axolithe_machine::processus::{self, Commande};
 use axolithe_models::leger::{self, Ordinaire, Ou};
 use axolithe_models::placement::{Memoire, Placement, marge_de_carte, milliers};
@@ -14,17 +15,21 @@ use serde_json::json;
 
 use super::ajustement::{Ajustement, entier_sur_sa_carte};
 use super::carte::{self, EtatCarte};
-use super::constats::{self, Suivi};
+use super::constats::Suivi;
 use super::devineur::Devineur;
+use super::ecarts::Devinette;
 use super::lecture::Facon;
+use super::partage::limiter_les_conversations;
 use super::places::{self, EnCours};
 use super::reprise::Reprise;
 use super::reserve::Vive;
 use super::veille::Veille;
-use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, devine, joindre, occupee, vitesses};
+use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, joindre, occupee, vitesses};
 use crate::etat::EtatModele;
 
 // Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
+const DIT_CARTE_INCONNUE: &str = "CUDA_VISIBLE_DEVICES ne dit pas quelle carte est montrée : sa mémoire est inconnue, llama.cpp place le \
+                                  modèle lui-même.";
 const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
 const DIT_PLUS_DE_PLACE: &str = "La carte avait débordé la dernière fois : une plus grande part en reste libre.";
 const DIT_CORRIGE: &str =
@@ -63,21 +68,21 @@ impl Moteur {
             demandees.as_deref(),
         );
         let automatique = lancement.options.mtp == Mtp::Auto;
-        // Avec et sans les mots devinés, ce sont deux constats. Un devineur à part a les siens ; il a fait tomber ce moteur une
-        // fois : plus jamais avec lui, à aucun réglage.
+        // Avec et sans les mots devinés, ce sont deux constats. Un devineur à part a les siens ; il a fait tomber ce moteur :
+        // laissé de côté un moment, à tous les réglages.
         let pose = contexte
             .devineur
             .as_ref()
             .and_then(|devineur| devineur.fichier.as_deref());
         let (sans, avec) = vitesses::cles(&placee, contexte.fichiers, &lancement.moteur, pose);
-        let refuse = pose.is_some_and(|pose| self.options.constats.lire(pose).refus >= constats::REFUSE);
-        let mut sans_lui = (refuse && !automatique).then(|| Probleme::new(Code::MoteurMtpRefuse).texte());
-        let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
-        let mut devineur = contexte
-            .devineur
-            .as_ref()
-            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec, pose.is_some())));
-        let voulu = devineur.is_some();
+        let mut laisses = contexte.retires.clone();
+        let Devinette {
+            voulu,
+            mut sans_lui,
+            su_sans,
+            su_avec,
+        } = self.juger_le_devineur(contexte, &sans, &avec, &mut laisses);
+        let mut devineur = contexte.devineur.as_ref().filter(|_| voulu);
         // Une carte qui a débordé la dernière fois garde plus de place libre, avec ce qui devine ou non.
         let en_plus = devineur.map_or(0, |_| su_avec.crans);
         let crans = f64::from(su_sans.crans.max(en_plus));
@@ -97,6 +102,9 @@ impl Moteur {
                 (Vec::new(), Vec::new())
             };
         let ram = (self.options.lire_memoire)();
+        if carte_donnee.as_deref() == Some(CARTE_INCONNUE) {
+            self.ecrire(DIT_CARTE_INCONNUE);
+        }
         // `prise` : ce que prend ce qui devine les mots, compté sur la carte de la dernière couche, où llama.cpp met la
         // tête MTP. Un fichier DFLASH, llama.cpp le répartit d'après la place qui reste : jamais plus que cela sur une carte.
         // `liberee` : le rang d'une carte, et ce qu'elle aurait de libre sans les autres programmes.
@@ -106,6 +114,7 @@ impl Moteur {
             Some(carte) => vec![(carte_donnee.clone(), carte.memoire())],
             None => ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect(),
         };
+        let non_mesure = vues.is_empty();
         let demander = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
             let prise = devineur.map_or(0.0, |devineur| devineur.prise(places));
             let (mut cartes, mut carte) = (mesurees.clone(), carte);
@@ -136,13 +145,15 @@ impl Moteur {
             };
             (cartes, demande)
         };
-        let placer_sur = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
-            let (cartes, demande) = demander(places, devineur, liberee);
+        let poser = |(cartes, demande): (Vec<Memoire>, LancementProfil)| {
             let mut placement = profils::placer(contexte.compte.as_ref(), &cartes, &demande);
             if let Some(derniere) = placement.prises.last_mut() {
                 *derniere += demande.tete;
             }
             placement
+        };
+        let placer_sur = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
+            poser(demander(places, devineur, liberee))
         };
         let placer = |devineur: Option<&Devineur>| placer_sur(1, devineur, None);
         let mut placement = placer(devineur);
@@ -167,11 +178,7 @@ impl Moteur {
             }
         }
         let devine = devineur.is_some();
-        if voulu {
-            self.options
-                .constats
-                .changer(&avec, |constat| constat.sans_place = !devine);
-        }
+        self.noter_le_devineur(voulu, devine, non_mesure, pose, &avec);
         let prise = devineur.map_or(0.0, |devineur| devineur.prise(1));
         // Ralenti par un autre programme : le dire, plutôt qu'accuser l'ordinateur ou le modèle.
         let occupee = self
@@ -191,13 +198,25 @@ impl Moteur {
         };
         let constat = if devine { avec } else { sans };
         // Ce qui reste encore sur ses cartes devient des places ; une carte qui a débordé garde d'abord la sienne.
-        let refusees = self.options.constats.lire(&places::cle(&constat)).refus >= constats::REFUSE;
-        let (places, mut placement) = if contexte.comptes.a_plusieurs() && crans == 0.0 && !refusees {
-            let logis = self.logis(vues).await;
-            places::choisir(placement, &logis, |places| placer_sur(places, devineur, None))
+        let cle_des_places = places::cle(&constat);
+        let refusees = contexte.comptes.a_plusieurs() && self.places_retirees(&cle_des_places, &mut laisses);
+        // Un autre programme tient une bonne part d'une carte : ses vitesses ne seront pas celles de ce réglage.
+        let partagee = lancement.chat && occupee::partagee(&vues, self.options.lire_tenue.as_ref());
+        // Ce que ses cartes ont de libre pour lui : le reste de ses fichiers va en mémoire vive.
+        let sur_cartes: f64 = vues.iter().map(|(_, carte)| carte.libre).sum();
+        let (places, reserve, mut placement) = if contexte.comptes.a_plusieurs() && crans == 0.0 && !refusees {
+            let a_tant = |places, reserve: Option<u32>| {
+                let (cartes, demande) = demander(places, devineur, None);
+                let demande = reserve.map_or(demande, |reserve| places::a_reserve(demande, reserve));
+                poser((cartes, demande))
+            };
+            self.partager(lancement.contexte, placement, vues, a_tant).await
         } else {
-            (1, placement)
+            (1, lancement.contexte, placement)
         };
+        if places > 1 {
+            self.options.constats.servir(&cle_des_places);
+        }
         // Les cartes qu'il laisse ne reçoivent rien, pas même la place qu'un programme y prend en les ouvrant.
         if let Some(gardees) = placement.cartes {
             ordre.truncate(gardees);
@@ -268,14 +287,14 @@ impl Moteur {
             entier_sur_sa_carte(contexte, couches, carte, prise, a_verifier, ajustable);
         let poids = self.poids(contexte);
         let vive = Vive::new(ram, poids.de(u64::from(lancement.contexte)));
-        let reserve = (places > 1).then(|| places::total(lancement.contexte, places));
-        self.reserve.ouvrir(reserve, poids, vive);
+        self.reserve.ouvrir((places > 1).then_some(reserve), poids, vive);
         let mut args = arguments(&Entrees {
             modele: &contexte.modele,
             port,
             cle: &cle,
             contexte: lancement.contexte,
             places,
+            reserve,
             seize: contexte.seize,
             une_carte: cartes.len() < 2,
             couches_gpu: couches,
@@ -285,6 +304,7 @@ impl Moteur {
             remplacement: &contexte.remplacement,
             placement: &placement,
             vive: vive.en_mio(),
+            cache_regle: super::lire_variable("LLAMA_ARG_CACHE_RAM").is_some(),
         });
         args.extend(devineur.iter().flat_map(|devineur| devineur.args.iter().cloned()));
         if let Some(dossier) = self
@@ -318,7 +338,7 @@ impl Moteur {
             carte.iter().map(|carte| carte.totale).collect()
         };
         let Ajustement {
-            variables,
+            mut variables,
             prevu,
             en_partie,
         } = self
@@ -332,6 +352,10 @@ impl Moteur {
                 devine.then_some(prise),
             )
             .await?;
+        if lancement.chat && places == 1 {
+            let sur_cartes = if couches > 0 { sur_cartes } else { 0.0 };
+            limiter_les_conversations(&mut variables, ram, contexte.fichiers, sur_cartes);
+        }
         let lent = if occupee.is_some() {
             occupee.clone()
         } else {
@@ -361,11 +385,12 @@ impl Moteur {
             interieur.carte_occupee.clone_from(&occupee);
             interieur.contexte_propose = propose;
             interieur.places = places;
+            interieur.laisses = laisses;
             interieur.a_l_essai =
                 places > 1 || devineur.is_some_and(|devineur| automatique || devineur.fichier.is_some());
             interieur.constat = Suivi::new(constat);
             interieur.constat.en_cours = EnCours::new(places);
-            interieur.constat.sans_une_carte = placement.cartes.is_some();
+            interieur.constat.carte_prise = placement.cartes.is_some() || partagee;
             interieur.mesuree = mesuree;
             interieur.lecture = lecture;
             interieur.progression = None;

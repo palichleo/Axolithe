@@ -8,7 +8,7 @@ use axolithe_core::Probleme;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
-use super::{RESULTATS, oublier_une};
+use super::{CORBEILLE_MS, RESULTATS, oublier_une};
 use crate::effacement::{self, Quoi, Reste};
 use crate::messages::{CREATIONS, ecrit_par_l_utilisateur, mots_et_images};
 use crate::recherche::citations;
@@ -63,7 +63,7 @@ fn une_reponse_partie(avant: &[Value], apres: &[Value], change: usize) -> bool {
 }
 
 /// Quand le message de l'échange `echange` a été envoyé : ce qui a commencé depuis vient de sa réponse.
-fn envoye_le(connexion: &Connection, id: &str, echange: i64) -> Result<Option<String>, Probleme> {
+pub fn envoye_le(connexion: &Connection, id: &str, echange: i64) -> Result<Option<String>, Probleme> {
     let passage: Option<String> = connexion
         .query_row(
             "SELECT le FROM passages WHERE conversation = ?1 AND echange = ?2",
@@ -79,16 +79,21 @@ fn envoye_le(connexion: &Connection, id: &str, echange: i64) -> Result<Option<St
     if let Some(le) = tour.json["messageLe"].as_str() {
         return Ok(Some(passage.unwrap_or_else(|| le.to_owned())));
     }
-    Ok(Some(passage.map_or(tour.cree_le.clone(), |le| le.min(tour.cree_le))))
+    // Un tour qui refait une réponse vaut celui d'avant (`Ancienne`, axolithe-boucle) : lui-même est trop récent pour la dater.
+    let commence = tour.json["ancienne"]["depuis"]
+        .as_str()
+        .map_or_else(|| tour.cree_le.clone(), str::to_owned);
+    Ok(Some(passage.map_or(commence.clone(), |le| le.min(commence))))
 }
 
 /// Les messages de `id` passent de `avant` à `apres`, qui en retire : tout ce que ceux qui partent avaient laissé.
-/// `souvenirs` : des souvenirs sont partis avec eux.
+/// `souvenirs` : des souvenirs sont partis avec eux. `incomplete` : le dernier de `avant` n'était jamais parti.
 pub(super) fn oublier(
     connexion: &Connection,
     id: &str,
     (avant, apres): (&[Value], &[Value]),
     souvenirs: bool,
+    incomplete: bool,
 ) -> Result<Partis, Probleme> {
     let change = avant
         .iter()
@@ -114,7 +119,7 @@ pub(super) fn oublier(
         });
     }
     restes.extend(les_sous_agents(connexion, id, avant, apres)?);
-    restes.extend(les_fichiers(connexion, id, avant, apres)?);
+    restes.extend(les_fichiers(connexion, id, avant, apres, incomplete)?);
     restes.extend(anciens_resultats(id, avant, apres));
     effacement::messages_partis(connexion, restes, une_creation_partie(avant, apres))?;
     Ok(Partis {
@@ -171,35 +176,71 @@ pub(super) fn anciens_resultats(id: &str, avant: &[Value], apres: &[Value]) -> V
     partis.map(reste).collect()
 }
 
-/// Les résultats entiers et les pièces jointes que seuls les messages partis nommaient.
-fn les_fichiers(connexion: &Connection, id: &str, avant: &[Value], apres: &[Value]) -> Result<Vec<Reste>, Probleme> {
-    let mut fichiers: Vec<String> = noms_partis(motifs::resultat_entier(), avant, apres)
-        .into_iter()
-        .map(|nom| format!("{RESULTATS}/{nom}"))
+/// Autre chose que les messages de `id` nomme encore sa pièce jointe `nom` : une création la prend peut-être pour départ.
+fn nommee_ailleurs(connexion: &Connection, id: &str, nom: &str) -> Result<bool, Probleme> {
+    connexion
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM creations WHERE conversation = ?1
+                    AND instr(parametres || coalesce(analyse, '') || coalesce(appel, ''), ?2) > 0)
+                OR EXISTS (SELECT 1 FROM file_creations WHERE conversation = ?1
+                    AND instr(demande || coalesce(appel, ''), ?2) > 0)
+                OR EXISTS (SELECT 1 FROM traces WHERE conversation = ?1 AND instr(appel, ?2) > 0)
+                OR EXISTS (SELECT 1 FROM arrivees WHERE conversation = ?1 AND instr(nouveau, ?2) > 0)",
+            params![id, nom],
+            |ligne| ligne.get(0),
+        )
+        .sql()
+}
+
+/// `nom` est une pièce jointe que `id` montre, ou qui y sert encore.
+pub(crate) fn piece_nommee(connexion: &Connection, id: &str, nom: &str) -> Result<bool, Probleme> {
+    if !motifs::piece_nommee().is_match(nom) {
+        return Ok(false);
+    }
+    let montree: bool = connexion
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND instr(json, ?2) > 0)",
+            params![id, nom],
+            |ligne| ligne.get(0),
+        )
+        .sql()?;
+    Ok(montree || nommee_ailleurs(connexion, id, nom)?)
+}
+
+/// Les résultats entiers et les pièces jointes que seuls les messages partis nommaient. `incomplete` : le dernier de `avant` attendait
+/// dans la saisie. On repart de plus haut : il y est encore, et une image qui y a été collée n'existe nulle part ailleurs.
+fn les_fichiers(
+    connexion: &Connection,
+    id: &str,
+    avant: &[Value],
+    apres: &[Value],
+    incomplete: bool,
+) -> Result<Vec<Reste>, Probleme> {
+    let rendu = avant
+        .last()
+        .filter(|dernier| incomplete && apres.len() < avant.len() && ecrit_par_l_utilisateur(dernier));
+    let rendues = noms(
+        rendu.map(std::slice::from_ref).unwrap_or_default(),
+        motifs::piece_nommee(),
+    );
+    let resultats = noms_partis(motifs::resultat_entier(), avant, apres).into_iter();
+    let mut partent: Vec<Quoi> = resultats
+        .map(|nom| Quoi::Fichier(format!("{RESULTATS}/{nom}")))
         .collect();
     for nom in noms_partis(motifs::piece_nommee(), avant, apres) {
-        // Une création la prend peut-être encore pour départ.
-        let ailleurs: bool = connexion
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM creations WHERE conversation = ?1
-                        AND instr(parametres || coalesce(analyse, '') || coalesce(appel, ''), ?2) > 0)
-                    OR EXISTS (SELECT 1 FROM file_creations WHERE conversation = ?1
-                        AND instr(demande || coalesce(appel, ''), ?2) > 0)
-                    OR EXISTS (SELECT 1 FROM traces WHERE conversation = ?1 AND instr(appel, ?2) > 0)
-                    OR EXISTS (SELECT 1 FROM arrivees WHERE conversation = ?1 AND instr(nouveau, ?2) > 0)",
-                params![id, nom],
-                |ligne| ligne.get(0),
-            )
-            .sql()?;
-        if !ailleurs {
-            fichiers.push(nom);
+        if nommee_ailleurs(connexion, id, &nom)? {
+            continue;
         }
+        partent.push(match rendues.contains(&nom) {
+            true => Quoi::PieceRendue(nom, instants::maintenant_ms() + CORBEILLE_MS),
+            false => Quoi::Fichier(nom),
+        });
     }
-    let reste = |nom| Reste {
+    let reste = |quoi| Reste {
         conversation: id.to_owned(),
-        quoi: Quoi::Fichier(nom),
+        quoi,
     };
-    Ok(fichiers.into_iter().map(reste).collect())
+    Ok(partent.into_iter().map(reste).collect())
 }
 
 /// D'où vient le nom que le modèle a donné : du premier message de l'utilisateur, ou, s'il n'y a que des images, du premier qui a

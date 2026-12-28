@@ -10,6 +10,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_models::visual_cpp::VisualCpp;
@@ -23,6 +24,11 @@ use crate::moteurs::{self, Avancee};
 use crate::mots;
 use crate::souvenirs;
 use crate::suite::{self, Suite};
+use crate::trousseau::{CLES_ET_COMPTES, Trousseau};
+
+mod cles;
+mod nouvelles;
+pub use nouvelles::{Nouvelles, avis};
 
 /// Ce qu'un élément pèse dans la barre quand sa taille n'est pas encore connue (mesures du premier lancement).
 pub const POIDS_PROGRAMME: u64 = 300 << 20;
@@ -86,6 +92,9 @@ pub struct Vue {
     /// Le programme est installé : Axolithe peut s'ouvrir.
     pub programme: bool,
     pub annulee: bool,
+    /// Axolithe n'était pas installé avant ce parcours : « Tout retirer » le retire vraiment. Sinon la fenêtre ne le propose
+    /// pas (« Désinstaller » existe, et demande quoi garder).
+    pub retirable: bool,
     /// Le modèle de chat choisi, tel que la page l'a donné.
     pub modele: Option<ModeleVoulu>,
 }
@@ -119,6 +128,8 @@ pub struct Parcours {
     annulation: Annulation,
     avis: Box<dyn Fn() + Send + Sync>,
     axolithe: tokio::sync::Mutex<Option<Arc<Axolithe>>>,
+    /// Son coffre, ouvert avant que rien n'y soit écrit.
+    trousseau: tokio::sync::OnceCell<Trousseau>,
     /// Ce qu'il faut à Windows pour les moteurs.
     visual_cpp: VisualCpp,
     /// Le LLM conseillé choisi (sa fiche et sa version) et la machine qui l'a choisi.
@@ -214,6 +225,7 @@ impl Parcours {
             annulation: Annulation::new(),
             avis,
             axolithe: tokio::sync::Mutex::new(None),
+            trousseau: tokio::sync::OnceCell::new(),
             visual_cpp,
             conseil: Mutex::new(None),
             coffre,
@@ -310,6 +322,7 @@ impl Parcours {
             fini,
             programme: interne.version.is_some(),
             annulee: interne.annulee,
+            retirable: !self.existante,
             modele: interne.modele.clone(),
         }
     }
@@ -361,7 +374,8 @@ impl Parcours {
             return Ok(axolithe.clone());
         }
         let e = &self.choix.emplacements;
-        let axolithe = Arc::new(Axolithe::ouvrir(&e.donnees, &e.modeles, self.coffre).await?);
+        let coffre = self.trousseau().await?.coffre.clone();
+        let axolithe = Arc::new(Axolithe::ouvrir(&e.donnees, &e.modeles, coffre).await?);
         *tenu = Some(axolithe.clone());
         Ok(axolithe)
     }
@@ -644,6 +658,8 @@ impl Parcours {
                 let programme = version().join(disposition::nom_programme());
                 let configuration = e.configuration_redirigee.then(|| e.configuration.clone());
                 let donnees = e.donnees.clone();
+                // La reprise écrit au coffre : ce qu'il tenait avant elle se note d'abord.
+                self.trousseau().await?;
                 let rapport = tokio::task::spawn_blocking(move || {
                     crate::reprise::reprendre(&programme, &ancien, &donnees, configuration.as_deref())
                 })
@@ -719,11 +735,11 @@ impl Parcours {
 
     /// S'arrête là où elle en est : rien n'est retiré, l'installeur rouvert la reprend (le journal du programme, ou la
     /// suite). Ce qui ne veut pas s'arrêter en `delai` ne retient pas la fenêtre.
-    pub async fn suspendre(self: &Arc<Self>, delai: std::time::Duration) {
+    pub async fn suspendre(self: &Arc<Self>, delai: Duration) {
         self.annulation.annuler();
         let fin = std::time::Instant::now() + delai;
         while self.interne().en_cours > 0 && std::time::Instant::now() < fin {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         self.garder_la_suite();
         // La base relâchée : rien ne reste ouvert.
@@ -735,16 +751,20 @@ impl Parcours {
     pub async fn annuler(self: &Arc<Self>) -> Vec<String> {
         self.annulation.annuler();
         while self.interne().en_cours > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let mut restes = Vec::new();
         let axolithe = self.axolithe.lock().await.take();
-        if let Some(axolithe) = axolithe {
-            if !self.existante && !self.creations_d_avant {
-                axolithe.oublier_les_comptes().await;
-            }
-            drop(axolithe);
+        // Les clés d'abord : la base, encore là, nomme les siennes.
+        let mut cles_retirees = true;
+        if !self.existante
+            && !self.creations_d_avant
+            && let Err(probleme) = self.oublier_ses_cles(axolithe.as_deref()).await
+        {
+            restes.push(format!("{CLES_ET_COMPTES} : {}", probleme.texte()));
+            cles_retirees = false;
         }
+        drop(axolithe);
         let programme = self.choix.emplacements.programme.clone();
         let disposition = Disposition::depuis_dossier(&programme);
         if installation::interrompue(&programme).is_some() {
@@ -752,9 +772,10 @@ impl Parcours {
         } else if !self.existante
             && let Some(posee) = disposition.installation()
         {
-            let donnees = posee.donnees_creees && !self.creations_d_avant;
+            // Des clés refusées : la base qui les nomme reste.
+            let donnees = posee.donnees_creees && !self.creations_d_avant && cles_retirees;
             let modeles = posee.modeles_crees && !self.modeles_d_avant;
-            match crate::entretien::desinstaller(&disposition, donnees, modeles) {
+            match crate::entretien::defaire_la_premiere(&disposition, donnees, modeles) {
                 Ok(fait) => restes.extend(fait.restes),
                 Err(probleme) => restes.push(probleme.texte()),
             }

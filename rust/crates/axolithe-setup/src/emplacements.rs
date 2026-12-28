@@ -64,13 +64,23 @@ impl Emplacements {
     /// Ce que cet ordinateur sait déjà : où Axolithe est installé, où une installation a été coupée, où ses créations ont
     /// été gardées.
     fn retrouver(&mut self) {
-        let Some(installee) = installee(&self.configuration, &self.programme, self.registre.as_deref()) else {
+        let connue = installees(&self.configuration, Some(&self.programme), self.registre.as_deref()).next();
+        let Some(installee) = connue else {
             return crate::souvenirs::appliquer(self);
         };
         // Ses dossiers aussi : c'est là qu'Axolithe ouvert se voit, et que ses créations sont.
         self.programme = installee.programme;
         self.donnees = installee.donnees;
         self.modeles = installee.modeles;
+    }
+
+    /// Les programmes des autres Axolithe de l'ordinateur. Une installation redirigée (un essai) ne regarde que chez elle.
+    pub fn voisines(&self) -> Vec<PathBuf> {
+        let habituel = (!self.configuration_redirigee).then(programme_par_defaut).flatten();
+        installees(&self.configuration, habituel.as_deref(), self.registre.as_deref())
+            .map(|installee| installee.programme)
+            .filter(|programme| *programme != self.programme)
+            .collect()
     }
 
     /// Le disque du système n'a pas la place d'Axolithe et de quelques modèles, un autre l'a : tout y va, dans un seul
@@ -127,27 +137,31 @@ impl Emplacements {
 /// La place laissée aux modèles que l'utilisateur ajoutera : ils pèsent de 5 à 60 Go chacun.
 const PLACE_DES_MODELES: u64 = 60 << 30;
 
-/// L'Axolithe déjà installé, sous l'un ou l'autre nom : là où `dossiers.json` le dit, sinon à l'endroit habituel, sinon là où
+/// Les Axolithe déjà installés, sous l'un ou l'autre nom : là où `dossiers.json` le dit, à l'endroit habituel, et là où
 /// « Applications installées » le dit.
-fn installee(
+fn installees(
     configuration: &Path,
-    habituel: &Path,
+    habituel: Option<&Path>,
     registre: Option<&str>,
-) -> Option<crate::disposition::Installation> {
+) -> impl Iterator<Item = crate::disposition::Installation> {
     let dit = crate::disposition::lire_json::<serde_json::Value>(&retrouve(configuration, "dossiers.json"))
         .and_then(|dit| dit["programme"].as_str().map(PathBuf::from));
-    let nom = habituel.file_name().and_then(|nom| nom.to_str()).unwrap_or_default();
+    let nom = habituel
+        .and_then(|habituel| habituel.file_name())
+        .and_then(|nom| nom.to_str())
+        .unwrap_or_default();
+    let ancien = habituel.map(|habituel| habituel.with_file_name(avant(nom)));
     let du_registre = |cle: &str| crate::integration::installee_selon(cle);
     [
         dit,
-        Some(habituel.to_path_buf()),
-        Some(habituel.with_file_name(avant(nom))),
+        habituel.map(Path::to_path_buf),
+        ancien,
         registre.and_then(du_registre),
         registre.and_then(|cle| du_registre(&avant(cle))),
     ]
     .into_iter()
     .flatten()
-    .find_map(|programme| crate::disposition::Disposition::depuis_dossier(&programme).installation())
+    .filter_map(|programme| crate::disposition::Disposition::depuis_dossier(&programme).installation())
 }
 
 /// Le dossier des créations et celui des modèles, ajoutés au dossier choisi.

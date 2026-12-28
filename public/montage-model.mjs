@@ -563,14 +563,6 @@ function replacing(plans) {
   });
 }
 
-/** Seconds as the page says them: « 14 s », « 2,5 s », « 1 min 05 s ». */
-export function shownSeconds(seconds) {
-  const whole = Math.round(seconds * 10) / 10;
-  if (whole < 60) return String(whole).replace('.', ',') + ' s';
-  // Rounded before it is cut in minutes (0.6.280): 119.6 s is « 2 min 00 s », not « 1 min 60 s ».
-  const total = Math.round(whole);
-  return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
-}
 /**
  * « 06.04 », « 1:02.50 »: the instants and lengths of the page, in mono (maquette 70). (0.6.345) Written here,
  * with the bobine, for the server to name a plan by its instants as the page does (axolithe-media/bobine/mod.rs).

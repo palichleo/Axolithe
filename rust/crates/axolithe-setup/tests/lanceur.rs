@@ -60,6 +60,7 @@ fn preparee(casse: bool) -> Chez {
             configuration: Some(ici.path().join("Configuration")),
             donnees_creees: true,
             modeles_crees: true,
+            avant: Default::default(),
             integration: Integration::default(),
             ancienne: None,
         })

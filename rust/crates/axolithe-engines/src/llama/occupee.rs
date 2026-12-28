@@ -21,6 +21,22 @@ pub struct Tenue {
 /// Lit la carte donnée (rien : la seule) ; rien quand elle n'est pas connue.
 pub type LireTenue = Arc<dyn Fn(Option<&str>) -> Option<Tenue> + Send + Sync>;
 
+/// Ce que les autres programmes tiennent de cette carte ; rien : pas assez pour que cela se sente, ou personne ne le sait.
+fn prise(id: Option<&str>, carte: Memoire, tenue: &LireTenue) -> Option<(String, f64)> {
+    let tenue = tenue(id)?;
+    let prise = carte.totale - carte.libre - tenue.a_axolithe;
+    (prise >= carte.totale * OCCUPEE).then_some((tenue.nom, prise))
+}
+
+/// Un autre programme tient-il une bonne part d'une de ces cartes ? Les vitesses du modèle ne seraient pas les siennes.
+pub(super) fn partagee(cartes: &[(Option<String>, Memoire)], tenue: Option<&LireTenue>) -> bool {
+    tenue.is_some_and(|tenue| {
+        cartes
+            .iter()
+            .any(|(id, carte)| prise(id.as_deref(), *carte, tenue).is_some())
+    })
+}
+
 /// Ce que l'utilisateur apprend quand `placement` souffre d'un autre programme. `cartes` : celles que le modèle a reçues ;
 /// `liberee` : le placement si la carte de ce rang avait tant d'octets libres.
 pub(super) fn dire(
@@ -33,9 +49,8 @@ pub(super) fn dire(
         .iter()
         .enumerate()
         .filter_map(|(rang, (id, carte))| {
-            let tenue = tenue(id.as_deref())?;
-            let prise = carte.totale - carte.libre - tenue.a_axolithe;
-            (prise >= carte.totale * OCCUPEE).then_some((rang, *carte, tenue.nom, prise))
+            let (nom, prise) = prise(id.as_deref(), *carte, tenue)?;
+            Some((rang, *carte, nom, prise))
         })
         .collect();
     occupees.sort_by(|a, b| b.3.total_cmp(&a.3));

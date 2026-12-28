@@ -201,3 +201,18 @@ test('on tire la boule, ou le petit chat par toute sa barre : l’autre suit, le
   assert.equal(gardee.petit, null);
   assert.deepEqual(monter(t, garde).place(), [gardee.droite + 'px', gardee.bas + 'px']);
 });
+
+test('(28/12) dans le Studio et les Archives, le petit chat s’arrête sous la barre qui est sous les onglets', t => {
+  const { $, corps, petit } = monter(t);
+  globalThis.innerHeight = 640;
+  const barre = document.createElement('div');
+  barre.dataset.sousOnglets = '';
+  barre.getBoundingClientRect = () => ({ bottom: 80, height: 32 });
+  corps.append(barre);
+  petit.ouvrir(true);
+  assert.ok(640 - parseInt($('chat-panel').style['--petit-bas']) - parseInt($('chat-panel').style['--petit-h']) >= 88, 'son haut sous la barre');
+  // La barre cachée (une autre vue) : il reprend sa place entière.
+  barre.getBoundingClientRect = () => ({ bottom: 0, height: 0 });
+  petit.ouvrir(true);
+  assert.equal(parseInt($('chat-panel').style['--petit-h']), 640 - 58 - 20 - 16 - 40 - 8);
+});

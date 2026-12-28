@@ -145,15 +145,15 @@ test('ses plans arrivent un à un ; leur nombre ne se dit qu’au dernier ; puis
     view = reponse();
   ecrirePlan(view, 1);
   const bloc = film();
-  assert.deepEqual([textes(bloc, '.film-nom'), textes(bloc, '.film-compte'), textes(bloc, '.film-total')], [[BOBINE.name], [''], ['08.00\u00a0S']]);
+  assert.deepEqual([textes(bloc, '.film-nom'), textes(bloc, '.film-compte'), textes(bloc, '.film-total')], [[BOBINE.name], [''], ['8 s']]);
   const [premiere] = lignes(bloc);
-  assert.deepEqual([textes(premiere, '.film-numero'), textes(premiere, '.film-prompt'), textes(premiere, '.duree')], [['1'], [TEXTES[0]], ['08.00\u00a0S']]);
+  assert.deepEqual([textes(premiere, '.film-numero'), textes(premiere, '.film-prompt'), textes(premiere, '.duree')], [['1'], [TEXTES[0]], ['8 s']]);
   assert.equal(image(premiere).hidden, true, 'son cadre est vide');
   assert.ok(premiere.classList.contains('arrive'));
   ecrirePlan(view, 2);
   // Le même plan, dit aussi par la vue relue entre-temps : une seule ligne.
   ecrirePlan(view, 2);
-  assert.deepEqual([lignes(bloc).length, lignes(bloc)[0] === premiere, textes(bloc, '.film-total')], [2, true, ['14.04\u00a0S']]);
+  assert.deepEqual([lignes(bloc).length, lignes(bloc)[0] === premiere, textes(bloc, '.film-total')], [2, true, ['14 s']]);
   assert.equal(attendue(), null, 'rien ne se demande pendant qu’il s’écrit');
 
   s.vue = vueDe(['a-creer', 'a-creer']);
@@ -420,7 +420,7 @@ test('ses plans se créent un à un : les carrés et leur pourcentage, l’image
   assert.equal(film(), racine, 'le même élément, du début à la fin');
   assert.equal(racine.querySelector('.film-bloc'), null);
   const cadre = racine.querySelector('.creation');
-  assert.deepEqual([cadre.getAttribute('aria-label'), textes(cadre, '.creation-nom'), textes(cadre, '.take-player-length')], [`Film : ${BOBINE.name}`, [`${BOBINE.name}2 plans`], ['14.04 S']]);
+  assert.deepEqual([cadre.getAttribute('aria-label'), textes(cadre, '.creation-nom'), textes(cadre, '.take-player-length')], [`Film : ${BOBINE.name}`, [`${BOBINE.name}2 plans`], ['14 s']]);
 });
 
 test('un plan d’une image composée en boîtes dit ses mots, jamais ce que le modèle a lu', async t => {
@@ -504,10 +504,10 @@ test('une durée réglée part une fois la main posée, et prend celle que le se
   assert.equal(curseur.getAttribute('aria-label'), 'Durée du plan 1');
   curseur.dire('keydown', { key: 'ArrowRight' });
   curseur.dire('keydown', { key: 'ArrowRight' });
-  assert.deepEqual([textes(film(), '.film-total'), s.partis('film').length], [['14.54\u00a0S'], 0]);
+  assert.deepEqual([textes(film(), '.film-total'), s.partis('film').length], [['14,5 s'], 0]);
   await passer(400);
   assert.equal(s.partis('film').length, 1);
-  assert.deepEqual([film().querySelector('.duree') === curseur, curseur.textContent, textes(film(), '.film-total')], [true, '08.38\u00a0S', ['14.42\u00a0S']]);
+  assert.deepEqual([film().querySelector('.duree') === curseur, curseur.textContent, textes(film(), '.film-total')], [true, '8,4 s', ['14,4 s']]);
 });
 
 test('d’une touche, une durée change toujours, même si le modèle ne sait pas faire la suivante ; écrite, c’est la plus proche', async t => {
@@ -531,14 +531,14 @@ test('d’une touche, une durée change toujours, même si le modèle ne sait pa
   champ.value = '1,45';
   champ.dire('keydown', { key: 'Enter' });
   await passer(400);
-  assert.deepEqual([s.vue.plans[0].secondes, s.partis('film').length, textes(film(), '.film-plan .duree')], [1.375, parties + 1, ['01.38\u00a0S']]);
+  assert.deepEqual([s.vue.plans[0].secondes, s.partis('film').length, textes(film(), '.film-plan .duree')], [1.375, parties + 1, ['1,4 s']]);
   // Refusée : dite une fois, pas redemandée.
   s.routes.film = () => {
     throw refus(400, 'Ce plan ne se règle plus.');
   };
   curseur().dire('keydown', { key: 'ArrowRight' });
   await passer(400);
-  assert.deepEqual([notes, textes(film(), '.film-plan .duree')], [['Ce plan ne se règle plus.'], ['01.38\u00a0S']]);
+  assert.deepEqual([notes, textes(film(), '.film-plan .duree')], [['Ce plan ne se règle plus.'], ['1,4 s']]);
 });
 
 test('les durées du geste vont de la plus courte à la plus longue du modèle', () => {

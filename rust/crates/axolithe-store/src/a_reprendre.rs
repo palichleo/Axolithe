@@ -14,6 +14,18 @@ pub const PART: &str = "part";
 const MODIFS_MAX: usize = 60;
 const POIDS_MAX: usize = 200_000;
 
+/// Le plus grand entier que la page lit sans le changer : une graine n'est jamais plus grande.
+pub const GRAINE_MAX: u64 = 9_007_199_254_740_991;
+
+/// La graine que l'utilisateur a choisie : la dernière mise sur la carte, sinon celle de l'appel.
+fn graine_choisie(demande: &Value, modifs: &[Value]) -> Option<u64> {
+    let sur_la_carte = modifs.iter().rev().find_map(|modif| modif.get("seed")?.as_u64());
+    sur_la_carte.or_else(|| {
+        let arguments = demande.pointer("/call/function/arguments")?.as_str()?;
+        serde_json::from_str::<Value>(arguments).ok()?.get("seed")?.as_u64()
+    })
+}
+
 /// Ce qu'une création garde pour revenir.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reprise {
@@ -56,17 +68,25 @@ impl Reprise {
                 modif.shift_remove(cle);
             }
         }
+        // « × 3 » : la même création, son prompt compris, une graine de plus par prise. Une série de prompts : le sien et sa
+        // graine sont ceux d'une seule image.
+        let nombre = modifs.iter().rev().find_map(|modif| modif.get("nombre")?.as_u64());
+        let meme = nombre.is_some_and(|nombre| nombre > 1);
+        let graine = graine_choisie(demande, &modifs).filter(|graine| faite && meme && *graine < GRAINE_MAX);
         for modif in modifs.iter_mut().filter_map(Value::as_object_mut) {
-            // Le prompt et la graine sont ceux d'une seule image ; le nombre est celui qui manque.
             if faite {
-                modif.shift_remove("prompt");
                 modif.shift_remove("seed");
+                if !meme {
+                    modif.shift_remove("prompt");
+                }
             }
+            // Le nombre est celui qui manque.
             if faites > 0 {
                 modif.shift_remove("nombre");
             }
         }
         modifs.retain(|modif| modif.as_object().is_some_and(|m| !m.is_empty()));
+        modifs.extend(graine.map(|graine| json!({ "seed": graine + 1 })));
         let modele = demande.get("workflowName").and_then(Value::as_str);
         Reprise {
             modele: modele.filter(|nom| !nom.is_empty()).map(str::to_string),
@@ -216,8 +236,24 @@ mod essais {
             refusee.modifs,
             [json!({ "width": 768 }), json!({ "prompt": "Un port", "seed": 4 })]
         );
+        // « × 4 », la deuxième faite : la même création, avec la graine suivante de celle qu'il a choisie.
         let faite = Reprise::de(&demande, true);
-        assert_eq!((faite.manquent(), &faite.modifs), (2, &vec![json!({ "width": 768 })]));
+        assert_eq!(faite.manquent(), 2);
+        assert_eq!(
+            faite.modifs,
+            [
+                json!({ "width": 768 }),
+                json!({ "prompt": "Un port" }),
+                json!({ "seed": 5 })
+            ]
+        );
+        let dite = json!({ "series": { "index": 1, "total": 3 }, "modifs": [{ "nombre": 3 }],
+            "call": { "function": { "arguments": "{\"prompt\":\"Un port\",\"seed\":42}" } } });
+        assert_eq!(Reprise::de(&dite, true).modifs, [json!({ "seed": 43 })]);
+        // Une série de prompts : son prompt et sa graine sont ceux d'une seule image.
+        let prompts = json!({ "series": { "index": 2, "total": 4 },
+            "modifs": [{ "width": 768 }, { "prompt": "Un port", "seed": 4 }] });
+        assert_eq!(Reprise::de(&prompts, true).modifs, [json!({ "width": 768 })]);
         // Une seule, ou la première d'une série : tout ce que l'utilisateur avait choisi, le nombre compris.
         let premiere = Reprise::de(
             &json!({ "modifs": [{ "nombre": 3 }], "series": { "index": 1, "total": 3 } }),

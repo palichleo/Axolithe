@@ -226,6 +226,14 @@
   display: flex;
   align-items: center;
 }
+/* Le format et la taille de la prochaine création : leur ligne sous « Créer », contre son bord. */
+.colonne .studio-prompt-foot > .studio-next {
+  order: 3;
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  margin-right: -2px;
+}
 /* Une proposition d'Axolithe : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
 .colonne .is-proposal > .studio-tries {
   display: none;

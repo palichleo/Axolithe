@@ -112,6 +112,7 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
           creer,
           refuser: () => finir('refuser'),
           changer,
+          voir: async rang => URL.createObjectURL(await (await api(`tools/sent/${request.requestId}/${rang}`)).blob()),
           versStudio:
             dansLeStudio || !studio()?.accepts?.(verbeDe(request))
               ? null

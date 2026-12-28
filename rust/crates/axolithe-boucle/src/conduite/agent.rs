@@ -82,6 +82,8 @@ pub(super) struct Pose {
     vue: bool,
     /// Où dire qu'elle est posée à l'utilisateur : une demande que la règle décide ne l'est jamais.
     pub posee: Option<oneshot::Sender<()>>,
+    /// « Continuer ? » parce que rien n'avance (`sur_place`), pas pour le nombre de réponses.
+    pub sur_place: bool,
 }
 
 impl Pose {
@@ -99,6 +101,7 @@ impl Pose {
             id: self.id.clone(),
             vue,
             posee: Some(posee),
+            sur_place: self.sur_place,
         };
         (pose, est_posee)
     }
@@ -1168,7 +1171,9 @@ impl Conduite {
         pose: Pose,
         demandeur: &mut Retour,
     ) -> Result<Option<Jugee>, Arret> {
-        let Pose { mut id, vue, mut posee } = pose;
+        let Pose {
+            mut id, vue, mut posee, ..
+        } = pose;
         // La demande d'un sous-agent n'interrompt pas ce que la conversation principale fait elle-même : son étape
         // revient ensuite. Celle de son propre outil s'efface : il n'a encore rien fait.
         let suspendue = qui.and_then(|_| self.vivant.etape_suspendue());

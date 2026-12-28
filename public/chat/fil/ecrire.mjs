@@ -18,11 +18,13 @@ import { descenteDuFil } from './descente.mjs';
 /**
  * The chat on its last line, at once. The area scrolls smoothly (chat/fil.css) for the reader; done
  * so here, it stopped above an answer that grew meanwhile, and its steps read as the reader
- * scrolling up (onscroll), which then left the chat above its end.
+ * scrolling up (onscroll), which then left the chat above its end. Where it puts the thread is kept (descente.mjs): a
+ * shorter conversation shown in place of a long one is not the reader scrolling up.
  */
 export function pinChat(area) {
   if (area.scrollTo) area.scrollTo({ top: area.scrollHeight, behavior: 'instant' });
   else area.scrollTop = area.scrollHeight;
+  area.repere = area.scrollTop;
 }
 /** The words of a reply of Axolithe, every step of it, as they are read (copy.mjs). */
 function replyWords(article) {

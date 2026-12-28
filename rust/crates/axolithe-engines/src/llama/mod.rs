@@ -25,6 +25,7 @@ mod conversation;
 mod debut;
 mod devine;
 mod devineur;
+mod ecarts;
 mod ecoute;
 pub mod environnement;
 pub mod garde;
@@ -36,6 +37,7 @@ pub mod occupee;
 mod options;
 mod ouverture;
 pub mod part;
+mod partage;
 mod patience;
 mod places;
 mod porte;
@@ -43,6 +45,7 @@ mod preparation;
 mod reprise;
 mod reserve;
 pub mod retenues;
+mod retrait;
 pub mod sonde;
 mod suffisance;
 mod suivi;
@@ -142,8 +145,10 @@ struct Interieur {
     a_l_etroit: Option<u64>,
     /// Les réponses qu'il peut écrire ensemble (places.rs).
     places: u16,
-    /// Le modèle est ouvert d'une façon que son moteur n'essaiera plus s'il en tombe : il devine les mots suivants, ou tient
-    /// plusieurs places.
+    /// Ce que cette ouverture laisse de côté (les clés de `constats.rs`), tant qu'aucune réponse n'a dit qu'elle est calme.
+    laisses: Vec<String>,
+    /// Le modèle est ouvert d'une façon que sa prochaine ouverture n'aura pas s'il en tombe : il devine les mots suivants, ou
+    /// tient plusieurs places.
     a_l_essai: bool,
     /// Il en est tombé, une fois prêt ; vrai jusqu'à ce qu'il soit rouvert.
     tombe: bool,
@@ -206,6 +211,8 @@ struct Contexte {
     comptes: Comptes,
     /// De quoi deviner les mots suivants, que son moteur sait faire ; rien : toujours lancé sans.
     devineur: Option<Devineur>,
+    /// Ce qui lui a été retiré pendant ce démarrage (les clés de `constats.rs`).
+    retires: Vec<String>,
     /// Ce qui est dit de ce démarrage : un moteur choisi à la place de celui réglé, un réglage qui ne peut pas être
     /// suivi.
     avis_moteur: Option<String>,
@@ -288,6 +295,7 @@ impl Moteur {
                 partie_si_dit: None,
                 a_l_etroit: None,
                 places: 1,
+                laisses: Vec::new(),
                 a_l_essai: false,
                 tombe: false,
             }),

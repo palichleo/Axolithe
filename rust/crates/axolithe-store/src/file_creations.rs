@@ -207,6 +207,20 @@ pub fn partir(connexion: &Connection, id: &str, appel: &str, plan: Option<&Value
     Ok(changees == 1)
 }
 
+/// Au lancement : une ligne coupée dont la conversation est à la corbeille attend avec elle. « En cours », elle aurait retenu
+/// toutes les autres (`partir`) sans que personne ne la voie.
+pub fn remettre_celles_de_la_corbeille(connexion: &Connection) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            &format!(
+                "UPDATE file_creations SET etat = 'attend', appel = NULL WHERE etat = 'encours' AND NOT ({HORS_CORBEILLE})"
+            ),
+            [],
+        )
+        .sql()?;
+    Ok(())
+}
+
 /// Elle attend de nouveau, à sa place ; `essais` : ses départs coupés jusqu'ici.
 pub fn attendre(connexion: &Connection, id: &str, essais: i64) -> Result<(), Probleme> {
     connexion

@@ -33,7 +33,7 @@ export const T = {
   place: (besoin, libre, disque) => `Axolithe prend ${besoin} · ${libre} libres sur le disque ${disque.replace(':', '')}`,
   manque: (combien, disque) => `Il manque ${combien} sur le disque ${disque.replace(':', '')}.`,
   manqueQuoiFaire: 'Libérez de la place, ou changez de dossier.',
-  refuse: dossier => `Windows ne laisse pas écrire dans ${dossier}.`,
+  refuse: dossier => `Le système ne laisse pas écrire dans ${dossier}.`,
   refuseQuoiFaire: 'Choisissez un autre dossier.',
   retour: 'Retour',
   // L'installation.
@@ -82,6 +82,7 @@ export const T = {
   plusTardBulle: 'Ce qui est déjà téléchargé est gardé',
   toutRetirer: 'Tout retirer',
   toutRetirerBulle: 'Ce que vous aviez avant reste',
+  retirerAutrement: 'Pour retirer Axolithe, rouvrez cet installateur et choisissez « Désinstaller ».',
   retrait: 'Axolithe se retire',
   arret: 'L’installation s’arrête',
   arretDetail: 'Ce qui est déjà téléchargé est gardé.',
@@ -151,17 +152,23 @@ export const T = {
   repareRemis: n => `${pluriel(n, 'fichier')} remis en place.`,
   // Désinstaller.
   desinstallerTitre: 'Désinstaller Axolithe',
-  toutReste: 'Vos conversations, vos créations et vos modèles restent.',
-  perdu: quoi => `Supprimés pour de bon : ${quoi.toLowerCase()}.`,
+  /** `combien` : « 73,4 Go », ou rien tant que les tailles ne sont pas lues. */
+  toutReste: combien => `Vos conversations, vos créations et vos modèles restent${combien ? ` : ${combien}` : ''}.`,
+  /** `reste` : ce qui n'est pas coché, et ce qu'il pèse. */
+  perdu: (quoi, reste, combien) =>
+    `Supprimés pour de bon : ${quoi.toLowerCase()}.` + (reste ? ` Vos ${reste.toLowerCase()} restent${combien ? ` : ${combien}` : ''}.` : ''),
   /** `combien` : « 12,4 Go », ou rien tant que les tailles ne sont pas lues. */
   desinstallerEt: combien => `Désinstaller et supprimer${combien ? ` ${combien}` : ''}`,
-  aussiDonnees: 'Supprimer aussi mes conversations et mes créations',
+  aussiDonnees: 'Supprimer aussi mes conversations, mes créations et mes clés',
   aussiModeles: 'Supprimer aussi mes modèles',
   modelesAVous: 'Ce dossier est à vous, Axolithe n’y touche pas',
   desinstallation: 'Désinstallation',
   desinstalle: 'Axolithe est désinstallé',
   gardees: 'Ce que vous avez fait est gardé dans',
-  restes: n => `${pluriel(n, 'fichier')} n’${n > 1 ? 'ont' : 'a'} pas pu être retiré${n > 1 ? 's' : ''}.`,
+  laisses: 'Laissé en place :',
+  resteTitre: 'Il reste quelque chose à retirer',
+  restesQuoiFaire: 'Fermez ce qui s’en sert, puis réessayez.',
+  autres: n => `et ${pluriel(n, 'autre')}`,
   // Un échec : ce qui s'est passé, puis ce qui est gardé.
   echecs: {
     installer: ['Axolithe n’a pas pu s’installer', 'Rien de ce que vous aviez n’a changé.'],

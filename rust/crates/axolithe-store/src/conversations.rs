@@ -28,6 +28,11 @@ use crate::texte::{self, debut, motifs, separer_videos};
 use crate::{Sql, effacement, entree, instants, journal, js, projets, souvenirs};
 
 mod partis;
+mod revision;
+
+pub use partis::envoye_le;
+pub(crate) use partis::piece_nommee;
+pub use revision::nouvelle_revision;
 
 /// Une pièce jointe telle que l'utilisateur l'a donnée, au plus.
 pub const ORIGINAL_MAX: usize = 64 * 1024 * 1024;
@@ -531,7 +536,13 @@ pub fn enregistrer_dans(
     if let Some(garde) = gardee.as_ref() {
         let oublies = souvenirs::suivre::les_messages(connexion, &id, &precedents, &normalises)?;
         if retire {
-            partis = Some(partis::oublier(connexion, &id, (&precedents, &normalises), oublies)?);
+            partis = Some(partis::oublier(
+                connexion,
+                &id,
+                (&precedents, &normalises),
+                oublies,
+                garde.incomplete,
+            )?);
             if garde.titre != titre {
                 journal::oublier_le_nom(connexion, &id).sql()?;
             }

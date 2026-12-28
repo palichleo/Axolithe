@@ -23,7 +23,8 @@ export const GENERATION_FOLDERS = [
   'generation-upscale-root',
   'generation-latent-upscale-root',
 ];
-const COMPONENT_STATES = { missing: 'Manquant', error: 'Problème', off: 'Non utilisé' };
+// « À installer » : le même mot pour llama.cpp, la dictée et le moteur de génération, sans accord à faire.
+const COMPONENT_STATES = { missing: 'À installer', error: 'Problème', off: 'Non utilisé' };
 /**
  * (0.6.802) A button greyed says why in its bubble (Léo, 05/12: « grisé = raison dite, jamais muet »): it stays
  * within reach of the pointer and of the keyboard (`aria-disabled`), and does nothing. '' : in reach, its own bubble
@@ -159,6 +160,8 @@ export function moteurs(axolithe) {
       [wrong && `${wrong.name} : ${wrong.detail || COMPONENT_STATES[wrong.state]}`, 'warn'],
       [environment],
     ]);
+    // Il manque : le bouton l'installe ; il est là : il le vérifie.
+    $('generation-test').textContent = engineRows.some(row => row.state === 'missing') ? 'Installer' : 'Vérifier';
     const word = (said, kind) => engineWord('python-state', said, kind);
     if (wrong) return word(COMPONENT_STATES[wrong.state] || 'Problème', 'problem');
     if (answer === 'Indisponible' || (environment && !answer)) return word('Indisponible', 'problem');
@@ -203,7 +206,7 @@ export function moteurs(axolithe) {
     );
     greyed($('memory-free'), work || (s.state === 'loading' ? 'Le modèle se charge. Attendez un instant.' : ''));
     greyed($('llama-choix'), ligneLlama.suivie() ? 'Installation en cours.' : '');
-    // (0.6.826) « Vérifier l'environnement » was greyed without a word under a creation, an answer or another
+    // (0.6.826) « Vérifier » (the engine) was greyed without a word under a creation, an answer or another
     // operation (the lock of native-workflow-ui.mjs): its reason, as its neighbours.
     greyed(
       $('generation-test'),
@@ -293,9 +296,10 @@ export function moteurs(axolithe) {
       );
       engineWord(
         'dictation-engine-state',
-        said.engine?.error ? 'Problème' : said.installed ? 'Installée' : 'Manquante',
+        said.engine?.error ? 'Problème' : said.installed ? 'Installée' : COMPONENT_STATES.missing,
         said.engine?.error ? 'problem' : said.installed ? 'fine' : 'off',
       );
+      $('dictation-install').hidden = Boolean(said.installed);
     } catch {
       /* Said again at the next opening. */
     }

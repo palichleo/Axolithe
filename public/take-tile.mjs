@@ -11,6 +11,7 @@
 
 import { layoutCaption } from './layout-boxes.mjs';
 import { takeSeconds } from './take-length.mjs';
+import { dureeDite } from './durees.mjs';
 
 /**
  * Under SLIM px wide or FLAT px high, a tile shows its number alone (`is-slim`). A sound under SMALL px wide leaves its
@@ -148,15 +149,8 @@ export async function keepMark(api, record, index, change, notice = () => {}) {
   }
 }
 
-/** A length as everywhere (« 06.04 S » under a minute, « 1:45 » beyond). */
-export function lengthText(seconds) {
-  if (!(seconds > 0)) return '';
-  const shown = Math.round(seconds * 100) / 100;
-  if (shown < 60) return shown.toFixed(2).padStart(5, '0') + ' S';
-  // Rounded before it is cut in minutes (0.6.280): 119.6 s is « 2:00 », not « 1:60 ».
-  const total = Math.round(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
+/** A length as everywhere (« 6 s », « 1 min 45 »); unknown, nothing. */
+export const lengthText = seconds => (seconds > 0 ? dureeDite(seconds) : '');
 
 /** The wave of a sound in as many bars (axolithe-media/ondes.rs gives as many levels). */
 export const BARS = 40;

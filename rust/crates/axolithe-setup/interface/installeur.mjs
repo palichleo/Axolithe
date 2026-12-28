@@ -7,9 +7,9 @@ import { boutonIcone } from '/composants/bouton.mjs';
 import { poserBulles } from './bulles.mjs';
 import { poserLeDeplacement } from './deplacer.mjs';
 import { ECRANS, avancee } from './ecrans.mjs';
-import { ECRANS_D_ENTRETIEN } from './entretien.mjs';
+import { ECRANS_D_ENTRETIEN, desinstalle, resteARetirer } from './entretien.mjs';
 import { ECRANS_DU_MODELE, preremplir } from './modele.mjs';
-import { chemin, noeud, noir, oui } from './pieces.mjs';
+import { oui } from './pieces.mjs';
 import { couronne, montrer, suivre } from './scene.mjs';
 import { T } from './textes.mjs';
 
@@ -139,10 +139,15 @@ const RECU = {
     else if (change && etat.ecran === 'installation') redessiner();
     else suivre();
   },
-  annulee() {
+  annulee(m) {
     const suite = () => {
-      Object.assign(etat, { parcours: null, modele: '', moteurRefuse: '' });
       garderLAvancee('', null);
+      // Ce qui n'a pas pu partir se dit ; « Réessayer » refait le même retrait.
+      if (m.restes.length) {
+        etat.resultat = resteARetirer(m.restes, () => envoyer({ type: 'annuler' }));
+        return aller('resultat');
+      }
+      Object.assign(etat, { parcours: null, modele: '', moteurRefuse: '' });
       // (« Modifier le dossier » attend déjà sur ses dossiers.)
       if (etat.ecran !== 'dossiers') aller('accueil');
     };
@@ -211,13 +216,14 @@ const RECU = {
     });
   },
   desinstalle(m) {
-    const phrase = [
-      ...(m.gardees ? [T.gardees + ' ', chemin(m.gardees)] : []),
-      ...(m.restes.length ? [m.gardees && noeud('br'), T.restes(m.restes.length)] : []),
-    ].filter(Boolean);
+    if (m.restes.length) {
+      finDuSoin();
+      etat.resultat = resteARetirer(m.restes);
+      return aller('resultat');
+    }
     const montrerLa = () => {
       finDuSoin();
-      etat.resultat = { place: 'grande', lumiere: 0, titre: T.desinstalle, phrase: phrase.length > 0 && phrase, gestes: [noir(T.fermer, () => envoyer({ type: 'fermer' }))] };
+      etat.resultat = desinstalle(m);
       aller('resultat');
     };
     if (etat.ecran !== 'soin' || couronne.calme()) return montrerLa();

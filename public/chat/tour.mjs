@@ -238,7 +238,10 @@ export function tourDuServeur(axolithe) {
           const views = rerender(conversationId);
           // Stopped here: said under what Axolithe had written, as on the page that sent it.
           const said = views && [...views.values()].at(-1);
-          if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
+          // (« Régénérer » sans un mot : c'est la réponse d'avant qui se lit là, rien ne l'a interrompue ; un échec se dit.)
+          if (fin.ancienne) {
+            if (fin.erreur) notice(fin.erreur);
+          } else if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
         },
       });
       // (22/12) Des messages écrits pendant elle : la réponse qu'ils lancent au serveur est suivie aussi, comme celle d'un message.

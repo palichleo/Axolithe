@@ -78,6 +78,8 @@ export function setupStudio({
   castInWindow,
   // (0.6.907) The Distribution of the project in hand changed: the Archives paint the tiles of its images again.
   onCast = () => {},
+  // Un modèle demande un compte : Paramètres › Cloud, sa ligne allumée (app.js), comme depuis le chat.
+  onAccount = () => {},
   waitForModel,
   blocked,
   onChange,
@@ -331,7 +333,7 @@ export function setupStudio({
     etat, $, wait, api, node, icon, notice, oublierAvis, assets, viewOutput, showArchives, castInWindow, onCast,
     waitForModel, blocked, onChange, shownConversation, shownProject, ensureConversation, onWork, mayBegin, elsewhere,
     paying, nameOf, projects, onLock, run, reveal, stopTurn, afterMove, makePlateau, pace, gpuBlocked, missingFolder, gpuError,
-    gpuMade, recoverGPU, mark, onAnimate, onMade, onLooked, onScreen, onRemoved, openStudio, answer, making, sayTip,
+    gpuMade, recoverGPU, onAccount, mark, onAnimate, onMade, onLooked, onScreen, onRemoved, openStudio, answer, making, sayTip,
     dictation, file, unknown, queueBlock, enCours,
   };
   for (const partie of [

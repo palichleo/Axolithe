@@ -43,7 +43,7 @@ const AIDE_PLACES: &str = "\n\
 
 /// Un modèle de quatre couches, dont la conversation de 8 192 jetons prend 3 000 Mio, et 1 000 de plus par place ; son moteur
 /// sait en tenir plusieurs. Compté à plusieurs places, ses tampons de calcul paraissent trop grands : ce sont ceux d'une.
-fn lieu(nom: &str, plus: &Value) -> Lieu {
+pub(super) fn lieu(nom: &str, plus: &Value) -> Lieu {
     let mut reglage = json!({
         "aide": format!("{}{}", faux::AIDE_DFLASH, AIDE_PLACES),
         "mesure": { "q8_0": ["CUDA0 7000 3000 300"] },
@@ -66,7 +66,7 @@ fn avec_dflash(lieu: &Lieu) -> Lancement {
 }
 
 /// Une carte de 24 Go où il reste `reste` Mio une fois ce modèle posé avec ses tampons et les marges.
-fn carte(reste: f64) -> Option<EtatCarte> {
+pub(super) fn carte(reste: f64) -> Option<EtatCarte> {
     let (totale, libre) = (24_576.0, 10_300.0 + 256.0 + 24_576.0 / 20.0 + reste);
     Some(EtatCarte {
         totale: totale * MIO,
@@ -99,7 +99,7 @@ fn ouvertures(lieu: &Lieu) -> Vec<String> {
 }
 
 /// Ouvert puis fermé : ses places, et ce que le faux a reçu.
-async fn ouvrir(lieu: &Lieu, carte: Option<EtatCarte>, lancement: Lancement) -> (u16, String) {
+pub(super) async fn ouvrir(lieu: &Lieu, carte: Option<EtatCarte>, lancement: Lancement) -> (u16, String) {
     let moteur = lieu.moteur_avec(carte);
     let contexte = lancement.contexte;
     assert_eq!(moteur.places(), 1, "pas encore ouvert");
@@ -279,8 +279,12 @@ async fn une_seule_place_comme_toujours() {
     }
 }
 
-/// Le moteur ne s'ouvre pas avec plusieurs places : rouvert avec une, son DFLASH gardé, et ce réglage s'en souvient. La
-/// mémoire qui manque a droit à un second essai. Le DFLASH ne s'ouvre pas non plus : il part après elles.
+/// Une réponse, telle que llama-server dit sa vitesse.
+const ECRITE: &str = "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  100.00 tokens per second)";
+
+/// Le moteur ne s'ouvre pas avec plusieurs places : rouvert avec une, son DFLASH gardé, et ce réglage s'en souvient tant
+/// qu'aucune réponse n'a montré une ouverture calme sans elles. Après une réponse, elles se réessaient, et l'attente double.
+/// Le DFLASH ne s'ouvre pas non plus : il part après elles.
 async fn les_places_cedent_avant_le_dflash() {
     let cas = [
         (
@@ -288,9 +292,10 @@ async fn les_places_cedent_avant_le_dflash() {
             json!({ "refusePlaces": true }),
             &["8+", "1+", "1+", "1+"][..],
         ),
+        // La mémoire a pu manquer à cause d'un autre programme : réessayées après une réponse, puis laissées deux ouvertures.
         (
             "places-sans-memoire",
-            json!({ "refusePlaces": "memoire" }),
+            json!({ "refusePlaces": "memoire", "lignes": [ECRITE, LU] }),
             &["8+", "1+", "8+", "1+", "1+"],
         ),
         // Sans lui, ce n'est plus la même ouverture : elles y ont droit à leur essai.
@@ -304,8 +309,15 @@ async fn les_places_cedent_avant_le_dflash() {
         let lieu = lieu(nom, &plus);
         let lancement = avec_dflash(&lieu);
         for _ in 0..3 {
-            let (places, args) = ouvrir(&lieu, carte(9000.0), lancement.clone()).await;
-            assert_eq!(places, 1, "{nom}");
+            let moteur = lieu.moteur_avec(carte(9000.0));
+            moteur.demarrer(lancement.clone()).await.unwrap();
+            pret(&moteur).await;
+            if !plus["lignes"].is_null() {
+                vitesses_lues(&moteur).await;
+            }
+            assert_eq!(moteur.places(), 1, "{nom}");
+            moteur.arreter().await;
+            let args = reconnaissable(&lieu.lancements().pop().unwrap());
             assert!(args.contains("--ctx-size 8192 --parallel 1 --jinja"), "{nom} : {args}");
         }
         assert_eq!(ouvertures(&lieu), attendues, "{nom}");
@@ -317,7 +329,7 @@ async fn les_places_cedent_avant_le_dflash() {
 /// seule, elle déborde encore : c'est lui qui laisse plus de place, comme toujours.
 async fn une_carte_pleine_retire_les_places() {
     let lieu = lieu("places-pleine", &json!({}));
-    for (places, notes) in [(10, (2, 0)), (1, (2, 1))] {
+    for (places, notes) in [(10, (1, 0)), (1, (1, 1))] {
         let lances = lieu.dossier.join("lancements.jsonl");
         let ouvertures = move || std::fs::read_to_string(&lances).map_or(0, |lances| lances.lines().count());
         let deja = ouvertures();
@@ -337,8 +349,13 @@ async fn une_carte_pleine_retire_les_places() {
         attendre_l_avis(&moteur, |avis| avis.contains("pleine")).await;
         attendre_vu("la carte pleine notée", || {
             let constats = constats(&lieu);
-            let somme = |quoi: &str| -> u64 { constats.iter().filter_map(|constat| constat[quoi].as_u64()).sum() };
-            let vues = (somme("refus"), somme("crans"));
+            let somme = |quoi: &str| -> u64 {
+                constats
+                    .iter()
+                    .filter_map(|constat| constat.pointer(quoi)?.as_u64())
+                    .sum()
+            };
+            let vues = (somme("/chute/fois"), somme("/crans"));
             if vues == notes {
                 Ok(())
             } else {
@@ -352,7 +369,7 @@ async fn une_carte_pleine_retire_les_places() {
 }
 
 /// Une demande à cette place ; ce qui est rendu s'écrit encore.
-async fn poser(moteur: &Moteur, contenu: &str, place: u16) -> reqwest::Response {
+pub(super) async fn poser(moteur: &Moteur, contenu: &str, place: u16) -> reqwest::Response {
     let adresse = moteur.adresse().unwrap();
     let corps = json!({ "messages": [{ "role": "user", "content": contenu }], "stream": true, "id_slot": place });
     let demande = moteur
@@ -425,6 +442,11 @@ async fn seule_une_reponse_ecrite_seule_est_gardee() {
     assert_eq!(gardees(), Vec::<Value>::new());
     poser(&moteur, "bonjour", 2).await.bytes().await.unwrap();
     finies(&moteur, 3).await;
+    // Gardée après la lecture de la carte : un peu après ses vitesses.
+    attendre_vu("la réponse seule gardée", || {
+        if gardees().is_empty() { Err("rien") } else { Ok(()) }
+    })
+    .await;
     assert_eq!(gardees(), [json!([1000.0, 0.5, 400.0, 4.0])]);
     moteur.arreter().await;
     plus_rien(&lieu);

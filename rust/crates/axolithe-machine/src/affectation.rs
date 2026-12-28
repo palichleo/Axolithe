@@ -16,6 +16,8 @@ use crate::cartes::{self, AUTO, Carte, Choix, Contexte, Ligne, Llm, PROCESSEUR, 
 
 pub mod creation;
 pub mod dictee;
+mod visibles;
+pub use visibles::CARTE_INCONNUE;
 
 /// Dit au moteur des créations la plus grande carte qu'une création peut prendre, quand il est sur une autre
 /// (runner/hardware.py, `reach_gib`).
@@ -186,6 +188,8 @@ pub struct Planificateur {
     cartes: Vec<Carte>,
     /// `CUDA_VISIBLE_DEVICES` mis par l'utilisateur.
     propre: bool,
+    /// Les cartes que sa valeur laisse voir ; vide : on ne peut pas le dire ; rien : la valeur n'est pas dite.
+    vues: Option<Vec<String>>,
     dernier: Mutex<Option<Plan>>,
 }
 
@@ -195,6 +199,7 @@ impl Planificateur {
         Planificateur {
             cartes,
             propre,
+            vues: None,
             dernier: Mutex::new(None),
         }
     }
@@ -233,10 +238,11 @@ impl Planificateur {
     /// Ce avec quoi le moteur de la ligne est lancé. Le processeur en Automatique (aucune carte NVIDIA lue) : les
     /// réglages du moteur décident, comme avant ; « Processeur » choisi à la main passe d'abord.
     pub fn peripheriques(&self, plan: &Plan, ligne: Ligne) -> Option<Peripheriques> {
-        let trouves = peripheriques(plan.placement.de(ligne), &plan.cartes, self.propre)?;
+        let mut trouves = peripheriques(plan.placement.de(ligne), &plan.cartes, self.propre)?;
         if trouves.cpu && plan.choix.de(ligne) != PROCESSEUR {
             return None;
         }
+        self.ramener_aux_vues(&mut trouves);
         Some(trouves)
     }
 

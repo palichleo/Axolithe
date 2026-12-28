@@ -566,6 +566,22 @@ pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<Stri
     .await
 }
 
+/// Les prises qu'une bobine nomme (conversation, création, sortie), dans l'ordre du film, sa version des Archives
+/// ensuite ; une peut revenir.
+fn prises_de(bobine: &Map<String, Value>) -> impl Iterator<Item = (&str, &str, i64)> {
+    let versions = std::iter::once(bobine).chain(bobine.get("archived").and_then(Value::as_object));
+    versions.flat_map(modele::sources).filter_map(|source| {
+        // Un son apporté de l'ordinateur n'est pas une prise.
+        let creation = source
+            .get("runId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())?;
+        let conversation = source.get("conversationId").and_then(Value::as_str).unwrap_or_default();
+        let sortie = source.get("output").and_then(Value::as_i64).unwrap_or(0);
+        Some((conversation, creation, sortie))
+    })
+}
+
 /// Les prises que les bobines emploient, par « conversation/création » (`par_sortie` : avec
 /// « /sortie ») : les noms de ces bobines, la dernière changée d'abord, chacun une fois. Celles mises de côté et
 /// les versions des Archives comptent : la question « Supprimer la prise 12 ? » les dit avant qu'une prise parte.
@@ -594,19 +610,10 @@ pub async fn utilisations(base: &Base, par_sortie: bool) -> Result<Vec<(String, 
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let versions = std::iter::once(bobine).chain(bobine.get("archived").and_then(Value::as_object));
-        for source in versions.flat_map(modele::sources) {
-            // Un son apporté de l'ordinateur n'est pas une prise.
-            let Some(creation) = source.get("runId").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
-                continue;
-            };
-            let conversation = source.get("conversationId").and_then(Value::as_str).unwrap_or_default();
+        for (conversation, creation, sortie) in prises_de(bobine) {
             let mut cle = format!("{conversation}/{creation}");
             if par_sortie {
-                cle.push_str(&format!(
-                    "/{}",
-                    source.get("output").and_then(Value::as_i64).unwrap_or(0)
-                ));
+                cle.push_str(&format!("/{sortie}"));
             }
             let rang = *rangs.entry(cle).or_insert_with_key(|cle| {
                 trouvees.push((cle.clone(), Vec::new()));
@@ -647,6 +654,9 @@ fn sons_de(texte: &str) -> Option<BTreeSet<String>> {
             .collect(),
     )
 }
+
+mod citations;
+pub use citations::citations;
 
 #[cfg(test)]
 mod essais;

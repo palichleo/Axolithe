@@ -1,6 +1,7 @@
 /**
  * La conversation d'un sous-agent : un clic sur sa ligne l'ouvre à la place de la conversation principale, dans le même
- * onglet. En haut, une barre : « Le site vitrine / Accessibilité du titre » ; dessous, ce qu'Axolithe lui a demandé, puis
+ * onglet. En haut, un seul chemin, dans la tête de la conversation : « Default project / Le site vitrine / Accessibilité
+ * du titre » ; dessous, ce qu'Axolithe lui a demandé, puis
  * ses réponses, avec leur trace, et son tour suivi en direct.
  *
  * La saisie lui écrit (« Écrivez au sous-agent… ») : il travaille, le message attend et part avant sa réponse suivante ;
@@ -35,7 +36,7 @@ export const consigneDe = texte =>
 
 /**
  * La vue. `racine` : l'élément vide posé à côté de la conversation (`principal`) dans la zone qui défile (`zone`) ; sa
- * barre se pose au-dessus de cette zone ; `panneau` : le Chat (il sait que la vue est ouverte : ses chapitres et son plan
+ * barre se pose après `tete()`, le chemin « projet / conversation » qu'elle continue ; `panneau` : le Chat (il sait que la vue est ouverte : ses chapitres et son plan
  * se retirent) ; `titre()` : le nom de la conversation principale.
  * `ui` : ce que la page dessine (`reponse(hote, parent, nom)`, `utilisateur(texte, hote)`, `texte(cible, texte)`),
  * lit (`lire(id)`, `tourVivant(id)`), suit (`suivre({conversationId, tour, hote, nom, quitter, relire})`), et ce
@@ -49,6 +50,7 @@ export function vueSousAgent({
   principal,
   zone = null,
   panneau = null,
+  tete = () => null,
   titre = () => '',
   api,
   ui = {},
@@ -67,7 +69,6 @@ export function vueSousAgent({
     fil = noeud('div', { classe: 'messages', id: 'fil-sous-agent', 'aria-label': 'Conversation du sous-agent' });
   wholeWhenCut(conversation);
   wholeWhenCut(nomDit);
-  zone?.before(barre);
   racine.replaceChildren(fil);
   racine.hidden = true;
 
@@ -243,6 +244,8 @@ export function vueSousAgent({
       // D'un sous-agent à l'autre, la position de la conversation principale reste celle d'avant le premier.
       if (!courante) position = garder();
       courante = fiche;
+      const chemin = tete();
+      if (chemin && chemin.nextSibling !== barre) chemin.after(barre);
       quitter?.abort();
       quitter = new AbortController();
       tourSuivi = null;

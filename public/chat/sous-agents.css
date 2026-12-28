@@ -22,16 +22,13 @@
   font-size: var(--t-petit);
 }
 
-/* Sa conversation, à la place de la vôtre : « Le site vitrine / Accessibilité du titre ». */
+/* Sa conversation, à la place de la vôtre. Un seul chemin (vue-sous-agent.mjs) : la tête de la conversation dit le projet,
+   sa barre continue après lui, « Le site vitrine / Accessibilité du titre ». */
 .vue-barre {
   display: flex;
-  flex: none;
+  flex: 1;
   align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--fil);
-  background: var(--noir);
+  min-width: 0;
 }
 .vue-barre[hidden] {
   display: none;
@@ -49,11 +46,17 @@
 }
 .vue-barre-trait {
   margin: 0 8px;
-  color: rgba(238, 232, 222, 0.42);
+  color: var(--gris-2);
 }
 .vue-barre > .coupe {
   min-width: 0;
   font-weight: 500;
+}
+#chat-panel[data-vue='sous-agent'] #conv-head-title {
+  flex: 0 1 auto;
+}
+#chat-panel[data-vue='sous-agent'] .petit-conversation {
+  display: none;
 }
 .consigne {
   padding: 18px 0 0 var(--signes);

@@ -21,14 +21,12 @@ const PARTIES: [(Ou, &str); 3] = [
     (Ou::Conversation, "About this conversation:"),
 ];
 
-/// Ce que les souvenirs du début peuvent prendre, en octets : 2 % de la fenêtre du modèle, son titre compris ; 2 000 jetons
-/// quand elle n'est pas connue.
+/// Ce que les souvenirs du début peuvent prendre, en octets : 2 % de la fenêtre du modèle ; 2 000 jetons quand elle n'est pas
+/// connue. Les phrases qui les entourent viennent en plus : comptées dedans, elles ne laissaient presque rien à une petite fenêtre.
 pub fn place(fenetre: Option<u64>) -> usize {
     let jetons = fenetre.map_or(2000, |fenetre| fenetre / 50);
     let octets = jetons.saturating_mul(crate::compaction::estimation::OCTETS_PAR_JETON);
-    let octets = usize::try_from(octets).unwrap_or(usize::MAX);
-    let titres = PARTIES.iter().map(|(_, titre)| titre.len() + 1).sum::<usize>();
-    octets.saturating_sub(TITRE.len() + titres + FIN.len() + 1)
+    usize::try_from(octets).unwrap_or(usize::MAX)
 }
 
 /// Ce qui est rappelé au début ; rien quand rien ne l'est.
@@ -195,8 +193,9 @@ mod essais {
 
     #[test]
     fn le_debut_prend_deux_pour_cent_de_la_fenetre() {
-        assert!(place(Some(100_000)) < 2000 * 3 && place(Some(100_000)) > 1800 * 3);
+        assert_eq!(place(Some(100_000)), 2000 * 3);
         assert_eq!(place(None), place(Some(100_000)));
-        assert_eq!(place(Some(4096)), 0);
+        // Une petite fenêtre en reçoit moins, jamais aucun : ici, quatre de cinquante lettres.
+        assert_eq!(place(Some(4096)), 81 * 3);
     }
 }

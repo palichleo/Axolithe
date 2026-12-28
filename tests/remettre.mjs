@@ -90,6 +90,20 @@ test('« 213 fichiers » : ce qui ne reviendra pas et pourquoi, ce qui sera supp
   ]);
 });
 
+test('un fichier coupé en s’écrivant le dit, et ce qu’il y a aujourd’hui n’est pas perdu', t => {
+  const coupe = { quoi: 'modifie', chemin: 'C:\\x\\roman.txt', etat: 'fait', coupe: true },
+    autre = { quoi: 'modifie', chemin: 'C:\\x\\notes.txt', etat: 'fait' };
+  assert.deepEqual(
+    groupesDe(prevision({ reviennent: 2 }), [coupe, autre]).map(groupe => groupe.titre),
+    ['1 avait été coupé en s’écrivant : « Rétablir » rend ce qu’il y a aujourd’hui', '1 redevient comme avant'],
+  );
+  // Créé puis coupé : il sera supprimé, et la liste le dit comme tel.
+  assert.deepEqual(groupesDe(prevision({ reviennent: 0, retires: ['neuf.txt'] }), [{ ...coupe, quoi: 'cree' }]).map(groupe => groupe.titre), ['1 sera supprimé : créé par Axolithe']);
+  assert.equal(lue(posee(t, prevision({ reviennent: 1 }), [coupe]))[1], 'Remettre · Votre fichier redevient comme avant, Axolithe avait été coupé en l’écrivant');
+  assert.equal(lue(posee(t, prevision({ reviennent: 1 }), [autre]))[1], 'Remettre · Votre fichier redevient comme avant');
+  assert.equal(lue(posee(t, prevision({ sens: 'retablir', reviennent: 1 }), [{ ...coupe, etat: 'remis' }]))[1], 'Rétablir · Votre fichier redevient comme après cette réponse');
+});
+
 test('un fichier est dit depuis le dossier qui les contient tous ; une racine seule reste écrite', t => {
   poserPage(t);
   const dossiers = [

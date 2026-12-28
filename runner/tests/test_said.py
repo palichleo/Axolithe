@@ -3,10 +3,11 @@
 import ast
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import unittest
 
-from runner.said import CARD, ENGINE, FRENCH, about, said
+from runner.said import CARD, ENGINE, FRENCH, FULL, UNWRITTEN, about, said
 
 ROOT = Path(__file__).parent.parent
 # Words that no French sentence of the engine holds.
@@ -118,6 +119,27 @@ class SaidTest(unittest.TestCase):
         self.assertIn('Le disque est plein', said(OSError(28, 'No space left on device'), 'generate', job()))
         gone = said(FileNotFoundError(2, 'No such file or directory', 'D:/Modeles/x.safetensors'), 'generate', job())
         self.assertIn('« x.safetensors » est introuvable', gone)
+
+    def test_a_full_disk_is_named_whoever_says_it(self):
+        # The videos are written by ffmpeg: what it says reaches the engine as a broken pipe, or as its last words.
+        wrapped = OSError('[Errno 32] Broken pipe\n\nFFMPEG STDERR OUTPUT:\n[mp4] No space left on device')
+        for error in (
+            wrapped,
+            RuntimeError('FFmpeg failed: av_interleaved_write_frame(): No space left on device'),
+            RuntimeError('Audio mux failed: No space left on device'),
+            OSError(28, 'No space left on device'),
+        ):
+            self.assertEqual(said(error, 'generate', job()), FULL)
+
+    def test_a_video_that_was_not_written_does_not_ask_for_a_restart(self):
+        for error in (
+            RuntimeError('FFmpeg produced an incomplete video'),
+            RuntimeError('FFmpeg failed: x'),
+            subprocess.TimeoutExpired(['ffmpeg'], 300),
+        ):
+            self.assertEqual(said(error, 'generate', job()), UNWRITTEN)
+        long = ValueError('Source video is too long: more than 90 frames')
+        self.assertIn('90 images au plus', said(long, 'preflight', job()))
 
     def test_what_the_application_reads_is_left_to_it(self):
         # The full card: told by the application, with the size asked for. And what no user reads.

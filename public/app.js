@@ -102,6 +102,7 @@ import { moteurs, GENERATION_FOLDERS, isGreyed } from './parametres/moteurs.mjs'
 import { listeDesLLM } from './parametres/llm/liste.mjs';
 import { logosDesParametres } from './parametres/logos.mjs';
 import { pagesDesComptes } from './parametres/comptes.mjs';
+import { pagesDAilleurs } from './parametres/ailleurs.mjs';
 import { reglagesDeLAgent } from './parametres/agent.mjs';
 import { corbeille } from './conversations/corbeille.mjs';
 import { extensionsDeLaPage } from './extensions/page.mjs';
@@ -198,7 +199,7 @@ const axolithe = {
 };
 for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
-  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes,
+  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes, pagesDAilleurs,
   reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, supprimerUnLLM, memoireDeLaPage, extensionsDeLaPage,
   ouverture, dicteeDuChat, axolitheAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
@@ -210,7 +211,7 @@ const {
   rendreLesMessages, brouillonDuProjetRetire, historiqueEcrit, setConversationTitle, refreshHistory, changePreferences,
   persistConversation, readAgain, mayBeginBeside, scrollToBottom, renderText, userMessage, dossierDuProjet,
   reponseDuSousAgent, ecriteAuServeur, rerender, keepLLMMemory, keepSetting, settingsRefused,
-  keepFieldInHand, settingsKept, partiesDesParametres, pythonSaid, freeMemory, checkComponents, stopEngine, loadSystemInfo,
+  allumerLOnglet, keepFieldInHand, settingsKept, partiesDesParametres, pythonSaid, freeMemory, checkComponents, stopEngine, loadSystemInfo,
   recoverGPU, renderLLMList, filterLLMList, chooseDetectedModel, addressLeft, openAccountPage, accountPageLeft,
   accountPageChanged, agentChanged, changeAgent, creationLocaleSeule, setCreationLocale, confirmHistoryDeletion,
   clearHistory, putInBin, tokenSaved, requestSettingsClose, openSettings, parametresFermes, openFound, paintGraphicsCards, openCloudLit,
@@ -290,6 +291,7 @@ const settingsTabs = (axolithe.settingsTabs = setupSettingsTabs({
 const settingsPages = (axolithe.settingsPages = setupSettingsPages({
   root: $('settings-form'),
   onChange: (panel, page) => {
+    allumerLOnglet();
     helpTips.hide();
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
@@ -638,6 +640,10 @@ const studioUI = (axolithe.studioUI = setupStudio({
   gpuMade: () => Boolean(state.status.toolJob?.blocked && state.status.toolJob.record),
   mark: () => vif('logo', { classe: 'studio-away-mark' }),
   recoverGPU: () => recoverGPU(),
+  onAccount: why => {
+    openSettings();
+    openCloudLit('huggingface', why);
+  },
   // (0.6.466) `own`: asked for what follows a take of the Studio (its next try, the next request of its queue), which
   // the work of the page is: not held by it, wherever the page is meanwhile.
   blocked: (own = false) =>
@@ -723,7 +729,7 @@ const workflowsUI = (axolithe.workflowsUI = setupNativeWorkflows({
     // (0.6.800) A folder just chosen by « Localiser » (it writes its field itself): kept at once.
     if (!busy) void keepSetting('generation');
   },
-  // (0.6.784) « Télécharger » of a model behind a Hugging Face account, no token kept (and « Coller un jeton », its
+  // (0.6.784) « Télécharger » of a model behind a Hugging Face account, no token kept (and « Coller une clé », its
   // step 1): the tab Cloud, its list, Hugging Face lit. Never a sub-page of Cloud one did not go through.
   onGoToken: why => openCloudLit('huggingface', why),
   // Un fichier à convertir : le Lab, ce fichier déjà choisi.
@@ -1074,7 +1080,7 @@ $('restart-app').onclick = restartApplication;
 $('settings-form').onsubmit = event => event.preventDefault();
 // (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
 $('memory-free').onclick = () => freeMemory();
-// « Vérifier l'environnement » (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
+// « Vérifier », « Installer » quand le moteur manque (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
 // its line says it in one word, its bubble in full.
 // (0.6.826) Greyed, it only says why (its bubble). Heard before its own click (capture), which greys it as the
 // check starts.
@@ -1298,6 +1304,7 @@ state.vueSousAgent = vueSousAgent({
   principal: $('messages'),
   zone: $('chat-area'),
   panneau: $('chat-panel'),
+  tete: () => $('conv-head-title'),
   titre: () => titleOf(state.conversationId) || UNTITLED,
   api,
   notice,
@@ -1397,7 +1404,7 @@ document.addEventListener('keydown', event => {
 });
 ecouterLesFichiers();
 $('chat-area').onscroll = () => {
-  state.stickToBottom = axolithe.presDeLaFin();
+  state.stickToBottom = axolithe.presDeLaFin(state.stickToBottom);
 };
 
 /**

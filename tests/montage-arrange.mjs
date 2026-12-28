@@ -258,7 +258,7 @@ test('a take of the project is laid as it is: a video whole, an image for its se
     [null, 'La prise 7 est un son : elle n’est pas posée sur la bobine.'],
     [null, 'La prise 42 n’est pas dans ce projet : elle n’est pas posée.'],
     [id(503), 'La durée de la prise 8 n’est pas connue : posée pour 3 s.'],
-    [id(504), 'Durée ramenée de 15 min 00 s à 10 min 00 s, le plus long pour une image.'],
+    [id(504), 'Durée ramenée de 15 min à 10 min, le plus long pour une image.'],
     [id(505), 'Durée ramenée de 0 s à 0,1 s, le plus court pour une image.'],
   ]);
   // A video for as long as it is, or without seconds: nothing to say.
@@ -280,7 +280,7 @@ test('a take to create lasts from 1 to 60 s, 5 s when the plan does not say (0.6
   ]);
   assert.deepEqual(result.montage.plans.map(item => item.to), [TODO_LIMITS.longest, TODO_LIMITS.shortest, TODO_LIMITS.usual, TODO_LIMITS.shortest, 4.3]);
   assert.deepEqual(said(result), [
-    [id(500), 'Durée ramenée de 1 min 30 s à 1 min 00 s, le plus long pour une prise à créer.'],
+    [id(500), 'Durée ramenée de 1 min 30 à 1 min, le plus long pour une prise à créer.'],
     [id(501), 'Durée ramenée de 0,5 s à 1 s, le plus court pour une prise à créer.'],
     // (Without a length, the usual one, unsaid: no repair.)
     [id(503), 'Durée ramenée de -3 s à 1 s, le plus court pour une prise à créer.'],

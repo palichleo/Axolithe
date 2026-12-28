@@ -148,6 +148,8 @@ pub fn dernier_vu(fichier: &Path) -> DernierVu {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offre {
     Rien,
+    /// Celle-ci n'a pas démarré ici, et n'est plus proposée (`mise_a_jour::chercher`).
+    Refusee(Version),
     Nouvelle {
         version: Version,
         paquet: Telechargeable,

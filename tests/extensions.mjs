@@ -12,7 +12,7 @@ test('où en est une extension, et ce que sa ligne compte', () => {
   assert.equal(etatDit(agenda({ acceptee: false, erreur: 'x' })), 'Lisez ce qu’elle lance, puis autorisez-la.');
   assert.equal(etatDit(agenda({ allumee: false, erreur: 'x' })), 'Éteinte');
   assert.equal(etatDit(agenda({ erreur: 'Elle ne répond pas.' })), 'Elle ne répond pas.');
-  assert.equal(clesDites(agenda({ entetes: ['Authorization'], requete: true })), 'Au coffre : CLE, Authorization, la fin de l’adresse');
+  assert.equal(clesDites(agenda({ entetes: ['Authorization'], requete: true })), 'Au coffre, valeurs cachées : CLE, Authorization, la fin de l’adresse');
   assert.equal(clesDites(agenda({ variables: [] })), '');
   assert.equal(extensionsDites([]), 'Aucune');
   assert.equal(extensionsDites([agenda(), agenda({ acceptee: false }), agenda({ allumee: false })]), '1 · 1 à autoriser · 1 éteinte');
@@ -49,7 +49,7 @@ test('rien n’est lu tant que rien n’est montré ; « Autoriser » dit ce qui
   assert.equal(p.$('extensions-compte').textContent, '1 à autoriser');
   const liste = p.$('extensions-liste');
   assert.match(liste.textContent, /npx -y agenda-mcp/);
-  assert.match(liste.textContent, /Au coffre : CLE/);
+  assert.match(liste.textContent, /Au coffre, valeurs cachées : CLE/);
   leBouton(liste, 'Autoriser').onclick();
   await attendre();
   await attendre();

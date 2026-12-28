@@ -11,6 +11,8 @@
 
 mod faux;
 mod places;
+mod reglages_memoire;
+mod retraits;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -226,6 +228,8 @@ fn main() -> ExitCode {
         essais
             .into_iter()
             .chain(places::essais())
+            .chain(retraits::essais())
+            .chain(reglages_memoire::essais())
             // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]`.
             .map(|(nom, essai)| {
                 Essai::new(nom, move || {
@@ -1112,8 +1116,8 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         ("mtp-perd", regle(60.0), [false, true, false, false, false, false]),
         // Une part au processeur : l'essai se sentirait.
         ("mtp-processeur", trop_gros, [false; 6]),
-        // Refusé au deuxième lancement : relancé sans aussitôt, et plus jamais essayé.
-        ("mtp-jamais", refus, [false, true, false, false, false, false]),
+        // Refusé au deuxième lancement : relancé sans aussitôt, réessayé, puis laissé de côté deux ouvertures calmes.
+        ("mtp-refuse", refus, [false, true, false, true, false, false]),
     ];
     join_all(cas.map(async |(nom, reglage, attendus)| {
         let mut lieu = Lieu::new(nom, reglage).avec_fit_params();
@@ -1138,11 +1142,11 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         plus_rien(&lieu);
     }))
     .await;
-    // Il s'arrête en pleine réponse pendant un essai : le suivant est lancé sans, et ceux d'après aussi.
+    // Il s'arrête en pleine réponse pendant un essai : le suivant est lancé sans ; calme, l'essai reprend à celui d'après.
     let mut lieu = Lieu::new("mtp-tombe", regle(120.0)).avec_fit_params();
     lieu.mtp_essaye = true;
     std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
-    for devine in [false, true, false, false] {
+    for devine in [false, true, false, true] {
         let moteur = lieu.moteur_avec(carte_de(24576.0));
         let mut lancement = lieu.lancement();
         lancement.couches_gpu = 999;
@@ -1330,8 +1334,8 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
     .await;
 }
 
-/// Il fait tomber le moteur, en s'ouvrant ou en pleine réponse : ce moteur ne l'essaie plus, même à un autre contexte ; un
-/// autre moteur, si. Un moteur arrêté en pleine réponse sans lui n'est pas à refaire.
+/// Il fait tomber le moteur, en s'ouvrant ou en pleine réponse : l'ouverture d'après est sans lui, même à un autre contexte ;
+/// calme, il se réessaie, et l'attente double à chaque chute, sans jamais finir. Un autre moteur l'a aussitôt. Un moteur arrêté en pleine réponse sans lui n'est pas à refaire.
 async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
     for (nom, mots, plus) in [
         ("dflash-refuse", None, json!({ "refuseMtp": true })),
@@ -1339,7 +1343,7 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
         ("dflash-deborde", Some("deborde"), json!({})),
     ] {
         let lieu = lieu_dflash(nom, 180.0, 2, &plus);
-        let mut contextes = [8192, 16384, 16384].into_iter();
+        let mut contextes = [8192, 16384, 16384].into_iter().cycle();
         let mut lancer = async || {
             let moteur = lieu.moteur_avec(carte_de(24576.0));
             let contexte = contextes.next().unwrap();
@@ -1359,15 +1363,30 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
             assert_eq!(moteur.etat_seul(), EtatModele::Error);
         }
         moteur.arreter().await;
-        for _ in 0..2 {
+        // Tombé en s'ouvrant, il se rouvre aussitôt sans lui : c'est déjà l'ouverture calme.
+        if mots.is_some() {
             let moteur = lancer().await;
             demander(&moteur, "plante").await;
             assert!(!moteur.tombe_en_devinant().await);
             moteur.arreter().await;
         }
-        let devines = lieu.devines();
-        assert!(devines[0], "{nom}");
-        assert!(devines[1..].iter().all(|devine| !devine), "{nom} : {devines:?}");
+        assert_eq!(lieu.devines(), [true, false], "{nom}");
+        // Il tombe encore : deux ouvertures sans lui, puis il est réessayé.
+        // Six ouvertures suffisent à le voir revenir : au-delà, il ne reviendra pas.
+        while lieu.devines().len() < 6 {
+            let moteur = lancer().await;
+            if let Some(mots) = mots.filter(|_| lieu.devines().last() == Some(&true)) {
+                demander(&moteur, mots).await;
+                assert!(moteur.tombe_en_devinant().await);
+            }
+            moteur.arreter().await;
+        }
+        assert_eq!(lieu.devines()[..6], [true, false, true, false, false, true], "{nom}");
+        let journal = std::fs::read_to_string(lieu.dossier.join("journaux").join("moteur.log")).unwrap();
+        for dit in ["pendant 1 ouverture,", "pendant 2 ouvertures,"] {
+            let dit = format!("deviner les mots suivants est laissé de côté {dit} puis un nouvel essai");
+            assert!(journal.contains(&dit), "{nom} : {journal}");
+        }
         // La version suivante de llama.cpp, dans son dossier : elle le reçoit aussitôt.
         let suivante = lieu.dossier.join("suivante");
         std::fs::create_dir(&suivante).unwrap();
@@ -1419,13 +1438,13 @@ async fn le_fichier_dflash_quand_il_est_choisi() {
             &[false, false],
             "La carte graphique n’a pas la place de deviner les mots suivants : le modèle est lancé sans.",
         ),
-        // Refusé une fois : relancé sans, puis plus jamais demandé à ce moteur, et c'est dit à chaque fois.
+        // Refusé : relancé sans aussitôt, et c'est dit ; cette ouverture calme, il est redemandé à la suivante, refusé encore.
         (
             "dflash-choisi-refuse",
             2,
             json!({ "refuseMtp": true }),
             24576.0,
-            &[true, false, false],
+            &[true, false, true, false],
             "Deviner les mots suivants arrête ce moteur : le modèle est lancé sans.",
         ),
     ] {

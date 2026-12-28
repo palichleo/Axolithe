@@ -189,7 +189,8 @@ impl Createur {
         } else if let Some((fiche, _)) = &refaire {
             camera_choisie = camera::faite(fiche.get("parameters").and_then(|p| p.get("camera")));
         }
-        if let Some((fiche, _)) = &refaire
+        // La phrase de ses personnages est gardée à côté de ses arguments : la version finale la reprend aussi.
+        if let Some(fiche) = reprise.as_ref().or(refaire.as_ref().map(|(fiche, _)| fiche))
             && distribution.is_empty()
             && let Some(phrase) = fiche
                 .get("parameters")

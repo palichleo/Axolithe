@@ -128,6 +128,26 @@ fn appel_a_refaire(garde: &Value, reprise: &Reprise) -> Result<(Value, bool), Pr
     Ok((appel, true))
 }
 
+/// L'appel d'une image d'une série de prompts (`courant`, sans les autres), avec ceux qui restent après elle dans l'appel du
+/// message (`garde`) ; `faites` : combien l'étaient avant elle. Rien quand ce n'est pas une série de prompts.
+pub(super) fn avec_ce_qui_reste(courant: &Value, garde: &Value, faites: usize) -> Option<Value> {
+    let lus = |appel: &Value| {
+        let arguments = appel.pointer("/function/arguments").and_then(Value::as_str)?;
+        axolithe_agent::json::lire(arguments)?.as_object().cloned()
+    };
+    let autres = lus(garde)?.get("series")?.as_array()?.clone();
+    let restent: Vec<Value> = autres.into_iter().skip(faites).collect();
+    let mut arguments = lus(courant)?;
+    if restent.is_empty() {
+        arguments.shift_remove("series");
+    } else {
+        arguments.insert("series".into(), json!(restent));
+    }
+    let mut appel = courant.clone();
+    appel["function"]["arguments"] = json!(axolithe_core::json::ecrire(&Value::Object(arguments)));
+    Some(appel)
+}
+
 /// La demande revenue : elle attend toujours l'utilisateur. `reproposed` : un réglage qu'il avait changé ne se fait plus, ou
 /// ce n'est plus le modèle qu'il avait vu (un autre par défaut, un fichier parti) ; « Refaire » la montre alors d'abord.
 pub(super) async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Value, Probleme> {

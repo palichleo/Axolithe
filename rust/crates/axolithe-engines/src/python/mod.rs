@@ -6,6 +6,7 @@
 //! - `materiel` : ce qui rend la création locale possible ici ou non ; `progression`, `echec` : la barre et les
 //!   échecs dits à l'utilisateur. Les versions pour les Paramètres : `axolithe_machine::composants`.
 
+mod chrono;
 pub mod echec;
 pub mod environnement;
 pub mod etat;

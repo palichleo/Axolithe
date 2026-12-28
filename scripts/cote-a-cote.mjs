@@ -246,7 +246,13 @@ async function ouvrirOnglet(cible) {
         return t.toDataURL('image/png').split(',')[1]; })()`),
     fermer: () => fetch(`http://127.0.0.1:${port(cible)}/json/close/${cible.id}`).then(() => prise.close()).catch(() => {}),
     outils: adresse => {
-      const poster = (chemin, corps) =>
+      const revisions = {}, poster = async (chemin, corps) => {
+        if (chemin === '/api/history/clear') for (const id in revisions) delete revisions[id];
+        if (chemin === '/api/history/save' && Number.isInteger(revisions[corps.id])) corps = { ...corps, revision: revisions[corps.id] };
+        const rendu = await poster1(chemin, corps);
+        if (Number.isInteger(rendu?.conversation?.revision)) revisions[rendu.conversation.id] = rendu.conversation.revision;
+        return rendu;
+      }, poster1 = (chemin, corps) =>
         js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json().catch(() => ({}));
           const r = await fetch(${JSON.stringify(chemin)}, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: ${JSON.stringify(JSON.stringify(corps ?? {}))} });
           if (!r.ok) throw new Error(${JSON.stringify(chemin)} + ' : ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json().catch(() => null); })()`);

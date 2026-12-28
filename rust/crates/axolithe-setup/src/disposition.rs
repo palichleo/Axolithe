@@ -16,6 +16,8 @@ use axolithe_core::ancien_nom::{avant, en_place};
 use axolithe_core::{Code, Probleme};
 use serde::{Deserialize, Serialize};
 
+use crate::avant::Avant;
+
 pub const ACTUELLE: &str = "actuelle.json";
 pub const INSTALLATION: &str = "installation.json";
 pub const VERSIONS: &str = "versions";
@@ -87,6 +89,9 @@ pub struct Installation {
     /// Les dossiers que l'installeur a créés : seuls ceux-là peuvent être retirés en entier.
     pub donnees_creees: bool,
     pub modeles_crees: bool,
+    /// Ce qui était là avant elle, et ne part donc pas avec elle.
+    #[serde(default)]
+    pub avant: Avant,
     pub integration: Integration,
     /// Ce qu'une version d'avant le changement de nom avait posé, et qui n'est pas encore tout parti (`passage`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

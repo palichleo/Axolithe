@@ -60,9 +60,12 @@ struct Due {
 fn dues(connexion: &Connection, conversation: &str) -> Result<Vec<Due>, Probleme> {
     let mut dues: Vec<Due> = Vec::new();
     for ligne in tours::suites_de(connexion, conversation)? {
-        // Arrêté par l'utilisateur : ce qui devait suivre aussi.
+        // Arrêté par l'utilisateur : ce qui devait suivre aussi. (Une réponse refaite sans un mot n'a rien arrêté de celle
+        // d'avant : ce qui devait la suivre reste dû.)
         if ligne.etat == EtatTour::Interrompu.nom() {
-            dues.clear();
+            if ligne.json["fin"]["ancienne"] != true {
+                dues.clear();
+            }
             continue;
         }
         let donnees: Donnees = serde_json::from_value(ligne.json.clone()).map_err(Probleme::interne)?;
@@ -201,12 +204,11 @@ pub(super) async fn enchainer(
             Err(probleme) => return tracing::warn!("Suite d'une création non lue : {probleme}"),
         };
         let boite = DeLaBoite {
-            avant: Vec::new(),
-            ids: Vec::new(),
             suite: Some(Depart {
                 essais: essai,
                 ..depart
             }),
+            ..DeLaBoite::default()
         };
         let (services, vivants, suivis) = (services.clone(), vivants.clone(), suivis.clone());
         match commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
@@ -464,6 +466,42 @@ impl Conduite {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_reponse_refaite_arretee_sans_un_mot_laisse_due_la_suite_d_avant() {
+        let dossier = tempfile::tempdir().unwrap();
+        let base = Base::ouvrir(&dossier.path().join("axolithe.sqlite")).unwrap();
+        let connexion = base.tenir();
+        let ecrire = |id: &str, etat: EtatTour, donnees: Donnees| {
+            let ligne = tours::Ligne {
+                id: id.into(),
+                conversation: "c".into(),
+                etat: etat.nom().into(),
+                cree_le: String::new(),
+                modifie_le: String::new(),
+                en_cours: None,
+                json: serde_json::to_value(donnees).unwrap(),
+            };
+            tours::ecrire(&connexion, &ligne).unwrap();
+        };
+        let arretee = |ancienne| Donnees {
+            fin: Some(Fin {
+                ancienne,
+                ..Fin::default()
+            }),
+            ..Donnees::default()
+        };
+        let avant = Donnees {
+            suite_due: Some("a1".into()),
+            ..Donnees::default()
+        };
+        ecrire("t1", EtatTour::Fini, avant);
+        ecrire("t2", EtatTour::Interrompu, arretee(true));
+        assert_eq!(dues(&connexion, "c").unwrap().len(), 1);
+        // Une réponse arrêtée, elle, emporte toujours ce qui devait suivre.
+        ecrire("t3", EtatTour::Interrompu, arretee(false));
+        assert!(dues(&connexion, "c").unwrap().is_empty());
+    }
 
     #[test]
     fn une_suite_attend_la_fin_de_toute_sa_creation() {

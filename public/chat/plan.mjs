@@ -10,6 +10,7 @@
  */
 import { noeud } from '../composants/noeud.mjs';
 import { signe } from '../composants/signe.mjs';
+import { direCeQuiReste } from '../composants/fondu.mjs';
 
 const ETATS = { 'a-faire': 'À faire', 'en-cours': 'En cours', faite: 'Faite' };
 /** La largeur du plan, et la plus petite qui se lit encore. */
@@ -46,7 +47,7 @@ export function placeDuPlan(zone, conversation) {
  * `talkId` est à l'écran ; `attend(talkId)` : Axolithe y attend votre réponse.
  */
 export function panneauDuPlan({ zone, messages, montree = () => true, attend = () => false, view = globalThis }) {
-  const element = noeud('ol', { classe: 'plan defile', 'aria-label': 'Plan', hidden: true });
+  const element = noeud('ol', { classe: 'plan defile fondu', 'aria-label': 'Plan', hidden: true });
   /** Le plan de chaque réponse, `tourId → {tourId, talkId, taches}`, dans l'ordre de leur arrivée. */
   const plans = new Map();
   /** Celui qui est dessiné, sinon null ; Axolithe y attend-il votre réponse, son signe le dit. */
@@ -57,6 +58,8 @@ export function panneauDuPlan({ zone, messages, montree = () => true, attend = (
   /** Celui d'une réponse de la conversation à l'écran. */
   const aMontrer = () => [...plans.values()].find(plan => montree(plan.talkId)) ?? null;
 
+  const voir = () => direCeQuiReste(element);
+  element.addEventListener('scroll', voir);
   function placer() {
     if (!dessine) return;
     const place = placeDuPlan(boite(zone), boite(messages));
@@ -64,6 +67,7 @@ export function panneauDuPlan({ zone, messages, montree = () => true, attend = (
     if (!place) return;
     for (const cote of ['left', 'top', 'width']) element.style[cote] = `${place[cote]}px`;
     element.style.maxHeight = `${Math.max(0, (zone.clientHeight ?? 0) - 60)}px`;
+    voir();
   }
   function ligne({ texte, etat }) {
     const ici = etat === 'en-cours',

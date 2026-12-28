@@ -286,7 +286,10 @@ impl axolithe_outils::programmes::Carnet for SansCarnet {
 }
 
 /// Un carnet qui numérote, et range les sorties dans un dossier à lui.
-struct Cahier(axolithe_essais::Dossier, std::sync::atomic::AtomicU32);
+pub(super) struct Cahier(
+    pub(super) axolithe_essais::Dossier,
+    pub(super) std::sync::atomic::AtomicU32,
+);
 
 impl axolithe_outils::programmes::Carnet for Cahier {
     fn commencer<'a>(

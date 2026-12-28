@@ -217,7 +217,8 @@ impl LirePage {
             lignes.push(format!("Charset: {jeu} (read as UTF-8)"));
         }
         let tete = lignes.join("\n");
-        Ok(Rendu::Texte(self.limites.borner(&format!("{tete}\n\n{corps}"))))
+        let dit = axolithe_core::lisible::sans_invisible(&format!("{tete}\n\n{corps}"));
+        Ok(Rendu::Texte(self.limites.borner(&dit)))
     }
 
     /// Une image : montrée au modèle s'il voit les images (sa copie réduite, par le fichier gardé), sinon refusée.
@@ -226,6 +227,9 @@ impl LirePage {
         let (Some(images), Some(dossier)) = (&self.images, &self.limites.dossier) else {
             return Err(Echec(format!("Unsupported fetched image content type: {genre}")));
         };
+        if !crate::image::est_une_image_du_web(&reponse.corps) {
+            return Err(Echec(format!("Unsupported fetched image content type: {genre}")));
+        }
         let marque = uuid_court();
         let fichier = dossier.join(format!("web_{marque}.img"));
         tokio::fs::create_dir_all(dossier)

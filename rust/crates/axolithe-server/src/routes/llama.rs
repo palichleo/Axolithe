@@ -22,6 +22,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
+mod ouverture;
+
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
@@ -258,10 +260,7 @@ pub async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), P
         let echec = match chat.demarrer(Lancement::depuis(&config)).await {
             Err(probleme) => probleme.texte(),
             Ok(()) => {
-                let fin = Instant::now() + Duration::from_secs(330);
-                while chat.etat_seul() == EtatModele::Loading && !etat.arret.est_annulee() && Instant::now() < fin {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
+                ouverture::attendre(|| chat.etat_seul() == EtatModele::Loading && !etat.arret.est_annulee()).await;
                 // L'application qui se ferme pendant le chargement : arrêté exprès, rien n'est dit contre le build.
                 if etat.arret.est_annulee() && chat.etat_seul() == EtatModele::Loading {
                     builds.poser(&[

@@ -107,7 +107,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
   assert.deepEqual([image.kind.hidden, image.kind.children.map(child => child.className)], [false, ['icon-pl-image', 'icon-pl-image']]);
   // A sound has no picture: its name and its wave (40 bars) between its number and its foot, the wave and its length
   // at the left of its foot.
-  const sound = takeTile({ node, icon, media: 'audio', sound: { name: 'Vagues', length: '03.00 S' } });
+  const sound = takeTile({ node, icon, media: 'audio', sound: { name: 'Vagues', length: '3 s' } });
   assert.equal(sound.card.className, 'library-tile is-sound');
   assert.deepEqual(tileParts(sound).map(part => part.className), [
     'library-pick',
@@ -128,7 +128,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
   assert.equal(sound.kind.hidden, true);
   // (Its name, cut by « … » on a narrow tile, is whole in a bubble.)
   assert.equal(sound.middle.children[0].dataset.tip, 'Vagues');
-  assert.equal(sound.foot.children[0].children[1].textContent, '03.00 S');
+  assert.equal(sound.foot.children[0].children[1].textContent, '3 s');
   // A take that is not there yet (being made): nothing to press.
   assert.equal(takeTile({ node, icon, media: 'image', still: true }).pick.tag, 'span');
 });
@@ -158,10 +158,10 @@ test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its s
 test('what a tile writes of a sound: the first line of its prompt, its length as everywhere', () => {
   assert.deepEqual(soundOf({ prompt: 'Vagues contre les rochers\nau loin', parameters: { seconds: 3 } }), {
     name: 'Vagues contre les rochers',
-    length: '03.00 S',
+    length: '3 s',
   });
   assert.deepEqual(soundOf({}), { name: 'Son', length: '' });
-  assert.deepEqual([lengthText(0), lengthText(6.04), lengthText(105), lengthText(119.6)], ['', '06.04 S', '1:45', '2:00']);
+  assert.deepEqual([lengthText(0), lengthText(6.04), lengthText(105), lengthText(119.6)], ['', '6 s', '1 min 45', '2 min']);
   // Its levels (0 to 1) in its bars, as many as it has; none known, a flat wave.
   const sound = takeTile({ node, icon, media: 'audio', sound: {} });
   paintWave(sound, [0, 1, 0.5, 2]);

@@ -327,6 +327,13 @@ test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', a
   assert.deepEqual(envoyes, [['t9', 'q9', 'allow']]);
 });
 
+test('« Continuer ? » parce que rien n’avance : c’est ce qui est dit, pas un nombre', t => {
+  const { cadre, accords } = monter(t);
+  accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 9, surPlace: true } });
+  assert.equal(dit(cadre, 'interroge-phrase'), 'Axolithe refait la même chose, sans rien trouver de neuf. Continuer ?');
+  assert.deepEqual(reponses(cadre), ['Continuer', 'Arrêter']);
+});
+
 test('le sous-agent qui demandait votre accord quand Axolithe s’est fermé : « Continuer ? », avec son nom', async t => {
   const { cadre, accords, envoyes, vue } = monter(t);
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q10', qui: 'Trouver les exports' } });

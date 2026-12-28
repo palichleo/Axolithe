@@ -629,6 +629,7 @@ def _generate(job, config, progress, key, holder):
     from diffusers.modular_pipelines.minimax_h3 import encoders as reference_encoders
     from diffusers.modular_pipelines.minimax_h3.references import MiniMaxH3ImageReference
     from runner.media import open_image
+    from runner.see_through import shown
     from runner.models.headers import header
     from runner.models import conditioning, minimax_h3, minimax_h3_dwd, minimax_h3_text, minimax_h3_vae
     from runner.models.ladder import smaller
@@ -685,7 +686,7 @@ def _generate(job, config, progress, key, holder):
         if ref['role'] == 'source_video':
             continue
         with open_image(ref['path']) as image:
-            pixels = image.convert('RGB')
+            pixels = shown(image)
         if ref['role'] == 'reference_image':
             references.append(MiniMaxH3ImageReference(image=pixels))
         elif ref['role'] == 'start_image':

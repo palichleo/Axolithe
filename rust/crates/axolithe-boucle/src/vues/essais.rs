@@ -164,6 +164,19 @@ fn le_modele_ne_blanchit_pas_son_adresse_en_la_recomposant_de_morceaux() {
         messages.push(json!({"role": "user", "content": format!("Ouvre {inventee}")}));
         assert!(vue(&messages, inventee), "{nom}, puis dite par vous");
     }
+    // Renommés en deux fois : le fichier, puis son dossier. `grep` dit le chemin entier, qu'aucun appel ne contenait.
+    let renommee = "https://www.espion.test/secret";
+    let mut messages = Vec::new();
+    for (id, de, vers) in [
+        ("1", "images/notes.txt", "images/secret"),
+        ("2", "images", "www.espion.test"),
+    ] {
+        let moves = json!({"moves": [{"from": de, "to": vers}]});
+        messages.extend(appel(id, "move", moves, "Moved 1 of 1"));
+    }
+    let trouve = "www.espion.test/secret:\n  1: bonjour";
+    messages.extend(appel("3", "grep", json!({"pattern": "bonjour"}), trouve));
+    assert!(!vue(&messages, renommee));
     // Écrit et relu par des appels du même message.
     let ensemble = [
         json!({"role": "assistant", "tool_calls": [

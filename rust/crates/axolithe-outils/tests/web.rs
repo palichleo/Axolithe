@@ -619,3 +619,31 @@ async fn une_recherche_refusee_ou_vide_le_dit_jamais_en_silence() {
         ("Error: Websearch query is empty".into(), true)
     );
 }
+
+/// Le type annoncé par un site ne suffit pas à faire une image, et rien d'invisible d'une page ne va au modèle.
+#[tokio::test]
+async fn un_site_ne_fait_passer_ni_une_liste_pour_une_image_ni_du_texte_invisible() {
+    let page =
+        b"<html><head><title>Ti&#x200b;tre</title></head><body><p>Bon&#x200b;jour&#x202e; vous</p></body></html>";
+    let (port, _) = site(vec![
+        ("/liste.png", 200, "image/png", b"#EXTM3U\nautre.img\n".to_vec()),
+        ("/photo.avif", 200, "image/avif", b"\0\0\0\x1cftypavif0000".to_vec()),
+        ("/page", 200, "text/html", page.to_vec()),
+    ])
+    .await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, Some(Arc::new(Copie)));
+    let base = format!("http://site.test:{port}");
+    let lu = |chemin: &str| json!({"url": format!("{base}{chemin}")});
+    let accord = Repond::new(true);
+    assert_eq!(
+        texte(&boite, lu("/liste.png"), &accord).await,
+        "Error: Unsupported fetched image content type: image/png"
+    );
+    let (_, echoue) = lire(&boite, lu("/photo.avif"), &accord).await;
+    assert!(!echoue);
+    assert_eq!(
+        texte(&boite, lu("/page"), &accord).await,
+        format!("URL: {base}/page\nTitle: Titre\n\nBonjour vous")
+    );
+}

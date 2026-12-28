@@ -62,9 +62,10 @@ def preflight(job, config):
         if max(width, height) > MAX_IMAGE_SIDE:
             raise ValueError(f'The upscaled image would exceed {MAX_IMAGE_SIDE} pixels; set a maximum side')
     else:
-        from runner.video.stream import probe
+        from runner.video.stream import fits, probe
 
         info = probe(source)
+        fits(info)
         width, height = _target(info['width'], info['height'], scale, max_side, video=True)
         if max(width, height) > MAX_VIDEO_SIDE:
             raise ValueError(f'The upscaled video would exceed {MAX_VIDEO_SIDE} pixels; set a maximum side')
@@ -117,11 +118,13 @@ def generate(job, config, progress):
         metadata.update(backend='spandrel', architecture=other.name)
     if job['mediaType'] == 'image':
         from runner.media import open_image, save_image
+        from runner.see_through import apart, together
 
         with open_image(source) as image:
-            pixels = np.array(image.convert('RGB'))
+            colours, alpha = apart(image)
+            pixels = np.array(colours)
         progress(step=1, total=1)
-        output = upscale(pixels)
+        output = together(upscale(pixels), alpha)
         metadata.update(seconds=round(time.perf_counter() - start, 2), source=list(pixels.shape[1::-1]))
         if device == 'cuda':
             metadata['peak_vram_gib'] = round(torch.cuda.max_memory_allocated() / 1024**3, 3)

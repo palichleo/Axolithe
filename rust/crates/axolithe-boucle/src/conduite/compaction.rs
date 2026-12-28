@@ -421,6 +421,7 @@ impl Conduite {
                 repete: &mut repete,
                 dites: &mut dites,
                 controle: None,
+                envois: None,
             },
             resume::CONSIGNE,
             sortie_max,

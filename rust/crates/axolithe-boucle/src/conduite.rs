@@ -4,6 +4,7 @@
 
 mod a_reprendre;
 mod agent;
+mod ancienne;
 mod anciennes;
 mod appel_ecrit;
 mod arrivees;
@@ -42,8 +43,10 @@ mod resultats;
 mod services;
 mod sous_agents;
 mod suite;
+pub(crate) mod sur_place;
 mod vivant;
 
+pub use ancienne::{Ancienne, cacher_l_ancienne};
 pub use arrivees::Commence;
 pub use compaction::Suivis;
 pub use ecriture::a_garder;
@@ -91,6 +94,8 @@ struct Conduite {
     avant_le_bloc: Option<u64>,
     /// Des messages écrits pendant ce tour ont rejoint la conversation : ils ne sont plus nulle part ailleurs.
     livres: bool,
+    /// L'historique éteint et « Régénérer » : la conversation telle que la page l'a donnée, réponse d'avant comprise.
+    avant_de_refaire: Option<Vec<Value>>,
     /// Un outil a été donné dans ce tour (`usedTool`).
     appele: bool,
     /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
@@ -148,6 +153,11 @@ struct Conduite {
     allegee_pour_finir: bool,
     /// Les appels d'outil illisibles ou coupés, et ce que le modèle doit en apprendre.
     manques: manque::Manques,
+    /// Ce qui partirait, ou reviendrait, sans fin (`sur_place`).
+    envois: sur_place::Envois,
+    sur_place: sur_place::SurPlace,
+    /// Ce qu'Axolithe avait ajouté à la demande est parti depuis la dernière réponse : la redire sans lui ne sert plus.
+    oubliees: bool,
     /// Les refus de suite du modèle distant pour trop de demandes (429) : la réponse est redemandée, trois fois au plus.
     trop: u32,
     /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
@@ -188,6 +198,7 @@ impl Conduite {
             vitesses: vivant.vitesses.clone(),
             avant_le_bloc: None,
             livres: false,
+            avant_de_refaire: None,
             appele: false,
             rendu: false,
             repris: false,
@@ -220,6 +231,9 @@ impl Conduite {
             force: false,
             allegee_pour_finir: false,
             manques: manque::Manques::default(),
+            envois: Default::default(),
+            sur_place: Default::default(),
+            oubliees: false,
             trop: 0,
             envoyes_depuis: None,
             compact_a_corriger: false,

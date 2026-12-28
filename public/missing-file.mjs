@@ -52,16 +52,6 @@ export function engineText(offer, size = sizeText) {
 }
 /** (0.6.479) What a click on « Télécharger » fetches in all: `bytes` of files, and the engine of a new installation. */
 export const withEngine = (bytes, offer) => (Number(bytes) || 0) + (Number(offer?.engine?.bytes) || 0);
-/**
- * (0.6.503) What a download offered lacks, as the head of its card says it: the engine of a new installation alone,
- * several files (« des fichiers », decision of 27/11), or one. The card of a proposal says it in its own head.
- */
-export const lackingText = missing =>
-  engineOnly(missing)
-    ? 'Il manque le moteur de génération'
-    : missing?.files?.length > 1
-      ? 'Il manque des fichiers'
-      : 'Il manque un fichier';
 /** (0.6.479) What a download says while the engine is prepared after its files, '' before and after. */
 export function engineWait(job) {
   if (job?.engine !== 'preparing') return '';
@@ -109,8 +99,16 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
     restricted = restrictedOf(missing.files);
   // (0.6.479) « des fichiers » quand il y en a plusieurs, comme la phrase du chat le dit (app.js).
   const plural = missing.files?.length > 1,
-    lacking = lackingText(missing),
-    titre = [lacking, KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · ');
+    // Des fichiers qui manquent : le modèle est nommé, sa taille dite ; les noms des fichiers sont dans la bulle.
+    lacking = alone
+      ? 'Il manque le moteur de génération'
+      : `${request.workflowName || 'Ce modèle'} n’est pas encore sur cet ordinateur`,
+    titre = alone
+      ? [lacking, KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · ')
+      : [lacking, missing.bytes ? sizeText(withEngine(missing.bytes, missing)) : ''].filter(Boolean).join(' · '),
+    bulle = alone
+      ? []
+      : (missing.files ?? []).map(file => [file.file, file.size ? sizeText(file.size) : ''].filter(Boolean).join(' · '));
   let state = 'idle',
     left = missing.left || missing.bytes,
     received = 0,
@@ -168,10 +166,10 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
   }
 
   function corps() {
-    const files = alone ? [{ file: 'Moteur de génération d’Axolithe', size: missing.engine.bytes }] : missing.files,
+    const files = alone ? [{ file: 'Moteur de génération d’Axolithe', size: missing.engine.bytes }] : [],
       licences = licenseBlock({ node: (balise, classe, texte) => noeud(balise, { classe, texte }), files: missing.files, confirm: state === 'confirm' }),
       parts = [
-        noeud(
+        alone && noeud(
           'ul',
           { classe: 'manque-fichiers' },
           ...files.map(file =>
@@ -214,6 +212,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       const bloc = blocDeDemande({
         nom: lacking,
         titre,
+        bulleTitre: bulle.join('\n'),
         corps: corps(),
         boutons: boutons(),
         etat: state === 'running' ? 'en-cours' : state === 'done' || state === 'ready' ? 'fait' : 'a-vous',

@@ -823,7 +823,8 @@ impl Createur {
                                     media: match proposition.media {
                                         Media::Video => axolithe_engines::python::echec::Media::Video,
                                         Media::Audio => axolithe_engines::python::echec::Media::Son,
-                                        Media::Image | Media::Objet => axolithe_engines::python::echec::Media::Image,
+                                        Media::Image => axolithe_engines::python::echec::Media::Image,
+                                        Media::Objet => axolithe_engines::python::echec::Media::Objet,
                                     },
                                     largeur: fini("width"),
                                     hauteur: fini("height"),

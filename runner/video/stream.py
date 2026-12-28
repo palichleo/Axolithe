@@ -97,6 +97,12 @@ def probe(path):
         )
 
 
+def fits(info):
+    """Refuses, before anything is computed, a video longer than what `frames` reads (`info`: probe)."""
+    if info['frames'] > MAX_FRAMES:
+        raise ValueError(f'Source video is too long: more than {MAX_FRAMES} frames')
+
+
 def frames(path):
     """Yields every frame as an RGB uint8 array of shape (H, W, 3), turned as it is seen."""
     import av
@@ -105,7 +111,7 @@ def frames(path):
         video = next(s for s in source.streams if s.type == 'video')
         for count, frame in enumerate(source.decode(video)):
             if count >= MAX_FRAMES:
-                raise ValueError('Source video is too long')
+                raise ValueError(f'Source video is too long: more than {MAX_FRAMES} frames')
             yield pixels(frame)
 
 

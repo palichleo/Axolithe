@@ -17,6 +17,10 @@ const C: &str = "33333333-3333-4333-8333-333333333333";
 const D: &str = "44444444-4444-4444-8444-444444444444";
 const ASSEZ: usize = 10_000;
 
+mod origine;
+
+mod place;
+
 struct Monde {
     base: Base,
     session: Session,
@@ -81,7 +85,7 @@ impl Monde {
     }
 
     fn a_lire(&self) -> Option<ALire> {
-        prochain(&self.base.tenir(), "").unwrap()
+        prochain(&self.base.tenir(), "", |_, _| 0).unwrap()
     }
 
     /// Le dernier message de `id` a été lu : voici ce qui y a été trouvé. L'identifiant du premier.
@@ -276,7 +280,7 @@ fn un_geste_pendant_la_question_la_fait_recommencer() {
 fn un_message_ne_part_pas_chez_un_service_qui_n_y_a_pas_repondu() {
     let monde = Monde::new();
     let lu = |dehors: &str| {
-        let lu = prochain(&monde.base.tenir(), dehors).unwrap();
+        let lu = prochain(&monde.base.tenir(), dehors, |_, _| 0).unwrap();
         lu.map(|lu| lu.conversation)
     };
     inscrire(&monde.base.tenir(), A, 1, false, "").unwrap();

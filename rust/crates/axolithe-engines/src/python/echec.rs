@@ -10,6 +10,7 @@ pub enum Media {
     Image,
     Video,
     Son,
+    Objet,
 }
 
 /// La création qui a échoué : son média, sa taille, sa longueur (images et images par seconde), et pour une suite
@@ -119,19 +120,16 @@ pub fn expliquer(message: &str, travail: &Travail) -> Probleme {
     if travail.suite {
         return Probleme::new(Code::CarteSansMemoireSuite).avec("demande", demande);
     }
-    let quoi = match travail.media {
-        Media::Image => "cette image",
-        Media::Video => "cette vidéo",
-        Media::Son => "ce son",
-    };
-    let ou_duree = match travail.media {
-        Media::Video => " ou une durée",
-        Media::Image | Media::Son => "",
+    let (quoi, moins) = match travail.media {
+        Media::Image => ("cette image", "une taille plus petite"),
+        Media::Video => ("cette vidéo", "une taille ou une durée plus petite"),
+        Media::Son => ("ce son", "une durée plus courte"),
+        Media::Objet => ("cet objet 3D", "une qualité ou une texture plus basse"),
     };
     Probleme::new(Code::CarteSansMemoire)
         .avec("quoi", quoi)
         .avec("demande", demande)
-        .avec("ou_duree", ou_duree)
+        .avec("moins", moins)
 }
 
 #[cfg(test)]
@@ -192,6 +190,25 @@ mod essais {
             ..Travail::default()
         };
         assert!(expliquer(TORCH, &court).texte().contains("cette vidéo (2,5 s)"));
+    }
+
+    /// Un son et un objet n'ont pas de taille : le conseil dit ce qui se règle.
+    #[test]
+    fn le_conseil_d_une_carte_pleine_peut_se_suivre() {
+        for (media, dit) in [
+            (Media::Son, "ce son. Choisissez une durée plus courte, ou"),
+            (
+                Media::Objet,
+                "cet objet 3D. Choisissez une qualité ou une texture plus basse, ou",
+            ),
+        ] {
+            let travail = Travail {
+                media,
+                ..Travail::default()
+            };
+            let texte = expliquer(TORCH, &travail).texte();
+            assert!(texte.contains(dit), "{texte}");
+        }
     }
 
     #[test]

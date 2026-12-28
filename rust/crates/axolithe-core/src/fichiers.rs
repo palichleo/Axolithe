@@ -121,6 +121,19 @@ fn creer_copie(copie: &Path, octets: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Le nom de `chemin`, qui vient de lui être donné, écrit sur son disque : une coupure de courant ne l'en défait plus. Windows
+/// l'écrit avec le fichier, les autres avec son dossier. Un disque qui refuse la demande n'arrête rien.
+pub fn nom_sur_le_disque(chemin: &Path) {
+    let ouvert = if cfg!(windows) {
+        OpenOptions::new().write(true).open(chemin)
+    } else {
+        fs::File::open(chemin.parent().unwrap_or(chemin))
+    };
+    if let Err(erreur) = ouvert.and_then(|ouvert| ouvert.sync_all()) {
+        tracing::debug!("nom pas confirmé sur le disque : {} ({erreur})", chemin.display());
+    }
+}
+
 /// Remplace `chemin` en entier ou pas du tout par `octets`.
 pub fn ecrire_entier(chemin: &Path, octets: &[u8]) -> io::Result<()> {
     ecrire_entier_avec(chemin, octets, ESSAIS_DONNEES)

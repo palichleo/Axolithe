@@ -1,0 +1,27 @@
+/* Les images qu'une création payante enverrait, dans sa demande. */
+.creation-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.creation-part {
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: var(--creux);
+}
+.creation-part > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Une image qui ne se lit pas : sa place reste, sa raison est dans sa bulle. */
+.creation-part.perdue {
+  display: grid;
+  place-items: center;
+  border: 1px dashed currentColor;
+  color: var(--gris-2);
+}

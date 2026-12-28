@@ -360,6 +360,9 @@ test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ra
 
 test('ce que dit la ligne du bloc après une recherche', () => {
   assert.deepEqual(ditDeLaRecherche({ available: false }, '15:48'), { mot: 'À jour · vérifié à 15:48', raison: '', faite: true });
+  const refusee = ditDeLaRecherche({ available: false, refused: '0.7.9' }, '15:48');
+  assert.equal(refusee.mot, 'La 0.7.9 n’a pas démarré ici', 'jamais « À jour » d’une version qui n’a pas démarré');
+  assert.match(refusee.raison, /installateur/);
   const ratee = ditDeLaRecherche({ available: false, error: 'La source de https://x/canal.json répond 404.' }, '15:48');
   assert.deepEqual([ratee.mot, ratee.faite], ['Vérification impossible', true]);
   assert.match(ratee.raison, /répond 404/);

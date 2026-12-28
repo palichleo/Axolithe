@@ -1091,3 +1091,12 @@ async fn edit_et_write_ne_touchent_pas_a_un_document() {
     );
     assert_eq!(fs::read(e.temp.path().join("c.xls")).unwrap(), ancien("Workbook"));
 }
+
+/// Des lettres sans largeur, un sens de lecture forcé : ce que l'œil ne voit pas ne va pas au modèle.
+#[tokio::test]
+async fn un_document_ne_porte_rien_d_invisible_au_modele() {
+    let corps = "<office:text><text:p>Bon&#x200b;jour&#x202e; vous&#xe0041;</text:p></office:text>";
+    let lu = texte(libre("text", "", corps)).await;
+    assert!(lu.contains("Bonjour vous"), "{lu:?}");
+    assert!(!lu.contains(['\u{200b}', '\u{202e}', '\u{e0041}']), "{lu:?}");
+}

@@ -225,3 +225,73 @@ async fn un_plan_se_cree_dans_le_projet_du_moment() {
     );
     arreter(lance).await;
 }
+
+/// La question d'une suppression : quelles prises quitteront quelle bobine, sans rien changer.
+#[tokio::test]
+async fn avant_de_supprimer_une_conversation_on_sait_quelles_prises_quittent_quelles_bobines() {
+    let (donnees, public) = (axolithe_essais::dossier().unwrap(), axolithe_essais::dossier().unwrap());
+    let (lance, _) = monter(donnees.path(), public.path()).await;
+    let bobine = format!("/api/montages/{BOBINE}");
+    let avant = lire(&lance, &bobine).await;
+    let demander_les = async |corps: Value| poster(&lance, "/api/history/bobines", corps).await;
+    // Les prises citées, par la conversation qui les emporte.
+    let parties = |lu: &Value| -> Vec<(String, String)> {
+        let bobines = lu["bobines"].as_array().unwrap().iter();
+        bobines
+            .flat_map(|bobine| {
+                let nom = bobine["nom"].as_str().unwrap();
+                let prises = bobine["prises"].as_array().unwrap().iter();
+                prises.map(move |prise| (nom.to_string(), prise["de"].as_str().unwrap().to_string()))
+            })
+            .collect()
+    };
+    let gardien = |de: &str| ("Le gardien".to_string(), de.to_string());
+
+    let lu = demander_les(json!({ "ids": [PHARE] })).await;
+    assert_eq!(parties(&lu), [gardien(PHARE)]);
+    let prise = &lu["bobines"][0]["prises"][0];
+    assert_eq!((&prise["media"], &prise["numero"]), (&json!("image"), &json!(1)));
+    assert_eq!(lu["illisible"], false);
+    let lu = demander_les(json!({ "toutes": true })).await;
+    assert_eq!(parties(&lu), [gardien(PHARE), gardien(RENARD)]);
+
+    // Celle d'un sous-agent part avec sa principale.
+    let parente = "UPDATE conversations SET parent = ?1 WHERE id = ?2";
+    lance.etat.base.tenir().execute(parente, [PHARE, RENARD]).unwrap();
+    let lu = demander_les(json!({ "ids": [PHARE] })).await;
+    assert_eq!(parties(&lu), [gardien(PHARE), gardien(PHARE)]);
+    let sans = "UPDATE conversations SET parent = NULL WHERE id = ?1";
+    lance.etat.base.tenir().execute(sans, [RENARD]).unwrap();
+
+    // À la corbeille : « toutes » ne la compte plus ; « Supprimer définitivement » la dit encore.
+    poster(&lance, "/api/history/delete", json!({ "id": PHARE, "confirm": true })).await;
+    let lu = demander_les(json!({ "toutes": true })).await;
+    assert_eq!(parties(&lu), [gardien(RENARD)]);
+    assert_eq!(
+        parties(&demander_les(json!({ "ids": [PHARE] })).await),
+        [gardien(PHARE)]
+    );
+    let sources = json!({ "sources": [{ "conversationId": PHARE, "runId": DU_PHARE }] });
+    let partie = poster(&lance, "/api/montages/prises", sources.clone()).await;
+    assert_eq!(partie["runs"].as_array().unwrap().len(), 0);
+
+    // Rendue, son plan retrouve sa prise : la bobine n'a pas changé.
+    poster(&lance, "/api/history/restore", json!({ "id": PHARE })).await;
+    let rendue = poster(&lance, "/api/montages/prises", sources).await;
+    assert_eq!(rendue["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(lire(&lance, &bobine).await, avant);
+
+    // Une bobine à la corbeille ne compte pas.
+    poster(&lance, "/api/montages/remove", json!({ "id": BOBINE })).await;
+    assert_eq!(demander_les(json!({ "toutes": true })).await["bobines"], json!([]));
+    poster(&lance, "/api/montages/restore", json!({ "id": BOBINE })).await;
+
+    // Une bobine qui ne se lit pas : dit, seulement pour qui a des créations.
+    let abimer = "UPDATE bobines SET texte = '{' WHERE id = ?1";
+    lance.etat.base.tenir().execute(abimer, [BOBINE]).unwrap();
+    let lu = demander_les(json!({ "ids": [PHARE] })).await;
+    assert_eq!((lu["illisible"].clone(), parties(&lu)), (json!(true), Vec::new()));
+    let ailleurs = demander_les(json!({ "ids": ["99999999-2222-4333-8444-555555555555"] })).await;
+    assert_eq!(ailleurs["illisible"], false);
+    arreter(lance).await;
+}

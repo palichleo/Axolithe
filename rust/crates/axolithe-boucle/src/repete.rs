@@ -15,6 +15,14 @@ pub struct Repete {
     pub fois: u32,
 }
 
+/// Ce que `Repete::compter` rend d'un appel qui ne se fait pas.
+pub fn est_un_refus(dit: &str) -> bool {
+    dit.starts_with("Error: this exact ") && dit.contains(FIN_DU_REFUS)
+}
+
+/// Après le nombre de fois.
+const FIN_DU_REFUS: &str = " times in a row and was not run again.";
+
 impl Repete {
     /// Aucun appel compté encore.
     pub fn vide(&self) -> bool {
@@ -32,7 +40,7 @@ impl Repete {
         self.empreinte = empreinte;
         (self.fois > 2).then(|| {
             format!(
-                "Error: this exact {outil} call was just made {} times in a row and was not run again. Its result is above. Take a different action or give your answer.",
+                "Error: this exact {outil} call was just made {}{FIN_DU_REFUS} Its result is above. Take a different action or give your answer.",
                 self.fois - 1
             )
         })

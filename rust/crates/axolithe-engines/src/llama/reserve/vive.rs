@@ -26,6 +26,38 @@ impl Vive {
     pub fn en_mio(self) -> u32 {
         (self.permise / MIO) as u32
     }
+
+    /// À une seule place : les Mio de conversations que le moteur peut garder une fois posé ce que le modèle met en mémoire
+    /// vive ; rien : ses 8 Gio d'ordinaire y tiennent. `fichiers` : ce que pèse le modèle ; `sur_cartes` : ce que ses cartes ont
+    /// de libre pour lui.
+    pub fn a_une_place(ram: Memoire, fichiers: f64, sur_cartes: f64) -> Option<u32> {
+        let libre = (ram.libre - (fichiers - sur_cartes).max(0.0)).max(0.0);
+        let mio = Vive::new(Memoire { libre, ..ram }, 0.0).en_mio();
+        (mio < D_ORDINAIRE).then_some(mio)
+    }
+}
+
+/// Ce que llama.cpp garde de conversations en mémoire vive quand personne ne lui dit rien (`--cache-ram`), en Mio.
+const D_ORDINAIRE: u32 = 8192;
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Ce que le modèle met en mémoire vive, entier sans carte ou pour la part qui n'y tient pas, est retiré d'abord.
+    #[test]
+    fn une_seule_place_ne_garde_que_ce_qui_reste() {
+        let gardees = |totale: f64, libre: f64, fichiers: f64, sur_cartes: f64| {
+            let ram = Memoire {
+                totale: totale * GIO,
+                libre: libre * GIO,
+            };
+            Vive::a_une_place(ram, fichiers * GIO, sur_cartes * GIO)
+        };
+        assert_eq!(gardees(32.0, 16.0, 9.0, 0.0), Some(3072));
+        assert_eq!(gardees(32.0, 20.0, 17.0, 6.0), Some(5120));
+        assert_eq!(gardees(32.0, 24.0, 5.0, 11.0), None);
+    }
 }
 
 /// Ce qui reste toujours libre à Windows et aux créations.

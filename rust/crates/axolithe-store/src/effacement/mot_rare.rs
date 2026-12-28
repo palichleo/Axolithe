@@ -71,6 +71,8 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "axolithe.verrou",
     "axolithe.instance",
     "cles.json",
+    // La copie d’un fichier de clés illisible : des clés, comme lui.
+    "cles.json.abime",
     "update-status.json",
     "voices",
     "demarrage.json",
@@ -395,6 +397,12 @@ impl Monde {
             .execute_batch(&format!(
                 "INSERT INTO indices VALUES ('{QUI_CITE}', 0, 0, 'x', '{ICI}', {ici}, '{t}', 'x');
                  INSERT INTO souvenirs (id, ou, texte, dit, le) VALUES ('a moi', 'partout', 'Aime les phares.', '', 'x');
+                 INSERT INTO souvenirs (id, ou, conversation, rang, texte, dit, le) VALUES
+                    ('avant elle', 'partout', '{AUTRE}', 0, 'Aime les jardins.', '', 'x'),
+                    ('d elle', 'partout', '{ICI}', 0, '{t}', '{t}', 'x'),
+                    ('apres elle', 'partout', '{AUTRE}', 0, 'Et les barques, {t}', 'Et les barques.', 'x');
+                 UPDATE souvenirs SET remplace_par = 'd elle' WHERE id = 'avant elle';
+                 UPDATE souvenirs SET remplace_par = 'apres elle' WHERE id = 'd elle';
                  INSERT INTO rappels (conversation, rang, ordre, souvenir, ou, texte, avant) VALUES
                     ('{QUI_CITE}', 0, 0, 'partout0', 'partout', '{t}', NULL),
                     ('{QUI_CITE}', 0, 1, 'a moi', 'partout', 'Aime les phares.', '{t}');",
@@ -585,7 +593,9 @@ fn supprimee_definitivement_une_conversation_ne_laisse_pas_un_mot_dans_les_donne
         (&json!({"effacee": true}), &json!(""))
     );
     let restent = crate::souvenirs::liste(&monde.base().tenir()).unwrap();
-    assert_eq!(restent.len(), 1, "ceux d'ailleurs restent");
+    let restent: BTreeSet<&str> = restent.iter().map(|un| un.texte.as_str()).collect();
+    let attendus = BTreeSet::from(["Aime les phares.", "Aime les jardins."]);
+    assert_eq!(restent, attendus, "ceux d'ailleurs restent, ou reviennent");
     monde.verifier_que_rien_ne_le_porte();
 }
 
@@ -615,7 +625,7 @@ fn un_message_modifie_et_sa_reponse_ne_laissent_pas_un_mot_dans_les_donnees() {
     let revision =
         monde.enregistrer(json!({"id": ICI, "revision": 1, "incomplete": true, "messages": seul}))["revision"].clone();
     let souvenirs = crate::souvenirs::liste(&monde.base().tenir()).unwrap();
-    assert_eq!(souvenirs.len(), 3, "le message n'a pas changé : ce qui en vient reste");
+    assert_eq!(souvenirs.len(), 4, "le message n'a pas changé : ce qui en vient reste");
     let piece = seul[0]["content"][1]["file"].as_str().unwrap().to_owned();
     assert!(
         monde.historique().join(ICI).join(&piece).is_file(),

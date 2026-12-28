@@ -70,7 +70,7 @@ export function setupNativeWorkflows(options) {
       onShowPage = () => {},
       // (0.6.683) « Ajouter un compte »: the tab of the accounts.
       onGoAccounts = () => {},
-      // (0.6.730) « Coller un jeton »: the page of Hugging Face in Paramètres › Cloud, the one field of the token.
+      // (0.6.730) « Coller une clé »: the page of Hugging Face in Paramètres › Cloud, the one field of the token.
       onGoToken = () => {},
       onGoLab = () => {},
       // The download followed from here is over, the settings closed perhaps: the Studio has its model.
@@ -204,7 +204,7 @@ export function setupNativeWorkflows(options) {
         if (
           root === $('settings-form') &&
           ![
-            // (0.6.826) « Vérifier l'environnement » is not locked here any more (it was greyed without a word):
+            // (0.6.826) « Vérifier » (the engine) is not locked here any more (it was greyed without a word):
             // the page greys it with its reason (parametres/moteurs.mjs, engineControls), and a click then asks nothing.
             'native-convert-root',
             'native-convert-root-browse',

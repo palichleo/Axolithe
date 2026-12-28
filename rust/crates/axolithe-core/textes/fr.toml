@@ -278,13 +278,13 @@
 "python-occupe" = "Le moteur de génération exécute déjà une tâche."
 "generation-arretee" = "Génération arrêtée."
 "operation-annulee" = "Opération annulée."
-"python-delai-depasse" = "Le moteur Python a dépassé le délai."
+"python-delai-depasse" = "Le moteur des créations ne répondait plus : il a été relancé. Réessayez."
 "liberation-non-confirmee" = "La libération du GPU n’a pas été confirmée."
 "dechargement-non-confirme" = "Le déchargement des modèles n’a pas été confirmé."
 "moteur-generation-ferme" = "Le moteur de génération est fermé."
 
 "environnement-ferme" = "L’environnement Python est fermé."
-"environnement-heure-depassee" = "La préparation de l’environnement Python a dépassé une heure : la connexion à Internet est sans doute lente. Relancez-la avec « Vérifier l’environnement » (Paramètres › Application) : les bibliothèques déjà téléchargées en entier sont gardées."
+"environnement-heure-depassee" = "La préparation de l’environnement Python a dépassé une heure : la connexion à Internet est sans doute lente. Relancez-la avec « Installer » (Paramètres › Application) : les bibliothèques déjà téléchargées en entier sont gardées."
 "generation-native-plateforme" = "La génération native nécessite Windows ou Linux x64."
 "environnement-telechargement-refuse" = "Téléchargement de l’environnement Python refusé (HTTP {statut})."
 "installateur-python-trop-volumineux" = "Installateur Python trop volumineux."
@@ -298,7 +298,7 @@
 "creation-locale-carte-ancienne" = "Votre carte graphique NVIDIA est trop ancienne pour créer des images et des vidéos : il faut une RTX 20 ou plus récente. La création en ligne reste possible."
 "creation-locale-pilote-ancien" = "Le pilote de votre carte NVIDIA est trop ancien pour créer des images et des vidéos : mettez-le à jour depuis nvidia.com, puis relancez Axolithe."
 "creation-locale-processeur" = "Le moteur des images et des vidéos demande un processeur x64, sous Windows ou Linux : il ne peut pas tourner sur cet ordinateur. La création en ligne reste possible."
-"carte-sans-memoire" = "La carte graphique n’a pas assez de mémoire pour {quoi}{demande}. Choisissez une taille{ou_duree} plus petite, ou fermez les programmes qui se servent de la carte."
+"carte-sans-memoire" = "La carte graphique n’a pas assez de mémoire pour {quoi}{demande}. Choisissez {moins}, ou fermez les programmes qui se servent de la carte."
 "carte-sans-memoire-suite" = "La carte graphique n’a pas assez de mémoire pour prolonger cette vidéo à sa taille{demande}. Une suite garde la taille de la vidéo de départ : demandez une suite plus courte, partez d’une vidéo plus petite, ou fermez les programmes qui se servent de la carte."
 "place-a-cote-manquante" = "La place laissée par le modèle de chat n’a pas suffi à cette création."
 # Les builds de llama.cpp (axolithe-models).
@@ -607,6 +607,8 @@
 "compact-rubrique-essais" = "Les essais et les erreurs"
 "compact-rubrique-etat" = "Où en est le travail"
 "compact-rubrique-suite" = "La prochaine étape : {texte}"
+# La même demande, sans rien de neuf, repartie trop de fois (`axolithe-boucle`, `conduite/sur_place.rs`).
+"boucle-meme-demande" = "Le modèle n’arrive pas à répondre à cette demande. Envoyez un nouveau message, ou choisissez un autre modèle."
 "compaction-impossible" = "La conversation ne tient plus dans le contexte du modèle, même allégée. Augmentez sa taille de contexte dans les Paramètres, ou commencez une nouvelle conversation."
 
 # Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
@@ -1048,6 +1050,7 @@
 "installation-dossier-refuse" = "Ce dossier ne peut pas recevoir Axolithe : {raison}"
 "installation-chemin-trop-long" = "Ce dossier est trop profond pour Windows : choisissez-en un au chemin plus court."
 "installation-axolithe-ouvert" = "Axolithe est ouvert : fermez-le avant de le désinstaller."
+"installation-dossier-absent" = "Le dossier {dossier} ne répond pas (disque débranché ?) : rien n’a été retiré. Rebranchez-le, ou décochez la case."
 "installation-occupee" = "Axolithe s’installe ou se met déjà à jour. Attendez un instant, puis réessayez."
 "installation-fichier-tenu" = "Windows a refusé d’écrire un fichier d’Axolithe. Un antivirus ou un programme ouvert le tient sans doute : attendez un instant, puis réessayez."
 "installation-programme-disparu" = "Un fichier d’Axolithe a disparu, sans doute retiré par un antivirus. Autorisez Axolithe dans votre antivirus, puis réparez-le."
@@ -1202,6 +1205,7 @@
 "extension-inconnue" = "Cette extension n’est plus là."
 "extension-a-relire" = "Elle a changé : relisez ce qu’elle lance, puis autorisez-la."
 "extension-cles" = "Une de ses clés manque. Collez de nouveau son texte."
+"extension-valeur-cachee" = "‹{nom} : valeur cachée›"
 "extension-programme-absent" = "Elle a besoin de {quoi}, absent de cet ordinateur. Installez-le, puis relancez Axolithe."
 "extension-pas-lancee" = "Elle n’a pas démarré : {detail}"
 "extension-valeur-manque" = "Il lui manque une valeur : {nom}."

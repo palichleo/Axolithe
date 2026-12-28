@@ -7,12 +7,12 @@
  */
 import { boutonIcone } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
-import { figures } from '../../take-player.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 /** Le dessin de chaque sorte de prise, sur son étiquette. */
 const DESSINS = { image: 'cree', video: 'play', audio: 'son', object: 'objet', film: 'film' };
-/** « 06.04 S » ; au-delà d'une minute, « 1:05 ». */
-export const duree = secondes => (secondes > 0 ? figures(secondes) + (secondes < 60 ? '\u00a0S' : '') : '');
+/** « 6 s », « 1 min 26 » ; inconnue, rien. */
+export const duree = secondes => (secondes > 0 ? dureeDite(secondes) : '');
 /** Ce que dit un cadre vide : la taille d'une image, la durée d'un son. */
 const motDe = ({ media, largeur, hauteur, secondes, image }) =>
   media === 'audio' ? duree(secondes) : media === 'object' || image || !largeur || !hauteur ? '' : `${largeur}\u00a0×\u00a0${hauteur}`;

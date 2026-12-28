@@ -2,20 +2,19 @@
 //! l'utilisateur avait choisi quand ce modèle le fait aussi.
 
 use axolithe_agent::catalogue::{Catalogue, OptionsRoute, reference_de};
+use axolithe_core::formats::Taille;
 use axolithe_core::{Code, Probleme};
 use axolithe_models::workflows::Workflow;
 use axolithe_models::workflows::travail::{Aspect, Options};
 use serde_json::{Map, Value, json};
 
+use super::choix_gardes::Gardes;
 use super::modifs::prompt_ecrit;
 use super::roles::{entrees_par_role, source_du_routeur};
 use crate::createur::Createur;
 use crate::demande::{GARDES_AU_CHOIX, libre_au_modele, taille_du_travail};
 use crate::entrees::{CHAMPS_DE_SOURCE, champs_de_source, lache};
 use crate::proposition::{self, Proposition, Vie, verbe_de_regle};
-
-/// Ce que l'utilisateur a choisi sur la carte et qui suit un changement de modèle.
-const CHOIX_GARDES: [&str; 5] = ["width", "height", "audio", "detail", "seconds"];
 
 impl Createur {
     /// Le modèle d'une proposition vidéo d'Axolithe choisi sur sa carte (`#rechoose`) : la proposition faite de
@@ -250,8 +249,20 @@ impl Createur {
             .monde()
             .preparer(choisi.clone(), args_valeur.clone(), options.clone())
             .await?;
-        let (travail, changes) = self
-            .avec_les_choix_gardes(&choisi, args_valeur, options, travail, &changes)
+        let voulue = largeur.zip(hauteur).filter(|_| taillee);
+        let Gardes {
+            travail,
+            changes,
+            notes: laisses,
+        } = self
+            .avec_les_choix_gardes(
+                &choisi,
+                &args_valeur,
+                &options,
+                travail,
+                &changes,
+                voulue.map(|(largeur, hauteur)| Taille { largeur, hauteur }),
+            )
             .await;
         if let Some(clip) = references
             .iter()
@@ -261,15 +272,12 @@ impl Createur {
             self.verifier_la_cadence(&source_du_routeur(clip), &proposition.conversation, fps, choisi.nom())
                 .await?;
         }
-        let mut styles = Vec::new();
-        let mut styles_manquants = Vec::new();
-        if proposition.gardes
-            && verbe != "extend_video"
-            && crate::styles::prend_les_styles(&familles, choisi.pipeline())
-        {
-            (styles, styles_manquants) = self.styles_gardes(choisi.id()).await?;
-        }
-        let styles_gardes = !styles.is_empty();
+        let mut notes = proposition.avant.clone();
+        notes.extend(route.notes);
+        notes.extend(laisses);
+        let (styles, styles_gardes, styles_manquants) = self
+            .loras_de_l_autre_modele(proposition, workflow, &choisi, verbe == "extend_video", &mut notes)
+            .await?;
         let choisi_valeur = choisi.clone().en_valeur();
         let cite = self
             .cite(&choisi_valeur, proposition.verbe(), &references, &proposition.citees)
@@ -278,8 +286,6 @@ impl Createur {
             &verbe,
             &entrees_par_role(&familles, &choisi, &verbe, &references, &tenues),
         );
-        let mut notes = proposition.avant.clone();
-        notes.extend(route.notes);
         let graine_de_base = travail.get("parameters").and_then(|p| p.get("seed")).cloned();
         let mut nouvelle = Proposition {
             id: uuid::Uuid::new_v4().to_string(),
@@ -315,46 +321,5 @@ impl Createur {
         etat.retirer(id);
         etat.garder(nouvelle);
         Ok(vue)
-    }
-
-    /// Le travail d'un autre modèle avec ce que l'utilisateur avait choisi sur la carte, quand ce modèle le fait aussi :
-    /// sa taille, son son, sa finesse, sa durée. Sans sa taille seulement, quand elle seule ne va pas.
-    async fn avec_les_choix_gardes(
-        &self,
-        workflow: &Workflow,
-        arguments: Value,
-        options: Options,
-        travail: Value,
-        changes: &Map<String, Value>,
-    ) -> (Value, Map<String, Value>) {
-        let siens = travail.get("parameters").and_then(Value::as_object);
-        let gardes: Map<String, Value> = changes
-            .iter()
-            .filter(|(cle, valeur)| {
-                CHOIX_GARDES.contains(&cle.as_str())
-                    && siens.is_some_and(|siens| siens.get(*cle).is_some_and(|sien| sien != *valeur))
-            })
-            .map(|(cle, valeur)| (cle.clone(), valeur.clone()))
-            .collect();
-        let mut sans_taille = gardes.clone();
-        sans_taille.shift_remove("width");
-        sans_taille.shift_remove("height");
-        for essai in [gardes, sans_taille] {
-            if essai.is_empty() {
-                break;
-            }
-            let options = Options {
-                changes: essai.clone(),
-                ..options.clone()
-            };
-            if let Ok(fait) = self
-                .monde()
-                .preparer(workflow.clone(), arguments.clone(), options)
-                .await
-            {
-                return (fait, essai);
-            }
-        }
-        (travail, Map::new())
     }
 }

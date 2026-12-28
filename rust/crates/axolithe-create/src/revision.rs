@@ -2,6 +2,7 @@
 //! `#addReference`, `#moveReferences`, `#removeInput`, `#placeInputs`, `#inputsOf` de lib/tool-runtime.mjs). La
 //! proposition est faite de nouveau (même graine sauf changée) et remplacée par une nouvelle, avec un nouveau jeton.
 
+mod choix_gardes;
 mod entrees;
 mod modifs;
 mod rechoisir;

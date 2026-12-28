@@ -670,6 +670,15 @@ impl Modeles for ModelesDuServeur {
 
     fn repartie(&self, conversation: &str) {
         self.dossiers.repartir(conversation);
+        // Une lecture de fichiers lancée par un tour parti n'a plus de bouton : elle s'arrête.
+        if let Ok(etat) = self.etat() {
+            let id = conversation.to_string();
+            tokio::spawn(async move {
+                if let Err(probleme) = super::lectures::suivre_la_conversation(&etat, &id).await {
+                    tracing::warn!("Lectures parties non arrêtées : {probleme}");
+                }
+            });
+        }
     }
 
     fn agent<'a>(
@@ -1043,6 +1052,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 repete: &mut axolithe_boucle::repete::Repete::default(),
                 dites: &mut Dites::default(),
                 controle: None,
+                envois: None,
             },
             &mut relais,
         )

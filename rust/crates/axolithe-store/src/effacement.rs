@@ -48,7 +48,7 @@ pub const CACHES_DES_PROMPTS: [[&str; 2]; 3] = [
 pub const FIN_DU_GUIDE: &str = ".guide.mp4";
 const ESSAIS: u32 = 12;
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct File {
     fichiers: Vec<Source>,
     travaux: Vec<String>,
@@ -162,6 +162,7 @@ pub fn finir(connexion: &Connection) -> bool {
         if !file.copies && !file.journal && file.restes.is_empty() {
             return Ok(false);
         }
+        let avant = file.clone();
         let historique = donnees(connexion).map(|donnees| donnees.join("history"));
         let mut attendent = Vec::new();
         for reste in std::mem::take(&mut file.restes) {
@@ -176,7 +177,10 @@ pub fn finir(connexion: &Connection) -> bool {
         file.copies = file.copies && !copies::effacer_toutes(connexion);
         // En dernier : ce qui précède vient de la base, et y écrit.
         file.journal = file.journal && !crate::base::vider_le_journal(connexion);
-        ecrire_file(connexion, &file)?;
+        // (Une pièce peut attendre des jours : chaque enregistrement ne la récrit pas.)
+        if file != avant {
+            ecrire_file(connexion, &file)?;
+        }
         Ok(file.copies || file.journal || !file.restes.is_empty())
     };
     fait().unwrap_or_else(|erreur| {

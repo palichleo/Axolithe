@@ -130,7 +130,7 @@ export function setupRemoteModels({
     keyHint();
     const where = host(fields.url.value);
     const leaves =
-      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''}, les références montrées au modèle, les souvenirs utiles et ce qu’Axolithe lit dans vos fichiers ` +
+      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''}, les références montrées au modèle, vos souvenirs et ce qu’Axolithe lit dans vos fichiers ` +
       `partent chez ${where}. La clé reste sur cet ordinateur.`;
     $('api-privacy').textContent = !where
       ? ''
@@ -180,9 +180,9 @@ export function setupRemoteModels({
     const face = modelPick?.nextElementSibling;
     if (face?.matches?.('button.glass-select')) face.click();
   }
-  /** The editor of « Autre service » opened on `item`, or on a new one. */
-  function open(item) {
-    const preset = item?.preset ?? 'ollama',
+  /** The editor of « Autre service » opened on `item`, or on a new one of the service `nouveau`. */
+  function open(item, nouveau = 'ollama') {
+    const preset = item?.preset ?? nouveau,
       service = presetOf(preset);
     editing = { id: item?.id };
     fields.preset.value = preset;
@@ -563,7 +563,7 @@ export function setupRemoteModels({
       if (ofProvider('claude')?.hasKey) {
         box.append(button('Changer la clé', () => ((keyOpen = focusKey = true), onChange())));
         box.append(button('Se déconnecter', () => void forget('claude')));
-      } else if (!keyOpen) box.append(button('Associer une clé', () => ((keyOpen = focusKey = true), onChange()), 'bouton creux'));
+      } else if (!keyOpen) box.append(button('Coller une clé', () => ((keyOpen = focusKey = true), onChange()), 'bouton creux'));
     } else if (view.openrouter?.pending) {
       if (links.openrouter) {
         const link = node('a', 'bouton creux', 'Ouvrir la page');
@@ -891,13 +891,15 @@ export function setupRemoteModels({
   for (const field of [fields.url, fields.key, fields.model, fields.vision])
     field.addEventListener('change', () => void saveField());
   fields.vision.addEventListener('change', privacy);
-  $('add-api').onclick = () => {
+  /** A new server at an address: its editor, on the service `preset` (Paramètres › Cloud names Mistral first). */
+  function newService(preset) {
     settle();
-    open(null);
+    open(null, preset);
     former = fields.preset.value;
     onAddress(null);
     fields.url.focus?.();
-  };
+  }
+  $('add-api').onclick = () => newService();
   // (0.6.790) « Annuler » of a new server: given up as it is said, nothing asked again.
   $('api-cancel').onclick = () => close();
   $('api-save').onclick = () => void save();
@@ -923,6 +925,7 @@ export function setupRemoteModels({
     lines,
     fiches,
     openService,
+    newService,
     /** (0.6.730) The connections as last read (Paramètres › Cloud draws its accounts from them, never stale). */
     view: () => view,
     /** Whether `id` (chatgpt, claude, openrouter) is connected: its line is in « Vos LLM ». */

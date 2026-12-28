@@ -19,6 +19,7 @@ import { eteindre, eteint, icone, noeud } from '../composants/noeud.mjs';
 import { creerDecor } from './decor.mjs';
 import * as geste from './geste.mjs';
 import { cadrage, ecart, oeil, pinceau, point, projeter } from './trait.mjs';
+import { dureeDite } from '../durees.mjs';
 
 const FACONS = [
   { id: 'pied', mot: 'Sur pied', icone: 'pied', pres: 'Zoom', dit: 'Elle pivote sans se déplacer' },
@@ -50,7 +51,6 @@ const TOUCHES = { ArrowLeft: 'gauche', ArrowRight: 'droite', ArrowUp: 'haut', Ar
 const REPOS = 1.5;
 const LONGUEUR = 8;
 const borne = (v, a, b) => Math.min(b, Math.max(a, v));
-const dureeDite = s => s.toFixed(2).padStart(5, '0') + ' S';
 
 export function plateau(depart) {
   const calme = matchMedia('(prefers-reduced-motion: reduce)'),

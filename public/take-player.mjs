@@ -11,6 +11,8 @@
  * Espace), which stays in the hand while the clip plays, as « pause »; on the line ← → a second,
  * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound.
  */
+import { dureeDite } from './durees.mjs';
+
 export const figures = value => {
   // Au centième le plus proche, comme `mono` (montage-model.mjs) et le Studio : une durée se dit partout pareil.
   const seconds = Math.max(0, Math.round((Number(value) || 0) * 100) / 100);
@@ -101,12 +103,18 @@ export function setupTakePlayer({
   const passed = inline || neuf ? node('span', 'take-player-passed') : null,
     lasting = passed && node('span', 'take-player-length');
   if (passed) time.replaceChildren(passed, lasting);
+  // (28/12) Une création du fil ne se coupe pas : sa durée s'y lit comme partout (« 1,4 s »). Le lecteur d'une prise garde
+  // ses centièmes.
   const sayTime = (current, total) => {
+    if (neuf) {
+      passed.textContent = dureeDite(current) + ' / ';
+      return void (lasting.textContent = dureeDite(total));
+    }
     const said = playerTime(current, total);
     if (!passed) return void (time.textContent = said);
     const [now, all] = said.split(' / ');
-    passed.textContent = now + (neuf ? ' / ' : '');
-    lasting.textContent = (neuf ? '' : ' / ') + all + (all.includes('.') ? ' S' : '');
+    passed.textContent = now;
+    lasting.textContent = ' / ' + all + (all.includes('.') ? ' s' : '');
   };
   sayTime(0, 0);
   host.replaceChildren(play, bar);

@@ -14,7 +14,6 @@ import {
 import { setupLibrary } from '../public/prises/archives.mjs';
 import { setupGrille } from '../public/prises/grille.mjs';
 import { setupFiltersFold, FOLD_KEY } from '../public/prises/filtres.mjs';
-import { lengthText } from '../public/take-tile.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { setupChoix } from '../public/prises/choix.mjs';
 import { setupTuiles } from '../public/prises/tuile.mjs';
@@ -51,10 +50,6 @@ test('une vidéo sans vignette rejoint la bande à sa place, même si le plan es
   });
   assert.deepEqual(shots, [['/film', 1]]);
   assert.deepEqual(drawn, ['/extrait', '/image', '/extrait']);
-});
-
-test('a length rounded up to the next minute is said with it: « 2:00 », never « 1:60 » (0.6.280)', () => {
-  assert.deepEqual([6.04, 59.996, 75, 119.4, 119.6].map(lengthText), ['06.04 S', '1:00', '1:15', '1:59', '2:00']);
 });
 
 test('a creation is of its media type, or of what its file says; (0.6.625) the filters of the panel keep it', () => {

@@ -17,6 +17,7 @@ const MIS_DE_COTE = {
   slower: 'Mis de côté : ici, il ne fait pas gagner de temps.',
   refused: 'Mis de côté : le moteur s’arrête avec lui, ou ne le connaît pas.',
   noRoom: 'Mis de côté : il ne tient pas ici, ou des couches ou le processeur ont été choisis.',
+  unmeasured: 'Mis de côté : pas mesuré ici, la mémoire de la carte ne se lit pas.',
   paused: 'Pas essayé pour l’instant : un défaut de llama.cpp peut l’arrêter.',
   missing: 'Le fichier choisi manque, est abîmé ou est fait pour un autre modèle.',
 };

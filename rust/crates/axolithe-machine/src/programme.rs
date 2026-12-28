@@ -8,6 +8,19 @@ use std::path::{Path, PathBuf};
 /// Les fins de nom que Windows lance quand `PATHEXT` ne les dit pas.
 const FINS: &str = ".COM;.EXE;.BAT;.CMD";
 
+/// Les dossiers où un terminal trouve des commandes et qu'un compte peut remplir, en minuscules, depuis la racine ou le dossier
+/// personnel : y chercher un programme, c'est pouvoir lancer ce qui y a été posé. Une seule liste, lue aussi par les outils du modèle
+/// (y écrire se demande). Rien ne les donne : chaque outil a choisi le sien.
+pub const DES_COMMANDES: [&str; 7] = [
+    "roaming/npm",
+    ".local/bin",
+    ".cargo/bin",
+    ".bun/bin",
+    ".deno/bin",
+    "opt/homebrew/bin",
+    "usr/local/bin",
+];
+
 /// Où les programmes se rangent d'habitude, quand le `PATH` ne le dit pas : installé depuis qu'Axolithe est ouvert (Windows ne le lui
 /// dit pas), ou connu du terminal seul (Mac et Linux, une application lancée d'un menu).
 fn d_habitude() -> Vec<PathBuf> {

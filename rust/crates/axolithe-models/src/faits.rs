@@ -216,6 +216,8 @@ pub enum EtatDevineur {
     Refused,
     /// Mis de côté : il ne tient pas à côté du modèle entier.
     NoRoom,
+    /// Mis de côté sans avoir été mesuré : la mémoire de la carte ne se lit pas.
+    Unmeasured,
     /// Axolithe ne l'essaie pas de lui-même aujourd'hui (`llama::Options::mtp_essaye`).
     Paused,
     /// Coupé par l'utilisateur.

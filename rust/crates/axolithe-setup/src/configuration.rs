@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axolithe_core::Probleme;
-use axolithe_core::coffre::{ChoixCoffre, Coffre};
+use axolithe_core::coffre::Coffre;
 use axolithe_distants::ensemble::Ensemble;
 use axolithe_engines::reglages::ConfigLlm;
 use axolithe_models::bibliotheque::Bibliotheque;
 use axolithe_store::Base;
 use axolithe_store::reglages::{self, Cle};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 use tokio::sync::OnceCell;
 
 /// La base et le coffre de l'Axolithe installé, et ses modèles en ligne (faits à la première demande).
@@ -25,15 +25,13 @@ pub struct Axolithe {
 
 impl Axolithe {
     /// Ouvre (ou crée) la base des données `donnees`, avec le coffre `coffre`.
-    pub async fn ouvrir(donnees: &Path, modeles: &Path, coffre: ChoixCoffre) -> Result<Axolithe, Probleme> {
+    pub async fn ouvrir(donnees: &Path, modeles: &Path, coffre: Arc<dyn Coffre>) -> Result<Axolithe, Probleme> {
         std::fs::create_dir_all(donnees).map_err(crate::paquet::ecriture)?;
         let dossiers = axolithe_core::chemins::Dossiers::depuis(donnees.to_path_buf(), None, PathBuf::new());
         let chemin = dossiers.base();
-        let lieu = donnees.to_path_buf();
-        let (base, coffre) =
-            tokio::task::spawn_blocking(move || Base::ouvrir(&chemin).map(|base| (base, coffre.ouvrir(&lieu))))
-                .await
-                .map_err(Probleme::interne)??;
+        let base = tokio::task::spawn_blocking(move || Base::ouvrir(&chemin))
+            .await
+            .map_err(Probleme::interne)??;
         Ok(Axolithe {
             base,
             coffre,
@@ -107,21 +105,9 @@ impl Axolithe {
         Ok(())
     }
 
-    /// Les comptes en ligne associés ici : retirés (une installation annulée ne laisse aucune clé).
-    pub async fn oublier_les_comptes(&self) {
+    /// Le compte ChatGPT connecté pendant une installation annulée : sa session révoquée chez OpenAI.
+    pub async fn deconnecter_chatgpt(&self) {
         let distants = self.distants().await;
-        for nom in axolithe_distants::connexions::FOURNISSEURS {
-            if let Ok(Some(gardee)) = distants.connexions.du_fournisseur(nom).await {
-                let _ = distants.connexions.retirer(gardee.connexion.id).await;
-            }
-        }
-        if let Ok(Value::Object(liste)) = distants.connexions.liste().await {
-            for connexion in liste.get("connections").and_then(Value::as_array).into_iter().flatten() {
-                if let Ok(id) = axolithe_distants::connexions::id_donne(connexion.get("id")) {
-                    let _ = distants.connexions.retirer(id).await;
-                }
-            }
-        }
         let _ = distants.modele.chatgpt.se_deconnecter().await;
         distants.fermer();
     }

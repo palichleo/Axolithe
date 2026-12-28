@@ -232,7 +232,9 @@ export function envoi(axolithe) {
     const loading = modelLoading(view);
     // Ce qui a empêché toute réponse ; renvoyé, mais jamais arrivé au serveur : rien n'y a changé ; la conversation changée
     // ailleurs, à relire avant ; mis en attente derrière la réponse demandée d'une autre fenêtre.
+    // (`restee` : « Régénérer » n'a pas écrit un mot, le serveur a gardé la réponse d'avant.)
     let blocage = null,
+      restee = false,
       intacte = false,
       stale = false,
       enAttente = null;
@@ -274,6 +276,7 @@ export function envoi(axolithe) {
         },
         poser: changed => {
           if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
+          if (changed.ancienne) restee = true;
           // « Annuler le message en attente » gives way to « Interrompre la réponse » once the model answers.
           // (21/12) Celui de son tour : la boîte de sa conversation le dit, pas celle d'une autre.
           if ('waitingForModel' in changed && tour.waitingForModel !== changed.waitingForModel) {
@@ -292,7 +295,7 @@ export function envoi(axolithe) {
       enAttente = error.enAttente ?? null;
       intacte = Boolean(refaire) && tour.aPartir;
       // Rien reçu, et ce n'est pas vous qui l'avez arrêté : le message reste dans le fil, un bloc dit pourquoi et débloque.
-      if (!canceled && !stale && !enAttente && !intacte && !(output || reasoning || usedTool)) blocage = error;
+      if (!canceled && !stale && !enAttente && !intacte && !restee && !(output || reasoning || usedTool)) blocage = error;
       loading.stop();
       // (21/12) Interrompu : ce qui attendait revient dans la saisie, puis, avant, le message lui-même s'il n'est pas parti.
       // (Arrêtée d'ailleurs, ce qui attendait revient à la saisie de la fenêtre qui l'a arrêtée.)
@@ -301,8 +304,8 @@ export function envoi(axolithe) {
         userView.remove();
         view.article.remove();
         state.arrivees.ajouter(enAttente);
-      } else if (intacte) {
-        // (Redessinée à la fin, telle qu'elle était.)
+      } else if (intacte || restee) {
+        // (Redessinée à la fin, telle qu'elle était ; la raison d'un échec se dit dessous.)
       } else if (blocage) {
         view.article.remove();
         talk().messages = archiveMessages(history);
@@ -339,7 +342,8 @@ export function envoi(axolithe) {
       const answered = talkId;
       // (21/12) Sa fin : hors du registre, `ended` tenu (un message envoyé sur sa proposition l'attendait).
       endTurn(talkId, tour);
-      if (intacte) {
+      if (restee) redessiner(talkId);
+      else if (intacte) {
         redessiner(talkId);
         // (Sa réponse s'est peut-être seulement perdue en route : le tour qui se ferait quand même est suivi.)
         if (state.saveHistory && !stale) void readAgain(talkId, { dit: false });
@@ -356,7 +360,7 @@ export function envoi(axolithe) {
       // The message box is that of the conversation shown: the keyboard goes there only if it is this one.
       if (shownHere(talkId)) $('prompt').focus();
       // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
-      if (complete) void nameConversation(history, answered);
+      if (complete && !restee) void nameConversation(history, answered);
       // (21/12) Interrompue alors qu'elle finissait : ils reviennent aussi dans la saisie.
       if (signal.aborted) await rendreLesMessages(answered);
       // (22/12) La réponse qu'il attend : la conversation relue, et elle suivie ici.

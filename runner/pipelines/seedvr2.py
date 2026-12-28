@@ -120,6 +120,7 @@ def generate(job, config, progress):
     from PIL import Image
 
     from runner.media import open_image, save_image
+    from runner.see_through import apart, together
     from runner.models.ladder import smaller
     from runner.models import seedvr2, seedvr2_color, seedvr2_vae
     from runner.models.headers import header
@@ -133,7 +134,7 @@ def generate(job, config, progress):
     p = job['parameters']
     steps, method, seed = p.get('steps', 1), p.get('color_correction', 'lab'), p['seed']
     with open_image(job['references'][0]['path']) as image:
-        current = image.convert('RGB')
+        current, alpha = apart(image)
     source_size = current.size
     sizes = _sizes(*current.size, p)
     # (0.6.449) An image the card cannot hold beside any share of the weights is refused before anything is
@@ -243,7 +244,7 @@ def generate(job, config, progress):
             pool.clear()
     del vae
     torch.cuda.empty_cache()
-    output = np.asarray(current)
+    output = together(np.asarray(current), alpha)
     metadata = dict(
         job=job,
         backend='pytorch-seedvr2-7b' if layout['shared'] is None else 'pytorch-seedvr2-3b',

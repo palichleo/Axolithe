@@ -3,11 +3,15 @@
 //   node rust/outils/essai-installeur.mjs etats --programme <installer-axolithe.exe> --captures <dossier> [nom…]
 //   node rust/outils/essai-installeur.mjs ouverture --programme <…> [--fois 7]
 //   node rust/outils/essai-installeur.mjs gestes --programme <…>
+//   node rust/outils/essai-installeur.mjs refaire --programme <…> --paquet <axolithe-….zip> [--captures <dossier>]
+//   node rust/outils/essai-installeur.mjs reprise --programme <…> --paquet <axolithe-….zip> [--captures <dossier>]
 //   node rust/outils/essai-installeur.mjs parcours --programme <…> --paquet <axolithe-….zip> [--captures <dossier>]
 //
 // « etats » : chaque écran, mis dans son état par les messages que la fenêtre enverrait (rien ne s'installe), et son
 // image. « ouverture » : le temps entre le lancement et la page dessinée. « gestes » : la souris, le clavier, les bulles et
-// ce qu'une avancée touche (essai-installeur-gestes.mjs). « parcours » : installer, couper, reprendre,
+// ce qu'une avancée touche (essai-installeur-gestes.mjs). « refaire » : rater, réessayer, choisir un modèle après la fin
+// (essai-installeur-refaire.mjs). « reprise » : la croix, pendant une première installation puis une coupée qu'on finit
+// (essai-installeur-reprise.mjs). « parcours » : installer, couper, reprendre,
 // réparer, mettre à jour par-dessus un vrai Axolithe ouvert, désinstaller, réinstaller, pour de vrai (sans les
 // téléchargements), bouton par bouton (essai-installeur-parcours.mjs). La fenêtre est voilée, à sa vraie place ; tout
 // s'écrit sous une racine d'essai, effacée ensuite.
@@ -187,10 +191,12 @@ async function commander() {
   if (quoi === 'etats') process.exitCode = (await etats(programme, captures ?? 'captures', suite)) ? 1 : 0;
   else if (quoi === 'ouverture') await ouverture(programme, fois);
   else if (quoi === 'gestes') await (await import('./essai-installeur-gestes.mjs')).gestes(programme);
+  else if (quoi === 'refaire') await (await import('./essai-installeur-refaire.mjs')).refaire(programme, option('--paquet'), captures);
+  else if (quoi === 'reprise') await (await import('./essai-installeur-reprise.mjs')).reprise(programme, option('--paquet'), captures);
   else if (quoi === 'parcours') {
     const { parcours } = await import('./essai-installeur-parcours.mjs');
     await parcours(programme, option('--paquet'), captures);
-  } else throw new Error('etats, ouverture, gestes ou parcours');
+  } else throw new Error('etats, ouverture, gestes, refaire, reprise ou parcours');
 }
 // (Sans l'attendre ici : `parcours` relit ce module, qui doit avoir fini de se lire.)
 if (process.argv[1]?.endsWith('essai-installeur.mjs'))

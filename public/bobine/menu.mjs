@@ -2,13 +2,9 @@
 import { MONTAGE_LIMITS } from '../montage-model.mjs';
 import { completeStrip, filmStrip, posterOf } from '../reel-pictures.mjs';
 import { missingThumbnail } from '../thumbnails.mjs';
+import { dureeDite } from '../durees.mjs';
 
 export function setupMenu(b) {
-  /** « 00:27 »: the length of a bobine in its menu. */
-  const lengthWords = seconds => {
-    const whole = Math.max(0, Math.round(Number(seconds) || 0));
-    return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
-  };
   /**
    * The menu of all the bobines: over the bobine, at its left, never over its timeline; 372 px, a line of 44 px
    * for each (a strip of four of its pictures, its name, its length), the one open lit; under the pointer or the
@@ -188,7 +184,7 @@ export function setupMenu(b) {
       closeMenu();
       if (!item.open) void b.switchTo(item.id);
     });
-    pick.append(strip, b.node('span', 'bobine-menu-name', item.name), b.node('span', 'bobine-menu-length', item.unreadable ? '' : lengthWords(item.seconds)));
+    pick.append(strip, b.node('span', 'bobine-menu-name', item.name), b.node('span', 'bobine-menu-length', item.unreadable ? '' : dureeDite(item.seconds)));
     if (item.open) pick.setAttribute('aria-current', 'true');
     const tools = b.node('span', 'bobine-menu-tools');
     if (!item.unreadable)

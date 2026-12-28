@@ -15,6 +15,18 @@ async fn garder(monde: &Monde, messages: Value, incomplete: bool) {
     monde.services.base.faire(ecrire).await.unwrap();
 }
 
+/// La même, telle qu'une page à jour l'enregistre.
+async fn garder_depuis(monde: &Monde, messages: Value) {
+    let dossier = monde.services.historique_dossier.clone();
+    let options = axolithe_store::conversations::Options::default();
+    let ecrire = move |c: &mut _| {
+        let lue = axolithe_store::conversations::lire(c, &dossier, CONVERSATION)?;
+        let entree = json!({"id": CONVERSATION, "revision": lue["revision"], "messages": messages});
+        axolithe_store::conversations::enregistrer(c, &dossier, entree.as_object().unwrap(), &options)
+    };
+    monde.services.base.faire(ecrire).await.unwrap();
+}
+
 fn vous(mots: &str) -> Value {
     json!({"role": "user", "content": mots})
 }
@@ -38,6 +50,40 @@ async fn regenerer_renvoie_le_message_jamais_parti_et_garde_la_reponse_d_avant()
         echanges(&monde).await,
         ["user : Un ?", "assistant : Un.", "user : Deux ?", "assistant : Deux."]
     );
+}
+
+/// « Modifier » deux fois de suite : le premier message rendu, jamais reparti, est encore dans la saisie quand on repart de celui
+/// d'avant. Son image y est aussi, et n'existe nulle part ailleurs.
+#[tokio::test(flavor = "multi_thread")]
+async fn l_image_d_un_message_rendu_a_la_saisie_reste_quand_on_repart_de_celui_d_avant() {
+    let monde = monde(vec![vec![texte("Un chat."), fin("stop")]]);
+    let historique = monde.services.historique_dossier.clone();
+    let image = b"\x89PNG\r\n\x1a\nune capture";
+    let gardee = axolithe_store::conversations::ajouter_original(&historique, CONVERSATION, image).unwrap();
+    let montree = |mots: &str| json!({"role": "user", "content": [{"type": "text", "text": mots}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}, "file": gardee["file"]}]});
+    let ici = historique.join(CONVERSATION).join(gardee["file"].as_str().unwrap());
+    garder(&monde, json!([vous("Un ?"), axolithe("Un."), montree("Et ça ?")]), true).await;
+    let modifier = Modifier {
+        conversation: CONVERSATION.into(),
+        message: vous("Un ?"),
+        revision: None,
+        historique: true,
+        messages: None,
+    };
+    monde.boucle.modifier(modifier).await.unwrap();
+    assert_eq!(echanges(&monde).await, ["user : Un ?"]);
+    assert!(ici.is_file(), "l'image de la saisie est partie");
+    // Elle repart avec les deux messages réunis, et reste ensuite.
+    let ensemble = Nouveau {
+        message: montree("Un ?\n\nEt ça ?"),
+        ..nouveau("")
+    };
+    let vue = monde.boucle.commencer(ensemble).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    assert!(ici.is_file());
+    // Parti, puis retiré de son message : il n'attend plus nulle part, elle non plus.
+    garder_depuis(&monde, json!([vous("Un ?")])).await;
+    assert!(!ici.exists());
 }
 
 /// Une réponse coupée par la limite du modèle de cet ordinateur : « Régénérer » redemande la même chose, comme si elle n'avait

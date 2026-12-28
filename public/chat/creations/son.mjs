@@ -2,6 +2,7 @@
 import { icone, noeud } from '../../composants/noeud.mjs';
 import { STEP } from '../../take-player.mjs';
 import { waveLevels } from '../../take-tile.mjs';
+import { dureeDite } from '../../durees.mjs';
 import { duree } from './cadre.mjs';
 
 /** Les traits de l'onde, et leur hauteur, en pixels. */
@@ -43,10 +44,11 @@ export function sonALire({ sortie, secondes, nom }) {
       lire.setAttribute('aria-label', joue ? `Mettre ${nom} en pause` : `Lire ${nom}`);
     }
     traits.forEach((trait, rang) => trait.classList.toggle('lu', part > 0 && rang / TRAITS < part));
-    temps.textContent = duree(joue || ici ? ici || 0.001 : total);
+    // (Pendant qu'il joue, ou arrêté au milieu : où il en est ; sinon sa durée.)
+    temps.textContent = joue || ici ? dureeDite(ici) : duree(total);
     onde.setAttribute('aria-valuemax', String(Math.round(total * 100) / 100));
     onde.setAttribute('aria-valuenow', String(Math.round(ici * 100) / 100));
-    onde.setAttribute('aria-valuetext', `${duree(ici) || '00.00 S'} sur ${duree(total)}`);
+    onde.setAttribute('aria-valuetext', `${dureeDite(ici)} sur ${duree(total)}`);
   }
   /** À cet endroit, même avant que le son soit lu. */
   function aller(secondes) {

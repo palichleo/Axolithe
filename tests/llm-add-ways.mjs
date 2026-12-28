@@ -257,7 +257,7 @@ test('the fiches of the accounts in Axolithe: those still to connect, or one by 
     all.map(row => row.children[0].children.map(part => part.textContent)[0]),
     ['ChatGPT', 'Claude', 'OpenRouter'],
   );
-  assert.deepEqual(all.map(words), [['Continuer avec ChatGPT'], ['Associer une clé'], ['Se connecter']]);
+  assert.deepEqual(all.map(words), [['Continuer avec ChatGPT'], ['Coller une clé'], ['Se connecter']]);
   // What Paramètres › Cloud takes for its own pages: the same words, the same buttons (one code for both).
   const cards = remote.rows(false).filter(row => row.dataset.account);
   assert.deepEqual(cards.map(words), all.map(words));
@@ -352,6 +352,10 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
   });
   await remote.load();
 
+  // (28/12) Venu de « Mistral, OpenAI, Groq… » (Paramètres › Cloud) : un serveur neuf, sur Mistral et non Ollama.
+  remote.newService('mistral');
+  assert.deepEqual([$('api-preset').value, $('api-save').hidden, events.at(-1)], ['mistral', false, ['page', null]]);
+  $('api-cancel').onclick();
   // A new one: « Ajouter » and « Annuler » are its buttons; its models in a menu, with no sentence that sends to it.
   $('add-api').onclick();
   assert.equal($('api-save').textContent, 'Ajouter');

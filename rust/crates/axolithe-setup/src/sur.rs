@@ -48,18 +48,10 @@ pub fn sous(racine: &Path, nom: &str) -> Option<PathBuf> {
     Some(chemin)
 }
 
-/// Un lien symbolique, une jonction ou tout autre point d'analyse de Windows (OneDrive, un montage) : jamais
-/// traversé.
+/// Ce qui mène ailleurs, jamais traversé : un lien symbolique, une jonction, un disque monté dans un dossier. Les autres
+/// points d'analyse de Windows (un fichier que OneDrive tient) sont le fichier lui-même.
 pub fn est_un_lien(info: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    let point_d_analyse = {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    };
-    #[cfg(not(windows))]
-    let point_d_analyse = false;
-    info.file_type().is_symlink() || point_d_analyse
+    info.file_type().is_symlink()
 }
 
 fn refus(chemin: &Path) -> io::Error {
@@ -114,30 +106,78 @@ pub fn inscriptible(dossier: &Path) -> bool {
 
 /// Efface `dossier` et ce qu'il contient, sans jamais suivre un lien : un lien trouvé dedans est retiré lui-même,
 /// ce qu'il vise reste. `dossier` lui-même ne doit pas être un lien. Rend le nombre d'octets libérés.
+/// Un fichier tenu par un autre programme n'arrête rien : tout le reste part, puis son refus est rendu.
 pub fn effacer_dossier(dossier: &Path) -> io::Result<u64> {
     if !dossier_ordinaire(dossier)? {
         return Ok(0);
     }
-    effacer_dedans(dossier)
+    let mut refus = Vec::new();
+    let octets = effacer_dedans(dossier, &mut refus);
+    match refus.into_iter().next() {
+        Some((_, erreur)) => Err(erreur),
+        None => Ok(octets),
+    }
 }
 
-fn effacer_dedans(dossier: &Path) -> io::Result<u64> {
+/// Ce qui n'a pas pu partir, et pourquoi.
+pub type Refus = (PathBuf, io::Error);
+
+/// Efface `chemin`, un fichier ou un dossier, comme `effacer_dossier` ; rend chaque fichier resté.
+pub fn effacer(chemin: &Path) -> Vec<Refus> {
+    let mut refus = Vec::new();
+    match dossier_ordinaire(chemin) {
+        Ok(true) => {
+            effacer_dedans(chemin, &mut refus);
+        }
+        Ok(false) => refus.extend(
+            retirer_fichier(chemin)
+                .err()
+                .map(|erreur| (chemin.to_path_buf(), erreur)),
+        ),
+        Err(erreur) => refus.push((chemin.to_path_buf(), erreur)),
+    }
+    refus
+}
+
+fn effacer_dedans(dossier: &Path, refus: &mut Vec<Refus>) -> u64 {
+    let entrees = match fs::read_dir(dossier) {
+        Ok(entrees) => entrees,
+        Err(erreur) => {
+            refus.push((dossier.to_path_buf(), erreur));
+            return 0;
+        }
+    };
+    let avant = refus.len();
     let mut octets = 0;
-    for entree in fs::read_dir(dossier)? {
-        let entree = entree?;
-        let chemin = entree.path();
-        let info = fs::symlink_metadata(&chemin)?;
-        if est_un_lien(&info) {
-            retirer_le_lien(&chemin, &info)?;
-        } else if info.is_dir() {
-            octets += effacer_dedans(&chemin)?;
-        } else {
-            octets += info.len();
-            retirer_fichier(&chemin)?;
+    for entree in entrees {
+        let (chemin, parti) = match entree {
+            Ok(entree) => {
+                let chemin = entree.path();
+                let parti = fs::symlink_metadata(&chemin).and_then(|info| {
+                    if est_un_lien(&info) {
+                        retirer_le_lien(&chemin, &info).map(|()| 0)
+                    } else if info.is_dir() {
+                        Ok(effacer_dedans(&chemin, refus))
+                    } else {
+                        retirer_fichier(&chemin).map(|()| info.len())
+                    }
+                });
+                (chemin, parti)
+            }
+            Err(erreur) => (dossier.to_path_buf(), Err(erreur)),
+        };
+        match parti {
+            Ok(partis) => octets += partis,
+            Err(erreur) => refus.push((chemin, erreur)),
         }
     }
-    retirer_dossier_vide(dossier)?;
-    Ok(octets)
+    // Il n'est pas vide : ce qui y reste est déjà dit.
+    if refus.len() == avant
+        && let Err(erreur) = retirer_dossier_vide(dossier)
+    {
+        refus.push((dossier.to_path_buf(), erreur));
+    }
+    octets
 }
 
 /// Un lien vers un dossier se retire comme un dossier sous Windows (une jonction aussi), comme un fichier ailleurs :
@@ -208,6 +248,7 @@ pub fn taille(dossier: &Path) -> u64 {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use crate::essais_communs::lier_dossier;
 
     #[test]
     fn un_nom_de_paquet_reste_dans_son_dossier() {
@@ -254,23 +295,6 @@ mod essais {
             assert!(effacer_dossier(&cible).is_err());
             assert!(sans_lien_depuis(ici.path(), &cible.join("x")).is_err());
             assert!(garde.join("precieux.txt").exists());
-        }
-    }
-
-    /// Un lien vers un dossier : symbolique sous Linux et Mac, une jonction sous Windows (sans droits particuliers).
-    fn lier_dossier(cible: &Path, lien: &Path) -> bool {
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(cible, lien).is_ok()
-        }
-        #[cfg(windows)]
-        {
-            std::process::Command::new("cmd")
-                .args(["/C", "mklink", "/J"])
-                .arg(lien)
-                .arg(cible)
-                .output()
-                .is_ok_and(|sortie| sortie.status.success())
         }
     }
 }

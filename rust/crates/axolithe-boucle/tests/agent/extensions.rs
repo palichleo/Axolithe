@@ -113,7 +113,7 @@ async fn la_liste_se_dit_une_fois_puis_seulement_quand_elle_change() {
         let siennes = installer(&monde, "agenda", "create_event");
         un_tour(&monde, "Bonjour").await;
         un_tour(&monde, "Encore").await;
-        let ligne = format!("{TITRE}\\n- agenda: create_event(title)");
+        let ligne = format!("{TITRE}\\n- agenda/create_event(title)");
         let ici = recus(&monde);
         for recu in &ici {
             assert!(offert(recu));
@@ -123,7 +123,7 @@ async fn la_liste_se_dit_une_fois_puis_seulement_quand_elle_change() {
         un_tour(&monde, "Et là ?").await;
         let dit = recus(&monde)[2]["messages"].to_string();
         assert!(
-            dit.contains("- mails: send(title)") && dit.contains("This list of extensions replaces the earlier one.")
+            dit.contains("- mails/send(title)") && dit.contains("This list of extensions replaces the earlier one.")
         );
         siennes.installees.lock().unwrap().clear();
         un_tour(&monde, "Plus rien ?").await;
@@ -400,7 +400,7 @@ async fn un_sous_agent_general_s_en_sert_et_demande_un_explorateur_n_en_a_pas() 
         let sien = ici.iter().find(est_le_sien).unwrap();
         assert_eq!(offert(sien), attendu, "{genre}");
         assert_eq!(
-            sien["messages"].to_string().contains("- agenda: create_event(title)"),
+            sien["messages"].to_string().contains("- agenda/create_event(title)"),
             attendu,
             "{genre}"
         );

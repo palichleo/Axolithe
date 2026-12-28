@@ -37,11 +37,14 @@ use crate::reponse::{Resultat, json};
 use crate::routes::cartes::a_cote::{Trajet, retenir, voir_revenir};
 use crate::securite::{cle_media, cle_media_valide};
 
+mod envoyees;
+
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/media/job-preview/{travail}/{image}", route_get(image_en_cours))
         .route("/api/studio", route_get(studio))
         .route("/api/tools/actions", route_get(actions))
+        .route("/api/tools/sent/{requete}/{rang}", route_get(envoyees::image_a_envoyer))
         .route("/api/tools/job", route_get(creation_en_cours))
         .route("/api/tools/action", route_post(action))
         .route("/api/tools/execute", route_post(executer))

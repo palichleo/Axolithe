@@ -42,8 +42,6 @@ pub(super) struct Mesuree {
     voie: Voie,
     /// Une de ses réponses a déjà compté.
     commencee: bool,
-    /// Une création tournait quand la réponse en cours a commencé.
-    pub creation: bool,
 }
 
 /// Le modèle réglé ainsi, tel que `Moteur::en_vue` le connaît.
@@ -295,7 +293,6 @@ impl Moteur {
             vue,
             voie,
             commencee: false,
-            creation: false,
         })
     }
 
@@ -308,10 +305,9 @@ impl Moteur {
 }
 
 impl Mesuree {
-    /// L'ouverture telle qu'elle était avant cette réponse, si elle compte : assez longue, et sans création à son début ni
-    /// à sa fin.
-    pub(super) fn avec(&mut self, passage: &[f64; 4], creation: bool) -> Option<Mesuree> {
-        (compte(passage) && !creation && !self.creation).then(|| {
+    /// L'ouverture telle qu'elle était avant cette réponse, si elle est assez longue pour compter.
+    pub(super) fn avec(&mut self, passage: &[f64; 4]) -> Option<Mesuree> {
+        compte(passage).then(|| {
             let avant = self.clone();
             self.commencee = true;
             avant

@@ -44,7 +44,9 @@
 //! demander » pour un service sur Internet. Une question a trois réponses (Léo, 27/12) : Autoriser, Refuser, et « Ne plus rien
 //! demander », qui met ce fournisseur à « Tout autoriser » (`routes::reglage_agent`). « Toujours autoriser » ne se propose plus ; ce
 //! qui l'a été vaut encore pour son projet (`Retenu`), et se retire dans le panneau du dossier. Sans Workspace, l'accord de lire ou
-//! d'écrire se demande une seule fois par projet (« Autoriser » est retenu).
+//! d'écrire se demande une seule fois par projet (« Autoriser » est retenu). Sauf écrire dans les conversations sans projet
+//! (Léo, 28/12) : leurs travaux leur tiennent lieu de dossier (`Workspace::par_travail`), et écrire ailleurs se demande fichier
+//! par fichier, sans jamais proposer tout l'ordinateur.
 
 use std::path::Path;
 
@@ -218,7 +220,7 @@ impl Question {
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
-                Lieu::Dehors | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe => "dehors",
+                Lieu::Dehors | Lieu::HorsDesTravaux | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe => "dehors",
                 Lieu::SansWorkspace => "partout",
             },
             "raison": self.raison.mot(),
@@ -312,11 +314,11 @@ fn ce_fichier(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision
     demander(demande, raison, retenu, false, retenus)
 }
 
-/// Lire ou écrire hors du Workspace : accordé partout par une version d'avant (`partout`), ou dans un dossier qui
-/// contient ce fichier ; sinon la question.
-fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
+/// Lire ou écrire hors du Workspace, ou hors des travaux qui en tiennent lieu : accordé partout par une version d'avant
+/// (`partout`, quand il y en avait un), ou dans un dossier qui contient ce fichier ; sinon la question.
+fn dehors(demande: &Demande, partout: Option<&Retenu>, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
     let accorde = retenus.iter().any(|retenu| {
-        (retenu == partout && demande.lieu != Lieu::Reseau)
+        (Some(retenu) == partout && demande.lieu != Lieu::Reseau)
             || matches!(retenu, Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)
                 if *retenu == limite(dossier.clone()) && workspace::est_dans(&demande.chemin, Path::new(dossier)))
     });
@@ -330,6 +332,7 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
         adresse: None,
         raison: match (demande.lieu, demande.genre) {
             (Lieu::Reseau, Genre::Lecture) => Raison::Adresse,
+            (Lieu::HorsDesTravaux, _) => Raison::SansWorkspace,
             (_, _) => Raison::Dehors,
         },
         retenu_par_autoriser: None,
@@ -390,7 +393,9 @@ fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, re
         // qui se lance tout seul, ou est à Axolithe, est nommé lui-même.
         un.chemin = match lieu {
             Lieu::SeLance | Lieu::DAxolithe => chemin.clone(),
-            Lieu::Dedans | Lieu::Dehors | Lieu::SansWorkspace | Lieu::Reseau => chemin.join("fichier.txt"),
+            Lieu::Dedans | Lieu::Dehors | Lieu::SansWorkspace | Lieu::HorsDesTravaux | Lieu::Reseau => {
+                chemin.join("fichier.txt")
+            }
         };
         if let Decision::Demander(question) = decider_un(niveau, &un, retenus, false) {
             questions.push(question);
@@ -461,12 +466,14 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
         (Genre::Envoi { .. }, _) => Decision::Demander(sans_retenir(demande, Raison::Envoi)),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,
+        (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace | Lieu::HorsDesTravaux) if !toujours_demander => {
+            Decision::Accorde
+        }
         (Genre::Lecture, Lieu::Reseau) if vue && !toujours_demander => Decision::Accorde,
         (Genre::Lecture, Lieu::Dehors | Lieu::Reseau | Lieu::SeLance | Lieu::DAxolithe) => {
-            dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus)
+            dehors(demande, Some(&Retenu::LectureDehors), Retenu::LectureDossier, retenus)
         }
-        (Genre::Lecture, Lieu::SansWorkspace) => {
+        (Genre::Lecture, Lieu::SansWorkspace | Lieu::HorsDesTravaux) => {
             demander(demande, Raison::SansWorkspace, Retenu::LecturePartout, true, retenus)
         }
         (Genre::Commande, _) if demande.lecture_seule && !toujours_demander => Decision::Accorde,
@@ -489,8 +496,10 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
         (Genre::Ecriture, Lieu::Dedans) if !toujours_demander => Decision::Accorde,
         (Genre::Ecriture, Lieu::Dedans) => demander(demande, Raison::Niveau, Retenu::EcritureDedans, false, retenus),
         (Genre::Ecriture, Lieu::Dehors | Lieu::Reseau) => {
-            dehors(demande, &Retenu::EcritureDehors, Retenu::EcritureDossier, retenus)
+            dehors(demande, Some(&Retenu::EcritureDehors), Retenu::EcritureDossier, retenus)
         }
+        // Les travaux tiennent lieu de dossier : ailleurs, chaque fichier se demande, sauf dans un dossier accordé.
+        (Genre::Ecriture, Lieu::HorsDesTravaux) => dehors(demande, None, Retenu::EcritureDossier, retenus),
         (Genre::Ecriture, Lieu::SansWorkspace) => {
             demander(demande, Raison::SansWorkspace, Retenu::EcriturePartout, true, retenus)
         }

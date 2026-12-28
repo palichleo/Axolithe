@@ -1,6 +1,6 @@
 /*
  * Les tuiles « Fond » et « Teinte » (« Interface ») : la petite scène de chaque fond, la petite fenêtre de chaque
- * teinte. Leur taille et leur choix sont dits dans parametres.css ; ici, leur dessin.
+ * teinte. Leur taille et leur choix sont dits dans parametres.css ; ici, leur dessin, et la case de chaque filtre.
  */
 @layer avant {
 :where(#settings) .room-screen,
@@ -202,4 +202,37 @@
     width: 104px;
     height: 58px;
   }
+}
+
+/* Plusieurs filtres à la fois : une case dans chacun, comme « Plusieurs choix possibles » du chat, et non le fond d'un
+   choix unique (ses voisins « Figé / 24 i/s »). */
+#settings .reg-filtres > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .reg-filtres > button::before {
+  content: '';
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--gris-2);
+  border-radius: 4px;
+}
+#settings .reg-filtres > button[aria-pressed='true']::before {
+  border-color: var(--ivoire);
+  background: var(--ivoire);
+}
+/* La coche, dessinée dans la case (à 14 px du bord du bouton). */
+#settings .reg-filtres > button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 19.5px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--encre);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-65%) rotate(45deg);
 }

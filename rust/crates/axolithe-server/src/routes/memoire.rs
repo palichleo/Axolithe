@@ -1,4 +1,5 @@
-//! La mémoire vue de la page (`axolithe_store::souvenirs`) : `GET /api/memoire` (l'interrupteur, et ce qu'Axolithe retient), les
+//! La mémoire vue de la page (`axolithe_store::souvenirs`) : `GET /api/memoire` (l'interrupteur, ce qu'Axolithe retient, et
+//! `partiel` quand le modèle n'a pas la place de tout lire), les
 //! gestes `POST /api/memoire/corriger` (`{id, texte}`), `/deplacer` (`{id, ou, projet?}`), `/oublier` et `/remettre` (`{id}`),
 //! qui rendent le souvenir, et `/tout-oublier` (`{confirm: true}`). L'interrupteur est la préférence `memory`.
 //!
@@ -14,16 +15,18 @@ use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
+use axolithe_agent::rappels::place;
 use axolithe_core::evenements::Genre;
 use axolithe_core::{Code, Probleme};
 use axolithe_store::preferences;
 use axolithe_store::reglages::{self, Cle};
 use axolithe_store::souvenirs::gestes::{self, Geste};
-use axolithe_store::souvenirs::{self, Ou, Souvenir, etapes};
+use axolithe_store::souvenirs::{self, Ou, Souvenir, etapes, rappels};
 
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
+use crate::routes::tours::modele_actuel;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -47,14 +50,28 @@ fn texte_de(corps: &Map<String, Value>, cle: &str) -> String {
 async fn lire(State(etat): State<Etat>) -> Resultat {
     let preferences = preferences::relire(reglages::lire(&etat.base, Cle::Preferences).await?.as_ref());
     let liste = etat.base.faire(|connexion| souvenirs::liste(connexion)).await?;
-    Ok(json(
-        StatusCode::OK,
-        &json!({
-            "allumee": preferences.get("memory") != Some(&Value::Bool(false)),
-            "possible": preferences::garde_l_historique(&preferences),
-            "souvenirs": liste.iter().map(Souvenir::json).collect::<Vec<_>>(),
-        }),
-    ))
+    let partiel = trop_pour_le_modele(&etat, &liste).await;
+    let mut lue = json!({
+        "allumee": preferences.get("memory") != Some(&Value::Bool(false)),
+        "possible": preferences::garde_l_historique(&preferences),
+        "souvenirs": liste.iter().map(Souvenir::json).collect::<Vec<_>>(),
+    });
+    if partiel {
+        lue["partiel"] = Value::Bool(true);
+    }
+    Ok(json(StatusCode::OK, &lue))
+}
+
+/// Dans une conversation au moins, le modèle du moment ne reçoit pas tous les souvenirs qui y valent. Faux sans modèle choisi.
+async fn trop_pour_le_modele(etat: &Etat, liste: &[Souvenir]) -> bool {
+    match modele_actuel(etat).await {
+        Ok((_, vue)) if !vue.local || !vue.nom.is_empty() => rappels::le_plus_lourd(liste) > place(vue.fenetre),
+        Ok(_) => false,
+        Err(probleme) => {
+            tracing::warn!("Mémoire : la place du modèle n'est pas connue : {probleme}");
+            false
+        }
+    }
 }
 
 async fn corriger(State(etat): State<Etat>, requete: Request) -> Resultat {

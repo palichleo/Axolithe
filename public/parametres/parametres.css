@@ -124,9 +124,15 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   background: var(--survol);
   color: var(--ivoire);
 }
-#settings .settings-side .settings-tab[aria-selected='true'] {
+#settings .settings-side .settings-tab[aria-selected='true'],
+#settings .settings-side .settings-tab.is-place {
   background: var(--choisi);
   color: var(--ivoire);
+}
+/* Le panneau montré quand le titre nomme un autre onglet (app.js, allumerLOnglet). */
+#settings .settings-side .settings-tab.is-away[aria-selected='true'] {
+  background: none;
+  color: var(--gris-1);
 }
 #settings .settings-side .settings-tab.is-empty {
   opacity: 0.45;
@@ -450,7 +456,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--ivoire);
 }
 #settings .reg-filtres > button[aria-pressed='true'] {
-  background: var(--choisi);
   color: var(--ivoire);
 }
 #settings .reg-filtres > button[aria-disabled='true'] {

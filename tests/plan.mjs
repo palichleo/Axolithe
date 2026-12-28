@@ -119,3 +119,13 @@ test('une fenêtre étroite : la conversation prend la place, le plan se retire'
   plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
   assert.equal(element.hidden, true);
 });
+
+test('(28/12) plus long que sa place, le plan fond au bord d’où il en reste', t => {
+  const { plan, element } = monter(t);
+  Object.assign(element, { scrollTop: 0, scrollHeight: 600, clientHeight: 400 });
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  assert.deepEqual([element.hasAttribute('data-avant'), element.hasAttribute('data-apres')], [false, true]);
+  element.scrollTop = 200;
+  element.dire('scroll');
+  assert.deepEqual([element.hasAttribute('data-avant'), element.hasAttribute('data-apres')], [true, false]);
+});

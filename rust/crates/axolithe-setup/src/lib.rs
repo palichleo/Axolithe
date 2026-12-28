@@ -12,12 +12,14 @@
 //! - `source` : d'où vient le paquet (porté par l'installeur, posé à côté, ou téléchargé).
 //! - `suite`, `souvenirs` : ce qu'il reste à installer après une coupure, et où sont les créations gardées par une
 //!   désinstallation : un installeur rouvert le sait sans demander.
+//! - `avant` : ce qui était là avant une installation ; sa désinstallation ne le retire pas.
 //! - `ouvert`, `local` : Axolithe ouvert, ce qu'il fait, le fermer proprement. `verrou` : une seule écriture à la fois.
 //!
 //! Les programmes : `installer-axolithe` (la fenêtre, ou le terminal), `axolithe-lanceur` (posé à la racine de
 //! l'installation), `axolithe-publier` (la clé, le paquet, le manifeste signé).
 
 pub mod assistant;
+pub mod avant;
 pub mod canal;
 pub mod chemins_longs;
 pub mod configuration;
@@ -43,6 +45,7 @@ pub mod source;
 pub mod souvenirs;
 pub mod suite;
 pub mod sur;
+pub mod trousseau;
 pub mod verrou;
 pub mod version;
 

@@ -435,6 +435,30 @@ fn en_toujours_demander_ecrire_dans_le_workspace_se_demande_et_se_retient() {
     ));
 }
 
+/// Les conversations sans projet (Léo, 28/12) : « Autoriser » une fois valait pour tout l'ordinateur, pour toujours. Chaque
+/// fichier hors des travaux se demande, et rien n'en est retenu ; les travaux sont `Dedans` (`workspace`).
+#[test]
+fn hors_des_travaux_ecrire_se_demande_fichier_par_fichier() {
+    let demande = ecriture(Lieu::HorsDesTravaux);
+    let avant = [Retenu::EcriturePartout, Retenu::EcritureDehors];
+    for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
+        let Decision::Demander(question) = decider(niveau, &demande, &avant) else {
+            panic!("demandée");
+        };
+        assert_eq!(
+            (question.raison, &question.retenu_par_autoriser),
+            (Raison::SansWorkspace, &None)
+        );
+        let json = question.json("q", "write");
+        assert_eq!((&json["unique"], &json["lieu"]), (&json!(false), &json!("dehors")));
+        assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
+    }
+    // Un dossier nommé avant vaut encore.
+    let nomme = [Retenu::EcritureDossier(ailleurs())];
+    assert_eq!(decider(Niveau::Workspace, &demande, &nomme), Decision::Accorde);
+}
+
+/// Un projet qui a un nom et pas de dossier : une question, retenue pour le projet.
 #[test]
 fn sans_workspace_lire_ou_ecrire_se_demande_une_seule_fois_par_projet() {
     for (demande, niveau, retenu) in [

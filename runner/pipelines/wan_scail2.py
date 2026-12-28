@@ -372,9 +372,10 @@ def read_image(path):
     import numpy as np
 
     from runner.media import open_image
+    from runner.see_through import shown
 
     with open_image(path) as image:
-        return _picture(np.array(image.convert('RGB')))
+        return _picture(np.array(shown(image)))
 
 
 def reference_shown(job, raw, mask, width, height):
@@ -540,9 +541,11 @@ def character_key(clip_path, image_path):
     import hashlib
     from pathlib import Path
 
+    from runner.media import turned
     from runner.models import conditioning
 
-    return conditioning.stamp(clip_path), hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
+    held = hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
+    return conditioning.stamp(clip_path), held, *turned(image_path)
 
 
 def _cached(config, name, parts, make):

@@ -102,7 +102,7 @@ pub struct OptionsDemande {
     pub annulation: Option<Annulation>,
     /// Où envoyer ce que le moteur dit en chemin (`progress`).
     pub progression: Option<mpsc::UnboundedSender<Value>>,
-    /// Son délai, compté du moment où le moteur l'a (rien : celui de sa méthode).
+    /// Son délai, compté du moment où le moteur l'a, puis de sa dernière avancée (rien : celui de sa méthode).
     pub delai: Option<Duration>,
 }
 
@@ -686,6 +686,8 @@ impl Pilote {
 
     fn repondre(&mut self, id: &str, contenu: Contenu) {
         if let Contenu::Progression(donnees) = contenu {
+            // Il avance : son délai repart.
+            self.compter_le_silence(id);
             if let Some(progression) = self.demandes.get(id).and_then(|demande| demande.progression.as_ref()) {
                 let _ = progression.send(donnees);
             }
@@ -770,23 +772,28 @@ impl Pilote {
             return;
         };
         let ligne = protocole::ligne_demande(&id, demande.methode, &demande.params);
-        // Son délai, du moment où le moteur l'a : dépassé, le moteur est arrêté.
-        if let Some(ordres) = self.ordres.upgrade() {
-            let (delai, sien) = (demande.delai, id.clone());
-            demande.minuteur = Some(
-                tokio::spawn(async move {
-                    super::eveil::attendre(delai).await;
-                    let _ = ordres.send(Ordre::Delai(sien));
-                })
-                .abort_handle(),
-            );
-        }
+        self.compter_le_silence(&id);
         self.envoyee = Some(id.clone());
         if ecrivain.send((id.clone(), ligne)).is_err()
             && let Some(mut demande) = self.demandes.remove(&id)
         {
             demande.repondre(Err(Probleme::new(Code::PythonMoteurIndisponible)));
             self.fait(&id);
+        }
+    }
+
+    /// Le délai de cette demande repart de maintenant : dépassé sans un mot du moteur, il est arrêté.
+    fn compter_le_silence(&mut self, id: &str) {
+        let (Some(ordres), Some(demande)) = (self.ordres.upgrade(), self.demandes.get_mut(id)) else {
+            return;
+        };
+        let (delai, sien) = (demande.delai, id.to_string());
+        let minuteur = tokio::spawn(async move {
+            super::eveil::attendre(delai).await;
+            let _ = ordres.send(Ordre::Delai(sien));
+        });
+        if let Some(avant) = demande.minuteur.replace(minuteur.abort_handle()) {
+            avant.abort();
         }
     }
 

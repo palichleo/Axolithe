@@ -67,7 +67,7 @@ pub async fn chercher(
     if let Offre::Nouvelle { version, .. } = &offre
         && refusee.as_deref() == Some(version.to_string().as_str())
     {
-        offre = Offre::Rien;
+        offre = Offre::Refusee(version.clone());
     }
     if vu.canal != lu.canal || lu.numero > vu.numero {
         disposition::ecrire_json(

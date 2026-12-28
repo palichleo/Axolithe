@@ -178,6 +178,18 @@
 .creation-geste.studio:is(:hover, :focus-visible) > span {
   margin: 0 10px 0 0;
 }
+/* À deux ou trois côte à côte, tous ses boutons restent à gauche, serrés sous son image : au bord droit, l'icône du Studio
+   était plus près du crayon de la voisine que des siens. */
+.creations:is([data-rang='2'], [data-rang='3']) .creation-gestes {
+  justify-content: flex-start;
+}
+.creations:is([data-rang='2'], [data-rang='3']) .creation-gestes > .creation-geste.studio {
+  flex-direction: row;
+  margin: 0;
+}
+.creations:is([data-rang='2'], [data-rang='3']) .creation-geste.studio:is(:hover, :focus-visible) > span {
+  margin: 0 0 0 10px;
+}
 /* Le trait sous un mot nu ne passerait pas sous l'icône. */
 .bouton.creation-geste::after {
   content: none;
@@ -411,6 +423,18 @@
 }
 
 /* La demande : ses réglages, et « Lancer directement », là seulement quand on y vient. */
+.creation-texte {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 0 0 4px;
+  padding-top: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-base);
+  line-height: 1.45;
+}
 .creation-reglages {
   display: flex;
   flex-wrap: wrap;

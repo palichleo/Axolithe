@@ -21,7 +21,7 @@ mod verification;
 use axolithe_core::{Code, Probleme};
 use serde_json::Value;
 
-pub use consultation::{Listes, liste, listes, obtenir, trier};
+pub use consultation::{Listes, de_ces_conversations, liste, listes, obtenir, trier};
 pub use ecriture::{ecrire, marquer, mettre, mettre_et_finir};
 pub use effacement::{Partie, effacer_conversation, effacer_entree, sources_citees};
 pub use jetees::{corbeille, entree, mettre_a_la_corbeille, rendre};

@@ -1,7 +1,7 @@
 /** La durée d'un plan : réglable tant qu'il n'est ni fait ni en train de se faire, fixe ensuite. Le même geste qu'au Studio. */
 import { noeud } from '../../composants/noeud.mjs';
 import { dureeReglable } from '../../studio/duree.mjs';
-import { duree } from './mots.mjs';
+import { dureeDite } from '../../durees.mjs';
 
 /** Entre deux durées du geste, en secondes : le serveur rend ensuite la plus proche que le modèle sache faire. */
 const PAS = 0.25;
@@ -61,14 +61,14 @@ export function dureeDePlan({ regler, bouger }) {
       clearTimeout(depart);
       depart = voulue = reglage = null;
       sienne = secondes;
-      element.replaceChildren(noeud('span', { classe: 'mono', texte: duree(secondes) }));
+      element.replaceChildren(noeud('span', { classe: 'mono', texte: dureeDite(secondes) }));
     },
     /** `durees` : ce que le modèle sait faire (`{ min, max }`), une fois su. */
     reglable(secondes, nom, durees) {
       liste = durees ? dureesDuGeste(durees) : [secondes];
       sienne = secondes;
       if (!reglage) {
-        reglage = dureeReglable({ nom, liste, valeur: secondes, dit: duree, change: neuve => ((voulue = neuve), bouger()), fini: envoyer });
+        reglage = dureeReglable({ nom, liste, valeur: secondes, dit: dureeDite, change: neuve => ((voulue = neuve), bouger()), fini: envoyer });
         reglage.addEventListener('keydown', ({ key }) => (aTouche = TOUCHE.test(key)));
         reglage.addEventListener('pointerdown', () => (aTouche = false));
         element.replaceChildren(reglage);

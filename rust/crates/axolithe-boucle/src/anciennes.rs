@@ -24,8 +24,11 @@ use axolithe_store::{Base, messages};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
+use self::ouverte::autour;
 use crate::accords::{Fournisseur, Niveau};
 use crate::conduite::Services;
+
+mod ouverte;
 
 /// Les passages d'une recherche, et ce que le modèle lit d'un message : trouvé, puis dans sa conversation ouverte.
 const PASSAGES: usize = 5;
@@ -87,6 +90,7 @@ async fn lire(
         base: services.base.clone(),
         projet: projet.to_string(),
         conversation: conversation.to_string(),
+        octets,
     };
     let outil = Rappeler::new(Box::new(base), Limites { octets, dossier: None });
     let seul = Boite::new(std::sync::Arc::new(Workspace::aucun(&services.donnees)?), Vec::new());
@@ -142,6 +146,8 @@ struct DansLaBase {
     base: Base,
     projet: String,
     conversation: String,
+    /// Ce qu'un résultat peut tenir.
+    octets: usize,
 }
 
 fn illisible(probleme: Probleme) -> Echec {
@@ -225,7 +231,8 @@ impl Anciennes for DansLaBase {
                 .map_err(illisible)?;
             Ok(ouverte.map(|ouverte| {
                 let mut lignes = vec![passages::jour(&ouverte.fiche.le)];
-                lignes.extend(ouverte.messages.iter().map(|(lui, texte)| dit(*lui, texte, OUVERT_MAX)));
+                let place = self.octets.saturating_sub(lignes[0].len() + 1);
+                lignes.extend(autour(&ouverte.messages, &ouverte.ici, place));
                 let premier = ouverte
                     .messages
                     .first()

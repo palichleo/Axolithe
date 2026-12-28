@@ -726,11 +726,13 @@ impl Conduite {
         let mut attendre_la_page = seule;
         // Sa place dans la file, tenue jusqu'à la fin de la création.
         let (travail, accord, place) = loop {
-            let delai = tokio::time::sleep(if attendre_la_page {
-                la_page_d_abord
-            } else {
-                Duration::from_secs(24 * 60 * 60)
-            });
+            // Partie seule, elle attend un instant la page ; sinon l'utilisateur, aussi longtemps qu'il le faut.
+            let delai = async move {
+                match attendre_la_page {
+                    true => tokio::time::sleep(la_page_d_abord).await,
+                    false => std::future::pending().await,
+                }
+            };
             let decidee = tokio::select! {
                 // Dans cet ordre : une réponse déjà là, ou un arrêt, passe avant le départ.
                 biased;
