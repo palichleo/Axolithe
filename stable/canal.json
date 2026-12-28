@@ -1,25 +1,25 @@
 {
   "format": 1,
   "canal": "stable",
-  "numero": 8,
-  "version": "0.7.374",
+  "numero": 9,
+  "version": "0.7.375",
   "publie": "2026-12-28",
   "paquets": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.374/axolithe-0.7.374-windows-x86_64.zip",
-      "taille": 42186977,
-      "sha256": "097020a5db33567cffcdb2c64b40d60506c151a054c23e2c395b645cc1e2e87b"
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.375/axolithe-0.7.375-windows-x86_64.zip",
+      "taille": 42258570,
+      "sha256": "a566750a07673fff88fce6910ea6f31e522f3de8ca8af7e6009da61f7dee9d6b"
     }
   ],
   "installeurs": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.374/Installer-Axolithe-0.7.374-windows-x86_64.exe",
-      "taille": 58423025,
-      "sha256": "23403bdaf23ccbbd5e74d45e876d920a6a8960c561b0fd85445dddd07f97d2a9"
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.375/Installer-Axolithe-0.7.375-windows-x86_64.exe",
+      "taille": 58494618,
+      "sha256": "b1a3f3f54bc5717800468d9513f84757fb2206eb76b952438e01e4325ab65a2a"
     }
   ]
 }
