@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use axolithe_core::Probleme;
 use axolithe_models::lab::chat::moyens::Moyens;
+use axolithe_models::lab::chat::types::perte;
 use axolithe_models::lab::chat::{Original, Partage, Plan, ensemble, types_a_ecrire};
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -12,6 +13,11 @@ use futures_util::future::BoxFuture;
 use crate::llama::atelier::etude::{Banc, Etape, Pas, Suivi, Travail};
 use crate::llama::atelier::{AEcrire, Ecrivain};
 use crate::outils::{en_regardant, part_ecrite};
+
+/// Les bits d'une version légère qui étudie déjà aussi bien qu'une plus fidèle : elle se lit alors sur une seule carte, et non sur deux qui
+/// se passent le relais. (Qwen 4, une RTX 3090 et une 4070 SUPER, le 29/12/2026 : en 4 bits sur la première, 7 min 36 s d'étude, et la
+/// version faite d'après elle est à 58 millièmes de l'original ; en 6 bits sur les deux, 11 min 45 s, et 65.)
+const ASSEZ: f64 = 4.5;
 
 pub struct Alleger {
     pub par_les_cartes: bool,
@@ -23,7 +29,12 @@ pub fn version_legere(original: &Original, moyens: &Moyens) -> Plan {
     if moyens.fabrique && se_lit(original, moyens) {
         return partage.entier();
     }
-    let plan = partage.pour(moyens.place());
+    let sur_une_seule = partage.pour(moyens.place_sur_une_seule());
+    let plan = if sur_une_seule.tient && sur_une_seule.ecart <= perte(ASSEZ) {
+        sur_une_seule
+    } else {
+        partage.pour(moyens.place())
+    };
     // (En 16 bits, rien n'aurait été gagné.)
     if plan.octets < original.octets() {
         plan

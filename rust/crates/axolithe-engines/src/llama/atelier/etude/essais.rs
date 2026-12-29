@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::etapes::{Prevision, lire_essai, lire_tenseur};
+use super::etapes::{Prevision, lire_essai, lire_tenseur, version_legere};
 use super::*;
 
 const GO: u64 = 1 << 30;
@@ -106,6 +106,28 @@ fn la_version_legere_est_la_plus_fine_qui_tienne() {
     // 3,5 Go de poids tiennent : 8 bits partout. Un demi : le plus léger, 2 bits.
     assert_eq!(passe(6), 5 * 544 * (GO >> 10));
     assert_eq!(passe(3), 5 * (1u64 << 29) / 256 * 84);
+}
+
+#[test]
+fn a_deux_cartes_une_seule_lit_des_qu_elle_porte_quatre_bits() {
+    let original = original();
+    let passe = |cartes: &[u64]| {
+        let moyens = Moyens {
+            fabrique: true,
+            ..moyens(cartes, 64)
+        };
+        version_legere(&original, &moyens)
+    };
+    let genres = |cartes: &[u64]| passe(cartes).types[0].nom;
+    // Seule, une carte de 4 Go porte 4 bits ; avec une autre, elles en porteraient 8 : elle lit quand même seule.
+    assert_eq!(
+        (genres(&[4]), genres(&[4, 3]), genres(&[3, 4])),
+        ("q4_K", "q4_K", "q4_K")
+    );
+    // Aucune ne le porte seule à ce point : les deux ensemble.
+    assert_eq!((genres(&[3, 3]), passe(&[3, 3]).tient), ("q8_0", true));
+    // L'original y tient : c'est lui qui lit, même coupé entre les deux.
+    assert_eq!(passe(&[6, 6]).octets, original.octets());
 }
 
 #[test]

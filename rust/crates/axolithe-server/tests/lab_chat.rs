@@ -1662,7 +1662,7 @@ async fn une_etude_qui_rate_s_arrete_le_dit_et_reprend() {
     for (quoi, dit) in [
         (
             "memory",
-            "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra où elle en est.",
+            "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra là où elle s’est arrêtée.",
         ),
         (
             "disk",
@@ -1702,15 +1702,15 @@ async fn une_version_qui_rate_s_arrete_le_dit_et_reprend() {
     for (quoi, dit) in [
         (
             "memory",
-            "La mémoire a manqué pour écrire cette version : relancez-la, elle reprendra où elle en est.",
+            "La mémoire a manqué pour écrire cette version : relancez-la, elle reprendra là où elle s’est arrêtée.",
         ),
         (
             "disk",
-            "Le disque n’a plus assez de place : libérez-en, puis relancez votre version, elle reprendra où elle en est.",
+            "Le disque n’a plus assez de place : libérez-en, puis relancez votre version, elle reprendra là où elle s’est arrêtée.",
         ),
         (
             "rien",
-            "Votre version n’a pas pu s’écrire : relancez-la, elle reprendra où elle en est.",
+            "Votre version n’a pas pu s’écrire : relancez-la, elle reprendra là où elle s’est arrêtée.",
         ),
     ] {
         fs::remove_file(&version).unwrap();
@@ -1947,7 +1947,7 @@ async fn une_relecture_qui_rate_garde_l_etude() {
     let grande = json!({ "path": original, "go": 9, "context": 131_072 });
     essai.poster("/api/lab/convert", grande.clone()).await;
     let fin = essai.finie().await;
-    let dit = "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra où elle en est.";
+    let dit = "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra là où elle s’est arrêtée.";
     assert_eq!((&fin["state"], &fin["error"]), (&json!("error"), &json!(dit)), "{fin}");
     essai.rien_au_processeur();
     assert!(gardees() == avant, "l'étude n'a pas bougé");
@@ -2073,7 +2073,7 @@ async fn une_etude_arretee_ou_ratee_reprend_ou_elle_en_etait() {
     let ratee = essai.etudie().await;
     assert_eq!(
         ratee["error"],
-        "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra où elle en est.",
+        "La mémoire a manqué pour étudier Petit-BF16.gguf : relancez l’analyse, elle reprendra là où elle s’est arrêtée.",
         "{ratee}"
     );
     assert_eq!(essai.notes(), ["en-cours", "etude.json"]);

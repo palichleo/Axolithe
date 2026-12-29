@@ -95,11 +95,17 @@ impl Moyens {
         toute.saturating_sub(self.travail)
     }
 
+    /// La même, quand il s'ouvre en entier sur la plus grande des cartes ; rien sans carte.
+    pub fn place_sur_une_seule(&self) -> u64 {
+        let plus_grande = self.cartes.iter().copied().max().map_or(0, sans_sa_marge);
+        plus_grande.saturating_sub(self.travail)
+    }
+
     /// Le rang de la carte où des poids de tant d'octets s'ouvrent en entier : la plus grande, si elle suffit. Une seule calcule plus vite
     /// que deux qui se passent le relais.
     pub fn une_seule(&self, octets: u64) -> Option<usize> {
-        let (rang, carte) = self.cartes.iter().enumerate().rev().max_by_key(|(_, carte)| **carte)?;
-        (sans_sa_marge(*carte) >= octets + self.travail).then_some(rang)
+        let (rang, _) = self.cartes.iter().enumerate().rev().max_by_key(|(_, carte)| **carte)?;
+        (self.place_sur_une_seule() >= octets).then_some(rang)
     }
 }
 
