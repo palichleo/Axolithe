@@ -408,13 +408,13 @@ async fn un_moteur_tombe_avec_plusieurs_places() {
         let autre = poser(&moteur, "lent", places - 1).await;
         let _ = poser(&moteur, "devine", 0).await.bytes().await;
         assert!(autre.bytes().await.is_err(), "coupée");
-        assert!(moteur.tombe_en_devinant().await);
+        assert_eq!(moteur.chute().await, Some(Chute::Allegee));
         // La première réponse le rouvre ; l'autre demande un instant après si elle est à refaire.
         attendre_etat(&moteur, |etat| etat == EtatModele::Error).await;
         moteur.demarrer(lancement.clone()).await.unwrap();
-        assert!(moteur.tombe_en_devinant().await);
+        assert_eq!(moteur.chute().await, Some(Chute::Allegee));
         pret(&moteur).await;
-        assert!(!moteur.tombe_en_devinant().await, "rouvert : plus rien à refaire");
+        assert_eq!(moteur.chute().await, None, "rouvert : plus rien à refaire");
         moteur.arreter().await;
     }
     assert_eq!(ouvertures(&lieu)[..3], ["8+", "1+", "1+"]);

@@ -29,6 +29,8 @@ pub enum Genre {
     Bobine,
     /// La conversion d'un modèle : où elle en est.
     Conversion,
+    /// L'étude d'un modèle de chat (le Lab) : où elle en est, et la partie qu'elle vient d'essayer.
+    Etude,
     /// Une maquette à dessiner pour l'outil `preview` : une page ouverte la prend.
     Apercu,
     /// Les versions des maquettes d'une conversation, ou ce que leurs fichiers contiennent, ont changé.
@@ -56,6 +58,7 @@ impl Genre {
             Genre::Creations => "creations",
             Genre::Bobine => "bobine",
             Genre::Conversion => "conversion",
+            Genre::Etude => "analyse",
             Genre::Apercu => "apercu",
             Genre::Maquettes => "maquettes",
             Genre::Feuilles => "feuilles",

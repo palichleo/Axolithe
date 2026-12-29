@@ -150,8 +150,9 @@ fn version_lue(version: u32) -> bool {
 #[derive(Debug, Clone, Default)]
 struct Lue {
     metadonnees: Map<String, Value>,
-    /// Les octets de chaque tenseur.
+    /// Les octets de chaque tenseur, et où il commence dans le fichier.
     tenseurs: BTreeMap<String, u64>,
+    debuts: BTreeMap<String, u64>,
     /// Un tenseur commence après la fin du fichier : il en manque un bout.
     coupe: bool,
     /// Chacun y finit, à son type : rien ne manque. Faux aussi d'un type qui n'est pas connu ici.
@@ -233,9 +234,13 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         let octets = (fin - i128::from(*position)).max(0);
         tenseurs.insert(nom.clone(), u64::try_from(octets).unwrap_or(u64::MAX));
     }
+    let debuts = listes
+        .into_iter()
+        .map(|(nom, position)| (nom, donnees.saturating_add(position)));
     Ok(Lue {
         metadonnees,
         tenseurs,
+        debuts: debuts.collect(),
         coupe,
         entier,
     })
@@ -311,6 +316,20 @@ pub fn disposition(chemin: &Path, limite: u64) -> Option<Disposition> {
         taille,
         fichiers,
     })
+}
+
+/// Où commence chaque tenseur du modèle à `chemin` : son fichier, et sa place dedans. Ceux d'un morceau illisible n'y sont pas.
+pub fn places(chemin: &Path) -> BTreeMap<String, (PathBuf, u64)> {
+    let siens = |fichier: PathBuf| {
+        let lue = lire_entete_entier(&fichier, LIMITE_DISPOSITION)
+            .ok()
+            .map(|(lue, _)| lue.debuts);
+        let places = lue.unwrap_or_default().into_iter();
+        places
+            .map(move |(nom, debut)| (nom, (fichier.clone(), debut)))
+            .collect::<Vec<_>>()
+    };
+    morceaux(chemin).into_iter().flat_map(siens).collect()
 }
 
 /// Les métadonnées d'un fichier dont aucun tenseur ne manque ; rien d'un autre.

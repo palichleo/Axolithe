@@ -27,7 +27,7 @@ use axolithe_engines::llama::constats::Constats;
 use axolithe_engines::llama::occupee::Tenue;
 use axolithe_engines::llama::part::Parts;
 use axolithe_engines::llama::retenues::Retenues;
-use axolithe_engines::llama::{Lancement, Moment, Moteur, Options, Pour, Raison};
+use axolithe_engines::llama::{Chute, Lancement, Moment, Moteur, Options, Pour, Raison};
 use axolithe_engines::reglages::ConfigLlm;
 use axolithe_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use axolithe_machine::affectation::Peripheriques;
@@ -1335,7 +1335,7 @@ async fn le_fichier_dflash_sert_de_lui_meme() {
 }
 
 /// Il fait tomber le moteur, en s'ouvrant ou en pleine réponse : l'ouverture d'après est sans lui, même à un autre contexte ;
-/// calme, il se réessaie, et l'attente double à chaque chute, sans jamais finir. Un autre moteur l'a aussitôt. Un moteur arrêté en pleine réponse sans lui n'est pas à refaire.
+/// calme, il se réessaie, et l'attente double à chaque chute, sans jamais finir. Un autre moteur l'a aussitôt. Arrêté en pleine réponse sans lui, il se rouvrira tel quel.
 async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
     for (nom, mots, plus) in [
         ("dflash-refuse", None, json!({ "refuseMtp": true })),
@@ -1359,7 +1359,7 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
         let moteur = lancer().await;
         if let Some(mots) = mots {
             demander(&moteur, mots).await;
-            assert!(moteur.tombe_en_devinant().await);
+            assert_eq!(moteur.chute().await, Some(Chute::Allegee));
             assert_eq!(moteur.etat_seul(), EtatModele::Error);
         }
         moteur.arreter().await;
@@ -1367,7 +1367,7 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
         if mots.is_some() {
             let moteur = lancer().await;
             demander(&moteur, "plante").await;
-            assert!(!moteur.tombe_en_devinant().await);
+            assert_eq!(moteur.chute().await, Some(Chute::TelQuel));
             moteur.arreter().await;
         }
         assert_eq!(lieu.devines(), [true, false], "{nom}");
@@ -1377,7 +1377,7 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
             let moteur = lancer().await;
             if let Some(mots) = mots.filter(|_| lieu.devines().last() == Some(&true)) {
                 demander(&moteur, mots).await;
-                assert!(moteur.tombe_en_devinant().await);
+                assert_eq!(moteur.chute().await, Some(Chute::Allegee));
             }
             moteur.arreter().await;
         }

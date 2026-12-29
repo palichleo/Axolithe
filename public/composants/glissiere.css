@@ -41,6 +41,17 @@
   outline: 2px solid var(--ivoire);
   outline-offset: 3px;
 }
+.glissiere.grande > input {
+  height: 36px;
+}
+.glissiere.grande > input::-webkit-slider-runnable-track {
+  height: 3px;
+}
+.glissiere.grande > input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+}
 .glissiere > output {
   min-width: 46px;
   color: var(--ivoire);

@@ -386,8 +386,6 @@ impl Moteur {
             interieur.contexte_propose = propose;
             interieur.places = places;
             interieur.laisses = laisses;
-            interieur.a_l_essai =
-                places > 1 || devineur.is_some_and(|devineur| automatique || devineur.fichier.is_some());
             interieur.constat = Suivi::new(constat);
             interieur.constat.en_cours = EnCours::new(places);
             interieur.constat.carte_prise = placement.cartes.is_some() || partagee;

@@ -42,23 +42,6 @@ impl Conduite {
         Ok(())
     }
 
-    /// Le moteur est tombé en devinant les mots suivants, ou à plusieurs places : rouvert sans, il refait la même réponse. Ce qui en était reçu
-    /// s'efface, le reste du tour est gardé.
-    pub(super) async fn refaire_sans_deviner(&mut self, sans_reflexion: bool) -> Result<(), Arret> {
-        tracing::warn!(
-            "Moteur arrêté en devinant les mots suivants ou à plusieurs places, conversation {} : la réponse est refaite sans.",
-            self.vivant.conversation
-        );
-        self.reponses_du_tour.rendre();
-        self.changer(|d| {
-            d.compteurs.sans_reflexion = sans_reflexion;
-            d.texte.clear();
-            d.raisonnement.clear();
-        });
-        self.publier(EvenementTour::Redemande { note: String::new() });
-        self.attendre_le_modele().await
-    }
-
     /// Le modèle prêt à répondre, ouvert s'il le faut ; la page dit qu'il se charge.
     pub(super) async fn attendre_le_modele(&self) -> Result<(), Arret> {
         let annulation = &self.vivant.annulation;

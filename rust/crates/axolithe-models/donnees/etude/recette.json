@@ -1,0 +1,39 @@
+{
+  "nom": "TRESSE",
+  "numero": 1,
+  "morceau": 512,
+  "premiers": 16,
+  "parts": {
+    "fr": 0.25,
+    "en": 0.25,
+    "langues": 0.15,
+    "code": 0.2,
+    "donnees": 0.15
+  },
+  "nettoyage": [
+    1.0,
+    0.3
+  ],
+  "familles": {
+    "code": {
+      "sortes": [
+        "code",
+        "donnees"
+      ],
+      "dite": "au code et aux tableaux"
+    },
+    "langues": {
+      "sortes": [
+        "langues"
+      ],
+      "dite": "aux langues"
+    },
+    "savoir": {
+      "sortes": [
+        "fr",
+        "en"
+      ],
+      "dite": "à ses connaissances"
+    }
+  }
+}

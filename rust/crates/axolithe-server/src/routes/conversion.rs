@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axolithe_core::evenements::{Fil, Genre};
 use axolithe_engines::python::MoteurPython;
 use axolithe_models::conversion::{Conversions, Etat as EtatConversion};
-use axolithe_models::telechargements::EtatTache;
+use axolithe_models::telechargements::{EtatTache, PlaceDe};
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -24,14 +24,17 @@ pub fn routes() -> Router<Etat> {
 }
 
 /// Les conversions de cette instance : faites par le Python du moteur, dites sur le fil.
-pub fn construire(donnees: &Path, moteur: &MoteurPython, fil: Arc<Fil>) -> Conversions {
+pub fn construire(donnees: &Path, moteur: &MoteurPython, fil: Arc<Fil>, place: Arc<PlaceDe>) -> Conversions {
     let moteur = moteur.clone();
     Conversions::new(
         Arc::new(move |source, sortie, annulation| {
             let moteur = moteur.clone();
-            Box::pin(async move { moteur.convertir(&source, &sortie, annulation).await })
+            Box::pin(async move {
+                moteur.convertir(&source, &sortie, annulation).await?;
+                Ok(None)
+            })
         }),
-        Arc::new(axolithe_core::disque::place),
+        place,
         donnees.join("conversion.json"),
         move |etat| {
             fil.publier(Genre::Conversion, vue(etat));

@@ -64,14 +64,15 @@ fn role_gardien() {
     ));
 }
 
-/// Sous Windows, il joue aussi le messager (`axolithe prier <pid>`).
+/// Sous Windows, il joue aussi le messager (`axolithe prier [interruption] <pid>`).
 #[cfg(windows)]
 #[test]
 fn role_prier() {
-    if std::env::args().nth(1).as_deref() == Some("role_prier")
-        && let Some(pid) = std::env::args().next_back().and_then(|dernier| dernier.parse().ok())
+    let mots: Vec<String> = std::env::args().skip(1).collect();
+    if mots.first().is_some_and(|role| role == "role_prier")
+        && mots.last().is_some_and(|dernier| dernier.parse::<u32>().is_ok())
     {
-        std::process::exit(axolithe_machine::processus::messager::prier(pid));
+        std::process::exit(axolithe_machine::processus::messager::prier(&mots));
     }
 }
 

@@ -264,6 +264,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     programmes.port_d_axolithe(adresse.port());
     let arret = Annulation::new();
     let controle = Controle::new(options.controle, arret.clone());
+    let lab_chat = routes::lab_chat::LabChat::new(&dossiers.donnees);
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers.donnees),
         revision: revision(&page),
@@ -278,8 +279,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         eveil,
         zips: axolithe_media::zip::Archives::default(),
         bobines,
-        lab_chat: routes::lab_chat::LabChat::new(&dossiers.donnees),
-        conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone()),
+        conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone(), lab_chat.place()),
+        lab_chat,
+        etudes: routes::lab_etude::Etudes::default(),
         moteur_python,
         fil,
         controle,
@@ -349,6 +351,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::catalogue::au_lancement(&etat);
     routes::dossier_modeles::au_lancement(&etat);
     etat.conversions.nettoyer();
+    etat.lab_chat.carnet().vieillir();
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
@@ -491,16 +494,21 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     let boucle = etat.boucle();
     // Une lecture s'arrête où elle en est : ses réponses sont gardées, et un clic la reprendra.
     etat.lectures_en_fond.arreter(|_| true);
-    tokio::join!(boucle.fermer(), etat.programmes.fermer(), etat.extensions.fermer());
+    // Une conversion aussi, quand les cartes l'écrivent, et une étude : la fois suivante les reprendra. (Avant la file, qui les arrêterait
+    // sans dire pourquoi.)
+    let le_lab = async { tokio::join!(etat.conversions.fermer(), etat.etudes.fermer()) };
+    tokio::join!(
+        boucle.fermer(),
+        etat.programmes.fermer(),
+        etat.extensions.fermer(),
+        le_lab
+    );
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();
     // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
     etat.modeles.telechargements.arreter();
     etat.modeles.telechargements.attendre().await;
-    // Une conversion ne reprend pas : elle ne laisse rien.
-    etat.conversions.arreter();
-    etat.conversions.attendre().await;
     etat.llama.fermer().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;

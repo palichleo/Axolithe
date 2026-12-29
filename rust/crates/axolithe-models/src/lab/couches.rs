@@ -36,6 +36,8 @@ pub struct Couches {
     pub parts: Vec<Partie>,
     /// Les octets de chaque partie dans l'original, couche par couche (0 : cette couche ne l'a pas).
     pub cells: Vec<Vec<u64>>,
+    /// Ses poids, de même.
+    pub weights: Vec<Vec<u64>>,
     /// Les bits de chaque couche une fois convertie, en moyenne de ses parties.
     pub bits: Vec<f64>,
     /// Les octets que la conversion a écrits quand chaque couche l'est en entier.
@@ -102,6 +104,7 @@ impl Couches {
             return None;
         }
         let mut cells = vec![vec![0; noms.len()]; count];
+        let mut weights = cells.clone();
         let (mut converties, mut written) = (vec![0; count], vec![0; count]);
         let mut parts: Vec<Partie> = noms
             .iter()
@@ -121,6 +124,7 @@ impl Couches {
                 .and_then(|partie| noms.iter().position(|nom| *nom == partie));
             if let Some(rang) = rang {
                 cells[numero][rang] = un.avant;
+                weights[numero][rang] = un.forme.iter().product();
                 parts[rang].bits = bits_de(un);
             }
         }
@@ -141,6 +145,7 @@ impl Couches {
             count,
             parts,
             cells,
+            weights,
             bits,
             written,
             rest: Reste {

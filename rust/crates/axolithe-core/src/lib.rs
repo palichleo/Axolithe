@@ -5,6 +5,7 @@
 
 pub mod ancien_nom;
 pub mod annulation;
+pub mod cadence;
 pub mod chemins;
 pub mod coffre;
 pub mod disque;

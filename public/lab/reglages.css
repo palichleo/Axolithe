@@ -1,0 +1,93 @@
+/* Le bas du Lab : la taille et le contexte, sur toute la largeur, à gauche de la boule. */
+.lab-pied {
+  position: absolute;
+  z-index: 1;
+  right: 104px;
+  bottom: 30px;
+  left: 32px;
+  display: flex;
+  gap: 60px;
+  height: 44px;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+}
+.lab:is([data-phase='analyse'], [data-phase='cours']) .lab-pied {
+  opacity: 0;
+  visibility: hidden;
+}
+.lab-reglage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto 1fr 66px;
+  align-items: center;
+  gap: 20px;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+}
+.lab-reglage > b {
+  color: var(--ivoire);
+  font: 500 var(--t-lu) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lab-rail {
+  --lab-poignee: 16px; /* (.glissiere.grande, composants/glissiere.css) */
+  position: relative;
+  height: 36px;
+}
+.lab-rail > .glissiere {
+  position: absolute;
+  inset: 0;
+}
+/* (La courbe de la qualité ne vient que quand on touche au réglage.) */
+.lab-courbe {
+  position: absolute;
+  bottom: 19px;
+  left: calc(var(--lab-poignee) / 2);
+  width: calc(100% - var(--lab-poignee));
+  height: 46px;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+.lab-rail:is(:hover, :focus-within) > .lab-courbe {
+  opacity: 1;
+}
+.lab-aire {
+  fill: rgba(238, 232, 222, 0.09);
+  stroke: none;
+}
+.lab-trace {
+  fill: none;
+  stroke: var(--gris-1);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.lab-cran {
+  position: absolute;
+  top: 25px;
+  display: flex;
+  justify-content: center;
+  width: 0;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 16px var(--sans);
+  white-space: nowrap;
+}
+.lab-cran:hover {
+  color: var(--ivoire);
+}
+.lab-cran::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  width: 1px;
+  height: 6px;
+  background: var(--gris-2);
+}
+@media (min-width: 1600px) {
+  .lab-pied {
+    gap: 90px;
+  }
+}

@@ -1,7 +1,7 @@
 //! La même question posée à chaque fichier (`axolithe_outils::chaque_fichier`), conduite par le serveur : autant de fichiers à la
 //! fois que la file lui donne de places, en fond. Tout le reste passe devant : une réponse, une création ou un changement de
 //! modèle prend la sienne, et le fichier qui y était lu se relira. Une lecture n'ouvre jamais le modèle d'elle-même : elle
-//! attend qu'il soit là, sauf s'il vient de tomber sous elle d'une façon qu'il n'essaiera plus (`tombe_en_devinant`).
+//! attend qu'il soit là, sauf s'il vient de tomber sous elle d'une façon qu'il n'essaiera plus (`Chute::Allegee`).
 //!
 //! - `GET /api/lectures?conversation=` : celles d'une conversation.
 //! - `POST /api/lectures/{conversation}/{numero}/{geste}` : `pause`, `reprendre`, `arreter`, `ouvrir` (le tableau).
@@ -31,6 +31,7 @@ use axolithe_core::textes::Raison;
 use axolithe_core::{Annulation, Code, Probleme, fichiers::ecrire_entier};
 use axolithe_distants::{Demande, Reponse, flux::entiere};
 use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::Chute;
 use axolithe_outils::chaque_fichier::{Lecteur, Neuve, texte_de};
 use axolithe_store::lectures::{self, DU_MODELE, Ecriture, Etat as Etape, EtatFichier, Fichier, Lecture};
 use axolithe_store::texte::debut;
@@ -557,7 +558,7 @@ impl EnTrain {
             // seulement attendu.)
             let chat = &self.une.etat.moteurs.chat;
             if !self.modeles.distant() && chat.etat_seul() == EtatModele::Error {
-                if !chat.tombe_en_devinant().await {
+                if chat.chute().await != Some(Chute::Allegee) {
                     return Err(refuse(echec));
                 }
                 self.retenue("modele").await;

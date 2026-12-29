@@ -63,7 +63,32 @@ pub fn du_nom(nom: &str) -> Option<&'static Type> {
     TYPES.iter().find(|un| un.nom.eq_ignore_ascii_case(nom))
 }
 
+/// Ce que perd un poids écrit en moyenne sur tant de bits : lu entre les deux précisions voisines de `PARTOUT`.
+pub fn perte(bits: f64) -> f64 {
+    let points = PARTOUT
+        .iter()
+        .filter_map(|(nom, perte)| Some((du_nom(nom)?.bits_par_valeur(), *perte)));
+    let points: Vec<(f64, f64)> = points.collect();
+    // Au-dessus de 8 bits, on approche de l'original, qui ne perd rien.
+    if bits > points[0].0 {
+        return points[0].1 * ((16.0 - bits) / (16.0 - points[0].0)).max(0.0);
+    }
+    let (haut, bas) = match points.iter().position(|(siens, _)| *siens <= bits) {
+        Some(0) => return points[0].1,
+        Some(rang) => (points[rang - 1], points[rang]),
+        None => return points.last().map_or(1.0, |(_, perte)| *perte),
+    };
+    // (Un bit de moins abîme à peu près deux fois plus, où que l'on soit : droite une fois en logarithmes.)
+    let part = (haut.0 - bits) / (haut.0 - bas.0);
+    haut.1 * (bas.1 / haut.1).powf(part)
+}
+
 impl Type {
+    /// Les bits d'une valeur, ce que le bloc garde pour lui compris.
+    pub fn bits_par_valeur(&self) -> f64 {
+        self.octets as f64 * 8.0 / self.bloc as f64
+    }
+
     /// Les octets d'un tenseur de `valeurs` valeurs, en lignes de `ligne` ; rien si une ligne n'y entre pas.
     pub fn octets(&self, valeurs: u64, ligne: u64) -> Option<u64> {
         (ligne > 0 && ligne.is_multiple_of(self.bloc)).then(|| valeurs / self.bloc * self.octets)

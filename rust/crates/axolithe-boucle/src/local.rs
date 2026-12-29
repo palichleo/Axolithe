@@ -88,6 +88,9 @@ impl Fournisseur for ModeleLocal {
             if let Some(place) = place {
                 corps["id_slot"] = json!(place);
             }
+            if self.moteur.relit_tout(demande.case.qui) {
+                corps["cache_prompt"] = json!(false);
+            }
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
             let envoyer = async |corps: &Value| {

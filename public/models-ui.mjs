@@ -1125,7 +1125,7 @@ export function setupModelsUI(kit) {
   }
 
   // ------------------------------------------------------------------------------------- un GGUF à convertir
-  // Un GGUF ne sert pas tel quel : « Convertir » mène au Lab, ce fichier déjà choisi (parametres/lab.mjs). Sa version
+  // Un GGUF ne sert pas tel quel : « Convertir » mène au Lab, ce fichier déjà choisi (lab/lab.mjs). Sa version
   // convertie prend ensuite sa place dans la liste (« Utiliser »).
   function convertControls(part, parts) {
     const { version } = part;

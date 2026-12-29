@@ -34,6 +34,8 @@ pub(super) struct RelaisDuFil {
     pub(super) sans_fin: (en_rond::EnRond, Annulation),
     /// De même pour ce qu'il écrit dans ses appels d'outils.
     pub(super) parametres: (en_rond::EnRond, String),
+    /// Les jetons que llama.cpp dit avoir écrits jusqu'ici.
+    pub(super) ecrits: u64,
     /// Après une création : les mots qu'il écrit sans qu'ils paraissent (`Conduite::silencieux`). Rien : ils se montrent.
     pub(super) tus: Option<String>,
 }
@@ -47,12 +49,19 @@ impl RelaisDuFil {
         self.en_rond.as_ref().is_some_and(|(en_rond, _)| en_rond.constate())
     }
 
-    pub(super) fn sans_fin(&self) -> bool {
-        self.sans_fin.0.constate() || self.parametres.0.constate()
+    /// Le motif sans fin où il s'est perdu : dans ce qu'il écrivait, dans un appel, ou en réfléchissant.
+    pub(super) fn motif(&self) -> Option<String> {
+        let pense = self.en_rond.as_ref().map(|(en_rond, _)| en_rond);
+        let motif = [Some(&self.sans_fin.0), Some(&self.parametres.0), pense];
+        motif
+            .into_iter()
+            .flatten()
+            .find_map(en_rond::EnRond::motif)
+            .map(str::to_string)
     }
 
     /// Les paramètres d'appels de ce morceau : ne sont-ils plus qu'un motif sans fin ?
-    fn parametres_sans_fin(&mut self, delta: Option<&Value>) -> bool {
+    fn parametres_sans_fin(&mut self, delta: Option<&Value>, jetons: u64) -> bool {
         let (sans_fin, ecrits) = &mut self.parametres;
         let appels = delta.and_then(|d| d.get("tool_calls")).and_then(Value::as_array);
         appels.is_some_and(|appels| {
@@ -61,7 +70,15 @@ impl RelaisDuFil {
                     .iter()
                     .filter_map(|appel| appel.pointer("/function/arguments").and_then(Value::as_str)),
             );
-            sans_fin.lire_la_reponse(ecrits)
+            sans_fin.lire_la_reponse(ecrits, jetons)
+        })
+    }
+
+    /// Les jetons de ce morceau. Un service en ligne ne les compte qu'à la fin : il en porte un au moins.
+    fn jetons(&mut self, morceau: &Value) -> u64 {
+        let ecrits = morceau.pointer("/timings/predicted_n").and_then(Value::as_u64);
+        ecrits.map_or(1, |ecrits| {
+            ecrits.saturating_sub(std::mem::replace(&mut self.ecrits, ecrits))
         })
     }
 }
@@ -72,6 +89,7 @@ impl Relais for RelaisDuFil {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .lire(valeur, Instant::now());
+        let jetons = self.jetons(valeur);
         let delta = valeur.pointer("/choices/0/delta");
         let raison = delta
             .and_then(|d| d.get("reasoning_content"))
@@ -90,7 +108,7 @@ impl Relais for RelaisDuFil {
             self.reflexion = Some(Instant::now());
             self.vivant.etape_commence(Genre::Pense, "");
         }
-        if self.parametres_sans_fin(delta) {
+        if self.parametres_sans_fin(delta, jetons) {
             self.sans_fin.1.annuler();
         }
         let rang = self.ecriture.rang();
@@ -108,13 +126,13 @@ impl Relais for RelaisDuFil {
             let ecrits = self.tus.as_mut().unwrap_or(&mut etat.1.texte);
             ecrits.push_str(mots);
             let (sans_fin, arret) = &mut self.sans_fin;
-            if !mots.is_empty() && sans_fin.lire_la_reponse(ecrits) {
+            if !mots.is_empty() && sans_fin.lire_la_reponse(ecrits, jetons) {
                 arret.annuler();
             }
             etat.1.raisonnement.push_str(raison);
             if let Some((en_rond, arret)) = &mut self.en_rond
                 && !raison.is_empty()
-                && en_rond.lire(&etat.1.raisonnement)
+                && en_rond.lire(&etat.1.raisonnement, jetons)
             {
                 arret.annuler();
             }

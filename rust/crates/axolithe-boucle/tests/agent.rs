@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axolithe_engines::llama::Chute;
 use axolithe_essais::{AU_PLUS, attendre_que, attendre_vu};
 use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt};
@@ -105,7 +106,7 @@ struct FauxModele {
     portes: Mutex<HashMap<String, Annulation>>,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
-    /// Il dit être tombé en devinant à chaque réponse coupée (`Modeles::tombe_en_devinant`).
+    /// Il dit être tombé, et se rouvrir allégé, à chaque réponse coupée (`Modeles::chute`).
     tombe: std::sync::atomic::AtomicBool,
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
     trops: std::sync::atomic::AtomicU32,
@@ -345,9 +346,9 @@ impl Modeles for ModelesAgent {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
+    fn chute(&self) -> BoxFuture<'_, Option<Chute>> {
         let tombe = self.modele.tombe.load(std::sync::atomic::Ordering::SeqCst);
-        async move { tombe }.boxed()
+        async move { tombe.then_some(Chute::Allegee) }.boxed()
     }
 
     fn repartie(&self, conversation: &str) {

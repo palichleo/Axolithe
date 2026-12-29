@@ -28,6 +28,7 @@ mod film;
 pub mod installation;
 pub mod lab;
 pub mod lab_chat;
+pub mod lab_etude;
 pub mod lectures;
 pub mod llama;
 pub mod machine;

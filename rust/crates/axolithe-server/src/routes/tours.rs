@@ -32,6 +32,7 @@ use axolithe_core::file::{Acces, Case, Demande as DemandeDePlace, Genre, Lieu, P
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::Chute;
 use axolithe_models::sortie::Sortie;
 use axolithe_store::reglages::{self, Cle};
 
@@ -592,11 +593,14 @@ impl Modeles for ModelesDuServeur {
         })
     }
 
-    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
+    fn chute(&self) -> BoxFuture<'_, Option<Chute>> {
+        async move { self.etat().ok()?.moteurs.chat.chute().await }.boxed()
+    }
+
+    fn vider_la_place(&self, case: Case) -> BoxFuture<'_, ()> {
         async move {
-            match self.etat() {
-                Ok(etat) => etat.moteurs.chat.tombe_en_devinant().await,
-                Err(_) => false,
+            if let Ok(etat) = self.etat() {
+                etat.moteurs.chat.vider_la_place(case).await;
             }
         }
         .boxed()

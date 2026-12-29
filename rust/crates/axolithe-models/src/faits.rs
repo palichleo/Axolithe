@@ -1,5 +1,5 @@
 //! Ce que la liste « Vos LLM » dit d'un LLM local sous son nom : sa taille (« 35 B (3 B actifs) »), sa
-//! quantification (« Q4_K_M ») et les octets de ses fichiers, lus dans les 2 premiers Mio de son GGUF et gardés
+//! quantification (« Q4_K_M », ou la recette du Lab qu'il a suivie) et les octets de ses fichiers, lus dans les 2 premiers Mio de son GGUF et gardés
 //! tant que le fichier ne change pas. Rien n'est chargé.
 
 use std::collections::HashMap;
@@ -16,6 +16,8 @@ use crate::contexte;
 use crate::effort;
 use crate::gguf::nature::fiche;
 use crate::gguf::{self, Entete, LIMITE_DISPOSITION, morceaux};
+use crate::lab::chat::base;
+use crate::origine;
 use crate::profils::{self, Automatique};
 use crate::reglages::Dflash;
 
@@ -312,6 +314,9 @@ impl Tirages {
 pub struct FaitsLlm {
     pub bytes: u64,
     pub quant: String,
+    /// D'une version du Lab, le nom de son modèle, sans rien de ce que le Lab ajoute au nom du fichier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     pub size: String,
     pub architecture: String,
     pub family: String,
@@ -387,7 +392,9 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
     }
     let faits = FaitsLlm {
         bytes: if octets > 0 { octets } else { infos.len() },
-        quant: quantification(chemin, metadonnees),
+        quant: origine::signature(metadonnees)
+            .map_or_else(|| quantification(chemin, metadonnees), |recette| recette.nom),
+        base: base(&chemin.file_name().unwrap_or_default().to_string_lossy()).map(str::to_string),
         size: taille_lisible(
             metadonnees
                 .get("general.size_label")
@@ -436,6 +443,27 @@ mod essais {
         assert_eq!(q("modele.gguf"), "");
         let entete: Map<String, Value> = [("general.file_type".to_string(), json!(15))].into_iter().collect();
         assert_eq!(quantification(Path::new("modele.gguf"), &entete), "Q4_K_M");
+    }
+
+    #[test]
+    fn une_version_du_lab_dit_sa_recette_et_le_nom_de_son_modele() {
+        use crate::gguf::lecteur::fabrique::{gguf, paire_texte, paire_u32};
+        let dossier = tempfile::tempdir().unwrap();
+        let dits = |nom: &str, marquee: bool| {
+            let marques = [paire_texte(origine::RECETTE, "NATTE"), paire_u32(origine::NUMERO, 3)];
+            let chemin = dossier.path().join(nom);
+            fs::write(&chemin, gguf(3, if marquee { &marques } else { &[] }, &[])).unwrap();
+            let dits = faits(&chemin, None, &Dflash::Auto, &[]).unwrap();
+            (dits.quant, dits.base)
+        };
+        let sien = |quant: &str, base: Option<&str>| (quant.to_string(), base.map(str::to_string));
+        // Renommée, elle dit encore sa recette ; sans elle, c'est un fichier comme un autre.
+        assert_eq!(
+            dits("Qwen3.5-4B-3.1GB-Q4_K_M.gguf", true),
+            sien("NATTE", Some("Qwen3.5-4B"))
+        );
+        assert_eq!(dits("la mienne.gguf", true), sien("NATTE", None));
+        assert_eq!(dits("Qwen3.5-4B-Q4_K_M.gguf", false), sien("Q4_K_M", None));
     }
 
     #[test]

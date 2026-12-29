@@ -286,6 +286,7 @@ fn les_gguf_poses_tels_quels_sont_des_llm_les_morceaux_n_en_font_qu_un() {
     gguf(&llms, "Coupe-00003-of-00003.gguf");
     gguf(&llms, "Suite-00002-of-00002.gguf");
     gguf(&llms, "en-cours.gguf.part");
+    gguf(&llms.join(crate::lab::chat::disques::AILLEURS), "0123abcd-legere.gguf");
     let projecteur = gguf(&vision, "Deep-9B.mmproj-f16.gguf");
     gguf(&vision, "mmproj-F16.gguf");
     gguf(&llms.join("Rangé"), "r-00001-of-00002.gguf");
@@ -887,4 +888,23 @@ fn le_dossier_des_devineurs_est_fait_et_rien_n_y_est_un_llm() {
     assert_eq!(trouves.errors, []);
     let noms: Vec<&str> = trouves.detected.iter().map(|llm| llm.name.as_str()).collect();
     assert_eq!(noms, ["Qwen"]);
+}
+
+/// Une version réduite suit ce qui a été réglé pour son original, jamais ce qui l'a été pour le LLM en usage.
+#[test]
+fn une_version_garde_les_reglages_de_son_original_et_rien_d_autre() {
+    let config = json!({ "contextSize": 131072, "maxOutputTokens": 1024, "gpuLayers": 7 });
+    let mut donnees = Donnees::default();
+    let lui = identifiant("C:/Modèles/original.gguf", "");
+    let regle = json!({ &lui: { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 20 } });
+    Bibliotheque::retenir(&mut donnees, &regle, &config).unwrap();
+    let sienne = Bibliotheque::memoire_d_une_version(&donnees, Some(&lui), 32_768);
+    let lues = |valeurs: &Value| ["contextSize", "maxOutputTokens", "gpuLayers"].map(|cle| valeurs[cle].clone());
+    // (Ses couches étaient comptées pour un modèle plus lourd.)
+    assert_eq!(lues(&sienne), [json!(32_768), json!(4096), json!(999)]);
+    // Jamais réglé, ou pas dans la liste : tout en automatique.
+    for original in [Some("autre"), None] {
+        let sienne = Bibliotheque::memoire_d_une_version(&donnees, original, 32_768);
+        assert_eq!(lues(&sienne), [json!(32_768), Value::Null, json!(999)]);
+    }
 }

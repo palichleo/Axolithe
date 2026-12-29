@@ -1,12 +1,22 @@
 //! Ce que donnent chaque taille de carte et chaque contexte : la page suit ses deux glissières sans rien redemander.
 
-use std::collections::HashMap;
+mod tableau;
+
+use std::collections::{BTreeMap, HashMap};
 
 use axolithe_core::{Code, Probleme};
 use serde::{Deserialize, Serialize};
 
+use self::tableau::Tableau;
+use super::carnet::{DERNIER, Melange};
+use super::fiche::Surs;
+use super::nommer::{Niveau, Nom, egale, nommer};
+use super::notes::entieres::Lecture;
+use super::notes::{Arrondi, Notes};
 use super::partage::{Partage, Plan};
+use super::types::Type;
 use super::{Version, en_court};
+use crate::origine::Signature;
 use crate::placement::marge_de_carte;
 
 const GO: u64 = 1 << 30;
@@ -15,6 +25,8 @@ const TAILLES: std::ops::RangeInclusive<u64> = 6..=48;
 /// Où la courbe touche le bas : tant de tokens changés sur 100 pour un modèle étudié, tant perdu de chaque poids sinon.
 const BAS_MESURE: f64 = 30.0;
 const BAS_ESTIME: f64 = 0.33;
+/// Deux sommes des mêmes nombres, dans un autre ordre, diffèrent d'un rien : l'une n'en est pas plus fidèle.
+const PAREIL: f64 = 1.0 - 1e-9;
 
 /// La place d'un contexte, comptée par le moteur, en octets : la conversation, et les tampons où la carte calcule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +54,14 @@ pub struct Demande<'a> {
     pub projecteur: u64,
     /// Celles déjà faites de cet original.
     pub versions: &'a [Version],
+    /// Ce qu'une étude en a appris, comment la version s'arrondira, et les mélanges connus pour lui.
+    pub notes: Option<&'a Notes>,
+    pub arrondi: Arrondi,
+    pub connus: &'a BTreeMap<String, Melange>,
+    /// La recette que la version suivrait d'un bout à l'autre ; rien : cet ordinateur ne le peut pas, ou personne ne l'a étudié.
+    pub suivie: Option<&'a Signature>,
+    /// Quand cet ordinateur ne le peut pas, ce qu'il faut en dire : qui l'écrira, et pourquoi.
+    pub outil: Option<&'a str>,
 }
 
 /// Un contexte de la page.
@@ -64,7 +84,7 @@ pub struct Prevu {
     pub ram: u64,
     pub bytes: u64,
     pub basis: &'static str,
-    /// « Au moins tant de tokens sur 100 identiques » ; rien tant que le modèle n'a pas été étudié.
+    /// « Au moins tant de tokens sur 100 identiques » ; rien quand personne n'a comparé ses réponses.
     pub same: Option<u32>,
     /// Sur la courbe : 1 est l'original.
     pub height: f64,
@@ -72,11 +92,34 @@ pub struct Prevu {
     pub bits: Vec<f64>,
     /// Sa version déjà faite.
     pub made: Option<String>,
+    /// Le type de chaque case de `Dessin`, couche par couche : son rang dans `Grille::types`, un signe chacun ; « - » : une case vide.
+    pub types: String,
+    #[serde(skip)]
+    plan: Vec<Option<&'static Type>>,
+    /// Combien des mélanges connus (`Grille::known`) sont plus fidèles qu'elle ; son nom, et sa bulle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<usize>,
+    /// Le plus fidèle des mélanges connus dont elle est aussi près de l'original, à la mesure près, en prenant moins à la carte que lui.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equals: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// Ses tokens sûrs : prévus, ou comptés quand elle est faite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub safe: Option<Surs>,
+    /// Le temps de l'écrire, d'après la dernière fois ; et ce qui manque sur le disque (`Grille::completer`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+    pub short: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Taille {
     pub go: u64,
+    /// De `bytes`, ce que la carte porte : une table que le moteur lit sur le disque n'y est pas.
+    pub card: u64,
     #[serde(flatten)]
     pub prevu: Prevu,
 }
@@ -128,114 +171,79 @@ pub struct Reste {
 pub struct Dessin {
     pub count: usize,
     pub parts: Vec<Partie>,
-    /// Les octets de chaque partie dans l'original.
+    /// Les octets de chaque partie dans l'original, et ses poids.
     pub cells: Vec<Vec<u64>>,
+    pub weights: Vec<Vec<u64>>,
+    /// Tant de tokens sur 100 changent quand elle seule passe au type le plus léger ; rien quand personne n'a comparé, ou d'une case que les
+    /// textes n'ont pas traversée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<Vec<Option<f64>>>>,
+    /// La famille de textes à laquelle chaque partie sert surtout, et ce qui y changerait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serves: Option<Vec<Vec<Option<Sert>>>>,
     pub rest: Reste,
+}
+
+/// `kind` : une famille de la recette ; rien : elle sert un peu à tout.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sert {
+    pub kind: Option<String>,
+    pub changed: f64,
+}
+
+/// Un type employé ici ; `weighs` : les octets d'un poids.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Employe {
+    pub name: &'static str,
+    pub bits: u32,
+    pub weighs: f64,
+}
+
+/// Un mélange de l'outil du moteur, et ce que pèserait ce modèle écrit ainsi.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Connu {
+    pub name: String,
+    pub bytes: u64,
+    /// Ce que la carte en porterait.
+    pub card: u64,
+}
+
+/// Les mélanges connus, du plus fidèle au moins fidèle pour ce modèle.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Connus {
+    pub versions: Vec<Connu>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Grille {
     pub layers: Option<Dessin>,
     pub contexts: Vec<Contexte>,
+    pub types: Vec<Employe>,
+    /// Rien tant qu'il n'a pas été étudié : leur ordre ne se sait pas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<Connus>,
     pub grid: Vec<Bloc>,
     /// Rien sans carte ni taille choisie.
     pub forecast: Option<Choisi>,
-    /// Ce que la conversion écrirait.
+    /// Ce que la conversion écrirait, et le mélange connu que cela vaut.
     #[serde(skip)]
     pub plan: Option<Plan>,
+    #[serde(skip)]
+    pub vaut: Option<String>,
+}
+
+impl Grille {
+    /// De chaque taille, d'après ce qu'elle pèse : le temps de l'écrire, et ce qui manque sur le disque.
+    pub fn completer(&mut self, dire: impl Fn(u64) -> (Option<u64>, u64)) {
+        for taille in self.grid.iter_mut().flat_map(|bloc| &mut bloc.sizes) {
+            (taille.prevu.seconds, taille.prevu.short) = dire(taille.prevu.bytes);
+        }
+    }
 }
 
 /// La taille d'une carte telle que la page la dit : « 12 » pour une carte qui se vend 12 Go et en donne un peu moins.
 fn en_go(octets: u64) -> u64 {
     octets.div_ceil(GO).max(1)
-}
-
-/// Le tableau des parties, couche par couche : `lire` dit ce que vaut chacune.
-struct Tableau<'a> {
-    partage: &'a Partage,
-    nombre: usize,
-    parties: Vec<String>,
-    /// La case de chaque tenseur : sa couche, et sa partie parmi celles qui s'arrondissent.
-    cases: Vec<Option<(usize, Option<usize>)>>,
-}
-
-impl<'a> Tableau<'a> {
-    fn new(partage: &'a Partage) -> Self {
-        let couches = partage.original().couches();
-        let rangs: HashMap<&str, usize> = couches
-            .parties
-            .iter()
-            .enumerate()
-            .map(|(rang, nom)| (nom.as_str(), rang))
-            .collect();
-        let cases = partage.original().tenseurs.iter().map(|un| {
-            let (couche, partie) = couches.place(&un.nom)?;
-            Some((couche, rangs.get(partie).copied()))
-        });
-        let cases = cases.collect();
-        Tableau {
-            partage,
-            nombre: couches.nombre,
-            parties: couches.parties,
-            cases,
-        }
-    }
-
-    fn remplir<T: Clone + Default>(&self, valeur: impl Fn(usize) -> T) -> Vec<Vec<T>> {
-        let mut tableau = vec![vec![T::default(); self.parties.len()]; self.nombre];
-        for (rang, case) in self.cases.iter().enumerate() {
-            if let Some((couche, Some(partie))) = case {
-                tableau[*couche][*partie] = valeur(rang);
-            }
-        }
-        tableau
-    }
-
-    /// Les bits de chaque couche : ceux de ses parties qui s'arrondissent, chacune comptée pour ses poids.
-    fn bits(&self, plan: &Plan) -> Vec<f64> {
-        let mut couches = vec![(0u64, 0u64); self.nombre];
-        let tenseurs = &self.partage.original().tenseurs;
-        for ((un, genre), case) in tenseurs.iter().zip(&plan.types).zip(&self.cases) {
-            if let Some((couche, Some(_))) = case {
-                couches[*couche].0 += un.a(genre) * 8;
-                couches[*couche].1 += un.valeurs;
-            }
-        }
-        let moyenne = |(bits, valeurs): (u64, u64)| (bits as f64 / valeurs.max(1) as f64 * 10.0).round() / 10.0;
-        couches.into_iter().map(moyenne).collect()
-    }
-
-    /// Où finit chaque couche dans le fichier écrit : le moteur (`llama-quantize`) y met d'abord ce qui n'est dans aucune, puis
-    /// les couches dans leur ordre.
-    fn ecrits(&self, plan: &Plan) -> Vec<u64> {
-        let mut couches = vec![0u64; self.nombre];
-        let mut fin = 0;
-        let tenseurs = &self.partage.original().tenseurs;
-        for ((un, genre), case) in tenseurs.iter().zip(&plan.types).zip(&self.cases) {
-            match case {
-                Some((couche, _)) => couches[*couche] += un.a(genre),
-                None => fin += un.a(genre),
-            }
-        }
-        for couche in &mut couches {
-            fin += *couche;
-            *couche = fin;
-        }
-        couches
-    }
-
-    fn dessin(&self) -> Option<Dessin> {
-        let tenseurs = &self.partage.original().tenseurs;
-        let reste = tenseurs.iter().zip(&self.cases).filter(|(_, case)| case.is_none());
-        (self.nombre > 0 && !self.parties.is_empty()).then(|| Dessin {
-            count: self.nombre,
-            parts: self.parties.iter().cloned().map(|name| Partie { name }).collect(),
-            cells: self.remplir(|rang| tenseurs[rang].octets),
-            rest: Reste {
-                bytes: reste.map(|(un, _)| un.octets).sum(),
-            },
-        })
-    }
 }
 
 /// Une carte et un contexte, devenus de la place pour les poids.
@@ -250,6 +258,11 @@ struct Calcul<'a> {
     tableau: Tableau<'a>,
     entier: Plan,
     demande: &'a Demande<'a>,
+    /// Les mélanges connus, du plus fidèle au moins fidèle : ceux de la page, puis ceux qu'un nom de fichier peut dire. Et ce que la carte
+    /// porterait de chacun.
+    connus: Vec<(String, Lecture)>,
+    tous: Vec<(String, Lecture)>,
+    portes: BTreeMap<String, u64>,
 }
 
 impl Calcul<'_> {
@@ -279,6 +292,7 @@ impl Calcul<'_> {
         let pris = compte.map(|un| un.octets + un.calcul + self.demande.projecteur + marge);
         let libre = pris.map_or(0, |pris| place.memoire.saturating_sub(pris));
         let entier = self.entier.carte <= libre;
+        let made = self.deja_faite(place);
         // Le partage d'une si grande place serait l'original tel quel : ce qui s'écrirait est la version plus légère la plus
         // fidèle.
         let plan = if entier {
@@ -286,16 +300,24 @@ impl Calcul<'_> {
         } else {
             self.partage.pour(libre)
         };
-        let (change, bas) = match self.partage.mesuree() {
-            // Au plus tant de tokens changés sur 100 (inégalité de Pinsker).
-            true => (100.0 * (plan.ecart.max(0.0) / 2.0).sqrt(), BAS_MESURE),
-            false => (plan.ecart, BAS_ESTIME),
+        let lecture = self.lecture(&plan);
+        let (change, bas) = match &lecture {
+            Some(lecture) => (100.0 * (1.0 - lecture.memes), BAS_MESURE),
+            None => (plan.ecart, BAS_ESTIME),
         };
-        let made = self.demande.versions.iter().find(|version| {
-            let sienne = &version.marque;
-            (sienne.go, sienne.contexte, sienne.mesuree) == (place.go, place.contexte, self.partage.mesuree())
-        });
-        let made = made.map(|version| version.chemin.to_string_lossy().into_owned());
+        let a_ranger = lecture.as_ref().filter(|_| !self.connus.is_empty());
+        let rang = |sienne: &Lecture| {
+            let devant = |(_, autre): &&(String, Lecture)| autre.ecart() < sienne.ecart() * PAREIL;
+            self.connus.iter().filter(devant).count()
+        };
+        let portes = self.partage.portes(&plan);
+        let pareil = |sienne: &Lecture| {
+            let plus_lourd = |nom: &String| self.portes.get(nom).is_some_and(|siens| *siens > portes);
+            let vaut = |(nom, autre): &&(String, Lecture)| plus_lourd(nom) && egale(sienne, autre);
+            Some(self.connus.iter().find(vaut)?.0.clone())
+        };
+        let nom = self.nom(made, a_ranger);
+        let comptes = made.and_then(|version| version.surs);
         let prevu = Prevu {
             fits: plan.tient,
             already: entier && self.demande.sert,
@@ -305,9 +327,60 @@ impl Calcul<'_> {
             same: self.partage.mesuree().then(|| (100.0 - change).floor().max(0.0) as u32),
             height: ((1.0 - change / bas).max(0.0) * 1000.0).round() / 1000.0,
             bits: self.tableau.bits(&plan),
-            made,
+            made: made.map(|version| version.chemin.to_string_lossy().into_owned()),
+            plan: self.tableau.genres(&plan),
+            rank: a_ranger.map(rang),
+            equals: a_ranger.and_then(pareil),
+            name: nom.as_ref().map(|nom| nom.nom.clone()),
+            said: nom
+                .map(|nom| nom.bulle)
+                .or_else(|| self.demande.outil.map(str::to_string)),
+            safe: comptes.or_else(|| Surs::prevus(lecture.as_ref()?)),
+            ..Prevu::default()
         };
         (prevu, plan)
+    }
+
+    /// Sa version, déjà faite pour cette taille et ce contexte. Une version sans nom ne tient pas lieu de celle qui en aurait un.
+    fn deja_faite(&self, place: &Place) -> Option<&Version> {
+        let suivie = self.demande.suivie;
+        let sienne = |version: &&Version| {
+            let marque = &version.marque;
+            (marque.go, marque.contexte, marque.etudiee) == (place.go, place.contexte, self.partage.etudiee())
+                && (marque.recette.is_some() || suivie.is_none())
+        };
+        let siennes = self.demande.versions.iter().filter(sienne);
+        siennes.max_by_key(|version| {
+            let recette = version.marque.recette.as_ref();
+            (recette.is_some(), recette == suivie)
+        })
+    }
+
+    /// Son nom, et sa bulle.
+    fn nom(&self, faite: Option<&Version>, lecture: Option<&Lecture>) -> Option<Nom> {
+        match (
+            faite.map(|version| version.marque.recette.as_ref()),
+            self.demande.suivie,
+        ) {
+            // Déjà faite, elle garde le nom qu'elle porte ; ce que vaut celle d'une autre recette, personne ne l'a pesé.
+            (Some(sienne), suivie) if sienne != suivie => Some(nommer(sienne?, Niveau::Inconnu)),
+            (_, suivie) => Some(nommer(suivie?, Niveau::de(lecture?, &self.connus))),
+        }
+    }
+
+    /// Ce qui se dit de la version de ce plan ; rien quand personne n'a comparé ses réponses.
+    fn lecture(&self, plan: &Plan) -> Option<Lecture> {
+        let siens = super::types_a_ecrire(self.partage.original(), plan);
+        let types = siens.iter().map(|(nom, genre)| (&**nom, &**genre));
+        self.demande.notes?.lecture(types, self.demande.arrondi)
+    }
+
+    /// Le plus fidèle des mélanges connus que vaudrait la version de ce plan.
+    fn vaut(&self, plan: &Plan) -> Option<String> {
+        match Niveau::de(&self.lecture(plan)?, &self.tous) {
+            Niveau::Vaut(melange) => Some(melange.to_string()),
+            Niveau::Moins | Niveau::Inconnu => None,
+        }
     }
 
     fn permis(&self, contexte: u32) -> bool {
@@ -354,12 +427,42 @@ fn en_lettres(contexte: u32) -> String {
     format!("{nombre}\u{a0}{unite}")
 }
 
+/// Les mélanges connus, du plus fidèle au moins fidèle, ce que pèserait chacun, et ce que la carte en porterait. Aucun quand l'étude ne sait
+/// pas ce que l'un d'eux perd.
+fn connus(partage: &Partage, demande: &Demande<'_>) -> Vec<(String, Lecture, (u64, u64))> {
+    let peser = |(nom, melange): (&String, &Melange)| {
+        let lecture = demande.notes?.lecture_connue(nom, melange)?;
+        Some((nom.clone(), lecture, partage.pese(melange)))
+    };
+    let tous: Option<Vec<_>> = demande.connus.iter().map(peser).collect();
+    let mut tous = tous.unwrap_or_default();
+    tous.sort_by(|(_, une, _), (_, autre, _)| une.ecart().total_cmp(&autre.ecart()));
+    tous
+}
+
+/// Le signe d'un rang : 0 à 9, puis a à z.
+fn signe(rang: usize) -> char {
+    u32::try_from(rang)
+        .ok()
+        .and_then(|rang| char::from_digit(rang, 36))
+        .unwrap_or('-')
+}
+
 pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
+    let connus = connus(partage, demande);
+    let lectures = connus.iter().map(|(nom, lecture, _)| (nom.clone(), lecture.clone()));
+    let montre = |nom: &str| nom != DERNIER;
     let calcul = Calcul {
         partage,
         tableau: Tableau::new(partage),
         entier: partage.entier(),
         demande,
+        connus: lectures.clone().filter(|(nom, _)| montre(nom)).collect(),
+        tous: lectures.collect(),
+        portes: connus
+            .iter()
+            .map(|(nom, _, (_, portes))| (nom.clone(), *portes))
+            .collect(),
     };
     // (La sienne y est toujours : plus petite que la première, ou plus grande que la dernière.)
     let premiere = demande.carte.map_or(*TAILLES.start(), en_go).min(*TAILLES.start());
@@ -372,17 +475,47 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
     let grid = permis.map(|context| Bloc {
         context,
         sizes: (premiere..=derniere)
-            .map(|go| Taille {
-                go,
-                prevu: calcul.prevoir(&calcul.a(go, context)).0,
+            .map(|go| {
+                let (prevu, plan) = calcul.prevoir(&calcul.a(go, context));
+                Taille {
+                    go,
+                    card: partage.portes(&plan),
+                    prevu,
+                }
             })
             .collect(),
     });
-    let grid = grid.collect();
+    let mut grid: Vec<Bloc> = grid.collect();
+    // Les types employés, du plus fin au plus léger ; chaque taille dit les siens par leur rang.
+    let tailles = || grid.iter().flat_map(|bloc| &bloc.sizes);
+    let mut employes: Vec<&'static Type> = tailles()
+        .flat_map(|taille| taille.prevu.plan.iter().flatten().copied())
+        .collect();
+    employes.sort_by(|un, autre| {
+        autre
+            .bits_par_valeur()
+            .total_cmp(&un.bits_par_valeur())
+            .then(un.nom.cmp(autre.nom))
+    });
+    employes.dedup();
+    let rangs: HashMap<&str, char> = employes
+        .iter()
+        .enumerate()
+        .map(|(rang, un)| (un.nom, signe(rang)))
+        .collect();
+    let dire = |prevu: &mut Prevu| {
+        let siens = std::mem::take(&mut prevu.plan);
+        let signe = |un: &Option<&'static Type>| un.and_then(|un| rangs.get(un.nom)).copied().unwrap_or('-');
+        prevu.types = siens.iter().map(signe).collect();
+    };
+    for taille in grid.iter_mut().flat_map(|bloc| &mut bloc.sizes) {
+        dire(&mut taille.prevu);
+    }
     let choisie = demande.go.or(demande.carte.map(en_go));
     let choisi = choisie.filter(|_| calcul.permis(demande.contexte)).map(|go| {
         let place = calcul.a(go, demande.contexte);
-        let (prevu, plan) = calcul.prevoir(&place);
+        let (mut prevu, plan) = calcul.prevoir(&place);
+        dire(&mut prevu);
         let compte = calcul.compte(place.contexte);
         let choisi = Choisi {
             card: place.memoire,
@@ -400,7 +533,23 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
     });
     let (forecast, plan) = choisi.unzip();
     Grille {
-        layers: calcul.tableau.dessin(),
+        vaut: plan.as_ref().and_then(|plan| calcul.vaut(plan)),
+        layers: calcul.tableau.dessin(demande.notes),
+        types: employes
+            .iter()
+            .map(|un| Employe {
+                name: un.nom,
+                bits: un.bits,
+                weighs: un.bits_par_valeur() / 8.0,
+            })
+            .collect(),
+        known: (!connus.is_empty()).then(|| Connus {
+            versions: connus
+                .into_iter()
+                .filter(|(nom, ..)| montre(nom))
+                .map(|(name, _, (bytes, card))| Connu { name, bytes, card })
+                .collect(),
+        }),
         contexts: demande
             .contextes
             .iter()

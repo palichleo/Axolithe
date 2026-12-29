@@ -201,6 +201,32 @@ class ToGgufTests(unittest.TestCase):
         self.assertEqual(result.stderr.strip(), said + 'Cherchez sa version .gguf en 16 bits.')
         self.assertFalse(target.exists())
 
+    def test_a_folder_without_its_compatible_vocabulary_says_which_part_is_missing(self):
+        sys.path.insert(0, str(ROOT))
+        from runner import to_gguf
+
+        class Plain:
+            def set_vocab(self):
+                """Reads tokenizer.json."""
+
+        class Apart(Plain):
+            def set_vocab(self):
+                """Reads tokenizer-compat/tokenizer.json too."""
+
+        class Heir(Apart):
+            pass
+
+        with tempfile.TemporaryDirectory() as place:
+            folder = Path(place)
+            to_gguf._vocabulary(folder, Plain)
+            for model in (Apart, Heir):
+                with self.assertRaises(to_gguf.Refused) as refusal:
+                    to_gguf._vocabulary(folder, model)
+                self.assertIn('le dossier tokenizer-compat', str(refusal.exception))
+            (folder / 'tokenizer-compat').mkdir()
+            (folder / 'tokenizer-compat' / 'tokenizer.json').write_text('{}')
+            to_gguf._vocabulary(folder, Heir)
+
     def test_a_library_we_do_not_have_is_named(self):
         sys.path.insert(0, str(ROOT))
         from runner import to_gguf

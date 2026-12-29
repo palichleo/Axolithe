@@ -1,0 +1,48 @@
+/* La visite du Lab : une phrase à la fois, au-dessus des réglages. */
+.lab-conte {
+  position: absolute;
+  z-index: 2;
+  bottom: 104px;
+  left: 50%;
+  width: 520px;
+  padding: 18px 22px 14px;
+  border-radius: var(--r-bloc);
+  background: rgba(12, 12, 11, 0.86);
+  box-shadow: inset 0 0 0 1px var(--bord);
+  opacity: 0;
+  visibility: hidden;
+  translate: -50% 0;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+}
+.lab-conte.vue {
+  opacity: 1;
+  visibility: visible;
+}
+.lab-conte > p {
+  min-height: 48px;
+  font-size: var(--t-lu);
+  line-height: 24px;
+  text-wrap: pretty;
+}
+.lab-conte > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.lab-points {
+  display: flex;
+  gap: 6px;
+  margin-right: auto;
+}
+.lab-points > i {
+  width: 7px;
+  height: 7px;
+  background: var(--ivoire);
+  opacity: 0.2;
+}
+.lab-points > .la {
+  opacity: 1;
+}

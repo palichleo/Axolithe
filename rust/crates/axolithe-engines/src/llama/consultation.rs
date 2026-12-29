@@ -2,7 +2,6 @@
 //! sur les cartes.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use axolithe_core::Probleme;
 use axolithe_models::effort::Effort;
@@ -10,9 +9,6 @@ use axolithe_models::profils::Architecture;
 
 use super::Moteur;
 use crate::etat::{EtatModele, EtatModeleChat};
-
-/// Un moteur tombé : le temps d'apprendre comment, une fois sa connexion coupée.
-const CHUTE: Duration = Duration::from_secs(5);
 
 /// Ce que le dernier lancement a mis où, gardé après un arrêt : lu quand une création décide si le modèle doit
 /// partir de la carte.
@@ -76,22 +72,6 @@ impl Moteur {
             interieur.places
         } else {
             1
-        }
-    }
-
-    /// Vient-il de s'arrêter tout seul, prêt, en devinant les mots suivants ou avec plusieurs places ? Il se rouvrira sans :
-    /// ce qu'il écrivait est à refaire. Demandé dès que sa connexion est coupée, avant que sa fin soit lue.
-    pub async fn tombe_en_devinant(&self) -> bool {
-        let fin = Instant::now() + CHUTE;
-        loop {
-            {
-                let interieur = self.verrou();
-                let attendue = interieur.a_l_essai && interieur.etat == EtatModele::Ready;
-                if interieur.tombe || !attendue || Instant::now() >= fin {
-                    return interieur.tombe;
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 

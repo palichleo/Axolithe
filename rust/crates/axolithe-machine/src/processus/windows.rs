@@ -38,10 +38,11 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, GetCurrentProcess, GetProcessTimes, IDLE_PRIORITY_CLASS,
     OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+    QueryFullProcessImageNameW, ResumeThread, SetProcessWorkingSetSize, THREAD_SUSPEND_RESUME, TerminateProcess,
+    WaitForSingleObject,
 };
 
-use super::{Commande, Enfant, GARDIEN, agent};
+use super::{Commande, Enfant, GARDIEN, agent, messager};
 
 /// Une poignée du système, fermée quand elle est lâchée.
 #[derive(Debug)]
@@ -229,8 +230,43 @@ fn sans_fenetre_d_erreur() {
     });
 }
 
+/// Un serveur parti dans son propre groupe (`lancer_detache`) ignore Ctrl+C, et ce qu'il lance en hérite : plus maintenant. Personne ne
+/// peut le lui envoyer : sa console, s'il en a une, n'est qu'à lui.
+fn entendre_ctrl_c() {
+    // SAFETY: aucun gestionnaire donné : seul change ce que ce processus-ci fait de Ctrl+C.
+    unsafe {
+        windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0);
+    }
+}
+
+/// D'un programme qui a tant de mémoire vive, dont tant demandée pour lui, y a-t-il des pages de fichiers à rendre ? Rien ne se rend de
+/// ce qu'il lit encore, et rien à un programme dont personne n'a dit ce qu'il lit.
+fn a_rendre(en_place: Option<u64>, vive: u64, a_lui: u64) -> bool {
+    en_place.is_some_and(|en_place| vive.saturating_sub(a_lui) > en_place)
+}
+
+pub(super) fn rendre_les_fichiers(enfant: &Enfant) {
+    let pid = sysinfo::Pid::from_u32(enfant.pid);
+    let mut systeme = sysinfo::System::new();
+    let memoire = sysinfo::ProcessRefreshKind::nothing().with_memory();
+    systeme.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, memoire);
+    // (Sous Windows, sa mémoire « virtuelle » est celle qu'il a demandée pour lui : le reste, ce sont des fichiers.)
+    let a_rendre = systeme
+        .process(pid)
+        .is_some_and(|lu| a_rendre(enfant.en_place, lu.memory(), lu.virtual_memory()));
+    if let (Some(poignee), true) = (enfant.enfant.raw_handle(), a_rendre) {
+        // SAFETY: la poignée de l'enfant, encore tenue ; ces deux valeurs demandent de reprendre ce qui peut l'être.
+        unsafe {
+            SetProcessWorkingSetSize(poignee, usize::MAX, usize::MAX);
+        }
+    }
+}
+
 pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
     sans_fenetre_d_erreur();
+    if commande.interruption {
+        entendre_ctrl_c();
+    }
     let travail = Arc::new(Travail::new()?);
     // Suivie avant d'être relâchée : elle ne peut rien demander à Axolithe sans être reconnue.
     let suivie = commande.agent.then(|| agent::suivre(Arc::downgrade(&travail)));
@@ -256,6 +292,8 @@ pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
         enfant,
         pid,
         travail,
+        interruption: commande.interruption,
+        en_place: commande.en_place,
         fin: None,
         agent: suivie,
     })
@@ -280,14 +318,16 @@ pub(super) fn relayer(mut commande: std::process::Command) -> io::Result<u32> {
     Ok(enfant.wait()?.code().unwrap_or(1).cast_unsigned())
 }
 
-/// Fait demander à `pid` et à ceux de sa console de s'arrêter (`messager`) ; vrai si c'est demandé, avant `delai`. `pid` : le
-/// programme de ce Job, dont la poignée est encore tenue, pour que son numéro ne serve à personne d'autre.
-pub(super) async fn prevenir(travail: &Travail, pid: u32, delai: Duration) -> bool {
+/// Fait demander à cet enfant et à ceux de sa console de s'arrêter (`messager`) ; vrai si c'est demandé, avant `delai`. Sa poignée est
+/// encore tenue : son numéro ne sert à personne d'autre.
+pub(super) async fn prevenir(enfant: &Enfant, delai: Duration) -> bool {
+    let (travail, pid) = (&enfant.travail, enfant.pid);
     let Some((programme, avant)) = GARDIEN.get() else {
         return false;
     };
     let mut commande = tokio::process::Command::new(programme);
-    commande.args(avant).arg(pid.to_string());
+    let comment = enfant.interruption.then_some(messager::INTERRUPTION);
+    commande.args(avant).args(comment).arg(pid.to_string());
     commande
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -402,4 +442,22 @@ pub(super) fn vivant(pid: u32) -> bool {
     };
     // SAFETY: une poignée valide, ouverte avec SYNCHRONIZE ; attente nulle.
     unsafe { WaitForSingleObject(processus.0, 0) == WAIT_TIMEOUT }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::a_rendre;
+
+    #[test]
+    fn ce_qu_un_programme_lit_encore_ne_lui_est_pas_repris() {
+        const MIO: u64 = 1 << 20;
+        // Quatre fils sur des tenseurs de 512 Mio, d'un gros modèle : 2,5 Gio en place, et six à lui.
+        let gros = |des_fichiers: u64| a_rendre(Some(2560 * MIO), (6144 + des_fichiers) * MIO, 6144 * MIO);
+        assert_eq!([2048, 2560, 2561].map(gros), [false, false, true]);
+        // Un petit modèle, dont le plus gros tenseur fait 47 Mio : ses pages se rendent bien avant un Gio.
+        let petit = |des_fichiers: u64| a_rendre(Some(94 * MIO), (300 + des_fichiers) * MIO, 300 * MIO);
+        assert_eq!([94, 200].map(petit), [false, true]);
+        // Personne n'a dit ce qu'il lit : rien ne lui est repris. Tout est à lui : rien à rendre.
+        assert!(!a_rendre(None, 9000 * MIO, 0) && !a_rendre(Some(0), 100 * MIO, 200 * MIO));
+    }
 }

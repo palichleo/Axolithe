@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { effortName, effortState, quantOf, setupModelChoice, shortName, unusableOf } from '../public/model-choice.mjs';
+import { effortName, effortState, quantOf, saidOf, setupModelChoice, shortName, unusableOf } from '../public/model-choice.mjs';
 
 const settled = async (times = 8) => {
   for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve));
@@ -136,7 +136,7 @@ const ROUTER_MODELS = [
 ];
 
 /** Le menu dans une page à lui ; `api` répond comme le serveur. */
-function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], faits, localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0, enPanne = '' } = {}) {
+function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], faits, localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0, enPanne = '', connus = [] } = {}) {
   const locals = [...gardes];
   const page = new FakeNode(null, '#document');
   page.page = page;
@@ -214,8 +214,10 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
     getThinking: () => reflecting,
     setThinking: on => (reflecting = on),
     getLocalName: () => locals.find(item => item.modelPath === path)?.name ?? '',
-    getLocals: () => [],
+    // (Ce que la page en savait avant d'ouvrir le menu.)
+    getLocals: () => connus,
     getLocalPath: () => path,
+    getFacts: () => faits,
     getRecents: () => kept,
     setRecents: async next => (kept = next),
     onLocal: selected => local.push(selected),
@@ -254,6 +256,29 @@ test('(Léo le 20/12) le nom court d’un LLM : sans la quantification que le me
   assert.equal(shortName('MiMo 9B', ''), 'MiMo 9B');
   assert.equal(shortName('Q4_K_M', 'Q4_K_M'), 'Q4_K_M');
   assert.equal(shortName('ModeleQ4', 'Q4'), 'ModeleQ4', 'une quantification collée au nom en fait partie');
+});
+
+test('(29/12) une version du Lab : l’original, puis sa recette et son poids, dits par le serveur ; jamais l’étiquette de son fichier', () => {
+  const GO = 1024 ** 3,
+    fichier = 'Essai-16B-RECETTE-8.8GB-Q3_K_M',
+    dite = (nom, facts, dans = nom) => Object.values(saidOf(nom, `D:\\LLMs\\${dans}.gguf`, facts)).map(mot => mot.replaceAll('\u00a0', ' ')),
+    lab = { base: 'Essai-16B', quant: 'RECETTE', bytes: 8.2 * GO };
+  assert.deepEqual(dite(fichier, lab), ['Essai-16B', 'RECETTE · 8,2 Go']);
+  assert.deepEqual(dite('Mon modèle', lab, fichier), ['Mon modèle', 'RECETTE · 8,2 Go'], 'renommée par l’utilisateur');
+  // Les autres ne changent pas : leur nom de fichier dit leur quantification, ou rien ne se dit.
+  assert.deepEqual(dite('Essai-16B-Q4_K_M', { quant: 'Q4_K_M', bytes: 9 * GO }), ['Essai-16B', 'Q4_K_M']);
+  assert.deepEqual(dite('Essai-16B-8Go-128K', { quant: 'Q4_K_M', bytes: 8 * GO }), ['Essai-16B-8Go-128K', '']);
+  assert.deepEqual(dite('Essai-16B', undefined), ['Essai-16B', '']);
+});
+
+test('(29/12) une version du Lab en usage : la pastille dit l’original ; ses deux lignes, sa recette et son poids', async () => {
+  const lab = { id: 'lab', name: 'Essai-16B-RECETTE-8.8GB-Q3_K_M', modelPath: 'D:\\LLMs\\Essai-16B-RECETTE-8.8GB-Q3_K_M.gguf' },
+    ui = monter({ locals: [lab], connus: [lab], localPath: lab.modelPath, faits: { lab: { base: 'Essai-16B', quant: 'RECETTE', bytes: 8.2 * 1024 ** 3 } } });
+  assert.equal(ui.ids['model-choice-text'].textContent, 'Essai-16B', 'dès l’ouverture, d’après ce que la page en sait');
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual(ui.texts().slice(0, 4).map(mot => mot.replaceAll('\u00a0', ' ')), ['Récents', 'Essai-16B · RECETTE · 8,2 Go', 'Sur cet ordinateur', 'Essai-16B · RECETTE · 8,2 Go']);
+  assert.match(ui.ids['model-choice'].getAttribute('aria-label'), /^Modèle local : Essai-16B-RECETTE-8\.8GB-Q3_K_M\./);
 });
 
 test('(Léo le 20/12) des noms lisibles : le LLM sans sa quantification répétée, un modèle distant par son nom, jamais par son identifiant', async () => {

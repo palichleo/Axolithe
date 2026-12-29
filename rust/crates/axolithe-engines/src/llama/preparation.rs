@@ -52,7 +52,7 @@ impl Moteur {
             interieur.ouvert = None;
             interieur.places = 1;
             interieur.laisses.clear();
-            interieur.a_l_essai = false;
+            interieur.a_relire.clear();
             interieur.avis.clear();
             interieur.carte_occupee = None;
             interieur.progression = None;

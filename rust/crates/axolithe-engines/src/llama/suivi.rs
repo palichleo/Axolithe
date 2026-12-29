@@ -12,7 +12,7 @@ use axolithe_models::profils;
 use axolithe_models::reglages::Mtp;
 
 use super::lecture::Facon;
-use super::{Contexte, Lance, Moteur, Raison, arret, joindre, places};
+use super::{Chute, Contexte, Lance, Moteur, Raison, arret, joindre, places};
 use crate::etat::EtatModele;
 
 /// Un arrêt demandé : le programme a ce temps pour finir de lui-même (Linux et Mac), puis il est tué.
@@ -209,7 +209,12 @@ impl Moteur {
             interieur.vision = false;
             interieur.progression = None;
             if interieur.etat != EtatModele::Stopping {
-                interieur.tombe = (essai_mtp || sans_places) && interieur.etat == EtatModele::Ready;
+                let chute = if essai_mtp || sans_places {
+                    Chute::Allegee
+                } else {
+                    Chute::TelQuel
+                };
+                interieur.chute = (interieur.etat == EtatModele::Ready).then_some(chute);
                 interieur.etat = EtatModele::Error;
                 // Un build qui ne connaît pas l'architecture du modèle (la copie d'Ollama, un ancien llama.cpp) :
                 // quoi faire, plutôt qu'un code.

@@ -8,6 +8,8 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
+#[path = "boucle/deraillement.rs"]
+mod deraillement;
 #[path = "boucle/memoire.rs"]
 mod memoire;
 #[path = "boucle/retenue.rs"]
@@ -35,10 +37,11 @@ use axolithe_boucle::creations::{Accord, Confiee, Contexte, Creations, Reglages,
 use axolithe_boucle::film::{AEcrire, Ecrit, PlanEcrit};
 use axolithe_boucle::tour::DemandeDuTour;
 use axolithe_core::evenements::Fil;
-use axolithe_core::file::{Acces, File, Lieu};
+use axolithe_core::file::{Acces, Case, File, Lieu};
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_distants::flux::dit;
 use axolithe_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Reponse};
+use axolithe_engines::llama::Chute;
 use axolithe_essais::attendre_que;
 use axolithe_models::reglages::Tirage;
 use axolithe_models::sortie::Sortie;
@@ -47,12 +50,13 @@ use axolithe_store::prises::Session;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 
-/// Une réponse écrite d'avance : ses morceaux, ses morceaux puis plus rien jusqu'à son arrêt, une réponse qui ne vient
-/// jamais (pour l'arrêt), ou ses morceaux une fois le signal donné (pour faire autre chose pendant qu'il répond).
+/// Une réponse écrite d'avance : ses morceaux, ses morceaux puis plus rien jusqu'à son arrêt, ses morceaux puis la connexion
+/// coupée, une réponse qui ne vient jamais (pour l'arrêt), ou ses morceaux une fois le signal donné (pour faire autre chose pendant qu'il répond).
 #[derive(Clone)]
 enum Ecrite {
     Morceaux(Vec<Value>),
     SansFin(Vec<Value>),
+    Coupee(Vec<Value>),
     Jamais,
     Apres(Arc<tokio::sync::Notify>, Vec<Value>),
 }
@@ -82,6 +86,9 @@ struct FauxModele {
     /// Il se charge : rien ne l'interrompt, même une réponse arrêtée. Et combien de réponses l'attendent.
     se_charge: AtomicBool,
     attendu: AtomicUsize,
+    /// Comment il dit s'être arrêté, à chaque connexion coupée (`Modeles::chute`), et les cases vidées.
+    chutes: Mutex<Vec<Chute>>,
+    videes: Mutex<Vec<u16>>,
 }
 
 impl Fournisseur for FauxModele {
@@ -131,6 +138,13 @@ impl Fournisseur for FauxModele {
                         annulation.annulee().await;
                         Err(Echec::Arrete)
                     }));
+                    Ok(Reponse::Flux(flux))
+                }
+                Ecrite::Coupee(morceaux) => {
+                    let coupure = Echec::dit(Probleme::new(Code::BoucleConnexionCoupee));
+                    let morceaux = morceaux.into_iter().map(|m| Ok(Morceau::Json(m)));
+                    let tout: Vec<_> = morceaux.chain([Err(coupure)]).collect();
+                    let flux: Flux = Box::pin(futures_util::stream::iter(tout));
                     Ok(Reponse::Flux(flux))
                 }
                 Ecrite::SansFin(morceaux) => {
@@ -214,6 +228,16 @@ impl Modeles for FauxModeles {
 
     fn pret(&self) -> bool {
         true
+    }
+
+    fn chute(&self) -> BoxFuture<'_, Option<Chute>> {
+        let chute = self.0.chutes.lock().unwrap().pop();
+        async move { chute }.boxed()
+    }
+
+    fn vider_la_place(&self, case: Case) -> BoxFuture<'_, ()> {
+        self.0.videes.lock().unwrap().push(case.numero);
+        async {}.boxed()
     }
 
     fn repond_pendant_une_creation(&self) -> bool {
@@ -2935,42 +2959,6 @@ async fn une_reflexion_qui_tourne_en_rond_est_arretee_et_la_reponse_redemandee()
     assert_eq!(gardes[1]["content"], "Voici.");
     assert!(gardes[1].get("reasoning_content").is_none(), "{gardes:?}");
     assert_eq!(gardes[1]["etapes"][0]["genre"], "pense", "{gardes:?}");
-}
-
-/// Un modèle dont le calcul déraille écrit « //// » sans fin dans sa réponse : elle s'arrête, gardée avec ce qu'il pensait,
-/// et l'erreur se dit. D'un service en ligne aussi.
-#[tokio::test(flavor = "multi_thread")]
-async fn une_reponse_d_un_seul_motif_sans_fin_est_arretee_et_gardee() {
-    for distant in [false, true] {
-        let mut morceaux = vec![dit(json!({"reasoning_content": "Un phare."})).json(), texte("Voici : ")];
-        morceaux.extend((0..200).map(|_| texte(&"/".repeat(40))));
-        let (monde, fini) = un_tour_qui_finit(json!(true), distant, vec![Ecrite::SansFin(morceaux)]).await;
-        assert_eq!(fini["etat"], "echec", "{fini}");
-        assert_eq!(fini["fin"]["code"], Code::BoucleErreurInattendue.cle(), "{fini}");
-        assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
-        let (gardes, _) = messages(&monde).await;
-        assert_eq!(gardes.len(), 2, "{gardes:?}");
-        assert!(gardes[1]["content"].as_str().unwrap().starts_with("Voici : ////"));
-        assert_eq!(gardes[1]["reasoning_content"], "Un phare.");
-    }
-}
-
-/// Le même motif sans fin dans les paramètres d'un appel d'outil : arrêté aussi, l'appel ne part pas, le texte d'avant reste.
-#[tokio::test(flavor = "multi_thread")]
-async fn un_motif_sans_fin_dans_les_parametres_d_un_appel_est_arrete() {
-    let appel = |arguments: &str| json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_fou", "function": {"name": "create_image", "arguments": arguments}}]}}]});
-    let mut morceaux = vec![texte("Je la prépare."), appel("{\"prompt\": \"")];
-    morceaux.extend((0..200).map(|_| {
-        json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "/".repeat(40)}}]}}]})
-    }));
-    let (monde, fini) = un_tour_qui_finit(json!(false), false, vec![Ecrite::SansFin(morceaux)]).await;
-    assert_eq!(fini["etat"], "echec", "{fini}");
-    assert_eq!(fini["fin"]["code"], Code::BoucleErreurInattendue.cle(), "{fini}");
-    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
-    let (gardes, _) = messages(&monde).await;
-    assert_eq!(gardes.len(), 2, "{gardes:?}");
-    assert_eq!(gardes[1]["content"], "Je la prépare.");
-    assert!(gardes[1].get("tool_calls").is_none(), "{gardes:?}");
 }
 
 /// Coupé encore, une fois tout expliqué au modèle de cet ordinateur : la vraie cause et son remède. Un service en ligne,

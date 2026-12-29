@@ -239,7 +239,8 @@ async function settingsUI({
       elsewhere: () => '',
     }),
     // (0.6.685) Paramètres › Cloud, its accounts.
-    setupLab: () => ({ montrer: async () => {}, suivre: async () => {}, prendre: async () => {} }),
+    setupLab: () => ({ montrer: async () => {}, suivre: async () => {}, prendre: async () => {}, relire() {} }),
+    dejaVu: () => ({ relire() {}, vue: () => true, voir() {} }),
     setupCloudSettings: () => ({ load: async () => {}, amount: async () => '0,00 $', render() {}, shown() {} }),
     // (0.6.663) The computer, live: never measured here.
     setupComputerLive: () => ({ open: async () => {}, close() {}, running: false }),

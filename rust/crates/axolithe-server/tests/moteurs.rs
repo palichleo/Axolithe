@@ -62,8 +62,11 @@ fn main() -> ExitCode {
         ("un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete", || {
             un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete().boxed_local()
         }),
-        ("le_moteur_tombe_en_devinant_la_reponse_se_refait", || {
-            le_moteur_tombe_en_devinant_la_reponse_se_refait().boxed_local()
+        ("le_moteur_s_arrete_la_reponse_se_refait", || {
+            le_moteur_s_arrete_la_reponse_se_refait().boxed_local()
+        }),
+        ("une_place_abimee_est_videe_et_sa_conversation_relue", || {
+            une_place_abimee_est_videe_et_sa_conversation_relue().boxed_local()
         }),
         ("un_devineur_du_dossier_des_modeles_part_avec_le_chat", || {
             un_devineur_du_dossier_des_modeles_part_avec_le_chat().boxed_local()
@@ -1011,8 +1014,8 @@ async fn un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete() {
 }
 
 /// Le moteur s'arrête en pleine réponse avec le fichier DFLASH du modèle : il est rouvert sans lui, et la même réponse se
-/// refait seule. L'utilisateur n'a qu'une réponse entière ; un moteur qui tombe sans lui reste dit.
-async fn le_moteur_tombe_en_devinant_la_reponse_se_refait() {
+/// refait seule. L'utilisateur n'a qu'une réponse entière ; un moteur qui tombe deux fois sans lui se dit.
+async fn le_moteur_s_arrete_la_reponse_se_refait() {
     let lieu = Lieu::new("tombe");
     let lance = lieu.lancer().await;
     let dossier = lieu.racine.join("chat");
@@ -1042,6 +1045,8 @@ async fn le_moteur_tombe_en_devinant_la_reponse_se_refait() {
         if complete {
             assert_eq!(gardee["messages"].as_array().unwrap().len(), 2, "{gardee}");
             assert_eq!(gardee["messages"][1]["content"], "Je commence. Bonjour.", "{gardee}");
+        } else {
+            assert_eq!(tour["fin"]["code"], "boucle-moteur-tombe", "{tour}");
         }
     }
     let devines: Vec<bool> = Lieu::lancements(&dossier)
@@ -1050,6 +1055,39 @@ async fn le_moteur_tombe_en_devinant_la_reponse_se_refait() {
         .collect();
     assert_eq!(devines[..2], [true, false], "{devines:?}");
     assert!(devines[2..].iter().all(|devine| !devine), "{devines:?}");
+    arreter(lance).await;
+}
+
+/// Il n'écrit plus qu'un motif : la place de la réponse est vidée, et la conversation relue en entier, une fois. La question de la
+/// mémoire, qui passe au même moteur, n'y change rien.
+async fn une_place_abimee_est_videe_et_sa_conversation_relue() {
+    let lieu = Lieu::new("abimee");
+    let lance = lieu.lancer().await;
+    let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
+    let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    assert_eq!(ouvrir_avec(&lance, 8000.0).await, 4);
+    let message = json!({ "conversationId": "aaaaaaaa-0000-4000-8000-000000000072", "thinking": false, "message": { "role": "user", "content": "perdu" } });
+    let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+    assert_eq!(parti.statut, 202, "{}", parti.texte());
+    let id = parti.json()["id"].as_str().unwrap().to_string();
+    let tour = attendre_que("le tour fini", async || {
+        let vue = demander(&lance, "GET", &format!("/api/tours/{id}"), "").await.json();
+        if vue["fin"].is_object() { Ok(vue) } else { Err(vue) }
+    })
+    .await;
+    assert_eq!(tour["texte"], "Je commence. Bonjour.", "{}", tour["fin"]);
+    let lignes = |nom: &str| -> Vec<Value> {
+        let journal = std::fs::read_to_string(dossier.join(nom)).unwrap();
+        let lues = journal.lines().map(|ligne| serde_json::from_str(ligne).unwrap());
+        lues.collect()
+    };
+    let mut siennes = lignes("demandes.jsonl");
+    siennes.retain(|demande| demande["messages"].as_array().unwrap().last().unwrap()["content"] == "perdu");
+    assert_eq!(siennes.len(), 2);
+    assert!(siennes[0].get("cache_prompt").is_none());
+    assert_eq!(siennes[1]["cache_prompt"], false);
+    let videe = json!({ "action": "erase", "fait": true, "place": siennes[0]["id_slot"] });
+    assert!(lignes("slots.jsonl").contains(&videe));
     arreter(lance).await;
 }
 

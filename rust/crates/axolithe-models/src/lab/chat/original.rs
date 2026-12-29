@@ -1,7 +1,7 @@
 //! Un original, tel que le moteur le décrit (`llama-quantize --dry-run … Q8_0`) : ses tenseurs, et ceux qu'il sait arrondir. Lui
 //! seul le sait, famille par famille : rien n'en est recopié ici.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,9 @@ const TABLE: &str = "per_layer_token_embd.weight";
 pub enum Sort {
     /// Il l'écrit au type demandé.
     Libre,
+    /// Il l'écrirait au type demandé, mais le tenseur est de la tête qui devine les mots suivants : 8 bits, tant que personne n'a
+    /// mesuré mieux.
+    Devine,
     /// Il le garde tel quel.
     Garde,
     /// Il l'écrit toujours à un type à lui, qui pèse tant d'octets (les tenseurs d'une couche qui ne servent plus).
@@ -27,9 +30,10 @@ pub enum Sort {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tenseur {
     pub nom: String,
-    /// Ses valeurs, et celles d'une ligne.
+    /// Ses valeurs, celles d'une ligne, et ses tranches (une par expert).
     pub valeurs: u64,
     pub ligne: u64,
+    pub tranches: u64,
     /// Son type dans l'original, et ses octets.
     pub genre: String,
     pub octets: u64,
@@ -37,6 +41,11 @@ pub struct Tenseur {
 }
 
 impl Tenseur {
+    /// Le moteur sait l'arrondir, qu'il se choisisse ou non.
+    pub fn s_arrondit(&self) -> bool {
+        matches!(self.sort, Sort::Libre | Sort::Devine)
+    }
+
     pub fn type_d_origine(&self) -> Option<&'static Type> {
         du_nom(&self.genre)
     }
@@ -45,6 +54,10 @@ impl Tenseur {
     pub fn a(&self, genre: &Type) -> u64 {
         match self.sort {
             Sort::Libre => genre.octets(self.valeurs, self.ligne).unwrap_or(self.octets),
+            Sort::Devine => self
+                .devine()
+                .and_then(|huit| huit.octets(self.valeurs, self.ligne))
+                .unwrap_or(self.octets),
             Sort::Garde => self.octets,
             Sort::Impose(octets) => octets,
         }
@@ -53,6 +66,11 @@ impl Tenseur {
     /// Ce que prend le même dans un fichier, son remplissage compris.
     pub fn sur_le_disque(octets: u64) -> u64 {
         octets.next_multiple_of(BORD)
+    }
+
+    /// Le type d'un tenseur de la tête qui devine ; rien : ses lignes n'entrent dans aucun bloc.
+    pub fn devine(&self) -> Option<&'static Type> {
+        du_nom("q8_0")?.pour(self.ligne)
     }
 
     /// Il attend sur le disque : la carte ne le porte pas.
@@ -67,6 +85,8 @@ pub struct Couches {
     /// Ce qui précède leur numéro (« blk »).
     blocs: String,
     pub nombre: usize,
+    /// Les numéros de celles qui ne font que deviner les mots suivants : elles n'en sont pas, et ne se comptent pas.
+    devineurs: Vec<usize>,
     /// Les parties qui s'arrondissent, dans l'ordre de l'alphabet.
     pub parties: Vec<String>,
 }
@@ -79,9 +99,11 @@ pub struct Original {
 impl Couches {
     /// La couche et la partie d'un tenseur ; rien s'il n'est dans aucune.
     pub fn place<'a>(&self, nom: &'a str) -> Option<(usize, &'a str)> {
-        let (blocs, couche, partie) = numerotee(nom)?;
-        (blocs == self.blocs && couche < self.nombre)
-            .then(|| (couche, partie.strip_suffix(".weight").unwrap_or(partie)))
+        let (blocs, numero, partie) = numerotee(nom)?;
+        let avant = self.devineurs.partition_point(|devineur| *devineur < numero);
+        let couche = numero - avant;
+        let sienne = blocs == self.blocs && couche < self.nombre && self.devineurs.get(avant) != Some(&numero);
+        sienne.then(|| (couche, partie.strip_suffix(".weight").unwrap_or(partie)))
     }
 }
 
@@ -107,6 +129,7 @@ fn lire_ligne(ligne: &str) -> Option<Tenseur> {
     let (genre, suite) = suite.split_once("type =")?.1.split_once(',')?;
     let genre = genre.trim().to_string();
     let (valeurs, ligne) = (forme.iter().product(), *forme.first()?);
+    let tranches = forme.iter().skip(2).product::<u64>().max(1);
     let pese =
         |connu: Option<&Type>, dit: &str| connu.and_then(|un| un.octets(valeurs, ligne)).or_else(|| lire_mio(dit));
     let suite = suite.split_once("size =")?.1;
@@ -135,9 +158,36 @@ fn lire_ligne(ligne: &str) -> Option<Tenseur> {
         octets: pese(du_nom(&genre), avant)?,
         valeurs,
         ligne,
+        tranches,
         genre,
         sort,
     })
+}
+
+/// Ce que l'outil du moteur vient d'écrire : un tenseur, et son type. Sa ligne ne finit qu'une fois le tenseur sur le disque :
+/// « [  39/ 378] blk.3.attn_k.weight - [ 2560, 1024, 1, 1], type = bf16, converting to q4_K size = 5.00 MiB -> 1.41 MiB ».
+pub fn ecrit(ligne: &str) -> Option<(String, String)> {
+    let suite = ligne.trim_start().strip_prefix('[')?.split_once(']')?.1;
+    let (nom, suite) = suite.split_once(" - [")?;
+    let (sien, suite) = suite.split_once("type =")?.1.split_once(',')?;
+    let vers = suite.split_once("converting to").map(|(_, vers)| vers);
+    suite.contains("size =").then(|| {
+        let genre = vers.and_then(|vers| vers.split_whitespace().next()).unwrap_or(sien);
+        (nom.trim().to_string(), genre.trim().to_string())
+    })
+}
+
+/// Le type que le moteur dit prendre pour chaque tenseur, à la taille demandée (`--dry-run --target-size`) : le sien quand il le garde.
+pub fn types_choisis(sortie: &str) -> HashMap<String, String> {
+    let lire = |ligne: &str| {
+        let suite = ligne.trim_start().strip_prefix('[')?.split_once(']')?.1;
+        let (nom, suite) = suite.split_once(" - [")?;
+        let (sien, taille) = suite.split_once("type =")?.1.split_once(',')?;
+        let vers = taille.split_once("->").and_then(|(_, vers)| vers.rsplit_once('('));
+        let genre = vers.map_or(sien, |(_, vers)| vers.trim_end().trim_end_matches(')'));
+        Some((nom.trim().to_string(), genre.trim().to_string()))
+    };
+    sortie.lines().filter_map(lire).collect()
 }
 
 impl Original {
@@ -151,12 +201,27 @@ impl Original {
         (annonces == Some(tenseurs.len())).then_some(Original { tenseurs })
     }
 
+    /// Les tenseurs de la tête qui devine les mots suivants, quand le modèle en a une.
+    pub fn avec_sa_tete(mut self, sienne: impl Fn(&str) -> bool) -> Original {
+        let libres = self.tenseurs.iter_mut().filter(|un| un.sort == Sort::Libre);
+        libres
+            .filter(|un| sienne(&un.nom))
+            .for_each(|un| un.sort = Sort::Devine);
+        self
+    }
+
+    /// Le moteur n'en impose aucun type : un autre que lui peut l'écrire.
+    pub fn tous_a_choisir(&self) -> bool {
+        !self.tenseurs.iter().any(|un| matches!(un.sort, Sort::Impose(_)))
+    }
+
     /// Le poids de ses tenseurs dans un fichier.
     pub fn octets(&self) -> u64 {
         self.tenseurs.iter().map(|un| Tenseur::sur_le_disque(un.octets)).sum()
     }
 
-    /// Ses couches : la suite numérotée qui pèse le plus, quel que soit son nom. Aucune quand rien ne se répète.
+    /// Ses couches : la suite numérotée qui pèse le plus, quel que soit son nom. Aucune quand rien ne se répète. Une dont rien ne se choisit,
+    /// et qui a des tenseurs de la tête qui devine, n'est que cette tête.
     pub fn couches(&self) -> Couches {
         let numerotes = || self.tenseurs.iter().filter_map(|un| Some((un, numerotee(&un.nom)?)));
         let mut poids: BTreeMap<&str, u64> = BTreeMap::new();
@@ -168,10 +233,20 @@ impl Original {
         };
         let siens = || numerotes().filter(|(_, (sien, ..))| *sien == blocs);
         let nombre = siens().map(|(_, (_, couche, _))| couche + 1).max().unwrap_or(0);
+        let de = |sort: Sort| -> BTreeSet<usize> {
+            let siennes = siens().filter(|(un, _)| un.sort == sort);
+            siennes.map(|(_, (_, couche, _))| couche).collect()
+        };
+        let devineurs: Vec<usize> = de(Sort::Devine).difference(&de(Sort::Libre)).copied().collect();
         let couches = Couches {
             blocs: blocs.to_string(),
             // Un numéro sans suite ferait une grille immense : ce n'est pas une suite de couches.
-            nombre: if nombre <= self.tenseurs.len() { nombre } else { 0 },
+            nombre: if nombre <= self.tenseurs.len() {
+                nombre - devineurs.len()
+            } else {
+                0
+            },
+            devineurs,
             parties: Vec::new(),
         };
         let libres = self.tenseurs.iter().filter(|un| un.sort == Sort::Libre);

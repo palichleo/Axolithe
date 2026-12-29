@@ -64,12 +64,14 @@ Measured on 27 December 2026 unless noted, on Windows 11, with an **RTX 3090** (
 | LTX 2.5 INT8, 1344 × 768, 6 s with sound | RTX 3090 | **72 s** | 0.7.362 |
 | UltraSharp V2 upscale, 768 to 3,072 pixels a side | RTX 4070 SUPER | peaks at 4.8 GiB of VRAM; 0.35 GiB with the Lite version | 0.7.369 |
 | LTX 2.5 converted from BF16 to INT8 in the Lab | | **39 to 20 GiB in 2 min 12 s** | 0.7.370 |
+| Qwen 4 35B A3B shrunk for 24 GB and 128K, from the published folder | RTX 3090 | **ten minutes**, study included; 36% less divergence from the original than a Q4_K_M | 0.7.376 |
 
 <details><summary>Conditions</summary>
 
 - **Engine time only.** The engine is running, the model is not loaded, the chat is closed. The time shown in the app includes preparation, so it is longer.
 - **Krea 2.** The first image loads the model. The next ones use a new prompt (11 and 13 s) or the same prompt (9 and 11 s). No prompt enhancement, which is what Axolithe does when your prompt is already detailed.
 - **LTX 2.5.** Distilled model, 145 frames from a start image, 8 steps plus a full-size refining pass. One run.
+- **Qwen 4, shrunk.** Divergence is Kullback–Leibler against the 16-bit original, over 138 passages of 512 tokens from 23 kinds of text the study never read. The Q4_K_M was made by llama.cpp from the same notes. Ours takes 20.3 GB on the card instead of 22.0, and 42.1 GB on disk instead of 36.1. It writes 11% slower: 128 tokens/s instead of 144.
 - **How quiet the machine was.** For the 0.7.362 timings the cards were reserved, but we did not check that the rest of the computer was idle. It was idle for the 0.7.370 conversion.
 
 </details>
@@ -119,12 +121,12 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 - **Hand work to agents.** They read, search, write and edit files, run commands, search the web, and split the job between sub-agents while you keep chatting. They read Word, Excel, PowerPoint and PDF, and follow `AGENTS.md` or `CLAUDE.md`. You can review every step, and one click restores your files.
 - **Plug in your tools.** **MCP** servers and **skills** (`SKILL.md`, the open format).
 - **Mock up a page or a screen.** Live HTML, right in the chat, with every version kept.
-- **Quantize a model in the Lab.** Turn a 16 or 32-bit image or video model into INT8. The page tells you first whether it will fit on your card.
+- **Shrink a model in the Lab.** Turn a 16-bit chat model (a GGUF, or the published folder) into a version made for your card. Axolithe studies it, keeps more bits where the answers depend on them, and ranks its version among the usual ones. Image and video models become INT8. The page tells you first whether it will fit.
 - **Remember.** Axolithe keeps the lasting things you tell it. See them, fix them, delete them, or turn memory off.
 - **Dictate.** One click installs the speech model (2.6 GB). Audio stays on your computer.
 - **Find anything** in the Archives, by prompt, model, chat or film.
 
-<p align="center"><img src="docs/images/lab.webp" width="900" alt="The Lab: LTX 2.5 goes from 39.1 to 20 GiB, with what each of its 48 layers keeps"></p>
+<p align="center"><img src="docs/images/lab.webp" width="900" alt="The Lab: Qwen 4 in 3D, one tower per part, one floor per bit, and its smaller version ranked among the usual ones"></p>
 
 ## Install
 
@@ -171,7 +173,7 @@ Or hasn't been tried:
 - **Linux and macOS.** No installer. On Linux, creation has never run on a real card. Nothing has been tried on a real Mac.
 - **AMD and Intel.** No local creation. Chat has not been tried on these cards.
 - **MCP and skills.** New. Tried with local 9B and 30B models: no extension is started or called without your approval. No third-party extension has been tried yet. A small model does not always think of a skill by itself: name it.
-- **The Lab.** Image and video models only, and 8-bit only. No chat models yet.
+- **The Lab.** Chat models: three families tried end to end (Qwen 3.5, Qwen 4, SmolLM3). Its recipe, TRESSE, needs an NVIDIA RTX 20 or newer; without one, llama.cpp's own tool takes over, slower and further from the original. Image and video models stay 8-bit.
 - **Online creation.** Only tried against fake services.
 - **LTX 2.5 in final quality** fails at a length of 9 frames.
 - **Other languages.** The interface is only in French.

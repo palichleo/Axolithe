@@ -33,6 +33,7 @@ import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } fro
 import { fauxModele } from './faux-modele.mjs';
 import { reunies } from './feuilles.mjs';
 import { feuillesDeCalcul } from './feuilles-de-calcul.mjs';
+import { GO, chat } from '../tests/fixtures/lab-serveur.mjs';
 
 // (0.6.877) `AXOLITHE_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
 // step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
@@ -12604,14 +12605,51 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await reopen();
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   }
-  /** (27/12) Le Lab : sans modèle, une zone de dépôt qui tient dans la fenêtre ; rien n'y défile. */
+  /**
+   * (29/12) Le Lab : sans modèle, une zone de dépôt qui tient dans la fenêtre ; un modèle choisi (le faux serveur des essais), sa ville la
+   * remplit, tout s'y lit et s'y touche sans rien faire défiler, et la quitter rend la carte graphique.
+   */
   async function labPage() {
     await run('Lab : la zone de dépôt tient dans la fenêtre', () => click('#settings-tab-lab'), () =>
       js(`(() => {
         const depot = document.querySelector('.lab-depot'), corps = document.getElementById('settings-body'), place = depot?.getBoundingClientRect();
         return place?.width === 860 && place.bottom <= innerHeight && corps.scrollHeight <= corps.clientHeight &&
-          depot.innerText.includes('Déposez un modèle') && !document.querySelector('.lab-modele').getClientRects().length;
+          depot.innerText.includes('Déposez un modèle') && !document.querySelector('.lab-tete').checkVisibility({ visibilityProperty: true });
       })()`), { within: 2500 });
+    // (La liste attend d'être lue pour s'ouvrir.)
+    const prendre = async bouton => (await click(bouton)) && (await until(() => js(`Boolean(document.querySelector('.lab .menu-lignes button'))`), 3000)) && click('.lab .menu-lignes button');
+    const modele = chat(), dedans = `(q => { const b = document.querySelector(q)?.getBoundingClientRect(), p = document.getElementById('lab-page').getBoundingClientRect(); return Boolean(b?.width) && b.left >= p.left && b.right <= p.right && b.top >= p.top && b.bottom <= p.bottom; })`;
+    await run('Lab : un modèle choisi, sa ville remplit la page ; le haut, les réglages et le classement y tiennent', async () => {
+      await js(`(() => {
+        const reach = window.__labReach = window.fetch, reponses = window.__labReponses = ${JSON.stringify({ 'lab/preview': modele, lab: { card: 24 * GO, files: [modele.file] }, preferences: { preferences: {} }, 'files/choose': { path: '' } })};
+        window.fetch = function (url, options) {
+          const route = String(url?.url ?? url).split('/api/')[1]?.split('?')[0], sienne = route === 'preferences' && !String(options?.body).includes('seen') ? undefined : reponses[route];
+          return sienne ? Promise.resolve(Response.json(sienne)) : reach.apply(this, arguments);
+        };
+        return true;
+      })()`);
+      await js(`(document.getElementById('settings-tab-cloud').click(), document.getElementById('settings-tab-lab').click(), true)`);
+      await wait(400);
+      await prendre('.lab-depot .bouton');
+      await until(() => js(`document.getElementById('lab-page').dataset.phase === 'pret'`), 3000);
+      return js(`([...document.querySelectorAll('.lab-conte.vue .bouton')].find(un => un.checkVisibility())?.click(), true)`);
+    }, () =>
+      js(`(() => {
+        const page = document.getElementById('lab-page').getBoundingClientRect(), corps = document.getElementById('settings-body'), ville = document.querySelector('.lab-scene > :is(canvas, .lab-plat)');
+        return page.right === innerWidth && page.bottom === innerHeight && corps.scrollHeight <= corps.clientHeight && Boolean(ville) &&
+          ['.lab-nom', '.lab-dit', '.lab-actions', '.lab-pied', '.lab-panneau.vue'].every(${dedans}) && /Essai 16B/.test(document.querySelector('.lab-tete').innerText);
+      })()`), { within: 3000 });
+    await run('Lab : quitté, il ne garde ni sa ville ni la carte graphique', () => click('#settings-tab-cloud'), () => js(`!document.querySelector('.lab-scene > *')`), { within: 2000 });
+    // (Le vrai serveur ne connaît pas ce modèle : refusé, la page l'oublie pour la suite.)
+    await run('Lab : refusé, le modèle s’en va, et la zone de dépôt dit pourquoi', async () => {
+      await js(`(__labReponses['lab/preview'] = ${JSON.stringify({ file: { ...modele.file, method: null, why: { title: 'Essai refusé', said: 'Il faut l’original.' } }, forecast: null, layers: null })}, true)`);
+      await click('#settings-tab-lab');
+      return prendre('.lab-nom');
+    }, async () => {
+      const dit = await js(`document.querySelector('.lab-depot').innerText.includes('Essai refusé') && document.getElementById('lab-page').dataset.phase === 'vide'`);
+      if (dit) await js(`(() => { window.fetch = window.__labReach; return true; })()`);
+      return dit;
+    }, { within: 3000 });
   }
   async function cloudAccounts() {
     const visibleText =

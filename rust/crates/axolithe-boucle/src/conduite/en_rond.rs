@@ -7,9 +7,12 @@
 //!
 //! Ce que le modèle écrit pour l'utilisateur, lui, peut avoir raison de se répéter (un tableau, une page), et cela se voit. Un
 //! seul motif de quelques lettres sans fin (« //// », quand le calcul du moteur déraille) n'a pas cette raison : la réponse
-//! s'arrête là, gardée. De même dans les paramètres d'un appel d'outil, que personne ne voit s'écrire : l'appel ne part pas.
+//! s'arrête là, gardée ; bien plus tôt quand il n'est fait que d'une lettre (`lettre.rs`). De même dans les paramètres d'un appel d'outil, que personne ne voit s'écrire : l'appel ne part pas.
 
-/// Les octets qui ne doivent être que répétition, au moins : un brouillon de lignes toutes pareilles est plus court.
+mod lettre;
+
+/// Les octets qui ne doivent être que répétition, au moins : un brouillon de lignes toutes pareilles est plus court. La plus
+/// longue suite d'un motif, dans de vrais textes, en fait 2 879 (« null, », mesuré le 28/12).
 const REDITS: usize = 4_000;
 /// Les derniers octets, cherchés d'abord : ils écartent presque toutes les périodes.
 const DERNIERS: usize = 200;
@@ -22,26 +25,49 @@ const MOTIF: usize = 16;
 #[derive(Default)]
 pub(super) struct EnRond {
     lue: usize,
+    /// Ce qui en a déjà été compté.
+    vue: usize,
+    lettre: lettre::Suite,
+    /// Il tourne en rond.
     constate: bool,
+    /// Et ce n'est plus que ce motif, sans fin.
+    motif: Option<String>,
 }
 
 impl EnRond {
     /// La réflexion telle qu'elle est écrite jusqu'ici : tourne-t-elle en rond ?
-    pub(super) fn lire(&mut self, reflexion: &str) -> bool {
-        self.regarder(reflexion, redite)
+    /// `jetons` : ceux qui viennent de s'y ajouter.
+    pub(super) fn lire(&mut self, reflexion: &str, jetons: u64) -> bool {
+        self.regarder(reflexion, jetons, redite)
     }
 
     /// La réponse telle qu'elle est écrite jusqu'ici : n'est-elle plus qu'un motif sans fin ?
-    pub(super) fn lire_la_reponse(&mut self, reponse: &str) -> bool {
-        self.regarder(reponse, motif_sans_fin)
+    pub(super) fn lire_la_reponse(&mut self, reponse: &str, jetons: u64) -> bool {
+        self.regarder(reponse, jetons, |texte| motif_sans_fin(texte).is_some())
     }
 
-    fn regarder(&mut self, texte: &str, en_rond: fn(&[u8]) -> bool) -> bool {
+    fn regarder(&mut self, texte: &str, jetons: u64, en_rond: fn(&str) -> bool) -> bool {
+        let vue = std::mem::replace(&mut self.vue, texte.len());
+        let lettre = self.lettre.lire(texte.get(vue..).unwrap_or_default(), jetons);
+        if !self.constate
+            && let Some(lettre) = lettre
+        {
+            self.constate = true;
+            self.motif = Some(lettre.to_string());
+        }
         if !self.constate && texte.len() >= self.lue + PAS {
             self.lue = texte.len();
-            self.constate = en_rond(texte.as_bytes());
+            self.constate = en_rond(texte);
+            if self.constate {
+                self.motif = motif_sans_fin(texte);
+            }
         }
         self.constate
+    }
+
+    /// Le motif où il s'est perdu ; rien : il ne tourne pas en rond, ou redit tout un passage.
+    pub(super) fn motif(&self) -> Option<&str> {
+        self.motif.as_deref()
     }
 
     pub(super) fn constate(&self) -> bool {
@@ -50,7 +76,8 @@ impl EnRond {
 }
 
 /// La fin de `texte` est-elle le même passage, au moins trois fois de suite et sur `REDITS` octets ?
-fn redite(texte: &[u8]) -> bool {
+fn redite(texte: &str) -> bool {
+    let texte = texte.as_bytes();
     let fin = texte.len();
     // Les `n` derniers octets sont-ils aussi ceux d'une période plus haut ?
     let pareils =
@@ -58,10 +85,15 @@ fn redite(texte: &[u8]) -> bool {
     (1..=fin / 3).any(|periode| pareils(DERNIERS, periode) && pareils(REDITS.max(2 * periode), periode))
 }
 
-/// Les `REDITS` derniers octets de `texte` ne sont-ils qu'un même motif de `MOTIF` octets au plus ?
-fn motif_sans_fin(texte: &[u8]) -> bool {
-    let fin = texte.len();
-    fin >= REDITS && (1..=MOTIF).any(|periode| texte[fin - REDITS + periode..] == texte[fin - REDITS..fin - periode])
+/// Le motif de `MOTIF` octets au plus dont ne sont faits que les `REDITS` derniers octets de `texte`.
+fn motif_sans_fin(texte: &str) -> Option<String> {
+    let octets = texte.as_bytes();
+    let debut = octets.len().checked_sub(REDITS)?;
+    let redits = &octets[debut..];
+    let periode = (1..=MOTIF).find(|periode| redits[*periode..] == redits[..REDITS - periode])?;
+    // Coupé entre deux lettres : il revient à l'identique, une période plus loin aussi.
+    let debut = (debut..).find(|rang| texte.is_char_boundary(*rang))?;
+    texte.get(debut..debut + periode).map(str::to_string)
 }
 
 #[cfg(test)]
@@ -73,12 +105,13 @@ mod essais {
         constatee_par(reflexion, EnRond::lire)
     }
 
-    fn constatee_par(texte: &str, lire: fn(&mut EnRond, &str) -> bool) -> Option<usize> {
+    /// Comptée en octets seuls : `lettre.rs` essaie les jetons.
+    fn constatee_par(texte: &str, lire: fn(&mut EnRond, &str, u64) -> bool) -> Option<usize> {
         let mut en_rond = EnRond::default();
         texte
             .char_indices()
             .map(|(rang, lettre)| rang + lettre.len_utf8())
-            .find(|&fin| lire(&mut en_rond, &texte[..fin]))
+            .find(|&fin| lire(&mut en_rond, &texte[..fin], 0))
     }
 
     fn lignes(combien: usize, ligne: impl Fn(usize) -> String) -> String {

@@ -22,6 +22,7 @@ use crate::arbre;
 use crate::contexte;
 use crate::familles::Familles;
 use crate::gguf::nature::{Nature, fiche};
+use crate::lab::chat::disques::AILLEURS;
 use crate::lab::chat::dossier::decrit;
 use crate::lab::chat::poids::langage;
 use crate::reglages;
@@ -204,10 +205,13 @@ fn valeurs_gardees(gardees: &Value) -> Option<Memoire> {
     Some(Memoire {
         context_size,
         max_output_tokens: Sortie::relue(gardees.get("maxOutputTokens"), context_size),
-        gpu_layers: entier(gardees.get("gpuLayers"), 0, 999).unwrap_or(999),
+        gpu_layers: entier(gardees.get("gpuLayers"), 0, 999).unwrap_or(TOUTES_LES_COUCHES),
         options: reglages::Options::relire(gardees),
     })
 }
+
+/// Toutes sur la carte, tant qu'elles y tiennent : l'automatique.
+const TOUTES_LES_COUCHES: u64 = 999;
 
 /// Les valeurs de config.json, telles qu'elles sont (`memoryOf`), un contexte d'avant monté au minimum.
 pub fn memoire_de(config: &Value) -> Value {
@@ -533,6 +537,17 @@ impl Bibliotheque {
         valeurs
     }
 
+    /// Les valeurs d'une version réduite d'`original` (rien : il n'est pas dans la liste), pour ce contexte : ce que l'utilisateur a réglé
+    /// pour lui ; jamais réglé, tout en automatique, sans rien prendre du LLM en usage. Jamais ses couches sur la carte : plus légère, elle
+    /// ne s'y place pas comme lui.
+    pub fn memoire_d_une_version(donnees: &Donnees, original: Option<&str>, contexte: u32) -> Value {
+        let regles = original.and_then(|id| donnees.settings.get(id));
+        let mut valeurs = regles.map_or_else(|| memoire_de(&json!({})), |memoire| json!(memoire));
+        valeurs["contextSize"] = json!(contexte);
+        valeurs["gpuLayers"] = json!(TOUTES_LES_COUCHES);
+        valeurs
+    }
+
     /// Le fichier DFLASH que l'utilisateur a choisi pour le LLM `id`.
     pub fn dflash(donnees: &Donnees, id: &str, config: &Value) -> reglages::Dflash {
         let valeurs = Self::memoire(donnees, id, config);
@@ -841,7 +856,9 @@ impl Bibliotheque {
                 let dossier = entree
                     .file_type()
                     .is_ok_and(|genre| genre.is_dir() && !genre.is_symlink());
-                if !dossier || (parent == &self.dossier && generation.contains(&nom.to_lowercase())) {
+                // (Ce que le Lab y écrit en passant n'est pas un modèle.)
+                let passager = nom == AILLEURS;
+                if !dossier || passager || (parent == &self.dossier && generation.contains(&nom.to_lowercase())) {
                     continue;
                 }
                 dossiers.push((nom, chemin));

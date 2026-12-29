@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::deraillement::{self, Deraillement, Suite};
 use super::manque::Coupure;
 use super::relais::{RelaisDuFil, garder_en_route};
 use super::{Arret, Conduite, appel_ecrit, compaction, coupee, creation, en_rond, muet};
@@ -145,6 +146,7 @@ impl Conduite {
                 en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
                 sans_fin: (en_rond::EnRond::default(), passage_seul.arret.clone()),
                 parametres: Default::default(),
+                ecrits: 0,
                 tus: self.silencieux.then(String::new),
             };
             self.vitesses
@@ -213,10 +215,26 @@ impl Conduite {
                 let retenues = self.services.file.retenir_les_questions(Lieu::ModeleChat);
                 self.questions_retenues = Some(retenues);
             }
+            let mut deraillement = None;
+            if let Err(probleme) = &resultat
+                && !annulation.est_annulee()
+            {
+                let coupee = deraillement::Coupee {
+                    probleme,
+                    motif: relais.motif(),
+                    modeles: self.services.modeles.as_ref(),
+                };
+                deraillement = deraillement::constater(coupee).await;
+                if let Some(deraillement) = &deraillement {
+                    self.redresser(deraillement, place.case()).await;
+                }
+            }
             drop(place);
             // Une réflexion que ses mots n'ont pas finie (un appel aussitôt, la fin) finit avec le passage. Elle reste
-            // une étape quoi que devienne ce passage : gardé, redemandé ou sans un mot, il a pris ce temps.
-            self.vivant.etape_finie(None);
+            // une étape quoi que devienne ce passage : gardé, redemandé ou sans un mot, il a pris ce temps. Faite d'un motif sans fin,
+            // elle n'a rien à résumer.
+            let perdue = matches!(deraillement, Some(Deraillement::Motif(_)));
+            self.vivant.etape_finie(perdue.then_some(""));
             self.reflexion = relais.reflexion.map(|depuis| {
                 let secondes = relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64());
                 // Comme la page la comptait (reflection.mjs) : en secondes entières, une au moins.
@@ -236,6 +254,18 @@ impl Conduite {
                 self.ne_plus_retenir();
                 continue;
             }
+            if let Some(deraillement) = deraillement {
+                if self.silencieux && matches!(deraillement, Deraillement::Motif(_)) {
+                    self.se_taire();
+                    return Ok(());
+                }
+                match self.reprendre(deraillement, sans_reflexion).await? {
+                    Suite::Refaire => continue,
+                    // Perdu en réfléchissant : il lui reste à répondre sans.
+                    Suite::Dire(_) if relais.tourne_en_rond() => {}
+                    Suite::Dire(probleme) => return Err(probleme.into()),
+                }
+            }
             // Finie d'elle-même au même instant, sa réponse vaut.
             if relais.tourne_en_rond() && resultat.is_err() && !annulation.est_annulee() {
                 tracing::warn!(
@@ -243,31 +273,6 @@ impl Conduite {
                     self.vivant.conversation
                 );
                 self.redemander_sans_reflexion(notes::REFLEXION_EN_ROND);
-                continue;
-            }
-            if relais.sans_fin() && resultat.is_err() && !annulation.est_annulee() {
-                tracing::warn!(
-                    "Réponse arrêtée dans la conversation {} : le modèle n'écrivait plus qu'un même motif, sans fin.",
-                    self.vivant.conversation
-                );
-                if self.silencieux {
-                    self.se_taire();
-                    return Ok(());
-                }
-                return Err(Probleme::new(Code::BoucleErreurInattendue).into());
-            }
-            let coupee_en_route = resultat.as_ref().is_err_and(|probleme| {
-                matches!(
-                    probleme.code,
-                    Code::BoucleConnexionCoupee | Code::BoucleConnexionInterrompue
-                )
-            });
-            if coupee_en_route
-                && !distant
-                && !annulation.est_annulee()
-                && self.services.modeles.tombe_en_devinant().await
-            {
-                self.refaire_sans_deviner(sans_reflexion).await?;
                 continue;
             }
             let mut sortie = match resultat {
@@ -356,6 +361,7 @@ impl Conduite {
                 continue;
             }
             self.force = false;
+            self.refaite = false;
             self.oubliees = false;
             self.manques.repondu();
             self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);

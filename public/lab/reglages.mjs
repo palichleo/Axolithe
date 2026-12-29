@@ -1,0 +1,68 @@
+/** Le bas de la page : la taille et le contexte. Glisser ne demande rien au serveur : tout est déjà dans le modèle. */
+import { glissiere } from '../composants/glissiere.mjs';
+import { noeud } from '../composants/noeud.mjs';
+import { laCourbe } from './courbe.mjs';
+import { avec, contexteDit } from './mots.mjs';
+
+/** Une ligne : son mot, sa glissière sous sa courbe, sa valeur. */
+function unReglage({ mot, nom, bouge }) {
+  const courbe = laCourbe(),
+    tirer = glissiere({ nom, dit: null, grande: true, bouge }),
+    rail = noeud('div', { classe: 'lab-rail' }, courbe.element, tirer),
+    valeur = noeud('b');
+  return {
+    element: noeud('div', { classe: 'lab-reglage' }, noeud('span', { texte: mot, 'aria-hidden': 'true' }), rail, valeur),
+    rail,
+    valeur,
+    /** `rang` entre `bornes` ; `dit` : sa valeur en mots ; `butee` : pourquoi elle ne va pas plus loin ; `hauteurs` : la courbe ; `fige` : rien ne se règle. */
+    montrer({ rang, bornes: [min, max], dit, butee = '', hauteurs, fige }) {
+      Object.assign(tirer.saisie, { min, max, disabled: fige });
+      tirer.mettre(rang);
+      tirer.saisie.setAttribute('aria-valuetext', butee ? `${dit}. ${butee}` : dit);
+      valeur.textContent = dit;
+      if (butee) valeur.dataset.tip = butee;
+      else delete valeur.dataset.tip;
+      courbe.montrer(hauteurs);
+    },
+  };
+}
+
+/** `regler({ taille })` ou `regler({ contexte })`. `bulles` : la bulle de la page. */
+export function lesReglages(etat, regler, bulles) {
+  /** Le contexte de ce rang, ou le plus long permis avant lui ; arrêté là, la raison se lit au-dessus de sa valeur. */
+  function choisirLeContexte(rang) {
+    const { contextes } = etat.modele,
+      choisi = contextes.findLast((un, i) => un.permis && i <= rang) ?? contextes.find(un => un.permis);
+    regler({ contexte: choisi.tokens });
+    if (choisi !== contextes[rang]) bulles.show(contexte.valeur);
+  }
+  const taille = unReglage({ mot: 'Taille', nom: 'Taille de la carte', bouge: go => regler({ taille: go }) }),
+    contexte = unReglage({ mot: 'Contexte', nom: 'Contexte à garder', bouge: choisirLeContexte }),
+    /** La taille de sa carte, sous la glissière. */
+    repere = noeud('button', { classe: 'lab-cran', type: 'button', tabindex: -1, texte: 'votre carte', onclick: () => regler({ taille: etat.modele.carte }) }),
+    element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element);
+  taille.rail.append(repere);
+  return {
+    element,
+    montrer() {
+      const { modele, occupe } = etat,
+        places = modele.tailles(etat.contexte),
+        [premiere, derniere] = [places[0].go, places.at(-1).go],
+        { contextes, carte } = modele;
+      taille.montrer({ rang: etat.taille, bornes: [premiere, derniere], dit: avec(etat.taille, 'Go'), hauteurs: places.map(une => une.hauteur), fige: occupe });
+      repere.hidden = !carte;
+      repere.style.left = `calc(var(--lab-poignee) / 2 + (100% - var(--lab-poignee)) * ${((carte - premiere) / (derniere - premiere)).toFixed(4)})`;
+      contexte.element.hidden = !contextes.length;
+      if (!contextes.length) return;
+      const rang = contextes.findIndex(un => un.tokens === etat.contexte);
+      contexte.montrer({
+        rang,
+        bornes: [0, contextes.length - 1],
+        dit: contexteDit(etat.contexte),
+        butee: contextes[rang + 1]?.pourquoi,
+        hauteurs: contextes.map(un => modele.tailles(un.tokens).find(une => une.go === etat.taille)?.hauteur ?? null),
+        fige: occupe,
+      });
+    },
+  };
+}

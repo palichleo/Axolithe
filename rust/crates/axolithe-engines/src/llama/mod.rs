@@ -23,6 +23,7 @@ pub mod constats;
 mod consultation;
 mod conversation;
 mod debut;
+mod deraillement;
 mod devine;
 mod devineur;
 mod ecarts;
@@ -53,7 +54,7 @@ mod veille;
 pub mod verifier;
 mod vitesses;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -73,6 +74,7 @@ pub use arguments::{Entrees, arguments, cle_placee};
 pub use arret::Raison;
 pub use consultation::{Adresse, Pose};
 pub use debut::Pour;
+pub use deraillement::Chute;
 pub use options::{Cartes, Completer, Lancement, LireDisque, Options};
 pub use reserve::Depart;
 pub use vitesses::Moment;
@@ -147,11 +149,10 @@ struct Interieur {
     places: u16,
     /// Ce que cette ouverture laisse de côté (les clés de `constats.rs`), tant qu'aucune réponse n'a dit qu'elle est calme.
     laisses: Vec<String>,
-    /// Le modèle est ouvert d'une façon que sa prochaine ouverture n'aura pas s'il en tombe : il devine les mots suivants, ou
-    /// tient plusieurs places.
-    a_l_essai: bool,
-    /// Il en est tombé, une fois prêt ; vrai jusqu'à ce qu'il soit rouvert.
-    tombe: bool,
+    /// Il s'est arrêté tout seul, une fois prêt ; gardé jusqu'à ce qu'il soit rouvert.
+    chute: Option<Chute>,
+    /// Les conversations dont la demande suivante ne reprend rien de ce qui en a été lu (deraillement.rs).
+    a_relire: BTreeSet<u64>,
 }
 
 pub struct Moteur {
@@ -296,8 +297,8 @@ impl Moteur {
                 a_l_etroit: None,
                 places: 1,
                 laisses: Vec::new(),
-                a_l_essai: false,
-                tombe: false,
+                chute: None,
+                a_relire: BTreeSet::new(),
             }),
             numeros: AtomicU64::new(1),
             suffisants: Mutex::default(),

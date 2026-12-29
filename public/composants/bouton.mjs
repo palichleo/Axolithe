@@ -1,13 +1,13 @@
 /**
- * Les trois boutons, le mot nu, et l'icône seule (bouton.css).
+ * Les quatre boutons, le mot nu, et l'icône seule (bouton.css).
  *
- *   bouton({ mot: 'Créer', sorte: 'clair', action })                 oui · creux (le défaut) · clair · doux
+ *   bouton({ mot: 'Créer', sorte: 'clair', action })                 oui · creux (le défaut) · clair · sombre · doux
  *   bouton({ mot: 'Refaire', icone: 'refaire', action, eteint: 'Axolithe crée déjà.' })
  *   boutonIcone({ icone: 'x', nom: 'Fermer', action })
  */
 import { eteindre, eteint, icone as dessin, noeud } from './noeud.mjs';
 
-const SORTES = ['oui', 'creux', 'clair', 'doux'];
+const SORTES = ['oui', 'creux', 'clair', 'sombre', 'doux'];
 
 /** `eteint` : la raison pour laquelle il est indisponible. `bulle` : ce qu'il faut dire de plus que son mot. */
 export function bouton({ mot, icone = '', sorte = 'creux', action, eteint: raison = '', bulle = '', classe = '' }) {

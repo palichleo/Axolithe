@@ -5,18 +5,22 @@
 //! octet, tant qu'il reste de la place. C'est le choix que fait `llama-quantize --target-size` avec les mêmes mesures : comparé
 //! à lui dans les essais. Tout est trié une fois ; une taille de plus coûte un parcours.
 //!
-//! Sans mesure, rien ne dit quels tenseurs comptent : la même précision partout, la plus fine qui tienne.
+//! Une table qui attend sur le disque (`Tenseur::sur_disque`) ne prend rien à la carte : son type ne se choisit pas avec les autres, mais
+//! d'après ce que perd déjà le reste de la version.
+//!
+//! Sans étude, rien ne dit quels tenseurs comptent : la même précision partout, la plus fine qui tienne.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
+use super::notes::{Arrondi, Mesures, Notes, Priorites};
 use super::original::{Original, Sort, Tenseur};
-use super::types::{PARTOUT, Type, du_nom};
+use super::types::{PARTOUT, Type, du_nom, perte};
 
-/// Ce que la réponse perd quand un seul tenseur est écrit à chaque type (en divergence : elles s'ajoutent), par son nom.
-pub type Mesures = HashMap<String, Vec<(String, f64)>>;
-
-/// Le type d'un tenseur que personne n'a mesuré quand les autres l'ont été.
+/// Le type d'un tenseur que l'étude n'a pas vu.
 const PAR_DEFAUT: &str = "q8_0";
+/// Ce que perd, au plus, une table qui attend sur le disque, à côté du reste de la version : moins ne se remarquerait plus, et chaque bit y
+/// pèse des gigaoctets. (Celle de Qwen 4, le 29/12/2026 : 22 Go en 8 bits, 11 Go en 4, où elle faisait un sixième de tout l'écart mesuré.)
+const A_COTE: f64 = 0.1;
 
 #[derive(Debug, Clone, Copy)]
 struct Echelon {
@@ -36,9 +40,13 @@ struct Marche {
 
 #[derive(Debug, Clone)]
 enum Facon {
-    Mesuree {
+    Etudiee {
         echelles: Vec<Vec<Echelon>>,
         marches: Vec<Marche>,
+        /// Celles qui attendent sur le disque : leur rang, et leur échelle.
+        tables: Vec<(usize, Vec<Echelon>)>,
+        /// Ses prix sont des divergences.
+        mesuree: bool,
     },
     /// Une même précision partout : de la plus fine à la plus grossière, et ce qu'elle abîme.
     Partout(Vec<(Vec<&'static Type>, f64)>),
@@ -65,6 +73,12 @@ pub struct Partage {
     bas: Vec<&'static Type>,
     /// La version plus légère la plus fidèle : 8 bits partout.
     huit: Plan,
+}
+
+/// Ce qu'un tenseur perd à ce type.
+fn perd(mesures: &[(String, f64)], genre: &Type) -> Option<f64> {
+    let sienne = mesures.iter().find(|(nom, _)| nom.eq_ignore_ascii_case(genre.nom))?;
+    Some(sienne.1)
 }
 
 /// Les échelons qui valent leur poids, du plus léger au plus fidèle.
@@ -101,6 +115,13 @@ fn echelle(tenseur: &Tenseur, mesures: &[(String, f64)]) -> Vec<Echelon> {
     gardes
 }
 
+/// L'échelon d'une table qui attend sur le disque, quand le reste de la version perd tant : le plus léger qui y ajoute peu, ou le plus
+/// fidèle. (Quel que soit le disque : une version ne devient pas moins fidèle parce qu'il est plein, sa place se demande.)
+fn table(echelle: &[Echelon], reste: f64) -> Option<&Echelon> {
+    let assez = echelle.iter().find(|un| un.ecart <= A_COTE * reste);
+    assez.or(echelle.last())
+}
+
 /// Une même précision partout, ou ce que le moteur prend à sa place.
 fn partout(original: &Original, nom: Option<&str>) -> Vec<&'static Type> {
     let seize = du_nom("bf16").unwrap_or_else(|| unreachable!("un type de la table"));
@@ -111,6 +132,7 @@ fn partout(original: &Original, nom: Option<&str>) -> Vec<&'static Type> {
         .map(|un| {
             let sien = un.type_d_origine().unwrap_or(seize);
             match voulu {
+                _ if un.sort == Sort::Devine => un.devine().unwrap_or(sien),
                 // (Ce qui ne se choisit pas garde le sien : son poids est déjà dit.)
                 _ if un.sort != Sort::Libre => sien,
                 Some(voulu) => voulu.pour(un.ligne).unwrap_or(sien),
@@ -132,15 +154,24 @@ fn poids(original: &Original, types: &[&'static Type]) -> (u64, u64) {
     (octets, carte)
 }
 
+/// Les bits d'une valeur, en moyenne, dans ce qui se choisit.
+fn bits_moyens(original: &Original, types: &[&'static Type]) -> f64 {
+    let siens = original
+        .tenseurs
+        .iter()
+        .zip(types)
+        .filter(|(un, _)| un.sort == Sort::Libre);
+    let (octets, valeurs) = siens.fold((0, 0), |(octets, valeurs), (un, genre)| {
+        (octets + un.a(genre), valeurs + un.valeurs)
+    });
+    octets as f64 * 8.0 / valeurs.max(1) as f64
+}
+
 /// 8 bits partout, et ce que cela coûte.
 fn en_huit(original: &Original, mesures: Option<&Mesures>) -> Plan {
     let types = partout(original, Some(PAR_DEFAUT));
     let (octets, carte) = poids(original, &types);
-    let sien = |(un, genre): (&Tenseur, &&Type)| {
-        let siennes = mesures?.get(&un.nom)?;
-        let (_, ecart) = siennes.iter().find(|(nom, _)| nom.eq_ignore_ascii_case(genre.nom))?;
-        Some(*ecart)
-    };
+    let sien = |(un, genre): (&Tenseur, &&'static Type)| perd(mesures?.get(&un.nom)?, genre);
     let ecart = match mesures {
         Some(_) => original.tenseurs.iter().zip(&types).filter_map(sien).sum(),
         None => PARTOUT[0].1,
@@ -155,9 +186,21 @@ fn en_huit(original: &Original, mesures: Option<&Mesures>) -> Plan {
 }
 
 impl Partage {
-    /// `mesures` : rien tant que le modèle n'a pas été étudié.
-    pub fn new(original: Original, mesures: Option<&Mesures>) -> Partage {
-        let huit = en_huit(&original, mesures);
+    /// `notes` : rien tant que le modèle n'a pas été étudié.
+    pub fn new(original: Original, notes: Option<&Notes>) -> Partage {
+        Partage::en_gardant(original, notes, (&Priorites::default(), Arrondi::Simple))
+    }
+
+    /// Le même, chaque sorte de texte comptant pour ce que l'utilisateur en veut garder, quand la version s'arrondira ainsi.
+    pub fn en_gardant(
+        original: Original,
+        notes: Option<&Notes>,
+        (priorites, arrondi): (&Priorites, Arrondi),
+    ) -> Partage {
+        let mesuree = notes.is_some_and(|notes| notes.mesuree);
+        let mesures = notes.map(|notes| notes.prix(priorites, arrondi));
+        let mesures = mesures.as_deref();
+        let huit = en_huit(&original, mesures.filter(|_| mesuree));
         let Some(mesures) = mesures else {
             let precisions =
                 std::iter::once((None, 0.0)).chain(PARTOUT.iter().map(|(nom, perte)| (Some(*nom), *perte)));
@@ -174,15 +217,17 @@ impl Partage {
         let mut bas = partout(&original, Some(PAR_DEFAUT));
         let mut echelles = vec![Vec::new(); original.tenseurs.len()];
         let mut marches = Vec::new();
+        let mut tables = Vec::new();
         for (rang, un) in original.tenseurs.iter().enumerate() {
-            // Ce qui attend sur le disque ne prend rien à la carte : rien à y gagner.
-            let Some(siennes) = mesures
-                .get(&un.nom)
-                .filter(|_| un.sort == Sort::Libre && !un.sur_disque())
-            else {
+            let Some(siennes) = mesures.get(&un.nom).filter(|_| un.sort == Sort::Libre) else {
                 continue;
             };
             let sienne = echelle(un, siennes);
+            if un.sur_disque() {
+                // (Sans mesure, ses prix ne se comparent pas à une perte : elle garde le type par défaut.)
+                tables.extend(mesuree.then_some((rang, sienne)));
+                continue;
+            }
             let Some(premier) = sienne.first() else { continue };
             bas[rang] = premier.genre;
             marches.extend(sienne.windows(2).enumerate().map(|(vers, deux)| {
@@ -200,7 +245,12 @@ impl Partage {
         marches.sort_by(|un, autre| autre.rend.total_cmp(&un.rend));
         Partage {
             original,
-            facon: Facon::Mesuree { echelles, marches },
+            facon: Facon::Etudiee {
+                echelles,
+                marches,
+                tables,
+                mesuree,
+            },
             bas,
             huit,
         }
@@ -215,12 +265,74 @@ impl Partage {
         &self.original
     }
 
+    /// Le modèle a été étudié : chaque tenseur a son type.
+    pub fn etudiee(&self) -> bool {
+        matches!(self.facon, Facon::Etudiee { .. })
+    }
+
+    /// Et ses réponses ont été comparées à celles de l'original.
     pub fn mesuree(&self) -> bool {
-        matches!(self.facon, Facon::Mesuree { .. })
+        matches!(self.facon, Facon::Etudiee { mesuree: true, .. })
     }
 
     fn poids(&self, types: &[&'static Type]) -> (u64, u64) {
         poids(&self.original, types)
+    }
+
+    /// Tant de ses versions, de la plus légère à 8 bits partout : chacune perd autant de fois moins que la précédente. (À pas égaux de poids,
+    /// les plus lourdes se vaudraient toutes, et les petites cartes n'en auraient aucune près d'elles.)
+    pub fn quelques_unes(&self, nombre: usize) -> Vec<Plan> {
+        let (legere, fidele) = (self.pour(0), &self.huit);
+        if nombre < 2 || fidele.ecart <= 0.0 || legere.ecart <= fidele.ecart {
+            return vec![legere];
+        }
+        let fois = (fidele.ecart / legere.ecart).powf(1.0 / (nombre - 1) as f64);
+        let entre = |rang: usize| {
+            let voulu = legere.ecart * fois.powi(rang as i32);
+            // La plus petite place dont le partage ne perd pas plus.
+            let (mut trop_peu, mut assez) = (legere.carte, fidele.carte);
+            while assez - trop_peu > 1 {
+                let milieu = trop_peu + (assez - trop_peu) / 2;
+                if self.pour(milieu).ecart > voulu {
+                    trop_peu = milieu;
+                } else {
+                    assez = milieu;
+                }
+            }
+            self.pour(assez)
+        };
+        let milieux: Vec<Plan> = (1..nombre - 1).map(entre).collect();
+        std::iter::once(legere.clone())
+            .chain(milieux)
+            .chain([fidele.clone()])
+            .collect()
+    }
+
+    /// Ce que pèserait le fichier écrit dans ce mélange, et ce que la carte en porterait ; un tenseur qui n'y est pas garde son type.
+    pub fn pese(&self, melange: &BTreeMap<String, String>) -> (u64, u64) {
+        let sien = |un: &Tenseur| {
+            let genre = melange
+                .get(&un.nom)
+                .and_then(|genre| du_nom(genre))
+                .or_else(|| un.type_d_origine());
+            let pese = genre.and_then(|genre| genre.octets(un.valeurs, un.ligne));
+            pese.unwrap_or(un.octets)
+        };
+        self.au_total(sien)
+    }
+
+    /// Ce que pèse le fichier de ce partage, et ce que la carte en porte : tout, sauf une table que le moteur lit sur le disque.
+    pub fn portes(&self, plan: &Plan) -> u64 {
+        let mut genres = plan.types.iter();
+        self.au_total(|un| genres.next().map_or(0, |genre| un.a(genre))).1
+    }
+
+    /// Chaque tenseur comme il est dans un fichier, son remplissage compris : tous, et ceux que la carte porte.
+    fn au_total(&self, mut octets: impl FnMut(&Tenseur) -> u64) -> (u64, u64) {
+        self.original.tenseurs.iter().fold((0, 0), |(tous, portes), un| {
+            let siens = Tenseur::sur_le_disque(octets(un));
+            (tous + siens, portes + if un.sur_disque() { 0 } else { siens })
+        })
     }
 
     /// L'original tel quel.
@@ -258,7 +370,12 @@ impl Partage {
                 let (types, perte) = choisi.cloned().unwrap_or_default();
                 faire(types, perte)
             }
-            Facon::Mesuree { echelles, marches } => {
+            Facon::Etudiee {
+                echelles,
+                marches,
+                tables,
+                mesuree,
+            } => {
                 let mut rangs = vec![0; echelles.len()];
                 let mut pris = self.poids(&self.bas).1;
                 for marche in marches {
@@ -274,6 +391,16 @@ impl Partage {
                         *genre = echelon.genre;
                         ecart += echelon.ecart;
                     }
+                }
+                let reste = ecart;
+                for (rang, echelle) in tables {
+                    if let Some(echelon) = table(echelle, reste) {
+                        types[*rang] = echelon.genre;
+                        ecart += echelon.ecart;
+                    }
+                }
+                if !mesuree {
+                    ecart = perte(bits_moyens(&self.original, &types));
                 }
                 faire(types, ecart)
             }

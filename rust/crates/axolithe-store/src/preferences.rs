@@ -19,7 +19,18 @@ const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
 const LIGNES: [&str; 2] = ["generation", "llm"];
-const CLES: [&str; 6] = ["saveHistory", "memory", "room", "watermark", "gpus", "recentModels"];
+const CLES: [&str; 7] = [
+    "saveHistory",
+    "memory",
+    "room",
+    "watermark",
+    "gpus",
+    "recentModels",
+    "seen",
+];
+/// Ce que l'utilisateur a déjà vu une fois, au plus ; et la longueur d'un mot.
+const VUS_MAX: usize = 64;
+const MOT_MAX: usize = 64;
 /// Les derniers modèles de chat utilisés, au plus.
 pub const RECENTS_MAX: usize = 5;
 
@@ -230,7 +241,31 @@ pub fn relire(enregistrees: Option<&Value>) -> Value {
     if let Some(liste) = enregistrees.get("recentModels") {
         preferences.insert("recentModels".into(), recents(liste));
     }
+    if let Some(liste) = enregistrees.get("seen") {
+        preferences.insert("seen".into(), vus(liste));
+    }
     Value::Object(preferences)
+}
+
+/// Ce que l'utilisateur a déjà vu une fois : des mots courts (a-z, tiret), chacun une fois.
+fn vus(liste: &Value) -> Value {
+    let court = |mot: &&str| {
+        let permis = |signe: u8| signe.is_ascii_lowercase() || signe == b'-';
+        !mot.is_empty() && mot.len() <= MOT_MAX && mot.bytes().all(permis)
+    };
+    let mut gardes: Vec<&str> = Vec::new();
+    for mot in liste
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(court)
+    {
+        if gardes.len() < VUS_MAX && !gardes.contains(&mot) {
+            gardes.push(mot);
+        }
+    }
+    json!(gardes)
 }
 
 /// Les préférences changées par `/api/preferences` : `{...actuelles, ...demande}`, la demande vérifiée.
@@ -250,6 +285,12 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
             return Err(Probleme::new(Code::PreferencesInvalides));
         }
         verifiee.insert("recentModels".into(), recents(liste));
+    }
+    if let Some(liste) = demande.get("seen") {
+        if !liste.is_array() {
+            return Err(Probleme::new(Code::PreferencesInvalides));
+        }
+        verifiee.insert("seen".into(), vus(liste));
     }
     if demande.get("saveHistory").is_some_and(|garder| !garder.is_boolean()) {
         return Err(Probleme::new(Code::ChoixHistoriqueInvalide));
@@ -360,6 +401,16 @@ mod essais {
         .unwrap();
         assert_eq!(suivantes, json!({"saveHistory": false, "watermark": "aucun"}));
         assert!(!garde_l_historique(&suivantes));
+    }
+
+    #[test]
+    fn ce_qui_est_deja_vu_se_garde_en_mots_courts() {
+        let demande = json!({"seen": ["lab-analyse", "lab-resultat", "lab-analyse", "Majuscule", "", 3, "a b"]});
+        let suivantes = changer(&json!({}), demande.as_object().unwrap()).unwrap();
+        assert_eq!(suivantes["seen"], json!(["lab-analyse", "lab-resultat"]));
+        assert_eq!(relire(Some(&suivantes))["seen"], suivantes["seen"]);
+        let refusee = changer(&json!({}), json!({"seen": "lab-analyse"}).as_object().unwrap());
+        assert_eq!(refusee.unwrap_err().code, Code::PreferencesInvalides);
     }
 
     #[test]

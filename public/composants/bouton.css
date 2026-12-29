@@ -1,8 +1,9 @@
 /*
- * Les trois boutons et le mot nu.
+ * Les quatre boutons et le mot nu.
  *   .bouton.oui     métal irisé : ce qu'Axolithe vous propose. Un seul à la fois à l'écran.
  *   .bouton.creux   métal noir : tous les autres.
  *   .bouton.clair   ivoire : ce que vous lancez vous-même (Créer).
+ *   .bouton.sombre  noir comme le panneau qu'il ouvre et ferme (`aria-expanded`).
  *   .bouton.doux    un mot nu ; un trait se tire dessous au survol.
  * Et .bouton-icone : une icône seule, toujours avec son nom (sa bulle).
  */
@@ -59,6 +60,20 @@
 }
 .bouton.clair:hover:not([aria-disabled='true'], :disabled) {
   background: #fff;
+}
+.bouton.sombre {
+  background: rgba(12, 12, 11, 0.9);
+  box-shadow: inset 0 0 0 1px var(--fil);
+  color: var(--gris-1);
+  transition:
+    color var(--d-couleur),
+    box-shadow var(--d-couleur);
+}
+.bouton.sombre:is(:hover, [aria-expanded='true']):not([aria-disabled='true'], :disabled) {
+  color: var(--ivoire);
+}
+.bouton.sombre:hover:not([aria-disabled='true'], :disabled) {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-survol);
 }
 .bouton.doux {
   padding: 0 10px;

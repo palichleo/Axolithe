@@ -59,6 +59,8 @@ pub struct Interieur {
     pub conversions: axolithe_models::conversion::Conversions,
     /// Le Lab des modèles de chat : ce que le moteur a dit de chaque original.
     pub lab_chat: crate::routes::lab_chat::LabChat,
+    /// L'étude d'un modèle de chat, en cours ou finie.
+    pub etudes: crate::routes::lab_etude::Etudes,
     /// La machine : l'ordinateur en direct (axolithe-machine).
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (axolithe-models).

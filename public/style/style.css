@@ -60,7 +60,12 @@
 @import url('../parametres/localiser.css') layer(lieux);
 @import url('../parametres/interface.css') layer(lieux);
 @import url('../parametres/cloud.css') layer(lieux);
-@import url('../parametres/lab.css') layer(lieux);
+@import url('../lab/lab.css') layer(lieux);
+@import url('../lab/tete.css') layer(lieux);
+@import url('../lab/reglages.css') layer(lieux);
+@import url('../lab/visite.css') layer(lieux);
+@import url('../lab/depot.css') layer(lieux);
+@import url('../lab/panneau/panneau.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);
 @import url('../chat/blocs.css') layer(lieux);
 @import url('../chat/petit.css') layer(lieux);

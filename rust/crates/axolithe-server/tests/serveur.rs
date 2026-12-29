@@ -215,6 +215,8 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
             "instructions",
             "models",
             "modelName",
+            // (Du modèle en service : comment il est arrondi, et d'où il vient.)
+            "facts",
             "preferences",
             "status",
             "generation",

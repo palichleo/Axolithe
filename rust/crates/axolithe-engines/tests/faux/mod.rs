@@ -48,7 +48,8 @@
 //!
 //! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
 //! « plante » s'arrête au milieu (code 3), « devine » aussi, mais seulement quand il devine les mots suivants, et
-//! « deborde » de même, en disant que la carte n'a plus de place ; « tombe », quand il a plusieurs places. Une demande qui impose
+//! « deborde » de même, en disant que la carte n'a plus de place ; « tombe », quand il a plusieurs places ; « perdu »
+//! n'écrit que « / », sans fin, tant que la demande ne fait pas tout relire. Une demande qui impose
 //! la forme de sa réponse la reçoit un peu plus tard, entière ou, demandée en flux, en morceaux : ses derniers mots, tels
 //! quels (la lecture d'un fichier) ; rien à retenir (la question de la mémoire).
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
@@ -654,6 +655,7 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
     let memoire = demande["response_format"]["json_schema"]["name"] == "keep";
     let en_flux = demande["stream"] == true;
     let plusieurs = gabarit.places.prises.lock().unwrap().len() > 1;
+    let relit_tout = demande["cache_prompt"] == false;
     tokio::spawn(async move {
         if !forme {
             let _ = envoi
@@ -678,6 +680,12 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
+            },
+            "perdu" if !relit_tout => loop {
+                let dit = json!({ "choices": [{ "index": 0, "delta": { "content": "/".repeat(80) } }] });
+                if envoi.send(Ok(evenement(dit))).await.is_err() {
+                    return;
+                }
             },
             mots if forme => {
                 tokio::time::sleep(Duration::from_millis(400)).await;
@@ -740,7 +748,7 @@ async fn slots(State(conversation): State<Arc<Conversation>>, entetes: HeaderMap
     ([(header::CONTENT_TYPE, "application/json")], json!(slots).to_string()).into_response()
 }
 
-/// `POST /slots/{place}?action=save|restore`, `{ "filename": … }`.
+/// `POST /slots/{place}?action=save|restore|erase`, `{ "filename": … }`.
 async fn slot(
     State(conversation): State<Arc<Conversation>>,
     axum::extract::Path(place): axum::extract::Path<u16>,
@@ -762,6 +770,7 @@ async fn slot(
             let tient = conversation.places.tient.load(Ordering::SeqCst);
             std::fs::write(&fichier, tient.to_string()).is_ok()
         }
+        "erase" => true,
         _ => !conversation.refuse && fichier.is_file(),
     };
     noter(

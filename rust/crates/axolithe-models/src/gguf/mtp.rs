@@ -47,26 +47,30 @@ pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) ->
 /// La largeur d'un modèle qui ne la dit pas.
 const LARGEUR: f64 = 4096.0;
 
+/// Ce tenseur est-il de la tête MTP ? Ses couches suivent celles du modèle.
+pub fn sienne(disposition: &Disposition, tenseur: &str) -> bool {
+    let blocs = nombre(&disposition.architecture, &disposition.metadonnees, "block_count").unwrap_or(0.0);
+    let annoncees = annoncees(disposition) as f64;
+    let rang = || tenseur.strip_prefix("blk.")?.split('.').next()?.parse::<f64>().ok();
+    annoncees > 0.0 && rang().is_some_and(|rang| rang >= blocs - annoncees)
+}
+
 /// Ce que la tête MTP prend sur la carte en plus du modèle, en octets : ses poids, que llama.cpp laisse de côté sans
-/// elle, sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ses tampons de calcul.
+/// elle, et `travail`.
 pub fn octets(disposition: &Disposition, contexte: u32) -> f64 {
+    let tenseurs = disposition.tenseurs.iter();
+    let siens = tenseurs.filter(|(nom, _)| sienne(disposition, nom));
+    let poids: u64 = siens.map(|(_, octets)| *octets).sum();
+    poids as f64 + travail(disposition, contexte)
+}
+
+/// Ce qu'elle prend sans ses poids : sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ses tampons de calcul.
+pub fn travail(disposition: &Disposition, contexte: u32) -> f64 {
     let (architecture, metadonnees) = (&disposition.architecture, &disposition.metadonnees);
-    let nombre = |cle: &str| nombre(architecture, metadonnees, cle);
-    let sienne = |nom: &str| {
-        let reste = nombre("block_count").unwrap_or(0.0) - annoncees(disposition) as f64;
-        nom.strip_prefix("blk.")
-            .and_then(|nom| nom.split('.').next()?.parse::<f64>().ok())
-            .is_some_and(|rang| rang >= reste)
-    };
-    let poids: u64 = disposition
-        .tenseurs
-        .iter()
-        .filter(|(nom, _)| sienne(nom))
-        .map(|(_, octets)| *octets)
-        .sum();
     let jetons = f64::from(contexte);
     let memoire = annoncees(disposition) as f64 * par_jeton(architecture, metadonnees) * jetons;
-    poids as f64 + memoire + moe::tampons(nombre("embedding_length").unwrap_or(LARGEUR), jetons)
+    let largeur = nombre(architecture, metadonnees, "embedding_length").unwrap_or(LARGEUR);
+    memoire + moe::tampons(largeur, jetons)
 }
 
 /// Les valeurs qui retirent la couche annoncée sans poids, pour un moteur qui refuse le fichier. Rien quand tout est

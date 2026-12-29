@@ -15,6 +15,13 @@ impl Planificateur {
         self
     }
 
+    /// Les cartes que verra un programme lancé ici : toutes, ou celles que la valeur montre quand on peut le dire.
+    pub fn visibles(&self) -> impl Iterator<Item = &Carte> {
+        let vues = self.vues.as_ref().filter(|vues| !vues.is_empty());
+        let montree = move |carte: &&Carte| vues.is_none_or(|vues| vues.contains(&carte.id));
+        self.cartes.iter().filter(montree)
+    }
+
     /// Les cartes d'un moteur qui ne tourne pas au processeur, ramenées à ce que la valeur montre.
     pub(super) fn ramener_aux_vues(&self, moteur: &mut Peripheriques) {
         let Some(vues) = self.vues.as_ref().filter(|_| !moteur.cpu && self.cartes.len() > 1) else {

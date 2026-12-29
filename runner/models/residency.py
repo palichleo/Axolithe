@@ -23,6 +23,8 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 
+from runner import direct
+from runner.direct import SECTOR
 from runner.models import forgotten, naming, pieces
 from runner.models.headers import header_size
 
@@ -808,58 +810,10 @@ def opened(path):
     return Mapped(path) if pieces.joined(path) else safe_open(str(path), framework='pt', device='cpu')
 
 
-# What a read past the system's cache is aligned on, in the file and in memory: a multiple of the sector of
-# every disk in use (512 or 4096 bytes).
-SECTOR = 4096
-
-
 def _unbuffered(path, probe=True):
-    """The file open for reads that do not go through the system's cache (Windows: FILE_FLAG_NO_BUFFERING),
-    or None where that is not to be had: another system, a volume that refuses it, a sector larger than
-    SECTOR (`probe`: one sector is read to know). Such a handle reads whole sectors, from a sector of the
-    file, into memory that starts on one (Reader._read)."""
-    if os.name != 'nt':
-        return None
-    try:
-        import ctypes
-        import mmap
-        import msvcrt
-        from ctypes import wintypes
-
-        # (A library of its own: the types set here are not those of who else calls CreateFileW.)
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        kernel.CreateFileW.restype = wintypes.HANDLE
-        kernel.CreateFileW.argtypes = [
-            wintypes.LPCWSTR,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.LPVOID,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        # GENERIC_READ, shared with who reads and writes (as `open` does), OPEN_EXISTING, FILE_FLAG_NO_BUFFERING.
-        found = kernel.CreateFileW(os.fspath(path), 0x80000000, 0x1 | 0x2, None, 3, 0x20000000, None)
-        if found is None or found == wintypes.HANDLE(-1).value:
-            return None
-        try:
-            descriptor = msvcrt.open_osfhandle(found, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
-        except OSError:
-            kernel.CloseHandle(found)
-            return None
-        handle = os.fdopen(descriptor, 'rb', buffering=0)
-        if probe:
-            try:
-                # (An anonymous mapping starts on a page.)
-                with mmap.mmap(-1, SECTOR) as sector:
-                    handle.readinto(sector)
-            except (OSError, ValueError):
-                handle.close()
-                return None
-        return handle
-    except Exception:  # noqa: BLE001 - a faster way to read only: the file is read through the cache without it
-        return None
+    """The file open for reads that do not go through the system's cache (Windows), or None where that is not to be had: another
+    system, a volume that refuses it, a sector larger than SECTOR (`probe`: one sector is read to know). See runner.direct."""
+    return direct.opened(path, probe=probe) if os.name == 'nt' else None
 
 
 class Reader:

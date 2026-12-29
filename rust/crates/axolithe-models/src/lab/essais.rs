@@ -420,6 +420,7 @@ fn les_couches_se_trouvent_par_leur_forme_et_se_repartissent_comme_dans_le_moteu
     assert_eq!((couches.count, noms), (6, vec![("attn.wq", 8), ("mlp.up", 8)]));
     assert_eq!(couches.bits, [8.0; 6]);
     assert_eq!(couches.cells, vec![vec![512 * 512 * 2, 1024 * 512 * 2]; 6]);
+    assert_eq!(couches.weights, vec![vec![512 * 512, 1024 * 512]; 6]);
     // L'autre suite et l'entrée sont hors des couches ; rien ne se perd.
     assert_eq!(couches.rest.bytes, 512 * 64 * 2 + 3 * 256 * 256 * 2);
     let tout: u64 = convertis(&[&chemin]).unwrap().iter().map(|un| un.apres).sum();

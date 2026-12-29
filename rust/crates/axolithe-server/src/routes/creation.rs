@@ -409,11 +409,7 @@ impl ModeleDeChat for ChatDuServeur {
         Box::pin(async move {
             match self.etat() {
                 Some(etat) => {
-                    // Sans historique, rien de la conversation ne va sur le disque.
-                    let preferences = reglages::lire(&etat.base, Cle::Preferences).await.ok().flatten();
-                    let historique =
-                        preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false));
-                    let garder = historique.then_some(conversation);
+                    let garder = garde_les_conversations(&etat).await.then_some(conversation);
                     let (pose, depart) = (etat.moteurs.chat.pose(), std::time::Instant::now());
                     let etait = etat.moteurs.ceder_la_carte(&etat.file, garder).await;
                     if etait {
@@ -1310,6 +1306,12 @@ async fn regler_le_niveau(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     .await?;
     let lus = reglages::lire(&etat.base, Cle::Generation).await?;
     ok(&json!({ "generation": super::catalogue::config(lus.as_ref()) }))
+}
+
+/// L'historique est gardé : la conversation que le modèle laisse peut attendre son retour sur le disque. Sans lui, rien n'y va.
+pub(super) async fn garde_les_conversations(etat: &Etat) -> bool {
+    let preferences = reglages::lire(&etat.base, Cle::Preferences).await.ok().flatten();
+    preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false))
 }
 
 #[cfg(test)]

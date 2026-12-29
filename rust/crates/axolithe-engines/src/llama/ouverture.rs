@@ -193,7 +193,7 @@ impl Moteur {
                     vides(rendue);
                 }
                 interieur.etat = EtatModele::Ready;
-                interieur.tombe = false;
+                interieur.chute = None;
                 interieur.effort = effort;
                 interieur.vision = vision;
                 drop(interieur);

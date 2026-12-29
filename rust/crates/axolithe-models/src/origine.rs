@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use axolithe_core::{Code, Probleme};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{fichiers, gguf};
@@ -31,7 +31,10 @@ pub const ORIGINAL: &str = "axolithe.original";
 pub const ETAT: &str = "axolithe.etat";
 pub const TAILLE: &str = "axolithe.go";
 pub const CONTEXTE: &str = "axolithe.contexte";
-pub const MESUREE: &str = "axolithe.mesuree";
+/// (Le nom qu'elle avait au premier jour : les versions déjà faites la portent.)
+pub const ETUDIEE: &str = "axolithe.mesuree";
+pub const RECETTE: &str = "axolithe.recette";
+pub const NUMERO: &str = "axolithe.recette_numero";
 
 fn morceau(fichier: &mut File, place: u64, longueur: u64) -> io::Result<Vec<u8>> {
     let mut octets = Vec::new();
@@ -129,7 +132,25 @@ pub struct Marque {
     pub original: String,
     pub go: u64,
     pub contexte: u32,
-    pub mesuree: bool,
+    /// Ses bits ont été choisis d'après une étude.
+    pub etudiee: bool,
+    /// La recette qu'elle a suivie d'un bout à l'autre ; rien : elle n'en porte pas le nom.
+    pub recette: Option<Signature>,
+}
+
+/// Une recette (`lab::chat::notes::recette`), telle qu'une version la nomme. Son numéro ne se montre pas : il dit laquelle, plus tard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub nom: String,
+    pub numero: u32,
+}
+
+/// La recette que ce GGUF dit avoir suivie, d'après ses métadonnées.
+pub fn signature(dites: &Map<String, Value>) -> Option<Signature> {
+    Some(Signature {
+        nom: dites.get(RECETTE)?.as_str()?.to_string(),
+        numero: u32::try_from(dites.get(NUMERO)?.as_u64()?).ok()?,
+    })
 }
 
 /// La marque d'un GGUF entier ; rien s'il n'a pas été fait ici, ou s'il lui manque un bout.
@@ -139,7 +160,8 @@ pub fn marque(chemin: &Path) -> Option<Marque> {
         original: dites.get(ORIGINAL)?.as_str()?.to_string(),
         go: dites.get(TAILLE)?.as_u64()?,
         contexte: u32::try_from(dites.get(CONTEXTE)?.as_u64()?).ok()?,
-        mesuree: dites.get(MESUREE)?.as_bool()?,
+        etudiee: dites.get(ETUDIEE)?.as_bool()?,
+        recette: signature(&dites),
     })
 }
 

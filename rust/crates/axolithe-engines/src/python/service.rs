@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use axolithe_core::file::{File, Lieu};
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_machine::processus::Commande;
 use axolithe_models::lab::chat::EnDossier;
 use axolithe_models::origine;
 use futures_util::future::BoxFuture;
@@ -688,7 +689,18 @@ impl MoteurPython {
         Ok(lu.get("vision") == Some(&Value::Bool(true)))
     }
 
-    /// Un Python est là pour une commande à part.
+    /// Une commande à part, prête à partir, à suivre pendant qu'elle travaille ; rien sans Python.
+    pub(super) fn commande(&self, module: &str, dits: Vec<OsString>) -> Option<Commande> {
+        let commande = Commande::new(self.interprete()?)
+            .arguments(["-s", "-m", module])
+            .arguments(dits)
+            .dossier(&self.0.options.racine)
+            .priorite_basse();
+        let siennes = variables(self.0.environnement.dossier()).into_iter();
+        Some(siennes.fold(commande, |commande, (nom, valeur)| commande.variable(nom, valeur)))
+    }
+
+    /// Un Python est là pour une commande à part : c'est lui qui fait travailler les cartes sur un modèle de chat (`super::fabrique`).
     pub fn a_un_python(&self) -> bool {
         self.interprete().is_some()
     }

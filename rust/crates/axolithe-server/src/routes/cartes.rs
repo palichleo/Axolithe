@@ -19,7 +19,7 @@ use axolithe_engines::llama::occupee::Tenue;
 use axolithe_engines::reglages::ConfigLlm;
 use axolithe_machine::affectation::creation::Choisie;
 use axolithe_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
-use axolithe_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
+use axolithe_machine::cartes::{self, AUTO, CAPACITE_GENERATION, Carte, CarteLue, Ligne, Llm};
 use axolithe_models::placement::Memoire;
 use axolithe_models::profils::AUTRES;
 use axolithe_store::reglages::{self, Cle};
@@ -342,6 +342,22 @@ impl Affectation {
 
     fn dernier(&self) -> Option<Plan> {
         self.deja_lu()?.dernier()
+    }
+
+    /// La mémoire de chaque carte que verra un programme lancé ici, en octets, dans l'ordre des ports PCI.
+    pub async fn memoires(&self) -> Vec<u64> {
+        let Some(etat) = self.etat() else { return Vec::new() };
+        let planificateur = self.planificateur(&etat).await;
+        planificateur.visibles().map(|carte| carte.memory as u64).collect()
+    }
+
+    /// L'une d'elles sait étudier et écrire un modèle de chat (`axolithe_engines::python::fabrique`) : le PyTorch du moteur des créations la
+    /// prend.
+    pub async fn savent_fabriquer(&self) -> bool {
+        let Some(etat) = self.etat() else { return false };
+        let planificateur = self.planificateur(&etat).await;
+        let assez_recente = |carte: &Carte| carte.compute_cap.is_none_or(|capacite| capacite >= CAPACITE_GENERATION);
+        planificateur.visibles().any(assez_recente)
     }
 
     /// La mémoire de la première carte, en octets : celle du premier port PCI (l'ordre de nvidia-smi) ; rien sans carte

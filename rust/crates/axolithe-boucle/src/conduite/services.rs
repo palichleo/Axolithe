@@ -12,9 +12,10 @@ use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
 use crate::tour::DemandeDuTour;
 use axolithe_core::evenements::Fil;
-use axolithe_core::file::{Acces, File, Lieu};
+use axolithe_core::file::{Acces, Case, File, Lieu};
 use axolithe_core::{Annulation, Probleme};
 use axolithe_distants::Fournisseur;
+use axolithe_engines::llama::Chute;
 use axolithe_outils::Boite;
 use axolithe_store::Base;
 use axolithe_store::prises::Session;
@@ -93,10 +94,13 @@ pub trait Modeles: Send + Sync {
     fn se_ferme(&self) -> bool {
         false
     }
-    /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants, ou en écrivant plusieurs
-    /// réponses à la fois ? Il se rouvrira sans : la réponse coupée se refait.
-    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
+    /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul ? La réponse coupée se refait (`deraillement`).
+    fn chute(&self) -> BoxFuture<'_, Option<Chute>> {
+        Box::pin(async { None })
+    }
+    /// Ce que le modèle de cet ordinateur a lu dans cette case ne vaut plus rien : sa conversation sera relue en entier.
+    fn vider_la_place(&self, _case: Case) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
     }
     /// Le modèle distant a refusé une réponse pour trop de demandes (429) : une case de moins (`axolithe_distants::cadence`).
     fn trop_de_demandes(&self) {}

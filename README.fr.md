@@ -62,12 +62,14 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 | LTX 2.5 INT8, 1344 × 768, 6 secondes et le son | RTX 3090 | **72 s** | 0.7.362 |
 | Agrandir de 768 à 3 072 pixels de côté, UltraSharp V2 | RTX 4070 SUPER | 4,8 Gio de mémoire graphique au plus ; 0,35 Gio avec sa version légère | 0.7.369 |
 | Convertir LTX 2.5 du BF16 à l'INT8, dans le Lab | | **de 39 à 20 Gio en 2 min 12 s** | 0.7.370 |
+| Réduire Qwen 4 35B A3B pour 24 Go et 128 K, depuis le dossier publié | RTX 3090 | **dix minutes**, étude comprise ; un écart à l'original 36 % plus petit que celui d'un Q4_K_M | 0.7.376 |
 
 <details><summary>Conditions</summary>
 
 - **C'est le temps du moteur seul** : déjà démarré, modèle pas encore chargé, chat fermé. Le temps affiché par l'application compte aussi la préparation : il est plus long.
 - **Krea 2** : la première image charge le modèle ; les suivantes ont un nouveau texte (11 et 13 s) ou le même (9 et 11 s). Sans enrichir le prompt, comme Axolithe le fait pour un prompt déjà détaillé.
 - **LTX 2.5** : modèle distillé, 145 images à partir d'une image de début, 8 étapes puis un affinage en pleine taille. Une mesure.
+- **Qwen 4** : l'écart est la divergence de Kullback et Leibler avec l'original en 16 bits, sur 138 morceaux de 512 tokens, 23 sortes de textes que l'étude n'a pas lus. Face à un Q4_K_M fait par llama.cpp avec les mêmes notes. La version prend 20,3 Go sur la carte contre 22,0, et 42,1 sur le disque contre 36,1 ; elle écrit 11 % moins vite (128 tokens par seconde contre 144).
 - Les temps de la 0.7.362 ont été pris cartes réservées, sans vérifier que le reste de l'ordinateur était au repos. Celui de la conversion (0.7.370) a été pris au calme.
 
 </details>
@@ -117,12 +119,12 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 - **Confier un travail à un agent.** Il lit, cherche, écrit et modifie des fichiers, lance des commandes, cherche sur le web et partage le travail entre des sous-agents pendant que vous lui parlez. Il lit Word, Excel, PowerPoint et PDF, et suit `AGENTS.md` ou `CLAUDE.md`. Chaque étape se relit ; un clic remet vos fichiers comme avant.
 - **Le brancher à vos outils.** Extensions **MCP** et **skills** (`SKILL.md`, le format ouvert).
 - **Dessiner une page ou un écran** : du vrai HTML, vivant, dans la conversation. Chaque version est gardée.
-- **Convertir un modèle, dans le Lab.** Un original d'image ou de vidéo en 16 ou 32 bits devient une version INT8, et la page dit avant si elle tiendra sur votre carte.
+- **Réduire un modèle, dans le Lab.** Un modèle de chat en 16 bits (un GGUF, ou le dossier publié) devient une version faite pour votre carte. Axolithe l'étudie, garde plus de bits là où la réponse en dépend, et place sa version parmi celles que l'on trouve en ligne. Un modèle d'image ou de vidéo devient une version INT8. La page dit avant si elle tiendra.
 - **Se souvenir.** Axolithe retient ce que vous dites de durable. Vous voyez, corrigez, oubliez, ou coupez le tout.
 - **Dicter.** Le modèle (2,6 Go) s'installe d'un clic et le son reste sur votre ordinateur.
 - **Tout retrouver** dans les Archives, par prompt, modèle, conversation ou bobine.
 
-<p align="center"><img src="docs/images/lab.webp" width="900" alt="Le Lab : LTX 2.5 passe de 39,1 à 20 Go, avec ce que garde chacune de ses 48 couches"></p>
+<p align="center"><img src="docs/images/lab.webp" width="900" alt="Le Lab : Qwen 4 en trois dimensions, une tour par partie, un étage par bit, et sa version réduite à côté de celles que l'on trouve en ligne"></p>
 
 ## Installer
 
@@ -168,7 +170,7 @@ Installez-le, créez une image Krea 2 en 1024 × 1024, puis [ouvrez un ticket](.
 - **Linux et Mac** : pas d'installeur publié. Sous Linux, la création n'a pas été essayée sur une vraie carte. Sur un vrai Mac, rien n'a été essayé.
 - **AMD et Intel** : pas de création sur l'ordinateur. Le chat avec ces cartes n'a pas été essayé.
 - **MCP et skills** : nouveau. Essayés avec des modèles locaux de 9B et de 30B : aucune extension n'est lancée ni appelée sans votre accord. Aucune extension d'un autre éditeur n'a encore été essayée. Un petit modèle ne pense pas toujours seul à un skill : nommez-le.
-- **Le Lab** convertit les modèles d'image et de vidéo, en 8 bits. Pas encore les modèles de chat, ni moins de 8 bits.
+- **Le Lab** : pour les modèles de chat, trois familles essayées de bout en bout (Qwen 3.5, Qwen 4, SmolLM3). Sa recette, TRESSE, demande une carte NVIDIA RTX 20 ou plus récente ; sans elle, l'outil de llama.cpp prend la suite, plus lentement et moins près de l'original. Les modèles d'image et de vidéo restent en 8 bits.
 - **La création en ligne** n'a été essayée que contre de faux services.
 - **LTX 2.5 en qualité finale** échoue avec une durée de 9 images.
 

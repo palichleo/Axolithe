@@ -1,0 +1,112 @@
+/* Le Lab sans modèle : son titre, et la zone où l'on en dépose un, avec un bloc de carrés auquel il en manque un. */
+#settings #settings-form .lab > .settings-page-head,
+.lab-depot {
+  width: min(860px, 100% - 48px);
+  margin: 0 auto;
+}
+#settings #settings-form .lab > .settings-page-head {
+  padding-top: 44px;
+}
+.lab-depot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 636px;
+  margin-top: 30px;
+  padding: 0 24px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  text-align: center;
+  transition:
+    background-color var(--d-couleur),
+    opacity 0.4s,
+    visibility 0.4s;
+}
+/* Une fenêtre basse resserre tout, rien ne s'en va. */
+@media (max-height: 880px) {
+  #settings #settings-form .lab > .settings-page-head {
+    padding-top: 18px;
+  }
+  .lab-depot {
+    height: 561px;
+    margin-top: 14px;
+  }
+}
+.lab:not([data-phase='vide']) > :is(.lab-depot, .settings-page-head) {
+  opacity: 0;
+  visibility: hidden;
+}
+.lab-depot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px) 0 0 / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px) 0 100% / 100% 1px no-repeat,
+    repeating-linear-gradient(currentColor 0 4px, transparent 4px 8px) 0 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(currentColor 0 4px, transparent 4px 8px) 100% 0 / 1px 100% no-repeat;
+  color: var(--bord-champ-ecrit);
+  pointer-events: none;
+  transition: color var(--d-couleur);
+}
+.lab.dessus > .lab-depot {
+  background: var(--choisi);
+}
+.lab.dessus > .lab-depot::after {
+  color: var(--ivoire);
+}
+.lab-depot > h3 {
+  font: 500 var(--t-accueil) / 30px var(--sans);
+  overflow-wrap: anywhere;
+}
+.lab-depot > p {
+  margin: 6px 0 24px;
+  color: var(--gris-1);
+}
+.lab-boite {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 12px);
+  gap: 4px;
+  margin-bottom: 30px;
+  padding-top: 32px;
+}
+.lab-boite > i {
+  height: 12px;
+  background: var(--ivoire);
+}
+.lab-boite > .lab-trou {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.lab-boite > .lab-tombe {
+  position: absolute;
+  top: 0;
+  left: 32px;
+  width: 12px;
+  animation: lab-tombe 3s steps(9) infinite;
+}
+.lab.dessus .lab-tombe {
+  animation: none;
+  transform: translateY(20px);
+}
+.lab-depot.refus .lab-trou {
+  background: var(--ivoire);
+}
+.lab-depot.refus .lab-tombe {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+  animation: none;
+}
+@keyframes lab-tombe {
+  0%,
+  30% {
+    transform: none;
+  }
+  50%,
+  100% {
+    transform: translateY(12px);
+  }
+}

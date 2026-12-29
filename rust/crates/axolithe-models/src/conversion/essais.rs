@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axolithe_core::disque::Place;
 use axolithe_essais::attendre_que;
 
+use super::restes::notes_de;
 use super::*;
 
 /// Un safetensors valide de `octets` octets de poids.
@@ -41,7 +42,7 @@ impl Monde {
             de,
             suite: Vec::new(),
             octets,
-            passage: 0,
+            passage: None,
         }
     }
 
@@ -75,6 +76,10 @@ impl Monde {
 }
 
 const GRAND: u64 = 1 << 50;
+const VISEE: Visee = Visee {
+    go: 8,
+    contexte: 32_768,
+};
 
 /// Comme le moteur : `<sortie>.part`, puis son nom.
 fn ecrit(octets: usize) -> Arc<Convertisseur> {
@@ -83,7 +88,7 @@ fn ecrit(octets: usize) -> Arc<Convertisseur> {
             let part = avec_suffixe(&sortie, ".part");
             fs::write(&part, entier(octets)).unwrap();
             fs::rename(part, sortie).unwrap();
-            Ok(())
+            Ok(None)
         })
     })
 }
@@ -173,12 +178,13 @@ async fn arretee_elle_dit_ou_elle_en_etait_et_ne_laisse_rien() {
 }
 
 #[tokio::test]
-async fn ratee_au_second_fichier_le_premier_n_est_pas_pose_et_la_raison_est_dite() {
+async fn ratee_a_son_second_fichier_l_autre_n_est_pas_pose_et_la_raison_est_dite() {
     for (dit, attendu) in [
         ("Ce fichier ne se convertit pas.", "Ce fichier ne se convertit pas."),
         (
             "Traceback (most recent call last): …",
-            "b.gguf n’a pas pu être converti.",
+            // (La première pièce s'écrit la dernière.)
+            "a.gguf n’a pas pu être converti.",
         ),
     ] {
         let m = Monde::new();
@@ -229,6 +235,88 @@ fn axolithe_coupe_au_milieu_le_lancement_suivant_efface_ce_qu_elle_avait_commenc
     assert_eq!(m.fichiers(), ["a.gguf", "autre.safetensors"]);
 }
 
+/// Ce que les cartes écrivaient quand Axolithe s'est fermé attend un lancement, pas deux ; une autre demande l'efface aussi.
+#[tokio::test]
+async fn une_version_des_cartes_attend_qu_on_la_redemande() {
+    let m = Monde::new();
+    let conversions = m.conversions(GRAND, ecrit(1));
+    let (piece, autre) = (m.piece("a.gguf", 100), m.piece("b.gguf", 100));
+    let [part, _, ici] = en_cours(&piece.vers);
+    let [journal, entete] = notes_de(&part);
+    let couper = || {
+        for chemin in [&part, &journal, &entete, &ici] {
+            fs::write(chemin, [1; 40]).unwrap();
+        }
+        noter(&m.chemin("conversion.json"), &a_noter(std::slice::from_ref(&piece))).unwrap();
+    };
+    couper();
+    conversions.nettoyer();
+    assert_eq!(commencee(&piece.vers), 40);
+    conversions.nettoyer();
+    assert_eq!(commencee(&piece.vers), 0);
+    assert_eq!(m.fichiers(), ["a.gguf", "b.gguf"]);
+    // Redemandée, elle reprend : la place et l'avancée comptent ce qui est déjà là.
+    couper();
+    conversions.nettoyer();
+    let juste = m.conversions(MARGE + 60, ecrit(100));
+    let reprise = juste.commencer_un_chat((Sorte::Cartes, VISEE), vec![piece.clone()], 0, ecrit(100));
+    assert_eq!(reprise.unwrap().written, 40);
+    juste.attendre().await;
+    assert_eq!((juste.etat().state, commencee(&piece.vers)), (EtatTache::Done, 0));
+    fs::remove_file(&piece.vers).unwrap();
+    // Une autre commence : elle s'efface. Sans les cartes, rien ne se reprend.
+    for (sorte, demandee) in [(Sorte::Cartes, &autre), (Sorte::Chat, &piece)] {
+        couper();
+        conversions.nettoyer();
+        let lancee = conversions.commencer_un_chat((sorte, VISEE), vec![demandee.clone()], 0, ecrit(100));
+        assert_eq!(lancee.unwrap().written, 0);
+        assert_eq!(commencee(&piece.vers), 0);
+        conversions.attendre().await;
+        fs::remove_file(&demandee.vers).unwrap();
+    }
+    assert_eq!(m.fichiers(), ["a.gguf", "b.gguf"]);
+}
+
+/// Axolithe se ferme pendant qu'elle s'écrit : gardée si les cartes l'écrivent, effacée sinon ; et toujours quand l'utilisateur l'arrête.
+#[tokio::test]
+async fn axolithe_qui_se_ferme_garde_ce_que_les_cartes_ont_ecrit() {
+    let journalise: Arc<Convertisseur> = Arc::new(|_, sortie, annulation| {
+        Box::pin(async move {
+            let part = avec_suffixe(&sortie, ".part");
+            fs::write(&part, [1; 40]).unwrap();
+            fs::write(&notes_de(&part)[0], "journal").unwrap();
+            annulation.annulee().await;
+            Err(Probleme::new(Code::OperationAnnulee))
+        })
+    });
+    for (sorte, il_ferme, gardes) in [
+        (Sorte::Cartes, true, 40),
+        (Sorte::Chat, true, 0),
+        (Sorte::Cartes, false, 0),
+    ] {
+        let m = Monde::new();
+        let conversions = m.conversions(GRAND, journalise.clone());
+        let piece = m.piece("a.gguf", 100);
+        let vers = piece.vers.clone();
+        conversions
+            .commencer_un_chat((sorte, VISEE), vec![piece], 0, journalise.clone())
+            .unwrap();
+        attendre_que("le début de la version", async || match commencee(&vers) {
+            0 => Err("rien"),
+            ecrit => Ok(ecrit),
+        })
+        .await;
+        if il_ferme {
+            conversions.fermer().await;
+        } else {
+            conversions.arreter();
+            conversions.attendre().await;
+        }
+        assert_eq!(conversions.etat().state, EtatTache::Cancelled);
+        assert_eq!(commencee(&vers), gardes, "{sorte:?} {il_ferme}");
+    }
+}
+
 #[tokio::test]
 async fn la_vitesse_de_la_derniere_conversion_reussie_est_gardee_pour_la_suivante() {
     let m = Monde::new();
@@ -246,13 +334,20 @@ async fn la_vitesse_de_la_derniere_conversion_reussie_est_gardee_pour_la_suivant
 #[tokio::test]
 async fn un_fichier_encore_tenu_par_le_moteur_arrete_part_aussi() {
     let monde = Monde::new();
-    let tenir: Arc<Convertisseur> = Arc::new(|_, sortie, annulation| {
+    let passage = Passage {
+        octets: 40,
+        ailleurs: None,
+    };
+    let reste = passage.chemin(&monde.chemin("m-int8.safetensors"));
+    let tenu_ici = reste.clone();
+    let tenir: Arc<Convertisseur> = Arc::new(move |_, _, annulation| {
+        let ici = tenu_ici.clone();
         Box::pin(async move {
             let mut ouvrir = fs::OpenOptions::new();
             ouvrir.write(true).create(true).truncate(true);
             #[cfg(windows)]
             std::os::windows::fs::OpenOptionsExt::share_mode(&mut ouvrir, 1);
-            let tenu = ouvrir.open(passage(&sortie)).unwrap();
+            let tenu = ouvrir.open(ici).unwrap();
             annulation.annulee().await;
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(1_200)).await;
@@ -263,10 +358,9 @@ async fn un_fichier_encore_tenu_par_le_moteur_arrete_part_aussi() {
     });
     let conversions = monde.conversions(GRAND, tenir);
     let piece = Piece {
-        passage: 40,
+        passage: Some(passage),
         ..monde.piece("m.gguf", 100)
     };
-    let reste = passage(&en_cours(&piece.vers)[2]);
     conversions.commencer(vec![piece], 0).unwrap();
     while !reste.exists() {
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -277,17 +371,57 @@ async fn un_fichier_encore_tenu_par_le_moteur_arrete_part_aussi() {
     assert_eq!(monde.fichiers(), ["m.gguf"]);
 }
 
+/// Le disque de la version n'a pas la place des deux fichiers : celui de passage s'écrit sur un autre, et n'y reste jamais.
+#[tokio::test]
+async fn ce_qui_passe_s_ecrit_ailleurs_quand_la_place_manque_ici() {
+    let monde = Monde::new();
+    let ailleurs = monde.chemin("autre disque");
+    fs::create_dir_all(&ailleurs).unwrap();
+    let piece = |ailleurs: Option<PathBuf>| Piece {
+        passage: Some(Passage {
+            octets: 1_000_000,
+            ailleurs,
+        }),
+        ..monde.piece("m.gguf", 100)
+    };
+    let chemin = piece(Some(ailleurs.clone())).en_cours()[1].clone();
+    assert_eq!(chemin, ailleurs.join("m-int8.safetensors.conversion.passage"));
+    let ici = chemin.clone();
+    let ecrire: Arc<Convertisseur> = Arc::new(move |_, sortie, _| {
+        fs::write(&ici, b"seize bits").unwrap();
+        Box::pin(async move { fs::write(sortie, entier(100)).map(|()| None).map_err(Probleme::interne) })
+    });
+    let conversions = monde.conversions(MARGE + 1_000, ecrire);
+    let refus = conversions.commencer(vec![piece(None)], 0).unwrap_err();
+    assert_eq!(refus.code, Code::ConversionPlace);
+    conversions.commencer(vec![piece(Some(ailleurs.clone()))], 0).unwrap();
+    conversions.attendre().await;
+    assert_eq!(conversions.etat().state, EtatTache::Done);
+    assert!(!chemin.exists());
+    // Axolithe coupé au milieu : le lancement suivant l'efface là où il est, et jamais la version.
+    let vers = piece(None).vers;
+    fs::write(&chemin, b"coupe").unwrap();
+    let note = serde_json::to_vec(&a_noter(&[piece(Some(ailleurs))])).unwrap();
+    fs::write(monde.chemin("conversion.json"), note).unwrap();
+    conversions.nettoyer();
+    assert!(!chemin.exists() && vers.exists());
+}
+
 #[tokio::test]
 async fn un_modele_de_chat_est_ecrit_par_un_autre_et_garde_sa_vitesse_a_part() {
     let monde = Monde::new();
     let vitesse = monde.chemin("vitesse.json");
     let conversions = monde.conversions(GRAND, sans_fin()).avec_vitesse(vitesse);
+    // Son nom ne se sait qu'une fois le fichier écrit.
+    let nomme = monde.chemin("chat-8.8GB.gguf");
     let faire = |octets: Vec<u8>| -> Arc<Convertisseur> {
+        let nomme = nomme.clone();
         Arc::new(move |_, sortie, _| {
-            let octets = octets.clone();
+            let (octets, nomme) = (octets.clone(), nomme.clone());
             Box::pin(async move {
                 tokio::time::sleep(Duration::from_millis(20)).await;
-                fs::write(sortie, octets).map_err(Probleme::interne)
+                fs::write(sortie, octets).map_err(Probleme::interne)?;
+                Ok(Some(nomme))
             })
         })
     };
@@ -296,12 +430,12 @@ async fn un_modele_de_chat_est_ecrit_par_un_autre_et_garde_sa_vitesse_a_part() {
         suite: Vec::new(),
         vers: monde.chemin("chat-8Go-128K.gguf"),
         octets: 60,
-        passage: 0,
+        passage: None,
     };
     fs::write(piece().de, b"original").unwrap();
     // Un safetensors sous le nom d'un GGUF n'est jamais posé.
     conversions
-        .commencer_un_chat(Sorte::Chat, vec![piece()], 0, faire(entier(100)))
+        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, faire(entier(100)))
         .unwrap();
     conversions.attendre().await;
     assert_eq!(
@@ -312,12 +446,78 @@ async fn un_modele_de_chat_est_ecrit_par_un_autre_et_garde_sa_vitesse_a_part() {
     let mut gguf = crate::gguf::lecteur::fabrique::gguf(3, &[], &[tenseur]);
     gguf.resize(gguf.len() + 64, 0);
     let dit = conversions
-        .commencer_un_chat(Sorte::Chat, vec![piece()], 0, faire(gguf))
+        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, faire(gguf))
         .unwrap();
     assert_eq!(dit.total, 60);
     conversions.attendre().await;
     assert_eq!(conversions.etat().state, EtatTache::Done, "{:?}", conversions.etat());
+    let pose = conversions.etat().target.map(PathBuf::from);
+    assert_eq!(
+        (pose.as_ref(), nomme.is_file(), piece().vers.exists()),
+        (Some(&nomme), true, false)
+    );
     assert!(conversions.vitesse_de(Sorte::Chat).unwrap() > 0.0 && conversions.vitesse().is_none());
+}
+
+/// Le disque d'une version commencée est débranché : ce qui en est écrit s'effacera quand il reviendra, si personne ne l'a redemandée.
+#[tokio::test]
+async fn ce_qui_est_sur_un_disque_debranche_ne_s_oublie_pas() {
+    let monde = Monde::new();
+    let conversions = monde.conversions(GRAND, ecrit(100));
+    let disque = monde.chemin("amovible");
+    let vers = disque.join("m-8Go-128K.gguf");
+    let part = en_cours(&vers)[0].clone();
+    noter(&monde.chemin("conversion.json"), &[vers]).unwrap();
+    // Des lancements passent, une autre conversion aussi.
+    conversions.nettoyer();
+    conversions.commencer(vec![monde.piece("autre.gguf", 100)], 0).unwrap();
+    conversions.attendre().await;
+    conversions.nettoyer();
+    fs::create_dir(&disque).unwrap();
+    fs::write(&part, b"des dizaines de gigaoctets").unwrap();
+    conversions.nettoyer();
+    assert!(!part.exists());
+}
+
+/// Un reste que tient encore un autre programme au lancement ne s'oublie pas parce qu'une conversion passe entre-temps.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_reste_qui_resiste_attend_d_etre_efface() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let monde = Monde::new();
+    let conversions = monde.conversions(GRAND, ecrit(100));
+    let vers = monde.chemin("m-8Go-128K.gguf");
+    let part = en_cours(&vers)[0].clone();
+    fs::write(&part, b"gros").unwrap();
+    noter(&monde.chemin("conversion.json"), &[vers]).unwrap();
+    let tenu = fs::File::options().read(true).share_mode(1).open(&part).unwrap();
+    conversions.nettoyer();
+    conversions.commencer(vec![monde.piece("autre.gguf", 100)], 0).unwrap();
+    conversions.attendre().await;
+    assert!(part.exists());
+    drop(tenu);
+    conversions.nettoyer();
+    assert!(!part.exists() && !monde.chemin("conversion.json").exists());
+}
+
+/// Un original en plusieurs morceaux part entier, ou pas du tout : l'un d'eux tenu par un autre programme, tous restent, et c'est dit.
+#[cfg(windows)]
+#[test]
+fn un_original_en_morceaux_ne_part_jamais_a_moitie() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let monde = Monde::new();
+    let morceaux = [1, 2, 3].map(|rang| monde.chemin(&format!("m-0000{rang}-of-00003.gguf")));
+    for morceau in &morceaux {
+        fs::write(morceau, [1; 50]).unwrap();
+    }
+    let tenu = fs::File::options().read(true).share_mode(1).open(&morceaux[1]).unwrap();
+    let refus = effacer_tous(&morceaux).unwrap_err();
+    assert_eq!(refus.code, Code::ModeleFichierOuvert);
+    assert!(refus.texte().contains("m-00002-of-00003.gguf"), "{}", refus.texte());
+    assert!(morceaux.iter().all(|morceau| morceau.is_file()));
+    drop(tenu);
+    assert_eq!(effacer_tous(&morceaux).unwrap(), 150);
+    assert!(!morceaux.iter().any(|morceau| morceau.exists()));
 }
 
 #[test]

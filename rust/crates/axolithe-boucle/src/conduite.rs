@@ -15,6 +15,7 @@ pub mod creation;
 mod debut;
 mod demande;
 mod demandes;
+mod deraillement;
 mod dossier;
 mod ecriture;
 mod en_rond;
@@ -149,6 +150,8 @@ struct Conduite {
     sans_controle: bool,
     /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
     force: bool,
+    /// Une réponse qui a déraillé vient d'être refaite (`deraillement`) : une seule fois, tant qu'aucune n'est venue.
+    refaite: bool,
     /// Une réponse coupée par le contexte plein vient d'être redemandée, la conversation allégée : une seule fois.
     allegee_pour_finir: bool,
     /// Les appels d'outil illisibles ou coupés, et ce que le modèle doit en apprendre.
@@ -229,6 +232,7 @@ impl Conduite {
             nettoyes: (0, 0),
             sans_controle: false,
             force: false,
+            refaite: false,
             allegee_pour_finir: false,
             manques: manque::Manques::default(),
             envois: Default::default(),

@@ -92,6 +92,9 @@ pub struct Commande {
     sorties: bool,
     priorite_basse: bool,
     agent: bool,
+    interruption: bool,
+    /// Rien : ses fichiers ne lui sont jamais repris.
+    en_place: Option<u64>,
 }
 
 impl Commande {
@@ -107,6 +110,8 @@ impl Commande {
             sorties: true,
             priorite_basse: false,
             agent: false,
+            interruption: false,
+            en_place: None,
         }
     }
 
@@ -166,6 +171,25 @@ impl Commande {
         self
     }
 
+    /// Un programme qui garde son travail quand on l'interrompt au clavier, et n'entend rien d'autre : sous Windows, `arreter_doucement`
+    /// lui envoie Ctrl+C au lieu de Ctrl+Pause.
+    pub fn s_interrompt(mut self) -> Self {
+        self.interruption = true;
+        self
+    }
+
+    pub fn est_interruptible(&self) -> bool {
+        self.interruption
+    }
+
+    /// Un programme qui lit de gros fichiers ouverts « en place », tant d'octets à la fois : s'il en garde plus, les pages de ce qu'il a
+    /// fini de lire se rendent (`Enfant::rendre_les_fichiers`). C'est à qui le lance de le calculer : en dessous de ce qu'il lit
+    /// vraiment, il relirait sans cesse le disque.
+    pub fn lit_en_place(mut self, octets: u64) -> Self {
+        self.en_place = Some(octets);
+        self
+    }
+
     /// Une commande que le modèle a écrite : elle, et tout ce qu'elle lance, se reconnaît au bout d'une connexion
     /// (`agent::au_bout_de`).
     pub fn de_l_agent(mut self) -> Self {
@@ -219,6 +243,10 @@ pub struct Enfant {
     pid: u32,
     #[cfg(windows)]
     travail: Arc<windows::Travail>,
+    #[cfg(windows)]
+    interruption: bool,
+    #[cfg(windows)]
+    en_place: Option<u64>,
     fin: Option<ExitStatus>,
     /// Une commande de l'agent, suivie tant qu'elle peut tourner.
     #[cfg_attr(
@@ -311,11 +339,19 @@ impl Enfant {
         #[cfg(windows)]
         {
             let debut = tokio::time::Instant::now();
-            if self.est_fini()?.is_none() && windows::prevenir(&self.travail, self.pid, delai).await {
+            if self.est_fini()?.is_none() && windows::prevenir(self, delai).await {
                 self.attendre_arbre(delai.saturating_sub(debut.elapsed())).await;
             }
             self.tuer().await
         }
+    }
+
+    /// Rend à l'ordinateur les pages des gros fichiers qu'il a ouverts « en place », dès qu'il en garde plus qu'il n'en lit à la fois
+    /// (`Commande::lit_en_place`). Windows les compte comme sa mémoire tant qu'il ne les rend pas, et la prend aux autres programmes ;
+    /// elles restent dans le cache, relues sans le disque. Linux et Mac les reprennent d'eux-mêmes dès qu'il en manque : rien à faire.
+    pub fn rendre_les_fichiers(&self) {
+        #[cfg(windows)]
+        windows::rendre_les_fichiers(self);
     }
 
     /// Attend que tout ce qu'il a lancé soit fini (au plus `delai`), lui compris : un programme tué rend la carte

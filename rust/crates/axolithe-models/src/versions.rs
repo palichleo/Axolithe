@@ -972,7 +972,7 @@ impl VersionsDesModeles {
                 },
                 de,
                 octets,
-                passage: 0,
+                passage: None,
             })
         };
         let premiere = texte(version.get("path")).and_then(piece);

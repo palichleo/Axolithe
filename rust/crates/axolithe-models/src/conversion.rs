@@ -6,35 +6,40 @@
 //! - La place est vérifiée avant, avec 2 Gio laissés libres.
 //! - Le fichier s'écrit sous `<nom>.conversion` et ne prend son nom qu'entier et relu : arrêtée ou ratée, elle ne laisse
 //!   rien. Un modèle en deux fichiers prend ses deux noms ensemble.
-//! - Axolithe coupé au milieu : les fichiers commencés sont notés avant d'être écrits, le lancement suivant les efface.
+//! - Axolithe fermé ou coupé au milieu : les fichiers commencés sont notés avant d'être écrits, le lancement suivant les efface. Sauf une
+//!   version que les cartes écrivaient : la même demande la reprend où elle en était (`commencee`). Personne ne la refait : elle
+//!   s'efface au lancement d'après, ou dès qu'une autre commence. De même quand elle rate : ce qui est écrit reste à reprendre.
+//! - Ce qui est sur un disque débranché attend son retour pour s'effacer.
 
-use std::ffi::OsString;
+mod restes;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use axolithe_core::cadence::{Cadence, Quand};
 use axolithe_core::{Annulation, Code, Probleme};
 use serde::Serialize;
 use serde_json::Value;
 
+use self::restes::{
+    EN_COURS, PASSAGE, a_noter, avec_suffixe, effacer, effacer_de, effacer_les_restes, en_cours, notees, noter,
+};
+pub use self::restes::{commencee, notes_de, oublier, passager};
 use crate::bibliotheque::{self, fichiers::Garde};
 use crate::fichiers::decrire;
+use crate::lab::chat::disques::{joignable, ranger};
 use crate::origine;
 use crate::reunis;
 use crate::telechargements::{EtatTache, Futur, PlaceDe, octets_lisibles};
 
 /// La place laissée libre sur le disque après une conversion.
-const MARGE: u64 = 2 * 1024 * 1024 * 1024;
+pub const MARGE: u64 = 2 * 1024 * 1024 * 1024;
 /// En dessous, un échec d'écriture est celui d'un disque plein.
 const PLEIN: u64 = 64 * 1024 * 1024;
 /// Entre deux lectures de ce qui est écrit.
 const PAS: Duration = Duration::from_millis(500);
-/// Les essais d'effacer un fichier encore tenu : dix secondes.
-const PATIENCE: usize = 20;
-/// Ce que porte un fichier pas encore entier.
-const EN_COURS: &str = ".conversion";
-
 /// Un fichier à convertir, celui qu'il donne, et ce qu'il prendra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
@@ -43,20 +48,58 @@ pub struct Piece {
     pub suite: Vec<PathBuf>,
     pub vers: PathBuf,
     pub octets: u64,
-    /// Ce qu'il faut d'abord écrire, puis effacer (`passage`) : 0 quand il s'écrit d'un coup.
-    pub passage: u64,
+    /// Ce qu'il faut d'abord écrire, puis effacer ; rien quand il s'écrit d'un coup.
+    pub passage: Option<Passage>,
+}
+
+/// Un fichier qui ne fait que passer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    pub octets: u64,
+    /// Le dossier d'un autre disque, quand celui de la version n'a pas la place des deux ; sinon il est à côté d'elle.
+    pub ailleurs: Option<PathBuf>,
+}
+
+impl Passage {
+    /// Où il s'écrit, pour faire `vers`.
+    pub fn chemin(&self, vers: &Path) -> PathBuf {
+        let ici = avec_suffixe(vers, EN_COURS);
+        let dossier = self.ailleurs.as_deref().or(vers.parent());
+        let nom = avec_suffixe(&ici, PASSAGE);
+        dossier.map_or_else(
+            || nom.clone(),
+            |dossier| dossier.join(nom.file_name().unwrap_or_default()),
+        )
+    }
 }
 
 impl Piece {
-    /// Tout ce qu'elle écrit sur le disque, et la place qu'il lui faut.
+    /// Tout ce qu'elle écrit.
     fn ecrit(&self) -> u64 {
-        self.octets.saturating_add(self.passage)
+        let passage = self.passage.as_ref().map_or(0, |passage| passage.octets);
+        self.octets.saturating_add(passage)
+    }
+
+    /// La place qu'il lui faut sur le disque de la version.
+    fn prend(&self) -> u64 {
+        match &self.passage {
+            Some(Passage { ailleurs: Some(_), .. }) => self.octets,
+            Some(_) | None => self.ecrit(),
+        }
+    }
+
+    /// Le fichier pas encore entier, celui que le moteur écrit d'abord à côté de lui, et celui de passage.
+    fn en_cours(&self) -> [PathBuf; 3] {
+        let [part, passage, ici] = en_cours(&self.vers);
+        let sien = self.passage.as_ref().map(|passage| passage.chemin(&self.vers));
+        [part, sien.unwrap_or(passage), ici]
     }
 }
 
 /// Écrit un fichier d'après ceux d'un modèle, le premier d'abord ; arrêté si on l'annule. Ce qu'il écrit porte `.part` tant qu'il n'est pas entier :
-/// l'avancée y est lue.
-pub type Convertisseur = dyn Fn(Vec<PathBuf>, PathBuf, Annulation) -> Futur<Result<(), Probleme>> + Send + Sync;
+/// l'avancée y est lue. Rend le nom que prend le fichier quand il fallait l'écrire pour le savoir ; rien : celui de sa pièce.
+pub type Convertisseur =
+    dyn Fn(Vec<PathBuf>, PathBuf, Annulation) -> Futur<Result<Option<PathBuf>, Probleme>> + Send + Sync;
 
 /// Où en est la conversion, tel que la page le lit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,12 +111,32 @@ pub struct Etat {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// D'un modèle de chat : la taille, en Go, et le contexte pour lesquels il s'écrit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub go: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<u32>,
     pub written: u64,
     pub total: u64,
     /// Ce qui reste, en secondes, d'après ce qui est déjà écrit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remaining: Option<u64>,
+    /// Ce qu'elle attend pour commencer : les cartes, qu'un autre tient.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Les parties écrites, quand qui les écrit les dit ; sur le fil, celles d'après le dernier message.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Partie>,
     pub error: String,
+}
+
+/// Une partie d'un modèle de chat, écrite à ce type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Partie {
+    pub layer: Option<usize>,
+    pub part: String,
+    #[serde(rename = "type")]
+    pub genre: String,
 }
 
 impl Etat {
@@ -82,9 +145,13 @@ impl Etat {
             state: EtatTache::Idle,
             path: None,
             target: None,
+            go: None,
+            context: None,
             written: 0,
             total: 0,
             remaining: None,
+            why: None,
+            parts: Vec::new(),
             error: String::new(),
         }
     }
@@ -97,12 +164,26 @@ pub enum Sorte {
     Chat,
     /// Un modèle de chat livré en dossier, écrit deux fois.
     Dossier,
+    /// Un modèle de chat, d'où qu'il vienne, écrit par les cartes.
+    Cartes,
 }
 
 struct Tache {
     etat: Etat,
     annulation: Option<Annulation>,
     fin: Option<tokio::task::JoinHandle<()>>,
+    /// Axolithe se ferme : ce que les cartes ont écrit reste, pour la fois suivante.
+    ferme: bool,
+    /// Quelque chose a changé que la page ne sait pas ; et les parties qu'elle a déjà.
+    a_dire: bool,
+    dites: usize,
+}
+
+/// Un modèle de chat à écrire : pour cette taille, en Go, et ce contexte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Visee {
+    pub go: u64,
+    pub contexte: u32,
 }
 
 /// Les conversions : une à la fois.
@@ -112,8 +193,9 @@ struct Interieur {
     tache: Mutex<Tache>,
     convertir: Arc<Convertisseur>,
     place: Arc<PlaceDe>,
-    /// Dit l'état à la page, à chaque changement.
+    /// Dit l'état à la page, au rythme de `cadence`.
     dire: Box<dyn Fn(&Etat) + Send + Sync>,
+    cadence: Cadence,
     /// Où sont notés les fichiers commencés.
     note: PathBuf,
     /// Où est gardée la vitesse de la dernière conversion, pour dire le temps de la suivante (le Lab).
@@ -139,48 +221,6 @@ pub fn place_voulue(total: u64, reserve: u64) -> u64 {
     total.saturating_add(MARGE).saturating_add(reserve)
 }
 
-fn avec_suffixe(chemin: &Path, suffixe: &str) -> PathBuf {
-    let mut nom: OsString = chemin.as_os_str().to_os_string();
-    nom.push(suffixe);
-    PathBuf::from(nom)
-}
-
-/// Le fichier de passage d'une conversion en deux temps, à côté de celui qu'elle écrit (`ici`).
-pub fn passage(ici: &Path) -> PathBuf {
-    avec_suffixe(ici, ".passage")
-}
-
-/// Le fichier pas encore entier, celui que le moteur écrit d'abord à côté de lui, et celui de passage.
-fn en_cours(vers: &Path) -> [PathBuf; 3] {
-    let ici = avec_suffixe(vers, EN_COURS);
-    [avec_suffixe(&ici, ".part"), passage(&ici), ici]
-}
-
-/// Efface ce fichier ; faux s'il résiste.
-fn effacer(chemin: &Path) -> bool {
-    match fs::remove_file(chemin) {
-        Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => {
-            tracing::warn!("conversion, {} : {erreur}", chemin.display());
-            false
-        }
-        Ok(()) | Err(_) => true,
-    }
-}
-
-/// Efface ce qu'une conversion a commencé ; faux s'il en reste. Sous Windows, un programme tout juste arrêté tient encore son fichier
-/// un instant : on insiste (vu le 27/12, 9 Go restés sur le disque après un arrêt).
-async fn effacer_les_restes(pieces: &[Piece]) -> bool {
-    let mut restes: Vec<PathBuf> = pieces.iter().flat_map(|piece| en_cours(&piece.vers)).collect();
-    for _ in 0..PATIENCE {
-        restes.retain(|chemin| chemin.exists() && fs::remove_file(chemin).is_err());
-        if restes.is_empty() {
-            return true;
-        }
-        tokio::time::sleep(PAS).await;
-    }
-    restes.iter().filter(|chemin| !effacer(chemin)).count() == 0
-}
-
 impl Conversions {
     pub fn new(
         convertir: Arc<Convertisseur>,
@@ -193,10 +233,14 @@ impl Conversions {
                 etat: Etat::repos(),
                 annulation: None,
                 fin: None,
+                ferme: false,
+                a_dire: false,
+                dites: 0,
             }),
             convertir,
             place,
             dire: Box::new(dire),
+            cadence: Cadence::default(),
             note,
             vitesse: OnceLock::new(),
         }))
@@ -226,36 +270,42 @@ impl Conversions {
             .filter(|vitesse| *vitesse > 0.0)
     }
 
-    /// Au lancement : ce qu'une conversion coupée avec Axolithe a laissé, effacé.
+    /// Au lancement : ce qu'une conversion coupée avec Axolithe a laissé, effacé. Une version que les cartes sauront reprendre attend
+    /// qu'on la redemande, jusqu'au lancement suivant.
     pub fn nettoyer(&self) {
-        let Ok(texte) = fs::read(&self.0.note) else { return };
-        let notes: Vec<PathBuf> = serde_json::from_slice(&texte).unwrap_or_default();
-        let restes = notes.iter().flat_map(|vers| en_cours(vers));
-        // Tous essayés, même après un qui résiste.
-        if restes.filter(|chemin| !effacer(chemin)).count() == 0 {
-            effacer(&self.0.note);
+        let (note, attente, absents) = (&self.0.note, self.0.attente(), self.0.absents());
+        let oubliees = notees(&attente);
+        let toutes = [oubliees.clone(), notees(note), notees(&absents)].concat();
+        let (la, loin): (Vec<PathBuf>, Vec<PathBuf>) = toutes.into_iter().partition(|vers| joignable(vers));
+        let reprise = |vers: &PathBuf| !oubliees.contains(vers) && commencee(vers) > 0;
+        let (gardees, mut resistent): (Vec<PathBuf>, Vec<PathBuf>) = la.into_iter().partition(reprise);
+        resistent.retain(|vers| !effacer_de(vers));
+        for (fichier, versions) in [(&attente, gardees), (note, resistent), (&absents, loin)] {
+            if let Err(erreur) = noter(fichier, &versions) {
+                tracing::warn!("conversion, {} : {erreur}", fichier.display());
+            }
         }
     }
 
     /// Commence. `reserve` : ce qu'un téléchargement en cours a encore à écrire sur le même disque.
     pub fn commencer(&self, pieces: Vec<Piece>, reserve: u64) -> Result<Etat, Probleme> {
-        self.lancer(Sorte::Creation, pieces, reserve, self.0.convertir.clone())
+        self.lancer((Sorte::Creation, None), pieces, reserve, self.0.convertir.clone())
     }
 
     /// Commence celle d'un modèle de chat, que `convertir` écrit.
     pub fn commencer_un_chat(
         &self,
-        sorte: Sorte,
+        (sorte, visee): (Sorte, Visee),
         pieces: Vec<Piece>,
         reserve: u64,
         convertir: Arc<Convertisseur>,
     ) -> Result<Etat, Probleme> {
-        self.lancer(sorte, pieces, reserve, convertir)
+        self.lancer((sorte, Some(visee)), pieces, reserve, convertir)
     }
 
     fn lancer(
         &self,
-        sorte: Sorte,
+        (sorte, visee): (Sorte, Option<Visee>),
         pieces: Vec<Piece>,
         reserve: u64,
         convertir: Arc<Convertisseur>,
@@ -273,38 +323,62 @@ impl Conversions {
         if let Some((_, deja)) = rangees.find(|(rang, piece)| piece.vers.exists() || prise(*rang, piece)) {
             return Err(Probleme::new(Code::ConversionDejaFaite).avec("fichier", nom(&deja.vers)));
         }
+        // Une version commencée avant qu'Axolithe ne se ferme se reprend ; une autre demandée, elle s'efface.
+        let siennes = |vers: &PathBuf| sorte == Sorte::Cartes && pieces.iter().any(|piece| piece.vers == *vers);
+        let mut attendaient = notees(&self.0.attente());
+        attendaient.retain(|vers| !siennes(vers));
+        for vers in &attendaient {
+            effacer_de(vers);
+        }
+        let deja: u64 = pieces.iter().map(|piece| commencee(&piece.vers)).sum();
         let total: u64 = pieces.iter().map(Piece::ecrit).sum();
+        let ici: u64 = pieces.iter().map(Piece::prend).sum::<u64>().saturating_sub(deja);
         let dossier = premiere.vers.parent().unwrap_or(&premiere.vers);
         let libre = (self.0.place)(dossier).map_err(Probleme::interne)?.libre;
-        let voulu = place_voulue(total, reserve);
+        let voulu = place_voulue(ici, reserve);
         if libre < voulu {
             return Err(Probleme::new(Code::ConversionPlace)
                 .avec("dossier", dossier.to_string_lossy())
                 .avec("voulu", octets_lisibles(voulu))
                 .avec("libre", octets_lisibles(libre)));
         }
-        let vers: Vec<&PathBuf> = pieces.iter().map(|piece| &piece.vers).collect();
-        let note = serde_json::to_vec(&vers).map_err(Probleme::interne)?;
-        axolithe_core::fichiers::ecrire_entier(&self.0.note, &note).map_err(Probleme::interne)?;
+        // Ce qui résistait au lancement part peut-être maintenant ; sinon il reste noté, à côté d'elle.
+        let siens = a_noter(&pieces);
+        let mut restent = notees(&self.0.note);
+        restent.retain(|vers| !siens.contains(vers) && !effacer_de(vers));
+        noter(&self.0.note, &[siens, restent].concat()).map_err(Probleme::interne)?;
+        effacer(&self.0.attente());
         tache.etat = Etat {
             state: EtatTache::Running,
             path: Some(premiere.de.to_string_lossy().into_owned()),
             target: Some(premiere.vers.to_string_lossy().into_owned()),
-            written: 0,
+            go: visee.map(|visee| visee.go),
+            context: visee.map(|visee| visee.contexte),
+            written: deja,
             total,
-            remaining: None,
-            error: String::new(),
+            ..Etat::repos()
         };
+        (tache.a_dire, tache.dites) = (false, 0);
         let annulation = Annulation::new();
         tache.annulation = Some(annulation.clone());
         let interieur = self.0.clone();
         tache.fin = Some(tokio::spawn(async move {
-            interieur.faire(sorte, pieces, &*convertir, annulation).await
+            interieur.faire(sorte, (pieces, deja), &*convertir, annulation).await
         }));
         let etat = tache.etat.clone();
         drop(tache);
         (self.0.dire)(&etat);
         Ok(etat)
+    }
+
+    /// Celle qui tourne attend quelque chose, ou ne l'attend plus.
+    pub fn faire_attendre(&self, quoi: Option<String>) {
+        self.0.changer(|etat| etat.why = quoi);
+    }
+
+    /// Une partie de plus est écrite.
+    pub fn ecrite(&self, partie: Partie) {
+        self.0.changer(|etat| etat.parts.push(partie));
     }
 
     pub fn arreter(&self) {
@@ -313,8 +387,15 @@ impl Conversions {
         }
     }
 
-    /// Attend la fin de celle qui tourne (Axolithe qui se ferme).
-    pub async fn attendre(&self) {
+    /// Axolithe se ferme : celle qui tourne s'arrête. Ce que les cartes en ont écrit reste, pour la fois suivante.
+    pub async fn fermer(&self) {
+        self.0.verrou().ferme = true;
+        self.arreter();
+        self.attendre().await;
+    }
+
+    /// Attend la fin de celle qui tourne.
+    async fn attendre(&self) {
         let fin = self.0.verrou().fin.take();
         if let Some(fin) = fin {
             let _ = fin.await;
@@ -334,17 +415,65 @@ impl Interieur {
         self.tache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn changer(&self, changer: impl FnOnce(&mut Etat)) {
-        let etat = {
+    fn changer(self: &Arc<Self>, changer: impl FnOnce(&mut Etat)) {
+        let pressant = {
             let mut tache = self.verrou();
             let avant = tache.etat.clone();
             changer(&mut tache.etat);
             if tache.etat == avant {
                 return;
             }
-            tache.etat.clone()
+            tache.a_dire = true;
+            (tache.etat.state, &tache.etat.why) != (avant.state, &avant.why)
+        };
+        match self.cadence.demander(pressant) {
+            Quand::Maintenant => self.publier(),
+            Quand::Dans(attente) => {
+                let ici = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(attente).await;
+                    ici.cadence.echoir();
+                    ici.publier();
+                });
+            }
+            Quand::Deja => {}
+        }
+    }
+
+    /// Dit ce que la page ne sait pas encore : elle a déjà les premières parties.
+    fn publier(&self) {
+        let etat = {
+            let mut tache = self.verrou();
+            if !std::mem::take(&mut tache.a_dire) {
+                return;
+            }
+            let toutes = tache.etat.parts.len();
+            let dites = std::mem::replace(&mut tache.dites, toutes);
+            Etat {
+                parts: tache.etat.parts.get(dites..).unwrap_or_default().to_vec(),
+                ..tache.etat.clone()
+            }
         };
         (self.dire)(&etat);
+    }
+
+    /// Où est notée une version commencée que personne n'a encore redemandée.
+    fn attente(&self) -> PathBuf {
+        self.note.with_extension("attente.json")
+    }
+
+    /// Celle-ci n'a plus rien à effacer ; ce qui résiste d'une autre reste noté.
+    fn ne_plus_noter(&self, pieces: &[Piece]) {
+        let siens = a_noter(pieces);
+        let autres = notees(&self.note).into_iter().filter(|vers| !siens.contains(vers));
+        if let Err(erreur) = noter(&self.note, &autres.collect::<Vec<_>>()) {
+            tracing::warn!("conversion, {} : {erreur}", self.note.display());
+        }
+    }
+
+    /// Où est noté ce qui est resté sur un disque débranché.
+    fn absents(&self) -> PathBuf {
+        self.note.with_extension("absents.json")
     }
 
     /// Où est gardée la vitesse de ce genre de modèle.
@@ -354,22 +483,51 @@ impl Interieur {
             Sorte::Creation => fichier.clone(),
             Sorte::Chat => fichier.with_extension("chat.json"),
             Sorte::Dossier => fichier.with_extension("dossier.json"),
+            Sorte::Cartes => fichier.with_extension("cartes.json"),
         })
     }
 
-    async fn faire(&self, sorte: Sorte, pieces: Vec<Piece>, convertir: &Convertisseur, annulation: Annulation) {
+    /// `deja` : ce qui en est déjà écrit, d'une fois précédente.
+    async fn faire(
+        self: &Arc<Self>,
+        sorte: Sorte,
+        (pieces, deja): (Vec<Piece>, u64),
+        convertir: &Convertisseur,
+        annulation: Annulation,
+    ) {
         let debut = Instant::now();
-        let mut fait = self.ecrire(&pieces, convertir, &annulation).await;
-        if fait.is_ok() {
-            fait = poser(&pieces);
+        if sorte != Sorte::Cartes {
+            // Seules les cartes savent reprendre ce qu'elles ont commencé.
+            pieces.iter().for_each(|piece| oublier(&piece.en_cours()[0]));
         }
+        let ecrit = self.ecrire(&pieces, convertir, &annulation).await;
+        let fait = ecrit.and_then(|noms| poser(&pieces, &noms).map(|()| noms));
         let secondes = debut.elapsed().as_secs_f64();
-        // Un reste qui résiste garde sa note : le prochain lancement l'effacera.
-        if effacer_les_restes(&pieces).await {
-            effacer(&self.note);
+        // Ce que les cartes en ont écrit reste, sauf quand l'utilisateur l'arrête : la même demande reprendra là.
+        let ferme = self.verrou().ferme;
+        let reprendra = fait.is_err()
+            && sorte == Sorte::Cartes
+            && (ferme || !annulation.est_annulee())
+            && pieces.iter().any(|piece| commencee(&piece.vers) > 0);
+        if reprendra && !ferme {
+            // (Une autre version demandée, ou le lancement suivant, l'effacera.)
+            match noter(&self.attente(), &a_noter(&pieces)) {
+                Ok(()) => self.ne_plus_noter(&pieces),
+                Err(erreur) => tracing::warn!("conversion, version ratée pas notée : {erreur}"),
+            }
         }
+        // Un reste qui résiste garde sa note : le prochain lancement l'effacera.
+        if !reprendra && effacer_les_restes(&pieces).await {
+            self.ne_plus_noter(&pieces);
+            let ailleurs = pieces
+                .iter()
+                .filter_map(|piece| piece.passage.as_ref()?.ailleurs.as_deref());
+            ailleurs.for_each(ranger);
+        }
+        // (Reprise, elle n'a pas tout écrit : sa vitesse ne dirait rien.)
         if let Some(fichier) = self.vitesse_dans(sorte)
             && fait.is_ok()
+            && deja == 0
             && secondes > 0.0
         {
             let ecrit: u64 = pieces.iter().map(Piece::ecrit).sum();
@@ -378,61 +536,75 @@ impl Interieur {
                 tracing::warn!("conversion, vitesse non notée : {erreur}");
             }
         }
-        self.changer(|etat| match fait {
-            Ok(()) => {
-                etat.state = EtatTache::Done;
-                etat.written = etat.total;
-                etat.remaining = None;
-            }
-            Err(_) if annulation.est_annulee() => etat.state = EtatTache::Cancelled,
-            Err(probleme) => {
-                tracing::warn!("conversion : {probleme}");
-                etat.state = EtatTache::Error;
-                etat.error = probleme.texte();
+        self.changer(|etat| {
+            (etat.remaining, etat.why) = (None, None);
+            match fait {
+                Ok(noms) => {
+                    etat.state = EtatTache::Done;
+                    etat.target = noms.first().map(|vers| vers.to_string_lossy().into_owned());
+                    etat.written = etat.total;
+                }
+                Err(_) if annulation.est_annulee() => etat.state = EtatTache::Cancelled,
+                Err(probleme) => {
+                    tracing::warn!("conversion : {probleme}");
+                    etat.state = EtatTache::Error;
+                    etat.error = probleme.texte();
+                }
             }
         });
     }
 
     async fn ecrire(
-        &self,
+        self: &Arc<Self>,
         pieces: &[Piece],
         convertir: &Convertisseur,
         annulation: &Annulation,
-    ) -> Result<(), Probleme> {
-        let debut = Instant::now();
-        let mut avant = 0;
-        for piece in pieces {
-            let [part, passage, ici] = en_cours(&piece.vers);
+    ) -> Result<Vec<PathBuf>, Probleme> {
+        let (mut avant, mut noms) = (0, Vec::new());
+        // La première est écrite la dernière : c'est la version, que les cartes savent reprendre. Coupée, elle est ainsi celle qui restait.
+        for piece in pieces.iter().rev() {
+            let [part, passage, ici] = piece.en_cours();
             // Un reste du même nom : le moteur refuserait d'écrire dessus.
             effacer(&ici);
             let siens = std::iter::once(&piece.de).chain(&piece.suite).cloned().collect();
             let mut travail = convertir(siens, ici.clone(), annulation.clone());
-            loop {
+            // Ce qui reste se compte depuis le premier octet de cette pièce : avant, qui l'écrit se prépare, et n'en dit rien.
+            let mut premier: Option<(Instant, u64)> = None;
+            self.changer(|etat| etat.remaining = None);
+            let nomme = loop {
                 tokio::select! {
                     fini = &mut travail => break fini.map_err(|probleme| self.dite(probleme, piece))?,
                     () = tokio::time::sleep(PAS) => {
                         let pese = |chemin: &Path, au_plus: u64| {
                             fs::metadata(chemin).map_or(0, |infos| infos.len()).min(au_plus)
                         };
-                        let ecrit = pese(&part, piece.octets) + pese(&passage, piece.passage);
+                        let ecrit = pese(&part, piece.octets) + pese(&passage, piece.ecrit() - piece.octets);
                         self.changer(|etat| {
-                            etat.written = etat.written.max(avant + ecrit);
+                            let deja = etat.written;
+                            etat.written = deja.max(avant + ecrit);
+                            if etat.written > deja && premier.is_none() {
+                                premier = Some((Instant::now(), etat.written));
+                            }
                             let reste = etat.total.saturating_sub(etat.written) as f64;
-                            etat.remaining = (etat.written > 0)
-                                .then(|| (debut.elapsed().as_secs_f64() * reste / etat.written as f64).ceil() as u64);
+                            etat.remaining = premier.and_then(|(quand, combien)| {
+                                let neufs = (etat.written - combien) as f64;
+                                (neufs > 0.0).then(|| (quand.elapsed().as_secs_f64() * reste / neufs).ceil() as u64)
+                            });
                         });
                     }
                 }
-            }
+            };
             if annulation.est_annulee() {
                 return Err(Probleme::new(Code::OperationAnnulee));
             }
             verifier(&ici, piece)?;
             effacer(&passage);
             avant += piece.ecrit();
-            self.changer(|etat| etat.written = avant);
+            noms.push(nomme.unwrap_or_else(|| piece.vers.clone()));
+            self.changer(|etat| etat.written = etat.written.max(avant));
         }
-        Ok(())
+        noms.reverse();
+        Ok(noms)
     }
 }
 
@@ -473,15 +645,23 @@ pub fn effacer_originaux(chemins: &[PathBuf]) -> Result<u64, Probleme> {
     effacer_tous(&tous)
 }
 
-/// Efface ces fichiers, dont une version vérifiée est là. Aucun si l'un d'eux est un lien ou a un autre nom ailleurs : la place ne
-/// serait pas rendue.
+/// Efface ces fichiers, dont une version vérifiée est là. Aucun si l'un d'eux est un lien, a un autre nom ailleurs (la place ne serait pas
+/// rendue), ou ne se laisse pas effacer : la moitié d'un modèle ne sert à rien.
 pub fn effacer_tous(chemins: &[PathBuf]) -> Result<u64, Probleme> {
     let seul = |chemin: &PathBuf| bibliotheque::fichiers::seul(chemin);
     let fichiers: Vec<_> = chemins.iter().map(seul).collect();
     if let Some(retenu) = fichiers.iter().find(|fichier| fichier.keep != Garde::Aucune) {
         return Err(Probleme::new(Code::ConversionOriginalGarde).avec("fichier", &retenu.name));
     }
-    Ok(bibliotheque::fichiers::effacer(&fichiers)?.freed)
+    fichiers
+        .iter()
+        .try_for_each(bibliotheque::fichiers::se_laisse_effacer)?;
+    let bilan = bibliotheque::fichiers::effacer(&fichiers)?;
+    // (Pris par un autre programme dans l'instant qui suit : il en reste, et c'est dit.)
+    match bilan.left.first() {
+        Some(reste) => Err(Probleme::new(Code::OriginalPasEntier).avec("cause", &reste.error)),
+        None => Ok(bilan.freed),
+    }
 }
 
 /// Le fichier écrit se lit, tient ce qu'il doit tenir, et il est vraiment sur le disque.
@@ -501,14 +681,14 @@ fn verifier(ici: &Path, piece: &Piece) -> Result<(), Probleme> {
 }
 
 /// Chaque fichier entier prend son nom ; un nom pris entre-temps n'est jamais remplacé, et rien n'est posé à moitié.
-fn poser(pieces: &[Piece]) -> Result<(), Probleme> {
+fn poser(pieces: &[Piece], noms: &[PathBuf]) -> Result<(), Probleme> {
     let mut poses: Vec<&Path> = Vec::new();
-    for piece in pieces {
+    for (piece, vers) in pieces.iter().zip(noms) {
         let [.., ici] = en_cours(&piece.vers);
-        let fait = if piece.vers.exists() {
-            Err(Probleme::new(Code::ConversionDejaFaite).avec("fichier", nom(&piece.vers)))
+        let fait = if vers.exists() {
+            Err(Probleme::new(Code::ConversionDejaFaite).avec("fichier", nom(vers)))
         } else {
-            fs::rename(&ici, &piece.vers).map_err(Probleme::interne)
+            fs::rename(&ici, vers).map_err(Probleme::interne)
         };
         if let Err(probleme) = fait {
             for chemin in poses {
@@ -516,7 +696,7 @@ fn poser(pieces: &[Piece]) -> Result<(), Probleme> {
             }
             return Err(probleme);
         }
-        poses.push(&piece.vers);
+        poses.push(vers);
     }
     Ok(())
 }

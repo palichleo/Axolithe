@@ -48,6 +48,24 @@ The worker starts offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`) and with `-
 
 `python -s -m runner.to_gguf` writes such a folder as a GGUF, on the processor: the converter is llama.cpp's own (`runner/llama_cpp`, whose `README.md` says how to renew it), closed to the code of a model and to the network. With `--outline` it writes the headers alone, which is enough for llama.cpp to say what it can do with the model.
 
+## The factory: a language model reduced by the cards
+
+`runner/factory` studies a language model and writes its versions on the NVIDIA cards, in minutes. `--study STUDY.json` and `--plan PLAN.json` go with `runner.to_gguf` for a folder, with `runner.factory` for a GGUF. What to choose stays the application's: the factory measures, then writes what it is told.
+
+- `original`, `container`, `lazy`: the tensors of an original, row by row: where they lie in its files, or what the converter computes of them. A model the converter knows needs nothing here.
+- `line`: the assembly line. Several pieces go forward on each card, read while others are computed. `room` says how much each may take: a share of what is free at that moment, on the card, in the RAM and in what Windows can still promise, less what the process holds already. When another program takes that room meanwhile, the work begins again by itself, from where it was.
+- `disk`, `output`: reading and writing past the system's cache. What is written is noted beside the file: stopped, even by force, the same command goes on from there. It stops before a disk is full (`spared`), and says what ran out, the disk or the memory (`short`).
+- `rounding`: the types of ggml, on the card. `plain` gives the very bytes of `llama-quantize`; `replay` carries each error on to the next weights, for the types made of blocks of 256: a matrix 896 or 1,152 columns wide takes none of them, and `plain` rounds it. A type or a way of rounding is a file.
+- `engine`, `shared`: llama.cpp, called in the same process, and its numbers seen where they lie on the card. What this knows of its structures is checked before anything is opened: another version, or one that does not compute on NVIDIA cards, is refused (`unknown`).
+- `hearing`, `heard`: what each matrix hears while a version reads texts, and the file it goes to, read again for every size; made again alone when it is gone (`only_heard`).
+- `judging`: how far each type moves what comes out of a matrix. `probing`: how much the answers mind when a matrix is moved so; `weighing`: what is read and moved for that, and what is made of it. Pieces of text change from a matrix to the next, each matrix is told as a part of what all of them lose together, and those that make a tenth of a loss are moved as each of their types.
+- `gauging`: what carrying the errors on gains on this model, on texts it is not set on.
+- `whole`: what whole versions lose, read at once with all their matrices moved: what is told of a version, where a sum of what each matrix loses would not do.
+- `comparing`: how a version answers beside its original, on texts the study does not read. When the original goes on the cards, its answers are noted during the study; each version then answers as soon as it is written (`judged` in its plan).
+
+What the recipe sets is told, never written here: how much each kind of text counts, how much is added to how the columns go together (`share`, `unsettled`, `cleaned`). To set each layer on what the version made so far sends it, the originals of the rows and the file of what is heard would come from elsewhere; nothing else would change.
+
+
 ## Diagnosis
 
 Each stage of a generation (time, video memory, what failed) is appended to `data/generation-journal.jsonl` as it happens, so a generation that hangs, fails or is cancelled can be read afterwards; the file keeps the recent ones. `data/runner-errors.log` keeps the tracebacks.

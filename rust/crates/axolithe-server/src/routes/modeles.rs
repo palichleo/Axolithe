@@ -270,6 +270,18 @@ fn devineurs(etat: &Etat, choisi: &Path) -> Vec<PathBuf> {
     arbre::devineurs(&[choisi, &etat.dossiers.modeles])
 }
 
+/// Le petit modèle à part qui devine les mots de `chemin` : celui que l'utilisateur lui a choisi, sinon celui qui est trouvé à côté
+/// de lui ou dans leurs dossiers.
+pub(super) async fn devineur_de(etat: &Etat, chemin: &Path, llm: Option<&Llm>) -> Option<PathBuf> {
+    let choisi = match llm {
+        Some(llm) => Bibliotheque::dflash(&llm_connus(etat).await, &llm.id, &config(etat).await.ok()?),
+        None => Dflash::Auto,
+    };
+    let (chemin, devineurs) = (chemin.to_path_buf(), devineurs(etat, &dossiers(etat).await.ok()?));
+    let chercher = move || axolithe_models::gguf::dflash::sien(&chemin, &choisi, &devineurs);
+    tokio::task::spawn_blocking(chercher).await.ok().flatten()
+}
+
 /// Les faits d'un LLM réglé ainsi, et où en est ce qui devine ses mots suivants. `cartes` : les siennes, si on les sait.
 fn faits_du_llm(
     etat: &Etat,
@@ -300,6 +312,59 @@ fn faits_du_llm(
     Some(faits)
 }
 
+/// Le LLM que config.json fait tourner, qu'il soit dans la liste ou non ; rien quand il n'y en a pas.
+fn en_usage(liste: &[Llm], config: &Value) -> Option<Llm> {
+    let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (model_path, projector_path) = (lu("modelPath"), lu("projectorPath"));
+    if model_path.is_empty() {
+        return None;
+    }
+    let id = bibliotheque::identifiant(&model_path, &projector_path);
+    let connu = liste.iter().find(|llm| llm.id == id).cloned();
+    Some(connu.unwrap_or(Llm {
+        id,
+        name: String::new(),
+        model_path,
+        projector_path,
+    }))
+}
+
+/// Les faits de chacun de ces LLM, par son identifiant. `reglages` : ses valeurs ; `actif` : celui en usage.
+async fn faits_de(
+    etat: &Etat,
+    tous: Vec<Llm>,
+    reglages: Map<String, Value>,
+    (config, actif): (&Value, &str),
+) -> Result<Map<String, Value>, Probleme> {
+    let devineurs = devineurs(etat, &dossiers(etat).await?);
+    let moteur = config.get("enginePath").and_then(Value::as_str).unwrap_or_default();
+    let (etat, moteur, actif) = (etat.clone(), moteur.to_string(), actif.to_string());
+    tokio::task::spawn_blocking(move || {
+        // Le compte des cartes est celui du LLM en usage : celles d'un autre ne se savent pas.
+        let siennes = etat.moteurs.cartes.du_chat();
+        let siens = |llm: &Llm| {
+            let cartes = siennes.as_ref().filter(|_| llm.id == actif);
+            let cartes = cartes.map(|cartes| cartes.as_ref().map(|cartes| cartes.cards.clone()));
+            let valeurs = reglages.get(&llm.id).unwrap_or(&Value::Null);
+            json!(faits_du_llm(&etat, llm, valeurs, &moteur, cartes, &devineurs))
+        };
+        tous.iter().map(|llm| (llm.id.clone(), siens(llm))).collect()
+    })
+    .await
+    .map_err(Probleme::interne)
+}
+
+/// Les faits du seul LLM en usage, tels que `GET /api/models` les dit : la page les montre dès son ouverture.
+pub async fn faits_en_usage(etat: &Etat, config: &Value) -> Result<Map<String, Value>, Probleme> {
+    let donnees = lire_donnees(etat, &la_bibliotheque(etat).await?).await?;
+    let Some(llm) = en_usage(&donnees.models, config) else {
+        return Ok(Map::new());
+    };
+    let valeurs = Bibliotheque::memoire(&donnees, &llm.id, config);
+    let (id, reglages) = (llm.id.clone(), Map::from_iter([(llm.id.clone(), valeurs)]));
+    faits_de(etat, vec![llm], reglages, (config, &id)).await
+}
+
 /// « Vos LLM » (Paramètres › Axolithe) : les LLM enregistrés et trouvés, ce que chacun a de lui (sa mémoire et son
 /// calcul) et ce que son fichier dit, et où ils sont cherchés (`home` d'abord, montré dans « Ajouter un LLM »).
 async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
@@ -323,13 +388,8 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
             ids.push(id);
         }
     }
-    if !modele.is_empty() && !tous.iter().any(|llm| llm.model_path == modele) {
-        tous.push(Llm {
-            id: actif.clone(),
-            name: String::new(),
-            model_path: modele.clone(),
-            projector_path: projecteur.clone(),
-        });
+    if !tous.iter().any(|llm| llm.model_path == modele) {
+        tous.extend(en_usage(&[], &config));
     }
     let reglages: Map<String, Value> = ids
         .iter()
@@ -341,27 +401,7 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
         .cartes
         .suffisants(super::moteurs::config(&etat).await?)
         .await;
-    let faits = {
-        let (etat, moteur, actif, reglages) = (etat.clone(), lu("enginePath"), actif.clone(), reglages.clone());
-        let devineurs = devineurs(&etat, &choisi);
-        tokio::task::spawn_blocking(move || {
-            // Le compte des cartes est celui du LLM en usage : celles d'un autre ne se savent pas.
-            let siennes = etat.moteurs.cartes.du_chat();
-            tous.iter()
-                .map(|llm| {
-                    let cartes = siennes.as_ref().filter(|_| llm.id == actif);
-                    let cartes = cartes.map(|cartes| cartes.as_ref().map(|cartes| cartes.cards.clone()));
-                    let valeurs = reglages.get(&llm.id).unwrap_or(&Value::Null);
-                    (
-                        llm.id.clone(),
-                        json!(faits_du_llm(&etat, llm, valeurs, &moteur, cartes, &devineurs)),
-                    )
-                })
-                .collect::<Map<String, Value>>()
-        })
-        .await
-        .map_err(Probleme::interne)?
-    };
+    let faits = faits_de(&etat, tous, reglages.clone(), (&config, &actif)).await?;
     let maison = choisi.join("LLMs");
     Ok(json(
         StatusCode::OK,
@@ -655,9 +695,8 @@ pub(super) async fn prendre_une_version(
     let entree = json!({ "modelPath": version.to_string_lossy(), "projectorPath": vision });
     let (llm, _) = bibliotheque.ajouter(&mut donnees, entree.as_object().unwrap_or(&Map::new()))?;
     let config = config(etat).await?;
-    let modele = original.map_or(llm.id.as_str(), |original| original.id.as_str());
-    let mut memoire = Bibliotheque::memoire(&donnees, modele, &config);
-    memoire["contextSize"] = json!(contexte);
+    let original = original.map(|original| original.id.as_str());
+    let memoire = Bibliotheque::memoire_d_une_version(&donnees, original, contexte);
     Bibliotheque::retenir(&mut donnees, &json!({ llm.id.as_str(): memoire }), &config)?;
     ecrire_donnees(etat, &donnees).await?;
     prendre(etat, &donnees, &llm, &config, true).await?;

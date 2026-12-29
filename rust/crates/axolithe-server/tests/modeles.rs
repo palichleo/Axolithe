@@ -111,6 +111,10 @@ async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() 
         vue["settings"][ajoute["profile"]["id"].as_str().unwrap()]["contextSize"],
         32768
     );
+    // La page montre le modèle en usage dès son ouverture : les mêmes faits.
+    let (_, ouverte) = demander(&lance, "GET /api/bootstrap", None).await;
+    assert_eq!(ouverte["facts"], vue["facts"]);
+    assert_eq!(ouverte["facts"].as_object().unwrap().len(), 1);
     assert_eq!(
         vue["folders"]["searched"][0],
         json!(modeles.join("LLMs").to_string_lossy())

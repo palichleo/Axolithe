@@ -116,7 +116,11 @@ enum Commande {
     },
     /// Demande à un programme lancé par le serveur, et à ceux de sa console, de s'arrêter (Windows).
     #[command(hide = true)]
-    Prier { pid: u32 },
+    Prier {
+        /// « interruption » (Ctrl+C), quand il n'entend que cela, puis son numéro.
+        #[arg(num_args = 1..=2)]
+        mots: Vec<String>,
+    },
     /// Écrit le texte d'un PDF, mémoire bornée (lancé par le serveur : un PDF piégé ne le touche pas).
     #[command(name = axolithe_server::LIRE_PDF, hide = true)]
     LirePdf { fichier: PathBuf },
@@ -152,7 +156,7 @@ fn main() -> ExitCode {
             controle,
         }) => relancer(lieux, redemarrer, controle),
         Some(Commande::Garde { pid, commande }) => garde(pid, &commande),
-        Some(Commande::Prier { pid }) => prier(pid),
+        Some(Commande::Prier { mots }) => prier(&mots),
         Some(Commande::LirePdf { fichier }) => {
             axolithe_server::lire_un_pdf(&fichier);
             ExitCode::SUCCESS
@@ -411,15 +415,15 @@ async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<axolith
     Ok(lance.verrou)
 }
 
-/// `axolithe prier <pid>` (axolithe_machine::processus::messager).
-fn prier(pid: u32) -> ExitCode {
+/// `axolithe prier [interruption] <pid>` (axolithe_machine::processus::messager).
+fn prier(mots: &[String]) -> ExitCode {
     #[cfg(windows)]
     {
-        ExitCode::from(u8::try_from(axolithe_machine::processus::messager::prier(pid)).unwrap_or(1))
+        ExitCode::from(u8::try_from(axolithe_machine::processus::messager::prier(mots)).unwrap_or(1))
     }
     #[cfg(not(windows))]
     {
-        eprintln!("axolithe prier ({pid}) ne sert que sous Windows.");
+        eprintln!("axolithe prier ({}) ne sert que sous Windows.", mots.join(" "));
         ExitCode::FAILURE
     }
 }

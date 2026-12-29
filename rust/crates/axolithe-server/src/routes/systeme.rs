@@ -119,6 +119,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
     // Une liste de LLM illisible n'en montre aucun, et le dit : la page s'ouvre quand même.
     let (llm, avertissement) = crate::routes::modeles::llm_enregistres(&etat).await;
     let nom_du_modele = crate::routes::modeles::nom_du_llm(&llm, &config);
+    let faits = crate::routes::modeles::faits_en_usage(&etat, &config).await;
     let moteur = statut.get("runner").cloned().unwrap_or(Value::Null);
     Ok(json(
         StatusCode::OK,
@@ -132,6 +133,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "instructions": instructions,
             "models": llm,
             "modelName": nom_du_modele,
+            "facts": faits.unwrap_or_default(),
             "preferences": preferences,
             "status": statut,
             "generation": generation,

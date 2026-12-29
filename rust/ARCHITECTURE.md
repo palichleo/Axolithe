@@ -312,9 +312,76 @@ nom de modèle ni d'architecture n'y est écrit. `llama-quantize --dry-run` dit 
 plus lourde, un refus porte les mots de llama.cpp. Le type de chaque tenseur est choisi chez nous et donné à `llama-quantize` un par un
 (`--tensor-type-file`) : ce que la page montre est ce qui est écrit. Le même choix que `--target-size`, comparé dans les essais (12 tailles, 201 tenseurs).
 `llama-fit-params` compte la place de chaque contexte, en 8 bits. Les deux outils tournent carte cachée, sans attendre une création. Ce qu'ils disent est
-gardé par l'empreinte du fichier (`lab/<empreinte>/etude.json` des données). Une version se nomme `<original>-<taille>Go-<contexte>.gguf`, à côté de l'original.
-La page (`public/parametres/lab.mjs`, 329c) suit ses deux glissières dans `grid` et ne redemande la prévision qu'une fois le choix posé, pour son détail
-(`forecast` : parties, durée, disque, et `written`, où finit chaque couche dans le fichier que `llama-quantize` écrit : le reste d'abord, puis les couches en ordre).
+gardé par l'empreinte du fichier (`lab/<empreinte>/etude.json` des données). **Le nom d'une version** (`lab/chat/version.rs`, à côté de l'original) est celui sous lequel elle se publie : `<Modèle>-<RECETTE>-8.8GB-Q4_K_M.gguf`, la recette quand
+elle l'a suivie d'un bout à l'autre, son poids tel que Hugging Face l'écrit, et le mélange connu qu'elle vaut, à la fin, où leur site et llama.cpp lisent le genre d'un fichier. Il ne se sait qu'une fois
+le fichier entier : la conversion l'écrit sous un nom à elle, puis le pose sous celui que rend son `Convertisseur`. Écrite sans les cartes, elle n'en porte que le poids. **Sa marque, dans l'en-tête, la
+reconnaît, jamais son nom** (`origine::Marque` : l'original, la taille, le contexte, la recette et son numéro) ; elle est écrite en tête, où « Vos LLM » la lit (`facts.quant`, `facts.base`).
+**L'étude d'un modèle de chat** (364, 28/12) apprend ce que coûte chaque type de chaque tenseur, une fois ; tout partage se calcule ensuite en quelques millisecondes.
+`axolithe-engines/src/llama/atelier/etude` : une façon d'étudier est un `trait Facon` (`etude/facons/`), une suite de `trait Etape` (`etude/etapes/`) ; celle des cartes d'abord
+(`par_les_cartes`), sinon la meilleure de celles qui se font au processeur (`par_l_outil`). En ajouter une ne touche ni au partage, ni à l'écriture, ni aux routes, ni à la page : toutes rendent les mêmes `Notes` (`axolithe-models/src/lab/chat/notes.rs`).
+`ParLesCartes`, quand elles ont **la fabrique** (367, 29/12 ; `axolithe-engines/src/python/fabrique.rs`, `runner/factory`, `runner/README.md`) et portent une version du modèle, même légère : elles
+l'écrivent (l'original lui-même, quand il y tient), lui font lire nos textes, jugent les types sur un échantillon de l'original, puis bougent chaque matrice et comparent les réponses. Un modèle plus gros que la machine est ainsi mesuré, pas
+estimé. Un original qui est un fichier du moteur et tient sur elles lit lui-même. Elle rend une note par sorte de texte (`notes::fabrique`, lissée entre couches voisines), chacune comptant pour sa part
+de tout ce qu'elle perdrait : ajoutées telles quelles, une phrase sue par cœur décidait seule (le partage jugé 20 % moins fidèle). La perte suit l'erreur tant qu'elle est petite ; une matrice qui fait un
+dixième d'une perte est mesurée à chacun de ses types (`runner/factory/weighing.py`). Huit versions de SmolLM3 jugées à part sont prévues à moins de 10 % l'une de l'autre, sauf la plus fine (29/12). Ce que l'arrondi fin gagne se mesure sur ce modèle, sur des textes tenus
+à part (`Notes::gains`). Ses lignes se suivent (`Pas`), et ce qu'elle signale va au journal.
+**Ce qui s'affirme d'une version ne vient pas d'une somme** (29/12, `notes/entieres.rs`, `runner/factory/whole.py`). Ajouté matrice par matrice, ce qu'elle perd partage bien les bits, mais ne dit pas le
+plancher d'un modèle qui choisit entre ses experts : l'original de Qwen 4 lu contre lui-même, son attention seulement calculée autrement, s'en écarte déjà de 10 millièmes. Une fois su le prix de chaque
+matrice, la fabrique revient donc lire d'un coup les six mélanges connus de l'outil et cinq des nôtres, de la plus légère à la plus fidèle, toutes leurs matrices bougées à la fois, sur les mêmes morceaux.
+De là viennent le rang, le nom, les tokens identiques et les tokens sûrs prévus ; la somme ne sert plus qu'à placer une taille entre les deux lues qui l'entourent. (Annoncés avant d'être mesurés à
+part, sur Qwen 4 : le Q6_K à 34 millièmes pour 33,1, le Q8_0 à 21 pour 23,5, notre version de 42,1 Go à 54 pour 58,2.) Deux règles à part : une version ne prend le nom d'un mélange qu'à 10 % d'avance, l'erreur de la comparaison comptée morceau par morceau ; elle vaut
+celui dont elle est à moins de 10 % en prenant moins à la carte (`equals`, décidé sur `card` : ce que la carte porte, sans la table lue sur le disque). Plus légère que tout ce qui a été lu, elle garde au plus les
+tokens sûrs de la dernière lue (« Moins de N »). Sans cette lecture (l'outil du moteur, au processeur), la somme parle seule.
+**Une table qui attend sur le disque** (`Tenseur::sur_disque`, la seule que le moteur lise à la demande) ne prend rien à la carte. Elle est sondée à chacun de ses types, à part des autres : elle peut
+perdre plus qu'eux tous. Elle prend le type le plus léger qui n'ajoute pas un dixième à ce que perd le reste (`partage.rs`, `A_COTE`), 8 bits au plus, quelle que soit la place du disque : elle dit seulement si la version peut s'écrire (`short`).
+**À quoi sert surtout une partie** (`notes/familles.rs`, `serves`) se dit par familles de sortes, écrites dans la recette : les seules que deux mesures faites sur d'autres textes séparent pareil. Une matrice
+seule n'en dit rien, sondée sur si peu de texte ; ses voisines ont lu d'autres morceaux et servent à la même chose. Neuf parties nommées sur dix le sont aussi par une mesure dix fois plus longue (SmolLM3,
+29/12) ; les autres servent « un peu à tout ».
+**La recette** (`donnees/etude/recette.json`, `notes/recette.rs`) est le seul endroit où vivent ses réglages, avec un nom et un numéro : la part de chaque sorte de texte, la longueur d'un morceau, le nettoyage des
+corrélations, les familles. Des méthodes connues, réglées ensemble. Rien n'y est propre à un modèle ; une étude et une fiche disent par laquelle elles sont faites, et celle d'une autre est à refaire. Les textes qui la
+jugent n'y entrent jamais. Son numéro change avec elle ; il ne se montre pas.
+`Sondee`, quand les cartes portent l'original en 16 bits : importance de chaque colonne, chaque tenseur essayé seul à 2 bits (`llama-imatrix --dkl-probe`, douze morceaux), puis ce que chaque
+type abîme (`llama-quantize --state-file`). `Legere`, sinon : une version légère, la plus fine qui tienne, lit à sa place, et l'ordre dans lequel le moteur remonte les tenseurs de taille en taille
+(128 `--dry-run --target-size`) devient nos prix ; aucune de ses règles n'est recopiée. Ses réponses n'ont pas été comparées : la page garde « estimation », sans nombre.
+Les textes lus existaient déjà (règle de Léo : jamais un texte produit par un modèle ou un agent) : `axolithe-models/donnees/etude/textes.txt`, chacun après une ligne qui dit sa sorte, leurs auteurs dans `THIRD_PARTY_NOTICES.md`.
+**La fiche d'une version** (`lab/chat/fiche.rs`, `lab/<empreinte>/versions/`) garde tout ce qu'on en sait, pour un programme : de chaque partie, son type, ce qu'il abîme et ce que chaque sorte de texte en
+sent ; de l'ensemble, l'écart prévu, et celui du mélange ordinaire de l'outil (Q4_K_M), pesés avec la même étude. Elle part avec la version, ou avec l'original. **Écrite, la version est comptée pour de
+vrai** quand l'original tient sur les cartes : il a répondu pendant l'étude à d'autres textes (`donnees/etude/juges.txt`, que l'étude ne lit pas ; `lab/<empreinte>/reponses.npz`), elle y répond à son
+tour dans le programme qui vient de l'écrire (`runner/factory/comparing.py`), avant que son journal ne s'efface : coupée là, elle reprend là. La fiche garde ce qui a changé ; la page n'en lit qu'un nombre,
+les tokens sûrs gardés sur mille (`safe`). D'un original trop gros pour y répondre, la page garde ce que la lecture directe avait prévu, dit comme prévu. Une version qui ne sait pas répondre est faite quand même.
+`routes/lab_etude.rs` la mène, une à la fois et en fond ; les cartes se prennent sous `Genre::Creation` pour les seules étapes qui ouvrent le modèle. Ses fichiers sont dans un `Chantier` : finie, rien
+n'en reste ; arrêtée, les gros partent et les petits (importance, essais, jugements) attendent la suivante, qui reprend là (`Etape::faite`). `llama-quantize` note ses jugements quand
+on l'interrompt au clavier et n'entend rien d'autre : `Commande::s_interrompt` lui envoie Ctrl+C sous Windows, `SIGTERM` ailleurs. La sonde, coupée au milieu, recommence. Autant de tenseurs jugés à la
+fois que la moitié de la mémoire libre en porte, copies et fichier ouvert « en place » compris (`moyens::cadence`) ; au-delà de ce que ses fils lisent ensemble, les pages du fichier sont rendues toutes les
+deux secondes (`Commande::lit_en_place`, `Enfant::rendre_les_fichiers`, Windows). Ce que la lecture des textes prend aux cartes se demande une fois à `llama-fit-params` (`Atelier::travail`). Gardés dans `lab/<empreinte>/` : `notes.json` et `importance.imatrix`, que l'écriture de chaque version reprend ; et `trouve.lignes`, ce que les cartes ont trouvé, qui ne se cherche qu'une fois. Ils partent avec l'original. Ce qu'entend chaque matrice pèse des gigaoctets et ne sert qu'à écrire : il part
+dès que la version de ce modèle est écrite (`Carnet::effacer_l_entendu`), au premier manque de place (`Carnet::rendre_la_place`, sauf ce dont une version se sert : `Carnet::tenir`), et au deuxième lancement où personne n'en a
+voulu (`Carnet::vieillir`) ; une autre taille le fait relire, sans rien toucher d'autre à l'étude (`lab_etude::entendu`, `But::Relire`). Une étude coupée avec Axolithe, ou ratée, garde le sien jusqu'au lancement d'après, et repart de là.
+**Les gros fichiers ne bougent pas** (`lab/chat/gros.rs`, `lab/chat/disques.rs`) : ils s'écrivent d'un coup là où il y a la place (les notes du modèle, un dossier `Axolithe-temporaire` à côté de lui, un autre disque fixe), leurs
+chemins se notent avant, et c'est la note qui passe du chantier aux notes du modèle (`entendu.json`). Ce qui est sur un disque débranché attend son retour pour s'effacer (`absents.json` ; de même pour les conversions), et la fiche
+d'une version aussi. La place d'une relecture se compte avec celle de la version, avant de commencer ; une étude reprise ne demande que le reste. La fabrique, elle, s'arrête avant de remplir un disque (`spared`).
+**Qui écrit une version** est un `trait Ecrivain` (`llama/atelier.rs`) : la fabrique, quand les cartes peuvent ce modèle ; sinon l'outil du moteur, au processeur, carte cachée. La fabrique lit l'original,
+dossier ou GGUF, et n'écrit que la version : aucun fichier en 16 bits ne passe. Elle prend les cartes comme une étude (`lab_etude/cartes.rs`), et la conversion dit ce qu'elle attend (`why`) et chaque
+partie écrite (`parts`).
+**L'outil du moteur ne prend jamais la suite d'un échec** (règle du 29/12/2026) : il y passerait des heures, à l'insu de l'utilisateur. Il étudie et écrit seulement ce que les cartes ne *peuvent* pas faire ici (`lab_etude::sans_les_cartes`), et la page dit
+pourquoi (codes `LabOutil…` ; dans la prévision, `said` sans `name`) : pas de carte NVIDIA, une carte trop ancienne, la création d'images pas installée, un moteur que la fabrique ne connaît pas ou qui ne se sert pas de CUDA, un modèle qui
+ne tient pas sur la carte même réduit, ou dont le moteur impose un type. Quand la place, la mémoire ou autre chose manque, l'étude et la version s'arrêtent, le disent en une phrase (`LabEtude…`, `LabEcriture…` ; la fabrique dit ce qui a
+manqué, `short`), et la même demande reprend. Une étude déjà en cours s'attend.
+La fabrique déclare le début des structures de llama.cpp qu'elle emploie (`runner/factory/engine.py`) et les vérifie avant de rien ouvrir, réglages par défaut et tenseurs : elles changent d'une version à l'autre (b13465 est la plus ancienne
+essayée, le 29/12/2026, au même résultat que b13759). Un moteur refusé est noté (`Carnet::noter_le_refus`) et ne s'essaie plus, jusqu'à ce que lui ou Axolithe se mette à jour ; l'étude de l'outil reste bonne en attendant.
+La version s'écrit la dernière, après ce qui lui fait voir les images : coupée, c'est toujours elle qui restait à finir. Axolithe fermé ou tué pendant qu'elle écrit : ce qui est écrit reste (`conversion::commencee`, `started` de la prévision), et la même demande finit le même fichier. Personne ne la refait : elle
+s'efface au lancement d'après, ou dès qu'une autre commence. De même quand elle rate. Arrêtée par l'utilisateur, elle ne laisse rien, comme les autres. Entière sur le disque (`made`), elle reste même si le moteur tombe pendant qu'elle répond :
+ses tokens ne sont pas comptés.
+Un fichier en 16 bits qui ne fait que passer s'écrit à côté de la version, ou sur un autre disque fixe quand la place manque (`disques::ou_ecrire`, Windows ; ailleurs, le système ne dit pas ses
+disques : à côté, ou dans les données). La prévision le dit (`disk.elsewhere`). La tête qui devine les mots (MTP) garde 8 bits ; un devineur à part, à côté ou choisi, a sa place comptée.
+**Ce que la page lit pour chaque taille** (368) est dans `grid[].sizes[]` : `types`, un signe par case de `layers` (son rang dans la liste `types`), `seconds`, `short`, et sa place parmi les mélanges
+connus de l'outil (`known`, `rank` ; `CONNUS`, demandés à `llama-quantize --dry-run` et pesés avec notre étude : leur ordre est celui de ce modèle-ci). `bytes` est le poids du fichier, `card` ce que la carte en porte. Une couche qui n'est que la tête
+qui devine les mots n'est pas une couche : ni `layers.count` ni ses lignes ne l'ont, ses poids sont dans `rest`. Le nom d'une version et sa bulle viennent d'une seule
+règle (`lab/chat/nommer.rs`) : elle ne vaut un mélange que si l'écart prévu est plus petit que le sien d'un dixième. En direct, l'étude et la réduction parlent dix fois par seconde au plus (`axolithe_core::cadence`) : les parties retenues partent ensemble, une étape et la
+fin tout de suite.
+La page (`public/lab/`, 368, 29/12) montre un modèle comme une ville que l'on traverse : une tour par partie de chaque couche, un étage par bit, sa lumière pour ce que la réponse en dépend. `grid` lui dit
+chaque taille à chaque contexte, jusqu'au type de chaque partie : glisser ne redemande rien. Elle ne connaît que ce que dit `modele/modele.mjs` ; une façon de réduire de plus est un fichier à côté de `chat.mjs` et de
+`creation.mjs`. L'étude et la réduction se suivent sur le fil, par leurs parties neuves ; une page ouverte au milieu les demande toutes. La carte graphique n'est prise que quand la page se voit, et ne dessine que ce qui
+bouge (`scene/`) ; sans elle, les mêmes bits à plat (`plat.mjs`). La visite se fait une fois : « déjà vue » est dans les préférences (`seen`), jamais avec la version. Le nom d'une version vient du serveur, tel quel.
 Un morceau d'un modèle qu'Axolithe garde en dossier (TRELLIS) prend le nom et le genre de ce modèle, d'après la place du fichier.
 **Un modèle est un ou plusieurs fichiers dont on réunit les en-têtes** (`axolithe_models::reunis`, 27/12) : `de(morceau)`, `dans(dossier)`, `avec(fichiers)`.
 Ses fichiers sont ceux de son index, sinon d'une même série numérotée, sinon ceux dont les couches se suivent sans trou ni double. Un morceau absent, coupé,
@@ -330,6 +397,7 @@ toujours : fini, raté, arrêté, ou au lancement suivant. Sa place est comptée
 la place des poids (quelques Mo) : le moteur en dit autant que du fichier entier. Ce qui lui fait voir les images s'écrit une fois à côté (`mmproj-<nom>-16bits.gguf`).
 Aucun code livré avec un modèle ne s'exécute, sans réglage pour passer outre : les 14 endroits où le convertisseur le permettrait sont essayés avec un piège
 (`runner/tests/test_to_gguf.py`). Un refus se dit avant tout calcul.
+Un dossier sans la part de son vocabulaire que le convertisseur lit (`tokenizer-compat`) est refusé en la nommant.
 Un modèle de langage en safetensors se reconnaît, tous ses morceaux en une ligne, à sa table des tokens (`lab/chat/poids.rs`), par le `vocab_size` du
 `config.json` posé à côté, sinon par sa forme (autant de lignes que rien d'autre, larges comme ses couches, sans biais) ; vérifié sur 39 vrais fichiers le 27/12.
 
@@ -537,7 +605,7 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   toujours à côté, ou si le modèle a déjà été plus rapide sans lui. Reconnu à son en-tête (même largeur, couches lues que le
   modèle a), son nom départage. Sa place compte dans le placement ; le modèle n'y perd jamais d'être entier sur la carte. Il
   fait tomber le moteur : ce llama.cpp ne l'essaie plus, à aucun réglage, même sur « Toujours » (c'est alors dit) ; en pleine
-  réponse, le modèle se rouvre sans lui et la même réponse se refait (`Modeles::tombe_en_devinant`).
+  réponse, le modèle se rouvre sans lui et la même réponse se refait (`Modeles::chute`, § 7).
   L'utilisateur peut en choisir un autre, vérifié (`dflash::convient`) ; perdu, celui d'à côté ne le remplace pas en silence. La page
   dit où il en est et ses vitesses avec et sans (`llama/vitesses.rs`) : le réglage du moment, sinon le plus récent, à partir de huit réponses.
   Son interrupteur est allumé sur « Toujours », ou quand « Automatique » s'en sert (`draft.auto`) ; l'éteindre écrit « Jamais »,
@@ -750,7 +818,7 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
     qu'une, elle n'avance pas tant qu'une réponse avance (elle prendrait la place entre deux passages, et le moteur relirait la
     conversation).
   - Elle n'ouvre jamais le modèle d'elle-même. Une exception : il tombe sous elle à plusieurs places, ou en devinant les mots suivants
-    (`tombe_en_devinant`). Il se rouvre sans, comme pour une réponse, et aucun fichier n'est dit refusé. Tombé en n'en lisant qu'un,
+    (`Chute::Allegee`). Il se rouvre sans, comme pour une réponse, et aucun fichier n'est dit refusé. Tombé en n'en lisant qu'un,
     c'est ce fichier, et elle attend.
   - Trois refus de suite (elle se met en pause) se comptent dans l'ordre des fichiers, pas dans celui où ils finissent. Son temps est
     celui où un fichier au moins est lu. Un service qui en reçoit trop (429) a une minute pour se reprendre, moins de fichiers à la fois.
@@ -1211,7 +1279,13 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
   longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte. La réponse, elle, peut avoir raison de se répéter (un
   tableau, une page) : elle n'est arrêtée, et gardée, que si ses 4 000 derniers octets ne sont qu'un motif de 16 au plus (24/12,
-  « //// » d'un calcul qui déraille), d'où que vienne le modèle ; de même dans les paramètres d'un appel d'outil, qui ne part alors pas.
+  « //// » d'un calcul qui déraille), d'où que vienne le modèle ; après 1 000 jetons déjà quand ce n'est qu'une même lettre, sauf un
+  chiffre (28/12, `en_rond/lettre.rs` : la mesure et sa marge) ; de même dans les paramètres d'un appel d'outil, qui ne part alors pas.
+- Le moteur de cet ordinateur déraille (28/12, `conduite/deraillement/`) : `signes.rs` reconnaît (un motif sans fin, un arrêt tout
+  seul), `remede.rs` répare. Une panne de plus : un `Signe` et son remède. La réponse se refait une fois, tant qu'aucune n'est venue ;
+  encore, l'erreur dit ce qui s'est passé. Rouvert allégé (sans plusieurs places, puis sans devineur), autant de fois qu'il lui reste à
+  retirer. Après un motif, la place est vidée et la conversation relue en entier (`Moteur::vider_la_place`) : vidée seulement, le moteur
+  reprendrait la copie qu'il en garde en mémoire vive. Le journal garde le motif, jamais les mots d'avant : ils seraient à effacer.
 - La mémoire (25/12, `axolithe_store::souvenirs`) : ce que l'utilisateur dit de lui ou de son projet sert dans les conversations
   suivantes.
   - Retenir : la fin d'une réponse inscrit, dans la même écriture (`conduite/ecriture.rs`), les messages qu'il a écrits dans ce tour ;

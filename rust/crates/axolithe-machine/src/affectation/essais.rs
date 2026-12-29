@@ -52,6 +52,12 @@ fn la_variable_de_l_utilisateur_dit_sur_quelle_carte_compter() {
         assert!(llm.env.is_empty(), "son choix reste");
         (llm.card, llm.several)
     };
+    // Un programme qui n'a pas de réglage à lui voit les mêmes ; toutes, quand on ne sait pas lesquelles.
+    let montrees = |valeur: &str| {
+        let (planificateur, _) = plan_de(deux(), true, json!(null), Llm::default(), None);
+        planificateur.voyant(valeur, true).visibles().count()
+    };
+    assert_eq!([montrees("0"), montrees("0,1"), montrees("inconnue")], [1, 2, 2]);
     let une_seule = |id: &str| (Some(id.to_string()), false);
     let inconnue = une_seule(CARTE_INCONNUE);
     assert_eq!(voit(deux(), "GPU-4070", false), une_seule(RTX4070));

@@ -12,7 +12,7 @@ import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
-import { setupLab } from './parametres/lab.mjs';
+import { setupLab } from './lab/lab.mjs';
 import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './parametres/interface.mjs';
 import { setupHelpTips, wholeWhenCut } from './help-tips.mjs';
@@ -83,6 +83,7 @@ import { feuillesDuChat } from './chat/feuille/feuilles.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
 import { node, icon } from './page/dessins.mjs';
 import { avis } from './page/avis.mjs';
+import { dejaVu } from './page/deja-vu.mjs';
 import { prisesDuDepart } from './page/prises-du-depart.mjs';
 import { versLeServeur, serveurEnPlace, TAB } from './page/serveur.mjs';
 import { modelesLocaux } from './parametres/llm/modele.mjs';
@@ -899,7 +900,8 @@ state.cloudUI = setupCloudSettings({
   onToken: hasToken => tokenSaved(hasToken),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
-/** Paramètres › Lab : un modèle d'origine converti pour sa carte. */
+state.dejaVu = dejaVu(api);
+/** Paramètres › Lab : un modèle d'origine réduit pour sa carte. */
 state.lab = setupLab({
   page: $('lab-page'),
   avance: $('settings-lab-amount'),
@@ -907,6 +909,8 @@ state.lab = setupLab({
   choisir: async () => (await (await api('files/choose', { kind: 'original' })).json()).path || '',
   // Un modèle a pris sa version convertie : la page « Création » le relit, ou « Vos LLM ».
   change: genre => void (genre === 'llm' ? relireLesLLM() : workflowsUI.refresh({ settings: false })).catch(() => {}),
+  vues: state.dejaVu,
+  bulles: helpTips,
 });
 /** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
 state.llmAdd = setupLlmAdd({
@@ -1147,6 +1151,7 @@ state.modelChoice = setupModelChoice({
   // (20/12) The LLMs of this computer and the one in use; the menu reads them again as it opens.
   getLocals: () => state.models ?? [],
   getLocalPath: () => state.config?.modelPath ?? '',
+  getFacts: () => state.llmFacts,
   // The five models used last, kept with the preferences.
   getRecents: () => state.recentModels ?? [],
   setRecents: async recentModels => {
@@ -1564,6 +1569,8 @@ try {
     config: initial.config,
     globalInstructions: initial.instructions || '',
     models: initial.models || [],
+    // (29/12) Ce que son fichier dit de celui en usage : la pastille le nomme sans attendre la liste.
+    llmFacts: initial.facts,
     modelName: initial.modelName || '',
     status: initial.status,
     connected: true,
@@ -1591,6 +1598,8 @@ try {
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);
   state.fil.ecouter('conversion', etat => void state.lab.suivre(etat));
+  state.fil.ecouter('analyse', etat => void state.lab.suivreLEtude(etat));
+  state.fil.ecouter('trou', () => void state.lab.relire());
   state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
   state.fil.ecouter('trou', () => void state.studio?.bobine?.().relire?.());
   // (21/12) The tabs: what Axolithe does in each conversation, and its newest take (fenetre/barre.mjs).
@@ -1635,6 +1644,7 @@ try {
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
   state.recentModels = initial.preferences?.recentModels ?? [];
+  state.dejaVu.relire(initial.preferences?.seen);
   // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Axolithe,
   // where the pieces of the home come as they are ready (piecesReady).
   performance.mark?.('axolithe:bootstrap');

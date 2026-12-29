@@ -27,6 +27,7 @@ Apart from those of `runner/trellis/`, `runner/trellis2/` and `runner/llama_cpp/
 
 - `runner/trellis2/` (0.6.577) holds files of [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) (commit 75fbf01: `trellis2/models`, `trellis2/modules`, `trellis2/pipelines/samplers`, `trellis2/pipelines/trellis2_image_to_3d.py`, `trellis2/representations`) — MIT License, Copyright (c) Microsoft Corporation (`runner/trellis2/LICENSE`). Changes, written at the head of each file: only the inference path from images to a mesh and its colours is kept (no encoders, no training, no rendering); the CUDA extensions it asks for (FlexGEMM, O-Voxel, CuMesh, flash-attn) are replaced by code written for Axolithe with PyTorch alone, and nvdiffrast and nvdiffrec (NVIDIA, non-commercial) are never used. Its reading of images, DINOv3 ViT-L/16, is written for Axolithe after the implementation of DINOv3 in [Transformers](https://github.com/huggingface/transformers) — Apache License 2.0, Copyright The HuggingFace Team. `runner/objects/holes.py`, which closes the small holes of its mesh as CuMesh does, is Axolithe's own.
 - `runner/llama_cpp/` holds the converter of [llama.cpp](https://github.com/ggml-org/llama.cpp) (version b13712: `conversion/` and `gguf-py/gguf/`), which writes a language model published as a folder as a GGUF — MIT License, Copyright (c) 2023-2026 The ggml authors (`runner/llama_cpp/LICENSE`), and for `gguf-py`, MIT License, Copyright (c) 2023 Georgi Gerganov (`runner/llama_cpp/gguf-py/LICENSE`). No line is changed; only the command-line tools of `gguf-py/gguf/scripts` are left out. It is called by `runner/to_gguf.py`, which lets no code of a model run.
+- `runner/factory/` (a language model studied and rounded by the NVIDIA cards, 29/12/2026) computes again, for a card, what the processor computes in [llama.cpp](https://github.com/ggml-org/llama.cpp) (b13712 and b13759). `rounding/kernels/` is written after `ggml-quants.c`, `ggml-impl.h` and `llama-quant.cpp`: the search of the scales of each type, how its bytes are laid out, and what `compute_quant_error` makes of a rounding. `engine.py` declares the start of the structures of `llama.h` and `ggml.h` it uses, and `container.py`, `heard.py` and `notes.py` read and write the GGUF files and that of `llama-imatrix` — MIT License, Copyright (c) 2023-2026 The ggml authors (`runner/llama_cpp/LICENSE`). Two published methods are written from their papers, no file of any program being copied: the error of a weight carried on to the next ones, [GPTQ](https://arxiv.org/abs/2210.17323) (Frantar and others, 2022), and the scale chosen by playing the rounding to its end, [Schur Replay](https://arxiv.org/abs/2609.36654) (2026).
 - `runner/models/birefnet.py` (0.6.573) is adapted from the model code of [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) as published with its weights (`birefnet.py` of `ZhengPeng7/BiRefNet` on Hugging Face), its inference path only — MIT License, Copyright (c) 2024 ZhengPeng — with the Swin Transformer backbone that file carries, from [Swin Transformer](https://github.com/microsoft/Swin-Transformer) — MIT License, Copyright (c) 2021 Microsoft. It cuts the object of an image out of its background before TRELLIS (Zheng et al., « Bilateral Reference for High-Resolution Dichotomous Image Segmentation », CAAI AIR 2024).
 - `rust/crates/axolithe-outils/src/plan.rs` (the work plan of the chat model, 20/12/2026) gives the model the description of the `todowrite` tool of [OpenCode](https://opencode.ai) (`todowrite.txt`, as shipped with OpenCode 2.4.5) and the summary it returns after each call — MIT License, Copyright the OpenCode authors. Changes: three states instead of four (no `cancelled`), and one line added (« Keep only one item `in_progress` at a time. »). No code of OpenCode is copied.
 - `rust/crates/axolithe-outils/src/web/lire.rs` (reading a web page, 21/12/2026) gives the model the description and the parameters of the `webfetch` tool of [OpenCode](https://opencode.ai) (`packages/core/src/tool/plugin/webfetch.ts` of OpenCode 2.4.5), without « Use a more targeted tool when one is available. », its `Accept` headers and its error messages for an unsupported content type, a too large response and too many redirects — MIT License, Copyright (c) 2025 opencode. No code of OpenCode is copied.
@@ -83,6 +84,572 @@ The formulas of an answer (24/12/2026, `public/composants/formule.mjs`) are draw
 | Fonts | Files | Copyright | License |
 | ----- | ----- | --------- | ------- |
 | KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1 to KaTeX_Size4, KaTeX_Typewriter | `public/vendor/katex/fonts/` (20 `.woff2` files) | Copyright (c) 2009-2010 Design Science, Inc.; Copyright (c) 2014-2018 Khan Academy | OFL-1.1 (`public/vendor/katex/fonts/OFL-KaTeX.txt`) |
+
+## Texts a chat model reads while the Lab studies it
+
+`rust/crates/axolithe-models/donnees/etude/textes.txt`, kept inside the program, holds 359 short extracts of texts that already existed. Each is cut at a line or a sentence and is otherwise unchanged, but for some schemas put in the form a model reads its tools in; they follow one another, each after a line that says its kind. The program gives them to the model to see which of its weights work, and shows them nowhere.
+
+**Wikipedia**, 202 extracts in 20 languages, by the contributors of each article (named in its history, behind its link) — [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). These extracts stay under that license.
+
+- English: [18th & Addison](https://en.wikipedia.org/wiki/18th_%26_Addison), [1919 French legislative election](https://en.wikipedia.org/wiki/1919_French_legislative_election), [24-pounder long gun](https://en.wikipedia.org/wiki/24-pounder_long_gun), [91st Air Division](https://en.wikipedia.org/wiki/91st_Air_Division), [Acacia (fraternity)](https://en.wikipedia.org/wiki/Acacia_(fraternity)), [Accidental Life](https://en.wikipedia.org/wiki/Accidental_Life), [Alex Weisman](https://en.wikipedia.org/wiki/Alex_Weisman), [Andrew, Duke of Slavonia](https://en.wikipedia.org/wiki/Andrew%2C_Duke_of_Slavonia), [Anna Abrikosova](https://en.wikipedia.org/wiki/Anna_Abrikosova), [Battle of Doire Leathan](https://en.wikipedia.org/wiki/Battle_of_Doire_Leathan), [Bola Ajibola](https://en.wikipedia.org/wiki/Bola_Ajibola), [Bristol Ten-seater](https://en.wikipedia.org/wiki/Bristol_Ten-seater), [Chyorny (inhabited locality)](https://en.wikipedia.org/wiki/Chyorny_(inhabited_locality)), [Democratic Centre (France)](https://en.wikipedia.org/wiki/Democratic_Centre_(France)), [Dennis Lotis](https://en.wikipedia.org/wiki/Dennis_Lotis), [Franklin Dodge](https://en.wikipedia.org/wiki/Franklin_Dodge), [Glossary of pinball terms](https://en.wikipedia.org/wiki/Glossary_of_pinball_terms), [Harrow Green](https://en.wikipedia.org/wiki/Harrow_Green), [Jatts in Golmaal](https://en.wikipedia.org/wiki/Jatts_in_Golmaal), [Jeremy Tambling](https://en.wikipedia.org/wiki/Jeremy_Tambling), [Johnny Witts](https://en.wikipedia.org/wiki/Johnny_Witts), [Kale (Welsh Roma)](https://en.wikipedia.org/wiki/Kale_(Welsh_Roma)), [Kamijo (musician)](https://en.wikipedia.org/wiki/Kamijo_(musician)), [Kay Baxter](https://en.wikipedia.org/wiki/Kay_Baxter), [Lauritta Onye](https://en.wikipedia.org/wiki/Lauritta_Onye), [Lawrence Anthony](https://en.wikipedia.org/wiki/Lawrence_Anthony), [Levente Molnár](https://en.wikipedia.org/wiki/Levente_Moln%C3%A1r), [Lisa Law](https://en.wikipedia.org/wiki/Lisa_Law), [List of Days of Our Lives characters (1980s)](https://en.wikipedia.org/wiki/List_of_Days_of_Our_Lives_characters_(1980s)), [List of Knight's Cross of the Iron Cross with Oak Leaves recipients (1940–1941)](https://en.wikipedia.org/wiki/List_of_Knight's_Cross_of_the_Iron_Cross_with_Oak_Leaves_recipients_(1940%E2%80%931941)), [List of butterflies of Kenya](https://en.wikipedia.org/wiki/List_of_butterflies_of_Kenya), [Lucas Pepys](https://en.wikipedia.org/wiki/Lucas_Pepys), [Mal Aspey](https://en.wikipedia.org/wiki/Mal_Aspey), [Marius Niculae](https://en.wikipedia.org/wiki/Marius_Niculae), [Marko Vešović (writer)](https://en.wikipedia.org/wiki/Marko_Ve%C5%A1ovi%C4%87_(writer)), [Napa River Flood Project](https://en.wikipedia.org/wiki/Napa_River_Flood_Project), [Organisation suisse d'aide aux réfugiés](https://en.wikipedia.org/wiki/Organisation_suisse_d'aide_aux_r%C3%A9fugi%C3%A9s), [Pray & Prey](https://en.wikipedia.org/wiki/Pray_%26_Prey), [Quantum nanoscience](https://en.wikipedia.org/wiki/Quantum_nanoscience), [Radha Stirling](https://en.wikipedia.org/wiki/Radha_Stirling), [Ramadas P. Shenoy](https://en.wikipedia.org/wiki/Ramadas_P._Shenoy), [RaptorX](https://en.wikipedia.org/wiki/RaptorX), [Relocatable buildings](https://en.wikipedia.org/wiki/Relocatable_buildings), [Roger E. Combs](https://en.wikipedia.org/wiki/Roger_E._Combs), [Ron Currie Jr.](https://en.wikipedia.org/wiki/Ron_Currie_Jr.), [Silent Action](https://en.wikipedia.org/wiki/Silent_Action), [Sincura](https://en.wikipedia.org/wiki/Sincura), [The Blues Busters](https://en.wikipedia.org/wiki/The_Blues_Busters), [The Broken (film)](https://en.wikipedia.org/wiki/The_Broken_(film)), [The Centre Cumbernauld](https://en.wikipedia.org/wiki/The_Centre_Cumbernauld), [The Town (2010 film)](https://en.wikipedia.org/wiki/The_Town_(2010_film)), [Traditional Berber religion](https://en.wikipedia.org/wiki/Traditional_Berber_religion), [USBWA Most Courageous Award](https://en.wikipedia.org/wiki/USBWA_Most_Courageous_Award), [What Made the Red Man Red?](https://en.wikipedia.org/wiki/What_Made_the_Red_Man_Red%3F), [Yamaha V50 (motorcycle)](https://en.wikipedia.org/wiki/Yamaha_V50_(motorcycle)), [YouCaring](https://en.wikipedia.org/wiki/YouCaring)
+- French: [9 mm P.A.K.](https://fr.wikipedia.org/wiki/9_mm_P.A.K.), [Affaire Tichborne](https://fr.wikipedia.org/wiki/Affaire_Tichborne), [Alfa Romeo Arna](https://fr.wikipedia.org/wiki/Alfa_Romeo_Arna), [Aéroport de Lannion](https://fr.wikipedia.org/wiki/A%C3%A9roport_de_Lannion), [Bi Kidude](https://fr.wikipedia.org/wiki/Bi_Kidude), [Blizzard de 2013 aux États-Unis](https://fr.wikipedia.org/wiki/Blizzard_de_2013_aux_%C3%89tats-Unis), [Bow Wow](https://fr.wikipedia.org/wiki/Bow_Wow), [Boyd Merriman](https://fr.wikipedia.org/wiki/Boyd_Merriman), [Bruno Sulak](https://fr.wikipedia.org/wiki/Bruno_Sulak), [Captain Tsubasa: Rising Sun](https://fr.wikipedia.org/wiki/Captain_Tsubasa%3A_Rising_Sun), [Chris Pine](https://fr.wikipedia.org/wiki/Chris_Pine), [Chute du Krak des Chevaliers](https://fr.wikipedia.org/wiki/Chute_du_Krak_des_Chevaliers), [Château du Villard (Savoie)](https://fr.wikipedia.org/wiki/Ch%C3%A2teau_du_Villard_(Savoie)), [Don Quijote (chaîne de magasins)](https://fr.wikipedia.org/wiki/Don_Quijote_(cha%C3%AEne_de_magasins)), [Dont'a Hightower](https://fr.wikipedia.org/wiki/Dont'a_Hightower), [Droit de l'Union africaine](https://fr.wikipedia.org/wiki/Droit_de_l'Union_africaine), [EventScripts](https://fr.wikipedia.org/wiki/EventScripts), [Faits de Kaldor](https://fr.wikipedia.org/wiki/Faits_de_Kaldor), [Fanja Andriamanantena](https://fr.wikipedia.org/wiki/Fanja_Andriamanantena), [Fire Emblem Engage](https://fr.wikipedia.org/wiki/Fire_Emblem_Engage), [Free State of Jones](https://fr.wikipedia.org/wiki/Free_State_of_Jones), [IPhone 8](https://fr.wikipedia.org/wiki/IPhone_8), [IPhone X](https://fr.wikipedia.org/wiki/IPhone_X), [Jean Merlin](https://fr.wikipedia.org/wiki/Jean_Merlin), [Josephine Crowell](https://fr.wikipedia.org/wiki/Josephine_Crowell), [José María Hinojosa](https://fr.wikipedia.org/wiki/Jos%C3%A9_Mar%C3%ADa_Hinojosa), [Kim Consigny](https://fr.wikipedia.org/wiki/Kim_Consigny), [Les Nuits de Paris (livre)](https://fr.wikipedia.org/wiki/Les_Nuits_de_Paris_(livre)), [Lucien Jacques](https://fr.wikipedia.org/wiki/Lucien_Jacques), [Macabre (groupe)](https://fr.wikipedia.org/wiki/Macabre_(groupe)), [María José Ferrada](https://fr.wikipedia.org/wiki/Mar%C3%ADa_Jos%C3%A9_Ferrada), [Mind Games (chanson)](https://fr.wikipedia.org/wiki/Mind_Games_(chanson)), [Monique Antoine](https://fr.wikipedia.org/wiki/Monique_Antoine), [Mont Snowdon (pays de Galles)](https://fr.wikipedia.org/wiki/Mont_Snowdon_(pays_de_Galles)), [Métalinguistique](https://fr.wikipedia.org/wiki/M%C3%A9talinguistique), [Métalinguistique (psychologie)](https://fr.wikipedia.org/wiki/M%C3%A9talinguistique_(psychologie)), [Méthode Suzuki](https://fr.wikipedia.org/wiki/M%C3%A9thode_Suzuki), [Oussama Darfalou](https://fr.wikipedia.org/wiki/Oussama_Darfalou), [Partenariat mondial de l'eau](https://fr.wikipedia.org/wiki/Partenariat_mondial_de_l'eau), [Parti libéral](https://fr.wikipedia.org/wiki/Parti_lib%C3%A9ral), [Que ma joie demeure !](https://fr.wikipedia.org/wiki/Que_ma_joie_demeure_!), [Quentin Voeltzel](https://fr.wikipedia.org/wiki/Quentin_Voeltzel), [Rock Goddess](https://fr.wikipedia.org/wiki/Rock_Goddess), [Rosario María Gutiérrez Eskildsen](https://fr.wikipedia.org/wiki/Rosario_Mar%C3%ADa_Guti%C3%A9rrez_Eskildsen), [Saisunee Jana](https://fr.wikipedia.org/wiki/Saisunee_Jana), [Septembre 2018](https://fr.wikipedia.org/wiki/Septembre_2018), [State Hospital](https://fr.wikipedia.org/wiki/State_Hospital), [Stations d'épuration d'Årsta](https://fr.wikipedia.org/wiki/Stations_d'%C3%A9puration_d'%C3%85rsta), [Steven Yeun](https://fr.wikipedia.org/wiki/Steven_Yeun), [Sémigalie](https://fr.wikipedia.org/wiki/S%C3%A9migalie), [Temple expiatoire du Christ-Roi](https://fr.wikipedia.org/wiki/Temple_expiatoire_du_Christ-Roi), [Thohanbwa](https://fr.wikipedia.org/wiki/Thohanbwa), [Triangulation](https://fr.wikipedia.org/wiki/Triangulation), [Union sportive L'Isle-Jourdain](https://fr.wikipedia.org/wiki/Union_sportive_L'Isle-Jourdain), [Walmaster Xe](https://fr.wikipedia.org/wiki/Walmaster_Xe), [Wassmer](https://fr.wikipedia.org/wiki/Wassmer)
+- ar: [بيدرو داميانو](https://ar.wikipedia.org/wiki/%D8%A8%D9%8A%D8%AF%D8%B1%D9%88_%D8%AF%D8%A7%D9%85%D9%8A%D8%A7%D9%86%D9%88), [دوق برابانت](https://ar.wikipedia.org/wiki/%D8%AF%D9%88%D9%82_%D8%A8%D8%B1%D8%A7%D8%A8%D8%A7%D9%86%D8%AA), [عبد المجيد وارث](https://ar.wikipedia.org/wiki/%D8%B9%D8%A8%D8%AF_%D8%A7%D9%84%D9%85%D8%AC%D9%8A%D8%AF_%D9%88%D8%A7%D8%B1%D8%AB), [غاليليو (مسبار فضائي)](https://ar.wikipedia.org/wiki/%D8%BA%D8%A7%D9%84%D9%8A%D9%84%D9%8A%D9%88_(%D9%85%D8%B3%D8%A8%D8%A7%D8%B1_%D9%81%D8%B6%D8%A7%D8%A6%D9%8A)), [كولونيا (فيلم)](https://ar.wikipedia.org/wiki/%D9%83%D9%88%D9%84%D9%88%D9%86%D9%8A%D8%A7_(%D9%81%D9%8A%D9%84%D9%85))
+- cs: [7. Republika](https://cs.wikipedia.org/wiki/7._Republika), [César pro nejlepší adaptaci](https://cs.wikipedia.org/wiki/C%C3%A9sar_pro_nejlep%C5%A1%C3%AD_adaptaci), [Rudolf Jindrák](https://cs.wikipedia.org/wiki/Rudolf_Jindr%C3%A1k), [Stanislav Malina](https://cs.wikipedia.org/wiki/Stanislav_Malina), [Zápasnická trojkoruna](https://cs.wikipedia.org/wiki/Z%C3%A1pasnick%C3%A1_trojkoruna)
+- de: [Diem (Internetwährung)](https://de.wikipedia.org/wiki/Diem_(Internetw%C3%A4hrung)), [Eisenbahnunfall von Lagny](https://de.wikipedia.org/wiki/Eisenbahnunfall_von_Lagny), [Kabinett Dionne III](https://de.wikipedia.org/wiki/Kabinett_Dionne_III), [Odair Hellmann](https://de.wikipedia.org/wiki/Odair_Hellmann), [Polizeiruf 110: Der Hinterhalt](https://de.wikipedia.org/wiki/Polizeiruf_110%3A_Der_Hinterhalt)
+- el: [Βουλευτής](https://el.wikipedia.org/wiki/%CE%92%CE%BF%CF%85%CE%BB%CE%B5%CF%85%CF%84%CE%AE%CF%82), [Γιαν φαν Χόισουμ](https://el.wikipedia.org/wiki/%CE%93%CE%B9%CE%B1%CE%BD_%CF%86%CE%B1%CE%BD_%CE%A7%CF%8C%CE%B9%CF%83%CE%BF%CF%85%CE%BC), [Η κλέφτρα κίσσα](https://el.wikipedia.org/wiki/%CE%97_%CE%BA%CE%BB%CE%AD%CF%86%CF%84%CF%81%CE%B1_%CE%BA%CE%AF%CF%83%CF%83%CE%B1), [Ο δασκαλάκος ήταν λεβεντιά](https://el.wikipedia.org/wiki/%CE%9F_%CE%B4%CE%B1%CF%83%CE%BA%CE%B1%CE%BB%CE%AC%CE%BA%CE%BF%CF%82_%CE%AE%CF%84%CE%B1%CE%BD_%CE%BB%CE%B5%CE%B2%CE%B5%CE%BD%CF%84%CE%B9%CE%AC), [Χέντρικ Μάρτενσοον Σοργκ](https://el.wikipedia.org/wiki/%CE%A7%CE%AD%CE%BD%CF%84%CF%81%CE%B9%CE%BA_%CE%9C%CE%AC%CF%81%CF%84%CE%B5%CE%BD%CF%83%CE%BF%CE%BF%CE%BD_%CE%A3%CE%BF%CF%81%CE%B3%CE%BA)
+- es: [Corte de los Milagros](https://es.wikipedia.org/wiki/Corte_de_los_Milagros), [Miren Iza](https://es.wikipedia.org/wiki/Miren_Iza), [Real Fábrica de Hojalata de San Miguel](https://es.wikipedia.org/wiki/Real_F%C3%A1brica_de_Hojalata_de_San_Miguel), [Todelar Radio](https://es.wikipedia.org/wiki/Todelar_Radio), [Trillayo](https://es.wikipedia.org/wiki/Trillayo)
+- fa: [آنتونیو باتسینی](https://fa.wikipedia.org/wiki/%D8%A2%D9%86%D8%AA%D9%88%D9%86%DB%8C%D9%88_%D8%A8%D8%A7%D8%AA%D8%B3%DB%8C%D9%86%DB%8C), [آیفون ایکس](https://fa.wikipedia.org/wiki/%D8%A2%DB%8C%D9%81%D9%88%D9%86_%D8%A7%DB%8C%DA%A9%D8%B3), [تاشکورگان](https://fa.wikipedia.org/wiki/%D8%AA%D8%A7%D8%B4%DA%A9%D9%88%D8%B1%DA%AF%D8%A7%D9%86), [مهرزنی](https://fa.wikipedia.org/wiki/%D9%85%D9%87%D8%B1%D8%B2%D9%86%DB%8C), [کانون‌های دانشجویی](https://fa.wikipedia.org/wiki/%DA%A9%D8%A7%D9%86%D9%88%D9%86%E2%80%8C%D9%87%D8%A7%DB%8C_%D8%AF%D8%A7%D9%86%D8%B4%D8%AC%D9%88%DB%8C%DB%8C)
+- he: [Id Tech 6](https://he.wikipedia.org/wiki/Id_Tech_6), [ג'ויס קארי](https://he.wikipedia.org/wiki/%D7%92'%D7%95%D7%99%D7%A1_%D7%A7%D7%90%D7%A8%D7%99), [גייל וות'רס](https://he.wikipedia.org/wiki/%D7%92%D7%99%D7%99%D7%9C_%D7%95%D7%95%D7%AA'%D7%A8%D7%A1), [ויליאם פוסי סילבה](https://he.wikipedia.org/wiki/%D7%95%D7%99%D7%9C%D7%99%D7%90%D7%9D_%D7%A4%D7%95%D7%A1%D7%99_%D7%A1%D7%99%D7%9C%D7%91%D7%94), [משאל העם במצרים (1956)](https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%90%D7%9C_%D7%94%D7%A2%D7%9D_%D7%91%D7%9E%D7%A6%D7%A8%D7%99%D7%9D_(1956))
+- hi: [जुताई](https://hi.wikipedia.org/wiki/%E0%A4%9C%E0%A5%81%E0%A4%A4%E0%A4%BE%E0%A4%88), [ट्युबिन्गन](https://hi.wikipedia.org/wiki/%E0%A4%9F%E0%A5%8D%E0%A4%AF%E0%A5%81%E0%A4%AC%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%97%E0%A4%A8), [नंद चतुर्वेदी](https://hi.wikipedia.org/wiki/%E0%A4%A8%E0%A4%82%E0%A4%A6_%E0%A4%9A%E0%A4%A4%E0%A5%81%E0%A4%B0%E0%A5%8D%E0%A4%B5%E0%A5%87%E0%A4%A6%E0%A5%80), [बाक (असमिया लोककथा)](https://hi.wikipedia.org/wiki/%E0%A4%AC%E0%A4%BE%E0%A4%95_(%E0%A4%85%E0%A4%B8%E0%A4%AE%E0%A4%BF%E0%A4%AF%E0%A4%BE_%E0%A4%B2%E0%A5%8B%E0%A4%95%E0%A4%95%E0%A4%A5%E0%A4%BE)), [भोज राज](https://hi.wikipedia.org/wiki/%E0%A4%AD%E0%A5%8B%E0%A4%9C_%E0%A4%B0%E0%A4%BE%E0%A4%9C)
+- id: [Ami Koshimizu](https://id.wikipedia.org/wiki/Ami_Koshimizu), [Bayangan Bumi](https://id.wikipedia.org/wiki/Bayangan_Bumi), [Margat](https://id.wikipedia.org/wiki/Margat), [Stranger Things](https://id.wikipedia.org/wiki/Stranger_Things), [Tari Ende Lio](https://id.wikipedia.org/wiki/Tari_Ende_Lio)
+- it: [Ducks: due anni nelle sabbie bituminose](https://it.wikipedia.org/wiki/Ducks%3A_due_anni_nelle_sabbie_bituminose), [Keşkek](https://it.wikipedia.org/wiki/Ke%C5%9Fkek), [La storia di Lisey (miniserie televisiva)](https://it.wikipedia.org/wiki/La_storia_di_Lisey_(miniserie_televisiva)), [Taranto Football Club 1927 2021-2022](https://it.wikipedia.org/wiki/Taranto_Football_Club_1927_2021-2022), [The Colgate Comedy Hour](https://it.wikipedia.org/wiki/The_Colgate_Comedy_Hour)
+- ja: [カンボ (カメラ)](https://ja.wikipedia.org/wiki/%E3%82%AB%E3%83%B3%E3%83%9C_(%E3%82%AB%E3%83%A1%E3%83%A9)), [トーホー](https://ja.wikipedia.org/wiki/%E3%83%88%E3%83%BC%E3%83%9B%E3%83%BC), [ノキシノブ](https://ja.wikipedia.org/wiki/%E3%83%8E%E3%82%AD%E3%82%B7%E3%83%8E%E3%83%96), [家格](https://ja.wikipedia.org/wiki/%E5%AE%B6%E6%A0%BC), [野島埼灯台](https://ja.wikipedia.org/wiki/%E9%87%8E%E5%B3%B6%E5%9F%BC%E7%81%AF%E5%8F%B0)
+- nl: [Adriano di Castello](https://nl.wikipedia.org/wiki/Adriano_di_Castello), [Chassékerk](https://nl.wikipedia.org/wiki/Chass%C3%A9kerk), [Decet Romanum Pontificem (1521)](https://nl.wikipedia.org/wiki/Decet_Romanum_Pontificem_(1521)), [Eogyrinus](https://nl.wikipedia.org/wiki/Eogyrinus), [Exsurge Domine](https://nl.wikipedia.org/wiki/Exsurge_Domine)
+- pt: [Cibelle](https://pt.wikipedia.org/wiki/Cibelle), [Escola Artística de Soares dos Reis](https://pt.wikipedia.org/wiki/Escola_Art%C3%ADstica_de_Soares_dos_Reis), [Life Is Wild](https://pt.wikipedia.org/wiki/Life_Is_Wild), [Lil Xan](https://pt.wikipedia.org/wiki/Lil_Xan), [Memória imunológica](https://pt.wikipedia.org/wiki/Mem%C3%B3ria_imunol%C3%B3gica)
+- ru: [Герб Русского воеводства](https://ru.wikipedia.org/wiki/%D0%93%D0%B5%D1%80%D0%B1_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%BE%D0%B3%D0%BE_%D0%B2%D0%BE%D0%B5%D0%B2%D0%BE%D0%B4%D1%81%D1%82%D0%B2%D0%B0), [Залеский, Александр](https://ru.wikipedia.org/wiki/%D0%97%D0%B0%D0%BB%D0%B5%D1%81%D0%BA%D0%B8%D0%B9%2C_%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B0%D0%BD%D0%B4%D1%80), [Рид, Огден](https://ru.wikipedia.org/wiki/%D0%A0%D0%B8%D0%B4%2C_%D0%9E%D0%B3%D0%B4%D0%B5%D0%BD), [Ханила](https://ru.wikipedia.org/wiki/%D0%A5%D0%B0%D0%BD%D0%B8%D0%BB%D0%B0), [Эфендизаде, Ровшан-бек](https://ru.wikipedia.org/wiki/%D0%AD%D1%84%D0%B5%D0%BD%D0%B4%D0%B8%D0%B7%D0%B0%D0%B4%D0%B5%2C_%D0%A0%D0%BE%D0%B2%D1%88%D0%B0%D0%BD-%D0%B1%D0%B5%D0%BA)
+- sv: [Bileams Åsna](https://sv.wikipedia.org/wiki/Bileams_%C3%85sna), [Karolinska Institutets aula](https://sv.wikipedia.org/wiki/Karolinska_Institutets_aula), [Ohikkoshi](https://sv.wikipedia.org/wiki/Ohikkoshi), [Sout El-Hob Records](https://sv.wikipedia.org/wiki/Sout_El-Hob_Records), [Tyler Perry](https://sv.wikipedia.org/wiki/Tyler_Perry)
+- th: [ฉันต้องคิดถึงเธอแบบไหน](https://th.wikipedia.org/wiki/%E0%B8%89%E0%B8%B1%E0%B8%99%E0%B8%95%E0%B9%89%E0%B8%AD%E0%B8%87%E0%B8%84%E0%B8%B4%E0%B8%94%E0%B8%96%E0%B8%B6%E0%B8%87%E0%B9%80%E0%B8%98%E0%B8%AD%E0%B9%81%E0%B8%9A%E0%B8%9A%E0%B9%84%E0%B8%AB%E0%B8%99), [บรี ลาร์สัน](https://th.wikipedia.org/wiki/%E0%B8%9A%E0%B8%A3%E0%B8%B5_%E0%B8%A5%E0%B8%B2%E0%B8%A3%E0%B9%8C%E0%B8%AA%E0%B8%B1%E0%B8%99), [มหาวิทยาลัยการกีฬาแห่งชาติ วิทยาเขตอุดรธานี](https://th.wikipedia.org/wiki/%E0%B8%A1%E0%B8%AB%E0%B8%B2%E0%B8%A7%E0%B8%B4%E0%B8%97%E0%B8%A2%E0%B8%B2%E0%B8%A5%E0%B8%B1%E0%B8%A2%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B8%81%E0%B8%B5%E0%B8%AC%E0%B8%B2%E0%B9%81%E0%B8%AB%E0%B9%88%E0%B8%87%E0%B8%8A%E0%B8%B2%E0%B8%95%E0%B8%B4_%E0%B8%A7%E0%B8%B4%E0%B8%97%E0%B8%A2%E0%B8%B2%E0%B9%80%E0%B8%82%E0%B8%95%E0%B8%AD%E0%B8%B8%E0%B8%94%E0%B8%A3%E0%B8%98%E0%B8%B2%E0%B8%99%E0%B8%B5), [วิกเตอร์ เมาซุล](https://th.wikipedia.org/wiki/%E0%B8%A7%E0%B8%B4%E0%B8%81%E0%B9%80%E0%B8%95%E0%B8%AD%E0%B8%A3%E0%B9%8C_%E0%B9%80%E0%B8%A1%E0%B8%B2%E0%B8%8B%E0%B8%B8%E0%B8%A5), [โทชิอากิ นิชิโอกะ](https://th.wikipedia.org/wiki/%E0%B9%82%E0%B8%97%E0%B8%8A%E0%B8%B4%E0%B8%AD%E0%B8%B2%E0%B8%81%E0%B8%B4_%E0%B8%99%E0%B8%B4%E0%B8%8A%E0%B8%B4%E0%B9%82%E0%B8%AD%E0%B8%81%E0%B8%B0)
+- uk: [Балагурак Іван Васильович](https://uk.wikipedia.org/wiki/%D0%91%D0%B0%D0%BB%D0%B0%D0%B3%D1%83%D1%80%D0%B0%D0%BA_%D0%86%D0%B2%D0%B0%D0%BD_%D0%92%D0%B0%D1%81%D0%B8%D0%BB%D1%8C%D0%BE%D0%B2%D0%B8%D1%87), [Гібер-Спрінгс](https://uk.wikipedia.org/wiki/%D0%93%D1%96%D0%B1%D0%B5%D1%80-%D0%A1%D0%BF%D1%80%D1%96%D0%BD%D0%B3%D1%81), [Гігден (Арканзас)](https://uk.wikipedia.org/wiki/%D0%93%D1%96%D0%B3%D0%B4%D0%B5%D0%BD_(%D0%90%D1%80%D0%BA%D0%B0%D0%BD%D0%B7%D0%B0%D1%81)), [Гіґінсон (Арканзас)](https://uk.wikipedia.org/wiki/%D0%93%D1%96%D2%91%D1%96%D0%BD%D1%81%D0%BE%D0%BD_(%D0%90%D1%80%D0%BA%D0%B0%D0%BD%D0%B7%D0%B0%D1%81)), [Доманицький Василь Миколайович](https://uk.wikipedia.org/wiki/%D0%94%D0%BE%D0%BC%D0%B0%D0%BD%D0%B8%D1%86%D1%8C%D0%BA%D0%B8%D0%B9_%D0%92%D0%B0%D1%81%D0%B8%D0%BB%D1%8C_%D0%9C%D0%B8%D0%BA%D0%BE%D0%BB%D0%B0%D0%B9%D0%BE%D0%B2%D0%B8%D1%87)
+- zh: [半生緣](https://zh.wikipedia.org/wiki/%E5%8D%8A%E7%94%9F%E7%B7%A3), [戴東雄](https://zh.wikipedia.org/wiki/%E6%88%B4%E6%9D%B1%E9%9B%84), [日本武道館](https://zh.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E6%AD%A6%E9%81%93%E9%A4%A8), [狄邦就烈](https://zh.wikipedia.org/wiki/%E7%8B%84%E9%82%A6%E5%B0%B1%E7%83%88), [賴赫賴赫](https://zh.wikipedia.org/wiki/%E8%B3%B4%E8%B5%AB%E8%B3%B4%E8%B5%AB)
+
+**LibreTexts**, 14 extracts of courses, by their authors, named on each page — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (these stay under that license) or public domain:
+
+- [ Graphing a Linear Equation](https://math.libretexts.org/Courses/Los_Angeles_City_College/Math_230-Mathematics_for_Liberal_Arts_Students/01%3A_Linear_Equations/1.01%3A_Graphing_a_Linear_Equation) — CC BY 4.0
+- [ What is a statistical test](https://stats.libretexts.org/Bookshelves/Introductory_Statistics/Book%3A_Visual_Statistics_Use_R_(Shipunov)/05%3A_Two-Dimensional_Data_-_Differences/5.01%3A_What_is_a_statistical_test) — public domain
+- [ Use the Rectangular Coordinate System](https://math.libretexts.org/Courses/Las_Positas_College/Foundational_Mathematics/08%3A_Geometry_and_Graphing/8.08%3A_Use_the_Rectangular_Coordinate_System) — CC BY 4.0
+- [ The Rectangular Coordinate Systems and Graphs](https://math.libretexts.org/Bookshelves/Algebra/Algebra_and_Trigonometry_1e_(OpenStax)/02%3A_Equations_and_Inequalities/2.01%3A_The_Rectangular_Coordinate_Systems_and_Graphs) — CC BY 4.0
+- [ Is there a difference Comparing two samples](https://stats.libretexts.org/Bookshelves/Introductory_Statistics/Book%3A_Visual_Statistics_Use_R_(Shipunov)/05%3A_Two-Dimensional_Data_-_Differences/5.02%3A_Is_there_a_difference_Comparing_two_samples) — public domain
+- [ Science and the Universe - A Brief Tour](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Astronomy_1e_(OpenStax)/01%3A_Science_and_the_Universe_-_A_Brief_Tour) — CC BY 4.0
+- [ Matter](https://eng.libretexts.org/Courses/Hawaii_Community_College/Ecology_and_Environment%3A_BIOL_124_at_Hawaii_Community_College/03%3A_Matter_Energy_and_Life/3.01%3A_Matter) — CC BY 4.0
+- [ Linear Equations in One Variable](https://math.libretexts.org/Bookshelves/Algebra/Algebra_and_Trigonometry_1e_(OpenStax)/02%3A_Equations_and_Inequalities/2.02%3A_Linear_Equations_in_One_Variable) — CC BY 4.0
+- [ Graph Linear Equations in Two Variables](https://math.libretexts.org/Courses/Las_Positas_College/Foundational_Mathematics/08%3A_Geometry_and_Graphing/8.10%3A_Graph_Linear_Equations_in_Two_Variables) — CC BY 4.0
+- [ Numbers in Astronomy](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Astronomy_1e_(OpenStax)/01%3A_Science_and_the_Universe_-_A_Brief_Tour/1.04%3A_Numbers_in_Astronomy) — CC BY 4.0
+- [ The United States Naval Observatorys Astronomical Applications](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Astronomy_Lab_(Lumen)/01%3A_Sunrise_Sunset_Moonrise_and_Moonset/1.06%3A_The_United_States_Naval_Observatorys_Astronomical_Applications) — CC BY 4.0
+- [ Summary](https://eng.libretexts.org/Courses/Prince_Georges_Community_College/INT_1010%3A_Concepts_in_Computing/12%3A_Information_Systems_for_Business/12.03%3A_Software/12.3.06%3A_Summary) — CC BY-SA 4.0
+- [ Energy](https://eng.libretexts.org/Courses/Hawaii_Community_College/Ecology_and_Environment%3A_BIOL_124_at_Hawaii_Community_College/03%3A_Matter_Energy_and_Life/3.02%3A_Energy) — CC BY 4.0
+- [ Cloud Computing](https://eng.libretexts.org/Courses/Prince_Georges_Community_College/INT_1010%3A_Concepts_in_Computing/12%3A_Information_Systems_for_Business/12.03%3A_Software/12.3.05%3A_Cloud_Computing) — CC BY-SA 4.0
+
+**Data**: descriptions of [JSON Schema Store](https://github.com/SchemaStore/schemastore) as of 30 September 2022, by Mads Kristensen and its contributors, Apache-2.0 (`anywork-ac-1.0.json`, `hemtt-0.6.2.json`, `ts-force-config.json`, `azure-iot-edge-deployment-template-3.0.json`, `proxies.json`, `band-manifest.json`, `codeclimate.json`, `opspec-io-0.1.7.json`, `sarif-external-property-file-2.1.0-rtm.1.json`, `jsbeautifyrc.json`, `project-1.0.0-beta5.json`, `airlock-microgateway-3.1.json`, `minecraft-recipe.json`, `ninjs-1.1.json`, `package.manifest.json`, `traefik-v2-file-provider.json`, `appveyor.json`, `cloud-sdk-pipeline-config-schema.json`, `dotnet-releases-index.json`, `lintstagedrc.schema.json`, `azure-iot-edge-deployment-1.0.json`); records of [Wikidata](https://www.wikidata.org), CC0 ([Q946617](https://www.wikidata.org/wiki/Q946617), [Q456611](https://www.wikidata.org/wiki/Q456611), [Q1587407](https://www.wikidata.org/wiki/Q1587407), [Q670518](https://www.wikidata.org/wiki/Q670518), [Q1072893](https://www.wikidata.org/wiki/Q1072893), [Q275172](https://www.wikidata.org/wiki/Q275172), [Q2520996](https://www.wikidata.org/wiki/Q2520996), [Q2257011](https://www.wikidata.org/wiki/Q2257011)).
+
+**Free software**, 117 extracts of source files and documentation, all of versions published before November 2022:
+
+| Project | Files | Copyright | License |
+| ------- | ----- | --------- | ------- |
+| [angular/angular](https://github.com/angular/angular) 13.3.0 | `aio/content/examples/forms/src/app/hero-form/hero-form.component.html`, `packages/router/src/router.ts`, `package.json` | Copyright (c) 2010-2022 Google LLC. https://angular.io/license | MIT |
+| [antirez/kilo](https://github.com/antirez/kilo) 69c3ce609d1e8df3956cba6db3d296a7cf3af3de | `kilo.c` | Copyright (c) 2016, Salvatore Sanfilippo \<antirez at gmail dot com\> | BSD-2-Clause |
+| [axios/axios](https://github.com/axios/axios) v0.27.0 | `lib/core/Axios.js` | Copyright (c) 2014-present Matt Zabriskie | MIT |
+| [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) 13.0.0 | `crates/core/args.rs` | Copyright (c) 2015 Andrew Gallant | MIT |
+| [clap-rs/clap](https://github.com/clap-rs/clap) v3.1.0 | `src/build/arg.rs` | Copyright (c) 2015-2016 Kevin B. Knapp | MIT |
+| [django/django](https://github.com/django/django) 4.0 | `django/utils/text.py`, `django/contrib/admin/templates/admin/change_form.html`, `docs/intro/tutorial02.txt`, `django/views/templates/default_urlconf.html` | Copyright (c) Django Software Foundation and individual contributors. | BSD-3-Clause |
+| [docker/awesome-compose](https://github.com/docker/awesome-compose) f571d32d60231e93d093009978642df565f18aab | `prometheus-grafana/compose.yaml`, `nginx-flask-mysql/compose.yaml` | its authors and contributors | CC0-1.0 |
+| [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore) v6.0.5 | `src/Http/Routing/src/RouteCollection.cs` | Copyright (c) .NET Foundation and Contributors | MIT |
+| [dotnet/runtime](https://github.com/dotnet/runtime) v6.0.5 | `src/libraries/System.Private.CoreLib/src/System/Collections/Generic/List.cs` | Copyright (c) .NET Foundation and Contributors | MIT |
+| [elastic/elasticsearch](https://github.com/elastic/elasticsearch) v7.10.0 | `libs/core/src/main/java/org/elasticsearch/common/unit/TimeValue.java` | its authors and contributors | Apache-2.0 |
+| [electron/electron](https://github.com/electron/electron) v18.0.0 | `shell/browser/window_list.cc` | Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc. | MIT |
+| [expressjs/express](https://github.com/expressjs/express) 4.18.1 | `lib/response.js` | Copyright (c) 2009-2014 TJ Holowaychuk \<tj@vision-media.ca\>; Copyright (c) 2013-2014 Roman Shtylman \<shtylman+expressjs@gmail.com\>; Copyright (c) 2014-2015 Douglas Christopher Wilson \<doug@somethingdoug.com\> | MIT |
+| [facebook/react](https://github.com/facebook/react) v18.0.0 | `packages/react/src/ReactElement.js`, `CHANGELOG.md` | Copyright (c) Facebook, Inc. and its affiliates. | MIT |
+| [gin-gonic/gin](https://github.com/gin-gonic/gin) v1.8.0 | `context.go` | Copyright (c) 2014 Manuel Martínez-Almeida | MIT |
+| [gogs/gogs](https://github.com/gogs/gogs) v0.12.6 | `scripts/mysql.sql` | Copyright (c) The Gogs Authors | MIT |
+| [gohugoio/hugo](https://github.com/gohugoio/hugo) v0.99.0 | `commands/server.go`, `Dockerfile` | its authors and contributors | Apache-2.0 |
+| [golang/go](https://github.com/golang/go) go1.18 | `src/net/http/request.go`, `CONTRIBUTING.md` | Copyright (c) 2009 The Go Authors. All rights reserved. | BSD-3-Clause |
+| [google/guava](https://github.com/google/guava) v31.1 | `guava/src/com/google/common/base/Splitter.java` | its authors and contributors | Apache-2.0 |
+| [guzzle/guzzle](https://github.com/guzzle/guzzle) 7.4.3 | `src/Client.php` | Copyright (c) 2011 Michael Dowling \<mtdowling@gmail.com\>; Copyright (c) 2012 Jeremy Lindblom \<jeremeamia@gmail.com\>; Copyright (c) 2014 Graham Campbell \<hello@gjcampbell.co.uk\>; Copyright (c) 2015 Márk Sági-Kazár \<mark.sagikazar@gmail.com\> | MIT |
+| [h5bp/html5-boilerplate](https://github.com/h5bp/html5-boilerplate) v8.0.0 | `dist/index.html` | Copyright (c) HTML5 Boilerplate | MIT |
+| [huggingface/transformers](https://github.com/huggingface/transformers) v4.20.0 | `src/transformers/trainer_utils.py`, `README.md` | Copyright 2018- The Hugging Face team. All rights reserved. | Apache-2.0 |
+| [iluwatar/java-design-patterns](https://github.com/iluwatar/java-design-patterns) 1.25.0 | `observer/src/main/java/com/iluwatar/observer/Weather.java` | Copyright � 2014-2021 Ilkka Sepp�l� | MIT |
+| [JamesNK/Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json) 13.0.1 | `Src/Newtonsoft.Json/JsonConvert.cs` | Copyright (c) 2007 James Newton-King | MIT |
+| [jekyll/minima](https://github.com/jekyll/minima) v2.5.1 | `_includes/header.html`, `_layouts/post.html` | Copyright (c) 2016-present Parker Moore and the minima contributors | MIT |
+| [jgthms/bulma](https://github.com/jgthms/bulma) 0.9.4 | `package.json`, `css/bulma.css` | Copyright (c) 2022 Jeremy Thomas | MIT |
+| [jquery/jquery](https://github.com/jquery/jquery) 3.6.0 | `src/event.js` | its authors and contributors | MIT |
+| [Kong/kong](https://github.com/Kong/kong) 2.8.1 | `kong/router.lua` | Copyright 2016-2022 Kong Inc. | Apache-2.0 |
+| [kubernetes/kubernetes](https://github.com/kubernetes/kubernetes) v1.24.0 | `pkg/kubelet/pod_workers.go`, `hack/lib/util.sh`, `cluster/kubectl.sh`, `cluster/addons/dns/coredns/coredns.yaml.base`, `cluster/addons/metrics-server/metrics-server-deployment.yaml`, `api/openapi-spec/v3/version_openapi.json` | its authors and contributors | Apache-2.0 |
+| [laravel/framework](https://github.com/laravel/framework) v9.10.0 | `src/Illuminate/Support/Str.php` | Copyright (c) Taylor Otwell | MIT |
+| [libuv/libuv](https://github.com/libuv/libuv) v1.44.0 | `src/unix/stream.c` | Copyright (c) 2015-present libuv project contributors. | MIT |
+| [mdn/browser-compat-data](https://github.com/mdn/browser-compat-data) v4.2.1 | `api/AudioContext.json`, `css/properties/display.json` | its authors and contributors | CC0-1.0 |
+| [microsoft/vscode](https://github.com/microsoft/vscode) 1.66.0 | `src/vs/editor/common/core/range.ts`, `README.md`, `src/vs/base/common/strings.ts`, `extensions/git/package.json`, `product.json`, `extensions/json-language-features/package.json`, `extensions/typescript-language-features/package.nls.json`, `extensions/theme-defaults/themes/dark_plus.json` | Copyright (c) 2015 - present Microsoft Corporation | MIT |
+| [mrdoob/three.js](https://github.com/mrdoob/three.js) r140 | `src/math/Quaternion.js`, `examples/webgl_materials_envmaps.html`, `docs/api/en/core/BufferGeometry.html`, `examples/webgl_loader_gltf.html` | Copyright © 2010-2022 three.js authors | MIT |
+| [neovim/neovim](https://github.com/neovim/neovim) v0.7.0 | `runtime/lua/vim/lsp/util.lua` | its authors and contributors | Apache-2.0 |
+| [nlohmann/json](https://github.com/nlohmann/json) v3.10.5 | `include/nlohmann/detail/input/lexer.hpp` | Copyright (c) 2013-2022 Niels Lohmann | MIT |
+| [numpy/numpy](https://github.com/numpy/numpy) v1.23.0 | `doc/source/user/absolute_beginners.rst`, `numpy/lib/arraysetops.py` | Copyright (c) 2005-2022, NumPy Developers. | BSD-3-Clause |
+| [nvm-sh/nvm](https://github.com/nvm-sh/nvm) v0.39.1 | `nvm.sh` | Copyright (c) 2010 Tim Caswell; Copyright (c) 2014 Jordan Harband | MIT |
+| [ohmyzsh/ohmyzsh](https://github.com/ohmyzsh/ohmyzsh) 706b2f3765d41bee2853b17724888d1a3f6f00d9 | `README.md`, `tools/install.sh` | Copyright (c) 2009-2021 Robby Russell and contributors (https://github.com/ohmyzsh/ohmyzsh/contributors) | MIT |
+| [opencv/opencv](https://github.com/opencv/opencv) 4.6.0 | `modules/imgproc/src/filter.dispatch.cpp` | its authors and contributors | Apache-2.0 |
+| [pallets/flask](https://github.com/pallets/flask) 2.1.0 | `src/flask/scaffold.py` | Copyright 2010 Pallets | BSD-3-Clause |
+| [PowerShell/PowerShell](https://github.com/PowerShell/PowerShell) v7.2.0 | `tools/packaging/packaging.psm1`, `build.psm1` | Copyright (c) Microsoft Corporation. | MIT |
+| [protocolbuffers/protobuf](https://github.com/protocolbuffers/protobuf) v3.20.0 | `src/google/protobuf/descriptor.cc` | Copyright 2008 Google Inc. All rights reserved. | BSD-3-Clause |
+| [psf/requests](https://github.com/psf/requests) v2.28.0 | `requests/sessions.py` | its authors and contributors | Apache-2.0 |
+| [python-poetry/poetry](https://github.com/python-poetry/poetry) 1.1.13 | `pyproject.toml` | Copyright (c) 2018 Sébastien Eustace | MIT |
+| [pytorch/pytorch](https://github.com/pytorch/pytorch) v1.12.0 | `CONTRIBUTING.md`, `Dockerfile`, `torch/optim/lr_scheduler.py` | Copyright (c) 2016- Facebook, Inc (Adam Paszke); Copyright (c) 2014- Facebook, Inc (Soumith Chintala); Copyright (c) 2011-2014 Idiap Research Institute (Ronan Collobert); Copyright (c) 2012-2014 Deepmind Technologies (Koray Kavukcuoglu) | BSD-3-Clause |
+| [rails/rails](https://github.com/rails/rails) v7.0.3 | `activesupport/lib/active_support/inflector/methods.rb`, `activerecord/lib/active_record/associations.rb` | Copyright (c) 2005-2022 David Heinemeier Hansson | MIT |
+| [react-native-community/cli](https://github.com/react-native-community/cli) v8.0.0 | `package.json` | Copyright (c) 2018 react-native-community | MIT |
+| [redis/redis](https://github.com/redis/redis) 6.2.6 | `src/t_hash.c`, `src/Makefile` | Copyright (c) 2006-2020, Salvatore Sanfilippo | BSD-3-Clause |
+| [rust-lang/cargo](https://github.com/rust-lang/cargo) 0.61.0 | `Cargo.toml` | its authors and contributors | MIT |
+| [rust-lang/rust](https://github.com/rust-lang/rust) 1.60.0 | `std/collections/struct.BTreeMap.html`, `error-index.html`, `rust-by-example/trait/iter.html`, `std/string/struct.String.html`, `nomicon/subtyping.html`, `rustc/codegen-options/index.html`, `std/option/enum.Option.html`, `book/ch04-01-what-is-ownership.html`, `edition-guide/rust-2021/disjoint-capture-in-closures.html`, `book/ch13-02-iterators.html`, `cargo/reference/features.html`, `reference/visibility-and-privacy.html`, `reference/types/closure.html` | its authors and contributors | MIT OR Apache-2.0 |
+| [rust-lang/rust](https://github.com/rust-lang/rust) 1.60.0 | `library/alloc/src/vec/mod.rs`, `library/std/src/collections/hash/map.rs` | its authors and contributors | MIT |
+| [scikit-learn/scikit-learn](https://github.com/scikit-learn/scikit-learn) 1.1.0 | `doc/modules/clustering.rst`, `sklearn/metrics/_ranking.py` | Copyright (c) 2007-2021 The scikit-learn developers. | BSD-3-Clause |
+| [serde-rs/serde](https://github.com/serde-rs/serde) v1.0.137 | `serde_derive/src/internals/attr.rs` | its authors and contributors | MIT |
+| [spring-projects/spring-framework](https://github.com/spring-projects/spring-framework) v5.3.20 | `spring-core/src/main/java/org/springframework/util/StringUtils.java` | its authors and contributors | Apache-2.0 |
+| [sqlalchemy/sqlalchemy](https://github.com/sqlalchemy/sqlalchemy) rel_1_4_36 | `doc/build/orm/tutorial.rst` | Copyright 2005-2022 SQLAlchemy authors and contributors \<see AUTHORS file\>. | MIT |
+| [symfony/symfony](https://github.com/symfony/symfony) v6.0.8 | `src/Symfony/Component/Console/Application.php` | Copyright (c) 2004-2022 Fabien Potencier | MIT |
+| [tokio-rs/tokio](https://github.com/tokio-rs/tokio) tokio-1.18.0 | `tokio/Cargo.toml`, `tokio/src/sync/mutex.rs` | Copyright (c) 2022 Tokio Contributors | MIT |
+| [twbs/bootstrap](https://github.com/twbs/bootstrap) v5.1.3 | `scss/_variables.scss`, `site/content/docs/5.1/examples/dashboard/index.html`, `site/content/docs/5.1/examples/checkout/index.html`, `dist/css/bootstrap.css`, `site/content/docs/5.1/examples/album/index.html`, `site/content/docs/5.1/examples/blog/index.html` | Copyright (c) 2011-2021 Twitter, Inc.; Copyright (c) 2011-2021 The Bootstrap Authors | MIT |
+| [typeorm/typeorm](https://github.com/typeorm/typeorm) 0.3.6 | `src/query-builder/UpdateQueryBuilder.ts` | Copyright (c) 2015-2020 Yakdu. http://typeorm.github.io | MIT |
+| [webpack/webpack](https://github.com/webpack/webpack) v5.70.0 | `lib/Compilation.js`, `package.json`, `schemas/WebpackOptions.json` | its authors and contributors | MIT |
+
+The MIT License is the text given above for OpenCode, with the copyright line of each project. The BSD 3-Clause License, with the copyright line of each project (the 2-Clause one is the same without its third condition):
+
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are
+> met:
+>
+> 1.  Redistributions of source code must retain the above copyright
+>     notice, this list of conditions and the following disclaimer.
+>
+> 2.  Redistributions in binary form must reproduce the above copyright
+>     notice, this list of conditions and the following disclaimer in the
+>     documentation and/or other materials provided with the distribution.
+>
+> 3.  Neither the name of the copyright holder nor the names of its
+>     contributors may be used to endorse or promote products derived from
+>     this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+> "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+> LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+> PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+> HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+> TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+> PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+> LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+> NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+> SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The Apache License 2.0:
+
+> Apache License
+>                            Version 2.0, January 2004
+>                         http://www.apache.org/licenses/
+>
+>    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+>
+>    1. Definitions.
+>
+>       "License" shall mean the terms and conditions for use, reproduction,
+>       and distribution as defined by Sections 1 through 9 of this document.
+>
+>       "Licensor" shall mean the copyright owner or entity authorized by
+>       the copyright owner that is granting the License.
+>
+>       "Legal Entity" shall mean the union of the acting entity and all
+>       other entities that control, are controlled by, or are under common
+>       control with that entity. For the purposes of this definition,
+>       "control" means (i) the power, direct or indirect, to cause the
+>       direction or management of such entity, whether by contract or
+>       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+>       outstanding shares, or (iii) beneficial ownership of such entity.
+>
+>       "You" (or "Your") shall mean an individual or Legal Entity
+>       exercising permissions granted by this License.
+>
+>       "Source" form shall mean the preferred form for making modifications,
+>       including but not limited to software source code, documentation
+>       source, and configuration files.
+>
+>       "Object" form shall mean any form resulting from mechanical
+>       transformation or translation of a Source form, including but
+>       not limited to compiled object code, generated documentation,
+>       and conversions to other media types.
+>
+>       "Work" shall mean the work of authorship, whether in Source or
+>       Object form, made available under the License, as indicated by a
+>       copyright notice that is included in or attached to the work
+>       (an example is provided in the Appendix below).
+>
+>       "Derivative Works" shall mean any work, whether in Source or Object
+>       form, that is based on (or derived from) the Work and for which the
+>       editorial revisions, annotations, elaborations, or other modifications
+>       represent, as a whole, an original work of authorship. For the purposes
+>       of this License, Derivative Works shall not include works that remain
+>       separable from, or merely link (or bind by name) to the interfaces of,
+>       the Work and Derivative Works thereof.
+>
+>       "Contribution" shall mean any work of authorship, including
+>       the original version of the Work and any modifications or additions
+>       to that Work or Derivative Works thereof, that is intentionally
+>       submitted to Licensor for inclusion in the Work by the copyright owner
+>       or by an individual or Legal Entity authorized to submit on behalf of
+>       the copyright owner. For the purposes of this definition, "submitted"
+>       means any form of electronic, verbal, or written communication sent
+>       to the Licensor or its representatives, including but not limited to
+>       communication on electronic mailing lists, source code control systems,
+>       and issue tracking systems that are managed by, or on behalf of, the
+>       Licensor for the purpose of discussing and improving the Work, but
+>       excluding communication that is conspicuously marked or otherwise
+>       designated in writing by the copyright owner as "Not a Contribution."
+>
+>       "Contributor" shall mean Licensor and any individual or Legal Entity
+>       on behalf of whom a Contribution has been received by Licensor and
+>       subsequently incorporated within the Work.
+>
+>    2. Grant of Copyright License. Subject to the terms and conditions of
+>       this License, each Contributor hereby grants to You a perpetual,
+>       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+>       copyright license to reproduce, prepare Derivative Works of,
+>       publicly display, publicly perform, sublicense, and distribute the
+>       Work and such Derivative Works in Source or Object form.
+>
+>    3. Grant of Patent License. Subject to the terms and conditions of
+>       this License, each Contributor hereby grants to You a perpetual,
+>       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+>       (except as stated in this section) patent license to make, have made,
+>       use, offer to sell, sell, import, and otherwise transfer the Work,
+>       where such license applies only to those patent claims licensable
+>       by such Contributor that are necessarily infringed by their
+>       Contribution(s) alone or by combination of their Contribution(s)
+>       with the Work to which such Contribution(s) was submitted. If You
+>       institute patent litigation against any entity (including a
+>       cross-claim or counterclaim in a lawsuit) alleging that the Work
+>       or a Contribution incorporated within the Work constitutes direct
+>       or contributory patent infringement, then any patent licenses
+>       granted to You under this License for that Work shall terminate
+>       as of the date such litigation is filed.
+>
+>    4. Redistribution. You may reproduce and distribute copies of the
+>       Work or Derivative Works thereof in any medium, with or without
+>       modifications, and in Source or Object form, provided that You
+>       meet the following conditions:
+>
+>       (a) You must give any other recipients of the Work or
+>           Derivative Works a copy of this License; and
+>
+>       (b) You must cause any modified files to carry prominent notices
+>           stating that You changed the files; and
+>
+>       (c) You must retain, in the Source form of any Derivative Works
+>           that You distribute, all copyright, patent, trademark, and
+>           attribution notices from the Source form of the Work,
+>           excluding those notices that do not pertain to any part of
+>           the Derivative Works; and
+>
+>       (d) If the Work includes a "NOTICE" text file as part of its
+>           distribution, then any Derivative Works that You distribute must
+>           include a readable copy of the attribution notices contained
+>           within such NOTICE file, excluding those notices that do not
+>           pertain to any part of the Derivative Works, in at least one
+>           of the following places: within a NOTICE text file distributed
+>           as part of the Derivative Works; within the Source form or
+>           documentation, if provided along with the Derivative Works; or,
+>           within a display generated by the Derivative Works, if and
+>           wherever such third-party notices normally appear. The contents
+>           of the NOTICE file are for informational purposes only and
+>           do not modify the License. You may add Your own attribution
+>           notices within Derivative Works that You distribute, alongside
+>           or as an addendum to the NOTICE text from the Work, provided
+>           that such additional attribution notices cannot be construed
+>           as modifying the License.
+>
+>       You may add Your own copyright statement to Your modifications and
+>       may provide additional or different license terms and conditions
+>       for use, reproduction, or distribution of Your modifications, or
+>       for any such Derivative Works as a whole, provided Your use,
+>       reproduction, and distribution of the Work otherwise complies with
+>       the conditions stated in this License.
+>
+>    5. Submission of Contributions. Unless You explicitly state otherwise,
+>       any Contribution intentionally submitted for inclusion in the Work
+>       by You to the Licensor shall be under the terms and conditions of
+>       this License, without any additional terms or conditions.
+>       Notwithstanding the above, nothing herein shall supersede or modify
+>       the terms of any separate license agreement you may have executed
+>       with Licensor regarding such Contributions.
+>
+>    6. Trademarks. This License does not grant permission to use the trade
+>       names, trademarks, service marks, or product names of the Licensor,
+>       except as required for reasonable and customary use in describing the
+>       origin of the Work and reproducing the content of the NOTICE file.
+>
+>    7. Disclaimer of Warranty. Unless required by applicable law or
+>       agreed to in writing, Licensor provides the Work (and each
+>       Contributor provides its Contributions) on an "AS IS" BASIS,
+>       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+>       implied, including, without limitation, any warranties or conditions
+>       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+>       PARTICULAR PURPOSE. You are solely responsible for determining the
+>       appropriateness of using or redistributing the Work and assume any
+>       risks associated with Your exercise of permissions under this License.
+>
+>    8. Limitation of Liability. In no event and under no legal theory,
+>       whether in tort (including negligence), contract, or otherwise,
+>       unless required by applicable law (such as deliberate and grossly
+>       negligent acts) or agreed to in writing, shall any Contributor be
+>       liable to You for damages, including any direct, indirect, special,
+>       incidental, or consequential damages of any character arising as a
+>       result of this License or out of the use or inability to use the
+>       Work (including but not limited to damages for loss of goodwill,
+>       work stoppage, computer failure or malfunction, or any and all
+>       other commercial damages or losses), even if such Contributor
+>       has been advised of the possibility of such damages.
+>
+>    9. Accepting Warranty or Additional Liability. While redistributing
+>       the Work or Derivative Works thereof, You may choose to offer,
+>       and charge a fee for, acceptance of support, warranty, indemnity,
+>       or other liability obligations and/or rights consistent with this
+>       License. However, in accepting such obligations, You may act only
+>       on Your own behalf and on Your sole responsibility, not on behalf
+>       of any other Contributor, and only if You agree to indemnify,
+>       defend, and hold each Contributor harmless for any liability
+>       incurred by, or claims asserted against, such Contributor by reason
+>       of your accepting any such warranty or additional liability.
+>
+>    END OF TERMS AND CONDITIONS
+>
+>    APPENDIX: How to apply the Apache License to your work.
+>
+>       To apply the Apache License to your work, attach the following
+>       boilerplate notice, with the fields enclosed by brackets "[]"
+>       replaced with your own identifying information. (Don't include
+>       the brackets!)  The text should be enclosed in the appropriate
+>       comment syntax for the file format. We also recommend that a
+>       file or class name and description of purpose be included on the
+>       same "printed page" as the copyright notice for easier
+>       identification within third-party archives.
+>
+>    Copyright [yyyy] [name of copyright owner]
+>
+>    Licensed under the Apache License, Version 2.0 (the "License");
+>    you may not use this file except in compliance with the License.
+>    You may obtain a copy of the License at
+>
+>        http://www.apache.org/licenses/LICENSE-2.0
+>
+>    Unless required by applicable law or agreed to in writing, software
+>    distributed under the License is distributed on an "AS IS" BASIS,
+>    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+>    See the License for the specific language governing permissions and
+>    limitations under the License.
+
+## Texts that judge what the Lab wrote
+
+`rust/crates/axolithe-models/donnees/etude/juges.txt`, kept inside the program, holds 102 other extracts, that the study does not read. Each is cut at a line or a sentence and is otherwise unchanged; they follow one another, each after a line that says its kind. The original and each of its versions answer them, and the program counts what changed; it shows them nowhere.
+
+**Wikipedia**, 34 extracts in French and 34 in English, by the contributors of each article (named in its history, behind its link), read in December 2026 — [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). These extracts stay under that license.
+
+- In French: [Constitution iroquoise](https://fr.wikipedia.org/wiki/Constitution_iroquoise), [Château du Vivier (Fontenay-Trésigny)](https://fr.wikipedia.org/wiki/Ch%C3%A2teau_du_Vivier_%28Fontenay-Tr%C3%A9signy%29), [Radiodiffusion française](https://fr.wikipedia.org/wiki/Radiodiffusion_fran%C3%A7aise), [Phénomène périodique](https://fr.wikipedia.org/wiki/Ph%C3%A9nom%C3%A8ne_p%C3%A9riodique), [Baba Vanga](https://fr.wikipedia.org/wiki/Baba_Vanga), [Aydie](https://fr.wikipedia.org/wiki/Aydie), [John C. Eastman](https://fr.wikipedia.org/wiki/John_C._Eastman), [Principe d'explosion](https://fr.wikipedia.org/wiki/Principe_d%27explosion), [Charles William Oatley](https://fr.wikipedia.org/wiki/Charles_William_Oatley), [Jah](https://fr.wikipedia.org/wiki/Jah), [My Girl (film)](https://fr.wikipedia.org/wiki/My_Girl_%28film%29), [Sorbitol](https://fr.wikipedia.org/wiki/Sorbitol), [Loué](https://fr.wikipedia.org/wiki/Lou%C3%A9), [Eovi Mcd mutuelle](https://fr.wikipedia.org/wiki/Eovi_Mcd_mutuelle), [Club Med 2](https://fr.wikipedia.org/wiki/Club_Med_2), [Caméra](https://fr.wikipedia.org/wiki/Cam%C3%A9ra), [Madeleine Pauliac](https://fr.wikipedia.org/wiki/Madeleine_Pauliac), [1887 en Suisse](https://fr.wikipedia.org/wiki/1887_en_Suisse), [Cyrian Ravet](https://fr.wikipedia.org/wiki/Cyrian_Ravet), [Gare de Lille-Flandres](https://fr.wikipedia.org/wiki/Gare_de_Lille-Flandres), [Joey Aiuppa](https://fr.wikipedia.org/wiki/Joey_Aiuppa), [Cathédrale d'Uppsala](https://fr.wikipedia.org/wiki/Cath%C3%A9drale_d%27Uppsala), [Lloyd Triastino](https://fr.wikipedia.org/wiki/Lloyd_Triastino), [Hacène Benali](https://fr.wikipedia.org/wiki/Hac%C3%A8ne_Benali), [Advanced Accelerator Applications](https://fr.wikipedia.org/wiki/Advanced_Accelerator_Applications), [Trumans Water](https://fr.wikipedia.org/wiki/Trumans_Water), [Chasse au chevreuil](https://fr.wikipedia.org/wiki/Chasse_au_chevreuil), [Hydrophis cyanocinctus](https://fr.wikipedia.org/wiki/Hydrophis_cyanocinctus).
+- In English: [Lee Hyun-seung (baseball)](https://en.wikipedia.org/wiki/Lee_Hyun-seung_%28baseball%29), [Life Alert Emergency Response](https://en.wikipedia.org/wiki/Life_Alert_Emergency_Response), [Pell Frischmann](https://en.wikipedia.org/wiki/Pell_Frischmann), [2005–06 Chelsea F.C. season](https://en.wikipedia.org/wiki/2005%E2%80%9306_Chelsea_F.C._season), [Felix Marggraff](https://en.wikipedia.org/wiki/Felix_Marggraff), [International relations of Wales](https://en.wikipedia.org/wiki/International_relations_of_Wales), [The Stronghold](https://en.wikipedia.org/wiki/The_Stronghold), [Roman Catholic Diocese of Duluth](https://en.wikipedia.org/wiki/Roman_Catholic_Diocese_of_Duluth), [Wolfgang Degenhardt](https://en.wikipedia.org/wiki/Wolfgang_Degenhardt), [History of submarines](https://en.wikipedia.org/wiki/History_of_submarines), [Michelle Belanger](https://en.wikipedia.org/wiki/Michelle_Belanger), [St. Louis County Police Department](https://en.wikipedia.org/wiki/St._Louis_County_Police_Department), [Roman Catholic Diocese of Crookston](https://en.wikipedia.org/wiki/Roman_Catholic_Diocese_of_Crookston), [VCU Rams](https://en.wikipedia.org/wiki/VCU_Rams), [DHC Cup Girls Bowling International](https://en.wikipedia.org/wiki/DHC_Cup_Girls_Bowling_International), [Dana Eveland](https://en.wikipedia.org/wiki/Dana_Eveland), [Horacio de la Iglesia](https://en.wikipedia.org/wiki/Horacio_de_la_Iglesia), [Arctic Region Supercomputing Center](https://en.wikipedia.org/wiki/Arctic_Region_Supercomputing_Center), [Club 1872](https://en.wikipedia.org/wiki/Club_1872), [Loretta Jacobus](https://en.wikipedia.org/wiki/Loretta_Jacobus), [Canning River Regional Park](https://en.wikipedia.org/wiki/Canning_River_Regional_Park), [Live at the Gods Festival 2002](https://en.wikipedia.org/wiki/Live_at_the_Gods_Festival_2002), [Tangle net](https://en.wikipedia.org/wiki/Tangle_net), [LED wallpaper](https://en.wikipedia.org/wiki/LED_wallpaper), [Serge Delaive](https://en.wikipedia.org/wiki/Serge_Delaive), [Camp Abbot](https://en.wikipedia.org/wiki/Camp_Abbot), [Courtney Schulhoff](https://en.wikipedia.org/wiki/Courtney_Schulhoff), [World Branding Forum](https://en.wikipedia.org/wiki/World_Branding_Forum), [C. Leroy Ellenberger](https://en.wikipedia.org/wiki/C._Leroy_Ellenberger), [Dan Plato](https://en.wikipedia.org/wiki/Dan_Plato).
+
+**Free software**, 34 extracts of source files:
+
+| Project | Files | Copyright | License |
+| ------- | ----- | --------- | ------- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13712 | `src/llama-impl.cpp`, `gguf-py/gguf/vocab.py`, `src/llama-kv-cache-msa.cpp`, `gguf-py/gguf/scripts/gguf_new_metadata.py`, `src/llama-model.h`, `gguf-py/gguf/metadata.py`, `src/models/gptneox.cpp`, `gguf-py/gguf/utility.py`, `src/llama-kv-cache.cpp`, `gguf-py/gguf/scripts/gguf_dump.py`, `src/models/limite.cpp`, `gguf-py/gguf/gguf_reader.py`, `src/llama-vocab.h`, `gguf-py/gguf/constants.py` | Copyright (c) 2023-2026 The ggml authors | MIT |
+| [tokio](https://github.com/tokio-rs/tokio) 1.54.2 | `src/runtime/io/registration_set.rs`, `src/runtime/task/core.rs`, `src/io/util/mem.rs`, `src/sync/mutex.rs`, `src/sync/mpsc/list.rs`, `src/fs/file.rs`, `src/fs/file/tests.rs` | Copyright (c) Tokio Contributors | MIT |
+| [regex](https://github.com/rust-lang/regex) 1.13.2 | `src/regexset/string.rs`, `src/regex/bytes.rs`, `src/lib.rs`, `src/regex/string.rs`, `src/builders.rs`, `src/regexset/bytes.rs` | Copyright (c) 2014 The Rust Project Developers | MIT (or Apache-2.0) |
+| [npm](https://github.com/npm/cli) 10.9.2 | `lib/commands/diff.js`, `lib/commands/owner.js`, `lib/utils/verify-signatures.js`, `lib/commands/fund.js`, `lib/commands/config.js`, `lib/commands/view.js`, `lib/commands/token.js` | Copyright (c) npm, Inc. and Contributors | Artistic-2.0 |
+
+The MIT License is the text given above for OpenCode, with the copyright line of each project. The license of npm:
+
+> The Artistic License 2.0
+>
+> Copyright (c) 2000-2006, The Perl Foundation.
+>
+> Everyone is permitted to copy and distribute verbatim copies
+> of this license document, but changing it is not allowed.
+>
+> Preamble
+>
+> This license establishes the terms under which a given free software
+> Package may be copied, modified, distributed, and/or redistributed.
+> The intent is that the Copyright Holder maintains some artistic
+> control over the development of that Package while still keeping the
+> Package available as open source and free software.
+>
+> You are always permitted to make arrangements wholly outside of this
+> license directly with the Copyright Holder of a given Package.  If the
+> terms of this license do not permit the full use that you propose to
+> make of the Package, you should contact the Copyright Holder and seek
+> a different licensing arrangement.
+>
+> Definitions
+>
+>     "Copyright Holder" means the individual(s) or organization(s)
+>     named in the copyright notice for the entire Package.
+>
+>     "Contributor" means any party that has contributed code or other
+>     material to the Package, in accordance with the Copyright Holder's
+>     procedures.
+>
+>     "You" and "your" means any person who would like to copy,
+>     distribute, or modify the Package.
+>
+>     "Package" means the collection of files distributed by the
+>     Copyright Holder, and derivatives of that collection and/or of
+>     those files. A given Package may consist of either the Standard
+>     Version, or a Modified Version.
+>
+>     "Distribute" means providing a copy of the Package or making it
+>     accessible to anyone else, or in the case of a company or
+>     organization, to others outside of your company or organization.
+>
+>     "Distributor Fee" means any fee that you charge for Distributing
+>     this Package or providing support for this Package to another
+>     party.  It does not mean licensing fees.
+>
+>     "Standard Version" refers to the Package if it has not been
+>     modified, or has been modified only in ways explicitly requested
+>     by the Copyright Holder.
+>
+>     "Modified Version" means the Package, if it has been changed, and
+>     such changes were not explicitly requested by the Copyright
+>     Holder.
+>
+>     "Original License" means this Artistic License as Distributed with
+>     the Standard Version of the Package, in its current version or as
+>     it may be modified by The Perl Foundation in the future.
+>
+>     "Source" form means the source code, documentation source, and
+>     configuration files for the Package.
+>
+>     "Compiled" form means the compiled bytecode, object code, binary,
+>     or any other form resulting from mechanical transformation or
+>     translation of the Source form.
+>
+>
+> Permission for Use and Modification Without Distribution
+>
+> (1)  You are permitted to use the Standard Version and create and use
+> Modified Versions for any purpose without restriction, provided that
+> you do not Distribute the Modified Version.
+>
+>
+> Permissions for Redistribution of the Standard Version
+>
+> (2)  You may Distribute verbatim copies of the Source form of the
+> Standard Version of this Package in any medium without restriction,
+> either gratis or for a Distributor Fee, provided that you duplicate
+> all of the original copyright notices and associated disclaimers.  At
+> your discretion, such verbatim copies may or may not include a
+> Compiled form of the Package.
+>
+> (3)  You may apply any bug fixes, portability changes, and other
+> modifications made available from the Copyright Holder.  The resulting
+> Package will still be considered the Standard Version, and as such
+> will be subject to the Original License.
+>
+>
+> Distribution of Modified Versions of the Package as Source
+>
+> (4)  You may Distribute your Modified Version as Source (either gratis
+> or for a Distributor Fee, and with or without a Compiled form of the
+> Modified Version) provided that you clearly document how it differs
+> from the Standard Version, including, but not limited to, documenting
+> any non-standard features, executables, or modules, and provided that
+> you do at least ONE of the following:
+>
+>     (a)  make the Modified Version available to the Copyright Holder
+>     of the Standard Version, under the Original License, so that the
+>     Copyright Holder may include your modifications in the Standard
+>     Version.
+>
+>     (b)  ensure that installation of your Modified Version does not
+>     prevent the user installing or running the Standard Version. In
+>     addition, the Modified Version must bear a name that is different
+>     from the name of the Standard Version.
+>
+>     (c)  allow anyone who receives a copy of the Modified Version to
+>     make the Source form of the Modified Version available to others
+>     under
+>
+>         (i)  the Original License or
+>
+>         (ii)  a license that permits the licensee to freely copy,
+>         modify and redistribute the Modified Version using the same
+>         licensing terms that apply to the copy that the licensee
+>         received, and requires that the Source form of the Modified
+>         Version, and of any works derived from it, be made freely
+>         available in that license fees are prohibited but Distributor
+>         Fees are allowed.
+>
+>
+> Distribution of Compiled Forms of the Standard Version
+> or Modified Versions without the Source
+>
+> (5)  You may Distribute Compiled forms of the Standard Version without
+> the Source, provided that you include complete instructions on how to
+> get the Source of the Standard Version.  Such instructions must be
+> valid at the time of your distribution.  If these instructions, at any
+> time while you are carrying out such distribution, become invalid, you
+> must provide new instructions on demand or cease further distribution.
+> If you provide valid instructions or cease distribution within thirty
+> days after you become aware that the instructions are invalid, then
+> you do not forfeit any of your rights under this license.
+>
+> (6)  You may Distribute a Modified Version in Compiled form without
+> the Source, provided that you comply with Section 4 with respect to
+> the Source of the Modified Version.
+>
+>
+> Aggregating or Linking the Package
+>
+> (7)  You may aggregate the Package (either the Standard Version or
+> Modified Version) with other packages and Distribute the resulting
+> aggregation provided that you do not charge a licensing fee for the
+> Package.  Distributor Fees are permitted, and licensing fees for other
+> components in the aggregation are permitted. The terms of this license
+> apply to the use and Distribution of the Standard or Modified Versions
+> as included in the aggregation.
+>
+> (8) You are permitted to link Modified and Standard Versions with
+> other works, to embed the Package in a larger work of your own, or to
+> build stand-alone binary or bytecode versions of applications that
+> include the Package, and Distribute the result without restriction,
+> provided the result does not expose a direct interface to the Package.
+>
+>
+> Items That are Not Considered Part of a Modified Version
+>
+> (9) Works (including, but not limited to, modules and scripts) that
+> merely extend or make use of the Package, do not, by themselves, cause
+> the Package to be a Modified Version.  In addition, such works are not
+> considered parts of the Package itself, and are not subject to the
+> terms of this license.
+>
+>
+> General Provisions
+>
+> (10)  Any use, modification, and distribution of the Standard or
+> Modified Versions is governed by this Artistic License. By using,
+> modifying or distributing the Package, you accept this license. Do not
+> use, modify, or distribute the Package, if you do not accept this
+> license.
+>
+> (11)  If your Modified Version has been derived from a Modified
+> Version made by someone other than you, you are nevertheless required
+> to ensure that your Modified Version complies with the requirements of
+> this license.
+>
+> (12)  This license does not grant you the right to use any trademark,
+> service mark, tradename, or logo of the Copyright Holder.
+>
+> (13)  This license includes the non-exclusive, worldwide,
+> free-of-charge patent license to make, have made, use, offer to sell,
+> sell, import and otherwise transfer the Package with respect to any
+> patent claims licensable by the Copyright Holder that are necessarily
+> infringed by the Package. If you institute patent litigation
+> (including a cross-claim or counterclaim) against any party alleging
+> that the Package constitutes direct or contributory patent
+> infringement, then this Artistic License to you shall terminate on the
+> date that such litigation is filed.
+>
+> (14)  Disclaimer of Warranty:
+> THE PACKAGE IS PROVIDED BY THE COPYRIGHT HOLDER AND CONTRIBUTORS "AS
+> IS' AND WITHOUT ANY EXPRESS OR IMPLIED WARRANTIES. THE IMPLIED
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR
+> NON-INFRINGEMENT ARE DISCLAIMED TO THE EXTENT PERMITTED BY YOUR LOCAL
+> LAW. UNLESS REQUIRED BY LAW, NO COPYRIGHT HOLDER OR CONTRIBUTOR WILL
+> BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+> DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THE PACKAGE, EVEN IF
+> ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## The program of Axolithe (`rust/`)
 

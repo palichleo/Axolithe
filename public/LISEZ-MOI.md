@@ -33,11 +33,11 @@ Un attribut `style="…"` est refusé par la page (règle de sécurité) : `elem
 import { noeud, icone, eteindre } from '../composants/noeud.mjs';
 noeud('div', { classe: 'ligne', data: { id }, onclick }, icone('dossier'), 'Mes images');   // icone(nom, 'petite' | 'grande')
 
-bouton({ mot: 'Enregistrer', sorte: 'oui', action });      // oui (métal irisé, un seul par écran), creux, clair (Créer), doux
+bouton({ mot: 'Enregistrer', sorte: 'oui', action });      // oui (métal irisé, un seul par écran), creux, clair (Créer), sombre (ouvre et ferme un panneau), doux
 boutonIcone({ icone: 'corb', nom: 'Supprimer', action });  // `nom` : lu à voix haute et montré au survol
 champ({ nom: 'Dossier', valeur, mono: true, bout: { mot: 'Localiser', action }, garde });   // ecrit : à chaque lettre
 interrupteur({ nom: 'Grain', mis: true, change });         // change peut rendre une promesse ; refusée, il revient
-glissiere({ nom: 'Dose', pas: 5, valeur: 70, dit: v => v + ' %', bouge, garde });
+glissiere({ nom: 'Dose', pas: 5, valeur: 70, dit: v => v + ' %', bouge, garde });      // grande : un réglage à lui seul sur sa ligne
 choix({ nom: 'Mouvement', choix: [{ id, mot }], choisi, change });          // cinq mots au plus ; au-delà, menuChoix
 menuChoix({ nom: 'Autorisations', choix: [{ id, mot }], choisi, change });
 ouvrirMenu(ancre, [{ mot, icone, note, action }, null, { mot, eteint: 'La raison' }, { intitule: 'Un groupe' }]);
@@ -76,7 +76,7 @@ Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne v
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
 La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`axolithe-setup/interface/couronne.mjs`).
 Le logo a le sien, `vivant/axo.js`, sans WebGL, le même à l'ouverture du programme ; ses tailles : 16, 20, 24, 32, 40, 48, ou plus de 60.
-Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la page tout seul (`vivant/fond.mjs`).
+Rien d'autre n'ouvre un WebGL, sauf le fond, le plateau 3D et la ville du Lab (`lab/scene/`), qui le rend dès que sa page se cache. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
 ## Les parties de la page
 
@@ -94,6 +94,9 @@ export function corbeille(axolithe) {
 
 Ce qui n'a besoin de rien de la page est exporté tel quel, à côté. Un essai donne à une partie ce qu'elle reçoit
 (`assembler`, `tests/fixtures/axolithe.mjs`) ; il ne lit jamais son texte. `tests/parties.mjs` : rien n'est demandé qui n'existe pas.
+
+Le Lab est rangé en morceaux qui ne se connaissent pas : chacun lit `lab/etat.mjs`, seul à changer, et `lab/lab.mjs` les assemble. Ses
+réponses d'essai, `tests/fixtures/lab-serveur.mjs`, servent aux essais, à sa scène et au contrôle d'interface.
 
 Le Studio est rangé de la même manière : `studio.mjs` pose ses parties (`studio/`, un dossier par domaine : `ecran/`, `saisie/`,
 `regler/`, `camera/`, `suite/`, `creation/`, `prises/`, `bobine/`, `axolithe/`), qui se donnent `studio`. Ce que plusieurs changent est

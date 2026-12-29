@@ -181,24 +181,47 @@ pub fn effacer(fichiers: &[Fichier]) -> Result<Bilan, Probleme> {
     Ok(bilan)
 }
 
-fn effacer_un(fichier: &Fichier) -> Result<(), Probleme> {
-    let chemin = Path::new(&fichier.path);
+/// Pourquoi celui-ci ne s'efface pas.
+fn resiste(fichier: &Fichier, erreur: &std::io::Error) -> Probleme {
     let refus = |code| Probleme::new(code).avec("nom", &fichier.name);
-    let resiste = |erreur: std::io::Error| match erreur.raw_os_error() {
+    match erreur.raw_os_error() {
         // Un autre programme le tient ouvert, ou le lit sans l'avoir copié.
         Some(32 | 33 | 1224) if cfg!(windows) => refus(Code::ModeleFichierOuvert),
         _ if erreur.kind() == std::io::ErrorKind::PermissionDenied => refus(Code::ModeleFichierProtege),
         _ => refus(Code::ModeleFichierReste).avec("cause", erreur),
-    };
-    let infos = fs::symlink_metadata(chemin).map_err(resiste)?;
+    }
+}
+
+/// Il est encore tel qu'il a été montré, et rien ne le protège.
+fn tel_quel(fichier: &Fichier) -> Result<(), Probleme> {
+    let infos = fs::symlink_metadata(&fichier.path).map_err(|erreur| resiste(fichier, &erreur))?;
     if !infos.is_file() || marque(&infos) != fichier.stamp {
         return Err(Probleme::new(Code::ModeleFichiersChanges));
     }
     // Sous Windows, « lecture seule » est une protection, que Rust passerait outre.
     if cfg!(windows) && infos.permissions().readonly() {
-        return Err(refus(Code::ModeleFichierProtege));
+        return Err(Probleme::new(Code::ModeleFichierProtege).avec("nom", &fichier.name));
     }
-    fs::remove_file(chemin).map_err(resiste)
+    Ok(())
+}
+
+/// Celui-ci s'effacerait : personne ne le tient. (Ailleurs que sous Windows, un fichier ouvert s'efface.)
+pub fn se_laisse_effacer(fichier: &Fichier) -> Result<(), Probleme> {
+    tel_quel(fichier)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Le droit de l'effacer (`DELETE`), sans le partager : refusé dès qu'un autre l'a ouvert.
+        let mut ouvrir = fs::File::options();
+        ouvrir.access_mode(0x0001_0000).share_mode(0);
+        ouvrir.open(&fichier.path).map_err(|erreur| resiste(fichier, &erreur))?;
+    }
+    Ok(())
+}
+
+fn effacer_un(fichier: &Fichier) -> Result<(), Probleme> {
+    tel_quel(fichier)?;
+    fs::remove_file(&fichier.path).map_err(|erreur| resiste(fichier, &erreur))
 }
 
 #[cfg(test)]

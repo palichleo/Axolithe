@@ -330,10 +330,11 @@ fn role_gardien() {
 #[cfg(windows)]
 #[test]
 fn role_prier() {
-    if env::args().nth(1).as_deref() == Some("role_prier")
-        && let Some(pid) = env::args().next_back().and_then(|dernier| dernier.parse().ok())
+    let mots: Vec<String> = env::args().skip(1).collect();
+    if mots.first().is_some_and(|role| role == "role_prier")
+        && mots.last().is_some_and(|dernier| dernier.parse::<u32>().is_ok())
     {
-        std::process::exit(processus::messager::prier(pid));
+        std::process::exit(processus::messager::prier(&mots));
     }
 }
 
@@ -454,6 +455,46 @@ async fn un_arret_doux_laisse_finir_le_programme_et_ses_petits_enfants_sans_touc
     assert!(processus::vivant(voisin) && !la("voisin").exists());
     autre.tuer().await.unwrap();
     assert!(!la("voisin").exists());
+}
+
+/// N'entend que Ctrl+C, comme `llama-quantize` ; il finit ce qu'il écrit.
+#[cfg(windows)]
+#[test]
+fn role_au_clavier() {
+    if role("role_au_clavier") {
+        let execution = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        execution.block_on(async {
+            let mut arret = tokio::signal::windows::ctrl_c().unwrap();
+            dire(&format!("pret {}", std::process::id()));
+            tokio::time::timeout(VIE_MAX, arret.recv()).await.unwrap();
+            std::fs::write(env::var_os(TRAVAIL).unwrap(), "fini").unwrap();
+        });
+    }
+}
+
+/// Même lancé par un serveur qui ignore Ctrl+C, un programme qui ne s'arrête qu'ainsi garde son travail.
+#[cfg(windows)]
+#[tokio::test]
+#[allow(unsafe_code, reason = "ignorer Ctrl+C est un appel du système")]
+async fn un_programme_qui_n_entend_que_ctrl_c_finit_aussi_ce_qu_il_ecrit() {
+    if est_un_role() {
+        return;
+    }
+    // SAFETY: comme un serveur parti dans son propre groupe : seul change ce que ce processus fait de Ctrl+C.
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 1) };
+    let dossier = tempfile::tempdir().unwrap();
+    let travail = dossier.path().join("travail");
+    let commande = commande_role("role_au_clavier")
+        .variable(TRAVAIL, &travail)
+        .s_interrompt();
+    let mut lance = processus::lancer(commande).await.unwrap();
+    let mut lignes = Lignes::new(lance.sortie().unwrap());
+    while !message(&lignes.suivante().await.unwrap().unwrap()).is_some_and(|dit| dit.starts_with("pret ")) {}
+    lance.arreter_doucement(AU_PLUS).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&travail).unwrap_or_default(), "fini");
 }
 
 /// Quelqu'un d'autre est dans la console du programme : personne n'y est prié, le programme est coupé net, et l'autre continue.

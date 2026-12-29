@@ -1,4 +1,5 @@
 import { closePopup, openPopup } from './glass-menu.mjs';
+import { localLine as weighed } from './llm-lines.mjs';
 
 /**
  * The model and its reflection, chosen in the bar of the chat. One pill beside « Joindre », « DeepSeek… Medium ⌄ »: the
@@ -90,6 +91,17 @@ export function shortName(name, quant = '') {
   return whole.slice(0, end - 1).replace(/[-_. ]+$/, '') || whole;
 }
 /**
+ * Ce que le menu dit d'un LLM de cet ordinateur : `{ name, note }`, son nom sans ce que la note répète. (29/12) Une version du Lab mêle
+ * plusieurs quantifications ; la fin de son nom n'en dit une que pour les sites où on la dépose. Le serveur dit dans `facts` de quel modèle
+ * elle vient (`base`) et sa recette (`quant`) ; son poids la distingue des autres versions du même : « TRESSE · 8,2 Go ».
+ */
+export function saidOf(name, path, facts) {
+  // (Renommée par l'utilisateur, elle garde le nom qu'il lui a donné.)
+  if (facts?.base) return { name: name.startsWith(facts.base) ? facts.base : name, note: weighed(null, facts) };
+  const quant = quantOf(path);
+  return { name: shortName(name, quant), note: quant };
+}
+/**
  * Les LLM de cet ordinateur, les mêmes que « Vos LLM » (Paramètres › Axolithe) : ceux déjà choisis une fois, puis ceux
  * trouvés dans leurs dossiers (`trouve`). (23/12, Léo : un modèle neuf était dans les Paramètres, pas ici.)
  */
@@ -133,6 +145,7 @@ export function setupModelChoice({
   getLocalName = () => '',
   getLocals = () => [],
   getLocalPath = () => '',
+  getFacts = () => ({}),
   getRecents = () => [],
   setRecents = async () => {},
   onLocal = () => {},
@@ -153,6 +166,8 @@ export function setupModelChoice({
     services = null,
     // The LLMs of this computer (GET /api/models), read as the window opens.
     locals = null,
+    // What their files say (`facts`), read with them; what the page knew of it before.
+    facts = null,
     listed = new Map(),
     // The page shown: the main list, or a service (its connection id).
     shown = 'main',
@@ -185,6 +200,10 @@ export function setupModelChoice({
   }
 
   const localList = () => locals ?? getLocals();
+  /** Un LLM de cet ordinateur tel qu'il se dit ici. */
+  const localSaid = local => saidOf(local.name, local.modelPath, facts?.[local.id] ?? getFacts()?.[local.id]);
+  /** Celui en usage : dans la liste, ou parmi ceux que la page vient d'apprendre (une version que le Lab a faite depuis). */
+  const localHere = () => [...localList(), ...getLocals()].find(item => item.modelPath === getLocalPath());
   /**
    * (20/12) A remote model by its name: in the list of its service read here, in the options of the one in use, as kept
    * with the recent ones; its id only when none says a name (a recent one kept by its id: « ~recursive/flint… »).
@@ -200,7 +219,7 @@ export function setupModelChoice({
       model
     );
   }
-  const localNow = () => (getStatus()?.remote ? null : localList().find(item => item.modelPath === getLocalPath()) ?? null);
+  const localNow = () => (getStatus()?.remote ? null : localHere() ?? null);
   /** The model in use, as a recent one. */
   function current() {
     const status = getStatus();
@@ -216,7 +235,7 @@ export function setupModelChoice({
       };
     }
     const local = localNow();
-    return local ? { kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) } : null;
+    return local ? { kind: 'local', id: local.id, name: local.name, note: localSaid(local).note } : null;
   }
   /** The recent ones that can still be chosen, the one in use first, five at most. */
   function recents() {
@@ -283,10 +302,13 @@ export function setupModelChoice({
 
   function recentLine(entry) {
     const now = current(),
-      local = entry.kind === 'local';
-    return line(local ? shortName(entry.name, entry.note) : remoteName(entry.id, entry.model, entry.name), {
-      whole: local ? entry.name : remoteName(entry.id, entry.model, entry.name),
-      note: entry.note,
+      local = entry.kind === 'local',
+      words = local
+        ? localSaid([...localList(), ...getLocals()].find(item => item.id === entry.id))
+        : { name: remoteName(entry.id, entry.model, entry.name), note: entry.note };
+    return line(words.name, {
+      whole: local ? entry.name : words.name,
+      note: words.note,
       chosen: same(entry, now),
       off: busy(),
       // (Its own key: the same model is also in its section, and a key says one line.)
@@ -301,10 +323,10 @@ export function setupModelChoice({
   /** Un LLM de cet ordinateur. */
   function localLine(local) {
     const entry = { kind: 'local', id: local.id },
-      quant = quantOf(local.modelPath);
-    return line(shortName(local.name, quant), {
+      { name, note } = localSaid(local);
+    return line(name, {
       whole: local.name,
-      note: quant,
+      note,
       chosen: same(entry, current()),
       off: busy() || (local.absent ? 'Fichier introuvable : ' + local.modelPath : ''),
       key: `local:${local.id}`,
@@ -559,7 +581,7 @@ export function setupModelChoice({
       const selected = await (await api('models/select', { id: local.id, ...(getStatus()?.remote ? { chat: true } : {}) })).json();
       onLocal(selected);
       onStatus(selected.status);
-      await remember({ kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) }, left);
+      await remember({ kind: 'local', id: local.id, name: local.name, note: localSaid(local).note }, left);
     });
   /** A remote model, and its service when the chat answers with another one: both are taken, or neither. */
   const chooseRemote = (connection, model, name) =>
@@ -661,7 +683,7 @@ export function setupModelChoice({
       api('models')
         .then(response => response.json())
         .then(library => {
-          if (Array.isArray(library?.models)) locals = surCetOrdinateur(library);
+          if (Array.isArray(library?.models)) [locals, facts] = [surCetOrdinateur(library), library.facts];
           draw();
         })
         .catch(() => {}),
@@ -692,7 +714,7 @@ export function setupModelChoice({
     if (status?.remote && options === null && !loading) void refresh();
     const localWhole = getLocalName(),
       known = status?.remote?.model ? remoteName(status.remote.id, status.remote.model) : '',
-      name = modelLabel(status, options, shortName(localWhole, quantOf(getLocalPath())), known),
+      name = modelLabel(status, options, localSaid({ ...localHere(), name: localWhole, modelPath: getLocalPath() }).name, known),
       reflection = effortState(status, options, getThinking()),
       // Its whole name in its bubble and for whoever hears it.
       modelTip = status?.remote

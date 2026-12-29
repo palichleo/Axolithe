@@ -21,7 +21,7 @@ use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
 use super::catalogue::{hors_du_fil, liste_actuelle, rafraichir};
-use super::lab_chat;
+use super::{lab_chat, lab_etude};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
@@ -33,6 +33,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/lab", route_get(fichiers))
         .route("/api/lab/preview", route_post(prevision))
         .route("/api/lab/convert", route_post(convertir))
+        .route("/api/lab/analysis", route_get(etude).post(etudier))
+        .route("/api/lab/analysis/cancel", route_post(arreter_l_etude))
         .route("/api/lab/use", route_post(utiliser))
         .route("/api/lab/folder", route_post(ouvrir_le_dossier))
         .route("/api/lab/original", route_post(supprimer_original))
@@ -305,10 +307,11 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         let chemin = PathBuf::from(&nomme.fiche.path);
         let mut prevue = lab_chat::prevision(&etat, &chemin, &demande).await?;
         let mut prendre = |cle: &str| prevue.as_object_mut().and_then(|prevue| prevue.remove(cle));
-        let (max, vision) = (prendre("contextMax"), prendre("vision"));
+        let dits = ["contextMax", "vision", "analysis"].map(|cle| (cle, prendre(cle)));
         prevue["file"] = dite(&nomme.fiche, None, lab_chat::en_usage(&etat, &chemin).await?)?;
-        prevue["file"]["contextMax"] = json!(max);
-        prevue["file"]["vision"] = json!(vision);
+        for (cle, dit) in dits {
+            prevue["file"][cle] = json!(dit);
+        }
         return Ok(json(StatusCode::OK, &prevue));
     }
     let visee = match octets_de(&demande, "go") {
@@ -377,7 +380,7 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
                         de,
                         suite: siens,
                         octets,
-                        passage: 0,
+                        passage: None,
                     })
                 };
                 Ok(std::iter::once(premier).chain(second).filter_map(piece).collect())
@@ -393,6 +396,31 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         .map_or(0, |piece| super::conversion::a_telecharger(&etat, &piece.vers));
     let commencee = etat.conversions.commencer(pieces, reserve)?;
     Ok(json(StatusCode::ACCEPTED, &commencee))
+}
+
+/// `GET /api/lab/analysis` : où en est l'étude d'un modèle de chat, avec toutes les parties déjà essayées.
+async fn etude(State(etat): State<Etat>) -> Resultat {
+    Ok(json(StatusCode::OK, &etat.etudes.vue()))
+}
+
+/// `POST /api/lab/analysis` `{path}` : étudie ce modèle de chat, en fond. Suivie sur le fil (`analyse`).
+async fn etudier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let (chemin, _) = demande(&entetes, corps).await?;
+    if etat.arret.est_annulee() {
+        return Err(Probleme::new(Code::ApplicationFermeture).into());
+    }
+    let modeles = modeles(&etat).await?;
+    let nomme = nommer(&etat, &modeles, &chemin).await?;
+    if nomme.fiche.method != Some(Methode::Gguf) {
+        return Err(nomme.fiche.refus().into());
+    }
+    let commencee = lab_etude::commencer(&etat, Path::new(&nomme.fiche.path)).await?;
+    Ok(json(StatusCode::ACCEPTED, &commencee))
+}
+
+async fn arreter_l_etude(State(etat): State<Etat>) -> Resultat {
+    etat.etudes.arreter();
+    Ok(json(StatusCode::OK, &etat.etudes.vue()))
 }
 
 /// `POST /api/lab/use` `{path}` (la version convertie, ou son original) : son modèle la prend, l'original gardé à côté. Un

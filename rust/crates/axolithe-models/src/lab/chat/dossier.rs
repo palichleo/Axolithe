@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::tige;
-use crate::{origine, reunis};
+use crate::{conversion, origine, reunis};
 
 /// Ce que le convertisseur lit : le dossier, et ses morceaux par leur nom, le premier d'abord.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,12 +54,13 @@ fn petits(dossier: &Path) -> impl Iterator<Item = (String, String)> {
     entrees.filter_map(|entree| {
         let nom = entree.file_name().to_string_lossy().into_owned();
         let bas = nom.to_lowercase();
-        let autre = [".safetensors", ".gguf", ".part", ".conversion", ".passage"];
+        let autre = [".safetensors", ".gguf", ".part"];
         let infos = std::fs::metadata(entree.path())
             .ok()
             .filter(std::fs::Metadata::is_file)?;
         let dit = format!("{} {:?}", infos.len(), infos.modified().ok());
-        (!autre.iter().any(|fin| bas.ends_with(fin))).then_some((nom, dit))
+        let autre = conversion::passager(&bas) || autre.iter().any(|fin| bas.ends_with(fin));
+        (!autre).then_some((nom, dit))
     })
 }
 
