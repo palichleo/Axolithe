@@ -229,9 +229,9 @@ fn un_fichier_dflash_dit_pourquoi_il_est_mis_de_cote() {
     assert_eq!(serre.dit(genre, &serre.moment(32_768))[0], "unmeasured");
 }
 
-/// La tête MTP n'est pas essayée d'elle-même aujourd'hui : ne pas dire qu'elle le sera bientôt.
+/// L'essai de la tête MTP coupé, la page ne dit pas qu'il viendra.
 #[test]
-fn une_tete_mtp_dit_qu_axolithe_ne_l_essaie_pas() {
+fn une_tete_mtp_dit_quand_axolithe_ne_l_essaie_pas() {
     let genre = GenreDevineur::Mtp;
     for (essayee, attendu) in [(false, "paused"), (true, "untried")] {
         let banc = banc(essayee);

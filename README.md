@@ -121,7 +121,7 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 - **Hand work to agents.** They read, search, write and edit files, run commands, search the web, and split the job between sub-agents while you keep chatting. They read Word, Excel, PowerPoint and PDF, and follow `AGENTS.md` or `CLAUDE.md`. You can review every step, and one click restores your files.
 - **Plug in your tools.** **MCP** servers and **skills** (`SKILL.md`, the open format).
 - **Mock up a page or a screen.** Live HTML, right in the chat, with every version kept.
-- **Shrink a model in the Lab.** Turn a 16-bit chat model (a GGUF, or the published folder) into a version made for your card. Axolithe studies it, keeps more bits where the answers depend on them, and ranks its version among the usual ones. Image and video models become INT8. The page tells you first whether it will fit.
+- **Shrink a model in the Lab.** Turn a 16-bit chat model (a GGUF, or the published folder) into a version made for your card. Axolithe studies it, keeps more bits where the answers depend on them, and ranks its version among the usual ones. It leaves room for the context, the vision and the draft that guesses the next words (MTP or DFLASH), which you can switch off. Image and video models become INT8. The page tells you first whether it will fit.
 - **Remember.** Axolithe keeps the lasting things you tell it. See them, fix them, delete them, or turn memory off.
 - **Dictate.** One click installs the speech model (2.6 GB). Audio stays on your computer.
 - **Find anything** in the Archives, by prompt, model, chat or film.

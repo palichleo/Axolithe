@@ -79,6 +79,7 @@ const GRAND: u64 = 1 << 50;
 const VISEE: Visee = Visee {
     go: 8,
     contexte: 32_768,
+    devine: true,
 };
 
 /// Comme le moteur : `<sortie>.part`, puis son nom.

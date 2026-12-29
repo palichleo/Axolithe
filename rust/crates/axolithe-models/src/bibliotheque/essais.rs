@@ -898,13 +898,30 @@ fn une_version_garde_les_reglages_de_son_original_et_rien_d_autre() {
     let lui = identifiant("C:/Modèles/original.gguf", "");
     let regle = json!({ &lui: { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 20 } });
     Bibliotheque::retenir(&mut donnees, &regle, &config).unwrap();
-    let sienne = Bibliotheque::memoire_d_une_version(&donnees, Some(&lui), 32_768);
+    let sienne = Bibliotheque::memoire_d_une_version(&donnees, Some(&lui), 32_768, true);
     let lues = |valeurs: &Value| ["contextSize", "maxOutputTokens", "gpuLayers"].map(|cle| valeurs[cle].clone());
     // (Ses couches étaient comptées pour un modèle plus lourd.)
     assert_eq!(lues(&sienne), [json!(32_768), json!(4096), json!(999)]);
     // Jamais réglé, ou pas dans la liste : tout en automatique.
     for original in [Some("autre"), None] {
-        let sienne = Bibliotheque::memoire_d_une_version(&donnees, original, 32_768);
+        let sienne = Bibliotheque::memoire_d_une_version(&donnees, original, 32_768, true);
         assert_eq!(lues(&sienne), [json!(32_768), Value::Null, json!(999)]);
+    }
+    // Faite sans la place de ce qui devine ses mots, elle ne le lance pas ; faite avec, elle s'en sert même quand son original s'en passait.
+    let devine = |donnees: &Donnees, devine| {
+        Bibliotheque::memoire_d_une_version(donnees, Some(&lui), 32_768, devine)["mtp"].clone()
+    };
+    assert_eq!(
+        (devine(&donnees, true), devine(&donnees, false)),
+        (Value::Null, json!("never"))
+    );
+    for (sien, attendu) in [("never", "auto"), ("always", "always")] {
+        Bibliotheque::retenir(
+            &mut donnees,
+            &json!({ &lui: { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 20, "mtp": sien } }),
+            &config,
+        )
+        .unwrap();
+        assert_eq!(devine(&donnees, true), json!(attendu));
     }
 }

@@ -77,8 +77,9 @@ pub fn tige(chemin: &Path) -> String {
 /// Où une version s'écrit : à côté de l'original, d'après ce pour quoi elle est faite. Coupée, elle se retrouve là. Un nom que personne n'a.
 pub fn cible(chemin: &Path, marque: &Marque) -> PathBuf {
     let suite = if marque.etudiee { "" } else { "-estimation" };
+    let sans = if marque.devine { "" } else { "-sans-devineur" };
     let nom = format!(
-        "{}-{}Go-{}{suite}.gguf",
+        "{}-{}Go-{}{suite}{sans}.gguf",
         tige(chemin),
         marque.go,
         en_court(marque.contexte)
@@ -140,6 +141,7 @@ pub fn a_marquer(marque: &Marque, etat: &str) -> Vec<(&'static str, String)> {
         (origine::TAILLE, format!("int:{}", marque.go)),
         (origine::CONTEXTE, format!("int:{}", marque.contexte)),
         (origine::ETUDIEE, format!("bool:{}", marque.etudiee)),
+        (origine::DEVINE, format!("bool:{}", marque.devine)),
     ];
     if let Some(suivie) = &marque.recette {
         dites.push((origine::RECETTE, format!("str:{}", suivie.nom)));
@@ -249,6 +251,7 @@ mod essais {
             go: 8,
             contexte: 32_768,
             etudiee: true,
+            devine: true,
             recette: recette.cloned(),
         };
         let nom = |original: &str, recette, octets, vaut| {

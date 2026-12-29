@@ -45,14 +45,14 @@ pub fn version_legere(original: &Original, moyens: &Moyens) -> Plan {
 
 /// L'original tient ici dans ses 16 bits : il lit nos textes lui-même, ou sa copie quand il est livré en dossier.
 pub fn se_lit(original: &Original, moyens: &Moyens) -> bool {
-    let siens = original.tenseurs.iter().filter(|un| !un.sur_disque());
+    let siens = original.tenseurs.iter().filter(|un| un.sur_la_carte());
     siens.map(|un| un.octets).sum::<u64>() <= moyens.place()
 }
 
 /// Ce qui lit nos textes sur les cartes, et ce qu'elles en portent.
 pub fn lecteur(banc: &Banc<'_>) -> (PathBuf, u64) {
     if banc.modele.is_file() && se_lit(banc.original, banc.moyens) {
-        let siens = banc.original.tenseurs.iter().filter(|un| !un.sur_disque());
+        let siens = banc.original.tenseurs.iter().filter(|un| un.sur_la_carte());
         return (banc.modele.to_path_buf(), siens.map(|un| un.octets).sum());
     }
     (banc.chantier.legere(), version_legere(banc.original, banc.moyens).carte)

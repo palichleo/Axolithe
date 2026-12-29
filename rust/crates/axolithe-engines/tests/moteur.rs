@@ -251,7 +251,7 @@ struct Lieu {
     dossier: PathBuf,
     moteur: PathBuf,
     modele: PathBuf,
-    /// « Automatique » essaie-t-il le MTP ? Non, tel qu'Axolithe est livré.
+    /// « Automatique » essaie-t-il le MTP ? Oui, tel qu'Axolithe est livré ; ici, seulement dans les essais qui en parlent.
     mtp_essaye: bool,
     /// La part libre du disque.
     disque: f64,
@@ -1105,12 +1105,12 @@ async fn les_mots_devines_essayes_d_eux_memes() {
     };
     let mut refus = regle(120.0);
     refus["refuseMtp"] = json!(true);
-    // Tel qu'Axolithe est livré : jamais essayé, même quand il ferait gagner.
+    // Coupé : jamais essayé, même quand il ferait gagner.
     let mut trop_gros = regle(120.0);
     trop_gros["mesure"] = json!({ "q8_0": ["CUDA0 27000 1860 300"] });
     // Six cas, chacun dans son lieu : ensemble, leurs quarante lancements ne font plus la queue.
     let cas = [
-        ("mtp-livre", regle(120.0), [false; 6]),
+        ("mtp-coupe", regle(120.0), [false; 6]),
         ("mtp-gagne", regle(120.0), [false, true, false, true, true, true]),
         ("mtp-egal", regle(102.0), [false, true, false, true, false, false]),
         ("mtp-perd", regle(60.0), [false, true, false, false, false, false]),
@@ -1121,7 +1121,7 @@ async fn les_mots_devines_essayes_d_eux_memes() {
     ];
     join_all(cas.map(async |(nom, reglage, attendus)| {
         let mut lieu = Lieu::new(nom, reglage).avec_fit_params();
-        lieu.mtp_essaye = nom != "mtp-livre";
+        lieu.mtp_essaye = nom != "mtp-coupe";
         std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
         while lieu.lancements().len() < attendus.len() {
             let mut lancement = lieu.lancement();

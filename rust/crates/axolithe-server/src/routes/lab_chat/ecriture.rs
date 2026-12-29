@@ -51,6 +51,7 @@ pub async fn convertir(etat: &Etat, chemin: &Path, demande: &Map<String, Value>)
         grille,
         vision,
         neuve,
+        devine,
         par_les_cartes,
         ..
     } = prevue;
@@ -91,6 +92,7 @@ pub async fn convertir(etat: &Etat, chemin: &Path, demande: &Map<String, Value>)
     let visee = Visee {
         go: choisi.go,
         contexte: choisi.context,
+        devine,
     };
     let commencer = || {
         etat.conversions

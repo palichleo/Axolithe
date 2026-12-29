@@ -225,6 +225,7 @@ pub async fn etudier(etat: &Etat, chemin: &Path) -> Result<Etudie, Probleme> {
             Etude {
                 moteur: marque,
                 original: original.avec_sa_tete(sienne),
+                entete: (*gguf::nature::fiche(lu)).clone(),
                 max: chat::contexte_max(lu),
                 seize: creux.as_ref().map(|(_, seize)| *seize),
                 connus: connus(&atelier, lu).await,
@@ -240,7 +241,7 @@ pub async fn etudier(etat: &Etat, chemin: &Path) -> Result<Etudie, Probleme> {
     // La tête qui devine ses mots s'ouvre avec lui : elle a sa place.
     if let Some(lue) = disposition.filter(mtp::present) {
         for compte in &mut comptes {
-            compte.calcul += mtp::travail(&lue, compte.contexte) as u64;
+            compte.tete = mtp::travail(&lue, compte.contexte) as u64;
         }
     }
     etude.comptes.extend(comptes);

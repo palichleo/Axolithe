@@ -1,8 +1,15 @@
-/** Le bas de la page : la taille et le contexte. Glisser ne demande rien au serveur : tout est déjà dans le modèle. */
+/**
+ * Le bas de la page : la taille, le contexte, et ce qui devine les mots suivants. Glisser ne demande rien au serveur : tout est déjà dans le
+ * modèle. Le devineur, lui, prend sa place aux poids : le mettre ou l'ôter change toutes les tailles, et le serveur les redit.
+ */
 import { glissiere } from '../composants/glissiere.mjs';
+import { interrupteur } from '../composants/interrupteur.mjs';
 import { noeud } from '../composants/noeud.mjs';
 import { laCourbe } from './courbe.mjs';
-import { avec, contexteDit } from './mots.mjs';
+import { avec, contexteDit, enGo } from './mots.mjs';
+
+const DEVINE = 'Il propose les mots suivants, et le modèle les vérifie : il écrit plus vite, et ses réponses ne changent pas. Sa place est gardée sur la carte.',
+  SANS = 'Sans lui, toute la place va au modèle, et il écrit moins vite.';
 
 /** Une ligne : son mot, sa glissière sous sa courbe, sa valeur. */
 function unReglage({ mot, nom, bouge }) {
@@ -27,8 +34,28 @@ function unReglage({ mot, nom, bouge }) {
   };
 }
 
-/** `regler({ taille })` ou `regler({ contexte })`. `bulles` : la bulle de la page. */
-export function lesReglages(etat, regler, bulles) {
+/** Une ligne courte : le nom du devineur, ce qu'il prend à ce contexte, son interrupteur. */
+function leDevineur(deviner) {
+  const nom = noeud('span', { 'aria-hidden': 'true' }),
+    prend = noeud('b'),
+    mis = interrupteur({ nom: 'Deviner les mots suivants', mis: true, change: deviner }),
+    element = noeud('div', { classe: 'lab-reglage court' }, nom, prend, mis);
+  return {
+    element,
+    montrer({ devineur, contextes }, contexte, fige) {
+      element.hidden = !devineur;
+      if (!devineur) return;
+      nom.textContent = devineur.nom;
+      prend.textContent = enGo(devineur.mis ? contextes.find(un => un.tokens === contexte).devine : 0);
+      element.dataset.tip = devineur.mis ? DEVINE : SANS;
+      mis.mettre(devineur.mis);
+      mis.disabled = fige;
+    },
+  };
+}
+
+/** `regler({ taille })` ou `regler({ contexte })` ; `deviner(oui)` : le devineur a sa place, ou non. `bulles` : la bulle de la page. */
+export function lesReglages(etat, { regler, deviner }, bulles) {
   /** Le contexte de ce rang, ou le plus long permis avant lui ; arrêté là, la raison se lit au-dessus de sa valeur. */
   function choisirLeContexte(rang) {
     const { contextes } = etat.modele,
@@ -40,7 +67,8 @@ export function lesReglages(etat, regler, bulles) {
     contexte = unReglage({ mot: 'Contexte', nom: 'Contexte à garder', bouge: choisirLeContexte }),
     /** La taille de sa carte, sous la glissière. */
     repere = noeud('button', { classe: 'lab-cran', type: 'button', tabindex: -1, texte: 'votre carte', onclick: () => regler({ taille: etat.modele.carte }) }),
-    element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element);
+    devineur = leDevineur(deviner),
+    element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element, devineur.element);
   taille.rail.append(repere);
   return {
     element,
@@ -51,6 +79,7 @@ export function lesReglages(etat, regler, bulles) {
         { contextes, carte } = modele;
       taille.montrer({ rang: etat.taille, bornes: [premiere, derniere], dit: avec(etat.taille, 'Go'), hauteurs: places.map(une => une.hauteur), fige: occupe });
       repere.hidden = !carte;
+      devineur.montrer(modele, etat.contexte, occupe);
       repere.style.left = `calc(var(--lab-poignee) / 2 + (100% - var(--lab-poignee)) * ${((carte - premiere) / (derniere - premiere)).toFixed(4)})`;
       contexte.element.hidden = !contextes.length;
       if (!contextes.length) return;

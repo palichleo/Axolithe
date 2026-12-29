@@ -38,7 +38,7 @@ function deplus({ modele: { file }, place }) {
   if (place.vive) return { mot: 'avec l’aide de la mémoire vive', aussi: 'Avec l’aide de la mémoire vive.' };
   if (file.vision === false) return { mot: 'texte seul', aussi: 'Texte seul.' };
   return (
-    place.porte < place.octets && {
+    place.table > 0 && {
       mot: `${enGo(place.porte)} sur la carte`,
       bulle: 'Le reste est une grande table, lue sur le disque au fil des mots : elle ne prend ni la carte, ni la mémoire vive.',
       aussi: `${enGo(place.porte)} sur la carte, le reste se lit sur le disque.`,

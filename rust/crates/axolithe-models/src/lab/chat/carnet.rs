@@ -19,13 +19,14 @@ use super::gros;
 use super::notes::Notes;
 use super::original::Original;
 use super::prevision::Compte;
+use crate::gguf::nature;
 use crate::origine::{self, Marque};
 
 /// Un fichier tel qu'il est : son chemin, sa taille, sa date.
 type Fichier = (PathBuf, u64, SystemTime);
 
 /// Ce que cette version d'Axolithe lit de ce que le moteur dit : une note qui n'en dit pas autant se redemande.
-const FORME: u32 = 3;
+const FORME: u32 = 4;
 
 /// Les mélanges de l'outil du moteur que l'on trouve partout ; celui que presque tout le monde prend ; et le plus léger, qu'un nom de
 /// fichier peut dire et que la page ne montre pas.
@@ -44,6 +45,9 @@ pub struct Etude {
     /// Le moteur qui l'a dit : un autre ne compte peut-être pas pareil.
     pub moteur: String,
     pub original: Original,
+    /// Ce que son en-tête dit de lui : un modèle livré en dossier n'en a plus une fois décrit, et c'est à lui que son devineur se reconnaît.
+    #[serde(default)]
+    pub entete: nature::Fiche,
     pub comptes: Vec<Compte>,
     /// Son plus long contexte.
     #[serde(default)]

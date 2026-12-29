@@ -20,6 +20,7 @@ fn la_place_d_un_contexte_est_celle_de_tous_ses_morceaux() {
             contexte: 131_072,
             octets: octets * MIO,
             calcul: calcul * MIO,
+            tete: 0,
         })
     };
     assert_eq!(lire_compte(dit, 131_072), compte(2228, 638));

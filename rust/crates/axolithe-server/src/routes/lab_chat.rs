@@ -11,13 +11,12 @@ use std::path::{Path, PathBuf};
 use axolithe_core::{Code, Probleme};
 use axolithe_models::bibliotheque::Llm;
 use axolithe_models::conversion::{Passage, Sorte, commencee, effacer_tous, place_voulue};
-use axolithe_models::gguf::dflash;
 use axolithe_models::lab::Methode;
 use axolithe_models::lab::chat::disques::{Disques, EnPassant, dossiers, ou_ecrire};
 use axolithe_models::lab::chat::fiche::Surs;
 use axolithe_models::lab::chat::notes::recette::recette;
 use axolithe_models::lab::chat::notes::{Arrondi, Priorites};
-use axolithe_models::lab::chat::{self, Choisi, Compte, Demande, Grille, Notes, Partage, Version};
+use axolithe_models::lab::chat::{self, Choisi, Demande, Devineur, Grille, Notes, Partage, Version};
 use axolithe_models::origine::{self, Marque, Signature};
 use axolithe_models::versions::meme;
 use serde_json::{Map, Value, json};
@@ -30,11 +29,12 @@ use super::catalogue::hors_du_fil;
 use super::lab_etude::{sans_les_cartes, sur_le_disque_de_la_version};
 use crate::etat::Etat;
 
-/// Ce que la page demande : une taille en Go entiers (rien : sa première carte), un contexte, et ce qui se garde d'abord, le poids de
-/// chaque sorte de texte (`{ "en": 3 }`).
+/// Ce que la page demande : une taille en Go entiers (rien : sa première carte), un contexte, la place de ce qui devine les mots suivants
+/// (`guess`, gardée d'office), et ce qui se garde d'abord, le poids de chaque sorte de texte (`{ "en": 3 }`).
 struct Voulu {
     go: Option<u64>,
     contexte: Option<u32>,
+    devine: bool,
     priorites: Priorites,
 }
 
@@ -51,6 +51,7 @@ impl Voulu {
             priorites: pesees.collect(),
             go: nombre("go").filter(|go| (1..=1024).contains(go)),
             contexte: nombre("context").and_then(|jetons| u32::try_from(jetons).ok()),
+            devine: demande.get("guess").and_then(Value::as_bool).unwrap_or(true),
         }
     }
 }
@@ -71,6 +72,7 @@ struct Prevue {
     etudie: Etudie,
     grille: Grille,
     etudiee: bool,
+    devine: bool,
     /// Ce qui fait voir les images aux versions d'un modèle livré en dossier, et ce qu'il en reste à écrire.
     vision: PathBuf,
     neuve: u64,
@@ -91,6 +93,7 @@ impl Prevue {
             go: choisi.go,
             contexte: choisi.context,
             etudiee: self.etudiee,
+            devine: self.devine,
             recette: self.suivie.clone(),
         }
     }
@@ -148,9 +151,12 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
     });
     let carte = super::lab::carte(etat).await;
     let llm = connu(etat, chemin).await;
-    let devineur = super::modeles::devineur_de(etat, chemin, llm.as_ref()).await;
+    let a_part = match &etudie.dossier {
+        Some(_) => super::modeles::devineur_d_un_dossier(etat, chemin, etudie.etude.entete.clone()).await,
+        None => super::modeles::devineur_de(etat, chemin, llm.as_ref()).await,
+    };
     let vision = llm.map(|llm| PathBuf::from(llm.projector_path));
-    let (go, contexte, priorites) = (voulu.go, voulu.contexte, voulu.priorites.clone());
+    let (go, contexte, devine, priorites) = (voulu.go, voulu.contexte, voulu.devine, voulu.priorites.clone());
     let (suivi, chemin) = (etat.clone(), chemin.to_path_buf());
     hors_du_fil(move || {
         // L'étude d'une autre recette ne dit pas quoi écrire avec celle-ci : ce modèle est à étudier de nouveau.
@@ -168,16 +174,7 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
             let fiche = suivi.lab_chat.carnet.fiche(&etudie.cle, &version.chemin);
             version.surs = fiche.and_then(|fiche| Surs::comptes(&fiche.mesure));
         }
-        // Le petit modèle qui devine ses mots, posé à côté ou choisi, va à chaque version : sa place est gardée.
-        let avec_lui = |compte: &Compte| {
-            let sien = devineur
-                .as_ref()
-                .and_then(|sien| dflash::octets(sien, compte.contexte, 1));
-            Compte {
-                calcul: compte.calcul + sien.unwrap_or_default() as u64,
-                ..*compte
-            }
-        };
+        let devineur = Devineur::de(&etudie.etude, a_part.as_deref());
         let arrondi = if par_les_cartes { Arrondi::Fin } else { Arrondi::Simple };
         let demande = Demande {
             sert: etudie.dossier.is_none(),
@@ -186,8 +183,10 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
             contexte: contexte.unwrap_or(chat::CONTEXTE).min(etudie.etude.max),
             max: etudie.etude.max,
             contextes: etudie.contextes.clone(),
-            comptes: etudie.etude.comptes.iter().map(avec_lui).collect(),
+            comptes: etudie.etude.comptes.clone(),
             projecteur: vision.map_or(sienne, |infos| infos.len()),
+            devineur: devineur.as_ref(),
+            devine,
             versions: &versions,
             notes: notes.as_ref(),
             arrondi,
@@ -205,6 +204,7 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
             etudie,
             grille,
             etudiee: partage.etudiee(),
+            devine,
             par_les_cartes,
             suivie,
             relecture,
@@ -299,9 +299,9 @@ pub async fn prevision(etat: &Etat, chemin: &Path, demande: &Map<String, Value>)
     Ok(dite)
 }
 
-/// Le contexte pour lequel `version` est faite, et ce qui lui a été fait pour voir les images. Rien si elle n'est pas une version de cet
-/// original, à côté de lui. Supprimé, il ne se compare plus : elle dit elle-même d'où elle vient.
-async fn la_sienne(etat: &Etat, chemin: &Path, version: &Path) -> Result<Option<(u32, Option<PathBuf>)>, Probleme> {
+/// Ce que `version` dit d'elle-même, et ce qui lui a été fait pour voir les images. Rien si elle n'est pas une version de cet original, à
+/// côté de lui. Supprimé, il ne se compare plus : elle dit elle-même d'où elle vient.
+async fn la_sienne(etat: &Etat, chemin: &Path, version: &Path) -> Result<Option<(Marque, Option<PathBuf>)>, Probleme> {
     let (suivi, chemin, version) = (etat.clone(), chemin.to_path_buf(), version.to_path_buf());
     hors_du_fil(move || {
         let (Some(ici), Some(la)) = (chemin.parent(), version.parent()) else {
@@ -316,7 +316,8 @@ async fn la_sienne(etat: &Etat, chemin: &Path, version: &Path) -> Result<Option<
                 return Ok(None);
             }
         }
-        Ok(Some((marque.contexte, chat::vision_faite(ici, &marque.original))))
+        let vision = chat::vision_faite(ici, &marque.original);
+        Ok(Some((marque, vision)))
     })
     .await
 }
@@ -327,7 +328,7 @@ pub async fn utiliser(etat: &Etat, chemin: &Path, demande: &Map<String, Value>) 
     let absente = || Probleme::new(Code::VersionAbsente);
     let version = demande.get("target").and_then(Value::as_str).map(PathBuf::from);
     let version = version.ok_or_else(absente)?;
-    let (contexte, faite) = la_sienne(etat, chemin, &version).await?.ok_or_else(absente)?;
+    let (marque, faite) = la_sienne(etat, chemin, &version).await?.ok_or_else(absente)?;
     let original = connu(etat, chemin).await;
     let vision = match (&original, faite) {
         (Some(llm), _) => llm.projector_path.clone(),
@@ -337,8 +338,8 @@ pub async fn utiliser(etat: &Etat, chemin: &Path, demande: &Map<String, Value>) 
             .await
             .map_or(String::new(), |llm| llm.projector_path),
     };
-    let llm = super::modeles::prendre_une_version(etat, original.as_ref(), &version, vision, contexte).await?;
-    Ok(json!({ "modelId": llm.id, "modelName": llm.name, "context": contexte }))
+    let llm = super::modeles::prendre_une_version(etat, original.as_ref(), &version, vision, &marque).await?;
+    Ok(json!({ "modelId": llm.id, "modelName": llm.name, "context": marque.contexte }))
 }
 
 /// Ce fichier est-il le modèle de chat choisi ?

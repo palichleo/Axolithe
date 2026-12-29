@@ -116,6 +116,9 @@ pub struct Etat {
     pub go: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<u32>,
+    /// Et si ce qui devine ses mots suivants garde sa place à côté de lui.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guess: Option<bool>,
     pub written: u64,
     pub total: u64,
     /// Ce qui reste, en secondes, d'après ce qui est déjà écrit.
@@ -147,6 +150,7 @@ impl Etat {
             target: None,
             go: None,
             context: None,
+            guess: None,
             written: 0,
             total: 0,
             remaining: None,
@@ -179,11 +183,12 @@ struct Tache {
     dites: usize,
 }
 
-/// Un modèle de chat à écrire : pour cette taille, en Go, et ce contexte.
+/// Un modèle de chat à écrire : pour cette taille, en Go, et ce contexte ; `devine` : avec la place de ce qui devine ses mots suivants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Visee {
     pub go: u64,
     pub contexte: u32,
+    pub devine: bool,
 }
 
 /// Les conversions : une à la fois.
@@ -354,6 +359,7 @@ impl Conversions {
             target: Some(premiere.vers.to_string_lossy().into_owned()),
             go: visee.map(|visee| visee.go),
             context: visee.map(|visee| visee.contexte),
+            guess: visee.map(|visee| visee.devine),
             written: deja,
             total,
             ..Etat::repos()

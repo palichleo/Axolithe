@@ -5,13 +5,16 @@
  *   { file, chat,
  *     couches,                      combien
  *     parties,                      [{ couche (à partir de 1), nom, nombre, octets, change, sert, rangee, groupe }]
- *     contextes,                    [{ tokens, permis, pourquoi }] ; vide : il n'en a pas
+ *     contextes,                    [{ tokens, permis, pourquoi, devine }] ; vide : il n'en a pas
+ *                                   (`devine` : ce qu'y prend le devineur sur la carte, en octets)
+ *     devineur,                     { nom, mis } : ce qui devine les mots suivants, et si sa place se garde ; null : il n'en a pas
  *     carte,                        la mémoire de la première carte, en Go ; 0 : inconnue
  *     depart,                       { taille, contexte } : ce qui se montre d'abord
  *     connues,                      les versions ordinaires, de la plus fidèle à la moins fidèle ; vide : rien à comparer
  *                                   (`porte`, `card` : ce que la carte en tient ; une grande table peut rester sur le disque)
  *     sortes,                       « au code », par sorte de texte
- *     tailles(contexte),            [{ go, tient, entier, octets, porte, hauteur, faite, juste, vive, qualite, rang, vaut, nom, dit, secondes, manque }]
+ *     tailles(contexte),            [{ go, tient, entier, octets, porte, table, hauteur, faite, juste, vive, qualite, rang, vaut, nom, dit, secondes, manque }]
+ *                                   (`table` : ce qui s'en lit sur le disque au fil des mots)
  *     bits(place, partie), pese(place, partie), surLaCarte(place, partie), ecrites(travail) }
  */
 import { unChat } from './chat.mjs';

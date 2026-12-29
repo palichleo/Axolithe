@@ -82,7 +82,7 @@ test('un dossier à plusieurs modèles : la liste s’ouvre une fois, et celui q
   assert.ok(document.body.querySelector('.menu-lignes').montre, 'le reste de la page change, la liste reste ouverte');
   lignes[0].click();
   await attendre();
-  assert.deepEqual([f.demandes('lab/preview').at(-1), f.page.dataset.phase], [{ path: CHAT }, 'pret']);
+  assert.deepEqual([f.demandes('lab/preview').at(-1), f.page.dataset.phase], [{ path: CHAT, guess: true }, 'pret']);
 });
 
 test('« Choisir un modèle », pressé avant que la liste soit lue, l’attend ; sans aucun modèle, le système en fait choisir un', async t => {
@@ -102,7 +102,7 @@ test('« Choisir un modèle », pressé avant que la liste soit lue, l’attend 
   const vide = await monter(t, { 'lab/preview': modele }, { choisi: 'E:\\choisi.gguf' });
   vide.bouton('Choisir un modèle').click();
   await attendre();
-  assert.deepEqual(vide.demandes('lab/preview'), [{ path: 'E:\\choisi.gguf' }]);
+  assert.deepEqual(vide.demandes('lab/preview'), [{ path: 'E:\\choisi.gguf', guess: true }]);
 });
 
 test('une première lecture, lente, n’écrase pas la seconde : ni la liste, ni l’étude commencée entre-temps', async t => {
@@ -161,7 +161,7 @@ test('prêt : son poids, celui qu’il aura, ses tokens sûrs, la durée ; gliss
   assert.equal(lu(f.un('.lab-temps')), '4 min');
   assert.deepEqual(f.gestes(), ['Réduire']);
   f.regler(1, 1);
-  assert.deepEqual(f.tous('.lab-reglage').map(un => lu(un.children.at(-1))), ['12 Go', '64 K']);
+  assert.deepEqual(f.tous('.lab-reglage').filter(un => !un.hidden).map(un => lu(un.children.at(-1))), ['12 Go', '64 K']);
   assert.deepEqual(f.tous('input').map(un => un.getAttribute('aria-valuetext').replaceAll('\u00a0', ' ')), ['12 Go', '64 K']);
   assert.equal(f.appels.length, avant);
   f.un('.lab-cran').click();
@@ -194,6 +194,37 @@ test('le contexte s’arrête où le modèle s’arrête ; sans carte connue, pa
   assert.doesNotMatch(sans.dit(), /trop petit/);
   sans.regler(0, Number(sans.tous('input')[0].value) - 1);
   assert.match(sans.dit(), /trop petit/);
+});
+
+test('ce qui devine les mots a sa ligne et sa place, qui suit le contexte ; ôté, elle va au modèle, et la version s’écrit ainsi', async t => {
+  const f = await avecUnChat(t, chat());
+  assert.equal(f.un('.lab-reglage.court').hidden, true, 'ce modèle n’a rien pour deviner');
+  f.reponses['lab/preview'] = ({ guess }) => chat({ devineur: 'mtp', devine: guess });
+  await f.lab.prendre(CHAT);
+  const ligne = f.un('.lab-reglage.court'),
+    lignes = () => ligne.children.slice(0, 2).map(lu);
+  assert.deepEqual([ligne.hidden, ...lignes()], [false, 'MTP', '1,5 Go']);
+  f.regler(1, 0);
+  assert.deepEqual(lignes(), ['MTP', '1,1 Go']);
+  assert.equal(f.demandes('lab/preview').length, 2, 'glisser ne redemande rien');
+  f.regler(1, 2);
+  f.regler(0, 12);
+  const avant = f.dit();
+  await ligne.querySelector('button').onclick();
+  await attendre();
+  assert.equal(f.demandes('lab/preview').at(-1).guess, false);
+  assert.deepEqual(lignes(), ['MTP', '0 Go']);
+  assert.match(ligne.dataset.tip, /^Sans lui/);
+  assert.notEqual(f.dit(), avant, 'la même carte porte un modèle plus fidèle');
+  await f.bouton('Réduire').onclick();
+  await attendre();
+  assert.deepEqual(f.demandes('lab/convert').at(-1), { path: CHAT, go: 12, context: 128 * K, guess: false });
+  // Un autre modèle, ou le même choisi de nouveau : sa place se garde d'office.
+  f.reponses['lab/preview'] = ({ guess }) => chat({ devineur: 'dflash', devine: guess });
+  f.lab.suivre({ ...REPOS, path: CHAT });
+  await attendre();
+  await f.lab.prendre(CHAT);
+  assert.deepEqual(lignes(), ['DFLASH', '1,5 Go']);
 });
 
 test('trop petit : ce qui le ferait tenir se propose, là où il reste fidèle ; sinon un contexte plus court', async t => {
@@ -382,7 +413,7 @@ test('réduire : la taille et le contexte partent, la page suit le fil, et rien 
   f.regler(0, 12);
   f.bouton('Réduire').click();
   await attendre();
-  assert.deepEqual(f.demandes('lab/convert'), [{ path: CHAT, go: 12, context: 128 * K }]);
+  assert.deepEqual(f.demandes('lab/convert'), [{ path: CHAT, go: 12, context: 128 * K, guess: true }]);
   assert.deepEqual([f.page.dataset.phase, f.gestes(), lu(f.un('.lab-temps')), f.panneau()], ['cours', ['Arrêter'], '0 %', null]);
   await f.lab.suivre({ ...REPOS, state: 'running', path: CHAT, written: 3.6 * GO, total: 8 * GO, parts: parties(20) });
   assert.deepEqual([lu(f.un('.lab-temps')), lu(f.avance)], ['45 %', '45 %']);
@@ -439,7 +470,7 @@ test('ratée, elle dit pourquoi jusqu’au geste suivant, et peut recommencer ; 
 test('ouverte au milieu d’une réduction, la page montre son modèle, sa taille, son contexte et ce qui est écrit', async t => {
   const f = await monter(t, { 'lab/preview': chat(), 'generation/conversion': { ...REPOS, state: 'running', path: CHAT, go: 14, context: 64 * K, written: 2 * GO, total: 8 * GO, parts: parties(60) } });
   assert.deepEqual([f.page.dataset.phase, lu(f.un('.lab-temps'))], ['cours', '25 %']);
-  assert.deepEqual(f.tous('.lab-reglage').map(un => lu(un.children.at(-1))), ['14 Go', '64 K']);
+  assert.deepEqual(f.tous('.lab-reglage').filter(un => !un.hidden).map(un => lu(un.children.at(-1))), ['14 Go', '64 K']);
 });
 
 test('une réduction commencée ailleurs éteint « Réduire »', async t => {

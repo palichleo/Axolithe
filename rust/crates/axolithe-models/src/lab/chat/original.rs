@@ -77,6 +77,12 @@ impl Tenseur {
     pub fn sur_disque(&self) -> bool {
         self.nom == TABLE
     }
+
+    /// La carte le porte avec son modèle : ni la table qui attend sur le disque, ni la tête qui devine, comptée avec ce qu'il lui faut pour
+    /// travailler (`devineur`).
+    pub fn sur_la_carte(&self) -> bool {
+        !self.sur_disque() && self.sort != Sort::Devine
+    }
 }
 
 /// Les couches d'un original, telles que la page les dessine.
@@ -208,6 +214,15 @@ impl Original {
             .filter(|un| sienne(&un.nom))
             .for_each(|un| un.sort = Sort::Devine);
         self
+    }
+
+    /// Ce que cette tête pèse dans une version ; rien : ce modèle n'en a pas.
+    pub fn tete(&self) -> Option<u64> {
+        let siens = self.tenseurs.iter().filter(|un| un.sort == Sort::Devine);
+        let octets = |un: &Tenseur| un.devine().map_or(un.octets, |huit| un.a(huit));
+        siens
+            .map(|un| Tenseur::sur_le_disque(octets(un)))
+            .reduce(|tous, siens| tous + siens)
     }
 
     /// Le moteur n'en impose aucun type : un autre que lui peut l'écrire.

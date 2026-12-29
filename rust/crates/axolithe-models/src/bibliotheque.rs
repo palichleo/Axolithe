@@ -25,7 +25,7 @@ use crate::gguf::nature::{Nature, fiche};
 use crate::lab::chat::disques::AILLEURS;
 use crate::lab::chat::dossier::decrit;
 use crate::lab::chat::poids::langage;
-use crate::reglages;
+use crate::reglages::{self, Mtp};
 use crate::reunis::{self, Modele};
 use crate::sortie::Sortie;
 
@@ -539,12 +539,16 @@ impl Bibliotheque {
 
     /// Les valeurs d'une version réduite d'`original` (rien : il n'est pas dans la liste), pour ce contexte : ce que l'utilisateur a réglé
     /// pour lui ; jamais réglé, tout en automatique, sans rien prendre du LLM en usage. Jamais ses couches sur la carte : plus légère, elle
-    /// ne s'y place pas comme lui.
-    pub fn memoire_d_une_version(donnees: &Donnees, original: Option<&str>, contexte: u32) -> Value {
+    /// ne s'y place pas comme lui. `devine` : ce qui devine ses mots suivants a sa place à côté d'elle ; sinon, il ne s'ouvre pas.
+    pub fn memoire_d_une_version(donnees: &Donnees, original: Option<&str>, contexte: u32, devine: bool) -> Value {
         let regles = original.and_then(|id| donnees.settings.get(id));
         let mut valeurs = regles.map_or_else(|| memoire_de(&json!({})), |memoire| json!(memoire));
         valeurs["contextSize"] = json!(contexte);
         valeurs["gpuLayers"] = json!(TOUTES_LES_COUCHES);
+        let coupe = valeurs["mtp"] == json!(Mtp::Never);
+        if devine == coupe {
+            valeurs["mtp"] = json!(if devine { Mtp::Auto } else { Mtp::Never });
+        }
         valeurs
     }
 

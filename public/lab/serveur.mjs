@@ -63,14 +63,14 @@ export function leServeur(etat, { api, choisir, change }) {
    * Prend ce modèle. `etudier` : un modèle de chat jamais étudié l'est aussitôt, ou l'étude que l'on vient d'arrêter reprend ; celle d'un
    * autre s'arrête d'abord, et reprendra où elle en était. Rien ne se prend pendant une réduction.
    */
-  async function prendre(chemin, { etudier = true } = {}) {
+  async function prendre(chemin, { etudier = true, devine = true } = {}) {
     if (etat.reduit && etat.travail.path !== chemin) return;
     const numero = ++demandes,
       nom = etat.fichiers.find(un => un.path === chemin)?.name ?? chemin.split(/[\\/]/).at(-1),
       longue = setTimeout(() => etat.changer({ ...refuser(null), lecture: nom }), LONGUE);
     let compris;
     try {
-      compris = comprendre(await demander('lab/preview', { path: chemin }));
+      compris = comprendre(await demander('lab/preview', { path: chemin, guess: devine }));
     } catch (erreur) {
       compris = refuser({ title: sansPoint(erreur.message), said: SANS_MOTEUR.includes(erreur.code) ? 'Paramètres › Application, à la ligne llama.cpp.' : AILLEURS });
     } finally {
@@ -85,6 +85,7 @@ export function leServeur(etat, { api, choisir, change }) {
     etat.changer({
       ...compris,
       ...modele?.depart,
+      devine,
       ...(aEtudier && { arrive: true, arretee: false, etude: { state: 'running', path: modele.file.path, step: null, done: 0, parts: [] } }),
       lecture: '',
       echec: '',
@@ -151,8 +152,8 @@ export function leServeur(etat, { api, choisir, change }) {
   // ------------------------------------------------------------------------------------------------ la réduction, puis sa version
   const reduire = () =>
       tenter(async () => {
-        const { modele, taille, contexte } = etat,
-          voulu = { path: etat.chemin, ...(modele.chat && { go: taille, context: contexte }) },
+        const { modele, taille, contexte, devine } = etat,
+          voulu = { path: etat.chemin, ...(modele.chat && { go: taille, context: contexte, guess: devine }) },
           travail = await demander('lab/convert', voulu);
         etat.changer({ ...(!etat.reduit && { travail: { ...travail, parts: travail.parts ?? [] } }), choisie: -1, libre: false });
       }),
@@ -193,11 +194,18 @@ export function leServeur(etat, { api, choisir, change }) {
     const [chemin, numero] = [etat.chemin, demandes];
     await relireLaListe();
     if (!chemin) return;
-    const { modele } = comprendre(await demander('lab/preview', { path: chemin }));
+    const { modele } = comprendre(await demander('lab/preview', { path: chemin, guess: etat.devine }));
     if (!modele || numero !== demandes) return;
     etat.modele = modele;
     if (!etat.place) Object.assign(etat, modele.depart);
   }
+  /** Le devineur a sa place sur la carte, ou la rend aux poids : toutes les tailles changent, celles que l'on a choisies restent. */
+  const deviner = oui =>
+    tenter(async () => {
+      const numero = demandes,
+        { modele } = comprendre(await demander('lab/preview', { path: etat.chemin, guess: oui }));
+      if (modele && numero === demandes) etat.changer({ modele, devine: oui });
+    });
   /** La page se montre : la liste, et le modèle que le serveur étudie ou réduit, avec tout ce qui en est déjà fait. */
   async function montrer() {
     const avant = { etude: etat.etude, travail: etat.travail };
@@ -207,7 +215,9 @@ export function leServeur(etat, { api, choisir, change }) {
       if (!enRoute(etude)) finie?.();
       etat.changer({ travail: reunir(etat.travail, avant.travail, travail), etude: reunir(etat.etude, avant.etude, etude) });
       const ici = etat.reduit ? etat.travail.path : !etat.modele && etat.etudie ? etat.etude.path : '';
-      if (ici && ici !== etat.chemin) await prendre(ici, { etudier: false });
+      // (Une version s'écrit telle qu'elle a été demandée, avec ou sans la place du devineur.)
+      const devine = etat.travail.guess ?? etat.devine;
+      if (ici && (ici !== etat.chemin || (etat.reduit && devine !== etat.devine))) await prendre(ici, { etudier: false, devine });
       // La taille et le contexte de ce qui s'écrit.
       if (etat.phase === 'cours' && etat.travail.go) etat.changer({ taille: etat.travail.go, contexte: etat.travail.context });
     } catch (erreur) {
@@ -215,5 +225,5 @@ export function leServeur(etat, { api, choisir, change }) {
     }
   }
 
-  return { listeLue: () => liste, prendre, unAutreFichier, arreterLEtude, reduire, arreterLaReduction, ouvrirLeDossier, utiliser, montrer, suivre, suivreLEtude };
+  return { listeLue: () => liste, prendre, deviner, unAutreFichier, arreterLEtude, reduire, arreterLaReduction, ouvrirLeDossier, utiliser, montrer, suivre, suivreLEtude };
 }

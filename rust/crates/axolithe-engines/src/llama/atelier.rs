@@ -138,6 +138,7 @@ fn lire_compte(sortie: &str, contexte: u32) -> Option<Compte> {
             contexte,
             octets: 0,
             calcul: 0,
+            tete: 0,
         });
         compte.octets += sienne * MIO;
         compte.calcul = compte.calcul.max(calcul * MIO);

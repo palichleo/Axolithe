@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use axolithe_core::{Code, Probleme};
 use serde_json::Value;
 
-use super::mtp::{nombre, par_jeton};
+use super::mtp::{LOT, nombre, par_jeton};
 use super::nature::{Fiche, Nature, fiche};
 use super::{LIMITE_ENTETE, defaut, entete};
 use crate::moe;
@@ -18,9 +18,7 @@ use crate::reglages::Dflash;
 /// L'architecture qu'il dit.
 pub const ARCHITECTURE: &str = "dflash";
 
-/// Ce que llama.cpp lit d'une conversation en une fois, et en un calcul (`--batch-size`, `--ubatch-size`), tant que
-/// personne ne les change.
-const LOT: f64 = 2048.0;
+/// Ce que llama.cpp en lit en un calcul (`--ubatch-size`), tant que personne ne le change.
 const CALCUL: f64 = 512.0;
 
 /// Ce fichier devine-t-il les mots de `lui` ?
@@ -78,7 +76,11 @@ pub fn convient(modele: &Path, fichier: &Path) -> Result<(), Probleme> {
 /// Le devineur fait pour `modele`, posé à côté de lui ou dans les dossiers `devineurs` ; de plusieurs, un DFLASH avant une
 /// tête MTP, puis celui de son nom, puis le plus léger.
 pub fn trouver(modele: &Path, devineurs: &[PathBuf]) -> Option<PathBuf> {
-    let lui = fiche(modele);
+    pour(&fiche(modele), modele, devineurs)
+}
+
+/// Le même, d'un modèle qui n'a pas encore d'en-tête : `lui`, ce que le sien dirait ; `modele`, où il est.
+pub fn pour(lui: &Fiche, modele: &Path, devineurs: &[PathBuf]) -> Option<PathBuf> {
     lui.largeur?;
     let siens = modele
         .parent()
@@ -89,7 +91,7 @@ pub fn trouver(modele: &Path, devineurs: &[PathBuf]) -> Option<PathBuf> {
         .filter_map(Result::ok)
         .map(|entree| entree.path())
         .filter(|chemin| chemin.extension().is_some_and(|fin| fin.eq_ignore_ascii_case("gguf")))
-        .filter(|chemin| va_a(&lui, &fiche(chemin)));
+        .filter(|chemin| va_a(lui, &fiche(chemin)));
     let nom = nom_en_bas(modele);
     siens.max_by_key(|chemin| {
         let octets = std::fs::metadata(chemin).map_or(u64::MAX, |infos| infos.len());

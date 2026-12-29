@@ -20,9 +20,10 @@ const somme = liste => liste.reduce((total, un) => total + un, 0),
 
 /**
  * Un modèle de chat de `poids` Go. `mesure` : ses réponses ont été comparées. `faites` : ses versions déjà là, « 12/128 ». `taille` : ce
- * qui change dans chaque taille. Le nom des versions ne ressemble exprès à aucun vrai : la page montre celui que le serveur donne.
+ * qui change dans chaque taille. `devineur` : ce qui devine ses mots, « mtp » ou « dflash », et `devine` : sa place se garde. Le nom des
+ * versions ne ressemble exprès à aucun vrai : la page montre celui que le serveur donne.
  */
-export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure = true, analysis = 'done', faites = [], vision = null, table = 0, taille = {} } = {}) {
+export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure = true, analysis = 'done', faites = [], vision = null, table = 0, devineur = null, devine = true, taille = {} } = {}) {
   const parCouche = (poids * GO) / 2 / couches,
     weights = Array.from({ length: couches }, () => NOMS.map(nom => Math.round((parCouche * PARTIES[nom]) / somme(Object.values(PARTIES))))),
     /** Ce que la réponse perd sans elle : plus aux deux bouts, et jamais deux fois pareil. */
@@ -30,8 +31,10 @@ export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure =
     rangs = changed.flat().map(un => changed.flat().filter(autre => autre < un).length / (couches * NOMS.length)),
     /** Du plus léger au plus fidèle : ce qui compte le plus monte d'abord. */
     partages = Array.from({ length: 61 }, (_, cran) => rangs.map(rang => Math.min(5, Math.max(1, Math.round(5.4 - cran / 12 - rang * 1.6)))));
+  /** Ses poids, et sa mémoire de chaque token. */
+  const aDeviner = contexte => GO + contexte * 4 * K;
   const place = (go, contexte) => {
-    const libre = (go - Math.max(0.5, go / 20) - contexte / (40 * K)) * GO,
+    const libre = (go - Math.max(0.5, go / 20) - contexte / (40 * K)) * GO - (devineur && devine ? aDeviner(contexte) : 0),
       entier = poids * GO <= libre,
       types = (entier ? partages : partages.filter(un => octets(weights, un) <= libre)).at(-1) ?? partages[0],
       bytes = Math.round(octets(weights, types)),
@@ -44,6 +47,7 @@ export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure =
       // (`table` : les Go que le moteur lit sur le disque au fil des mots.)
       bytes: bytes + table * GO,
       card: bytes,
+      table: table * GO,
       height: +Math.max(0, 1 - perdus / 40).toFixed(3),
       made: faites.includes(`${go}/${contexte / K}`) ? CHAT.replace('-BF16', `-${go}Go-${contexte / K}K`) : null,
       types: types.map(un => un.toString(36)).join(''),
@@ -71,8 +75,9 @@ export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure =
     },
     kinds: { code: 'au code', donnees: 'au JSON', langues: 'aux langues' },
     types: TYPES,
+    ...(devineur && { guess: { kind: devineur, on: devine } }),
     ...(mesure && { known: { versions: CONNUES.map(([name, bits]) => [name, Math.round((poids * GO * bits) / 16)]).map(([name, card]) => ({ name, bytes: card + table * GO, card })) } }),
-    contexts: CONTEXTES.map(tokens => ({ tokens, bytes: tokens * 26_000, available: permis.includes(tokens), ...(!permis.includes(tokens) && { why: `Ce modèle s’arrête à ${max}\u00a0K.` }) })),
+    contexts: CONTEXTES.map(tokens => ({ tokens, bytes: tokens * 26_000, ...(devineur && { guess: aDeviner(tokens) }), available: permis.includes(tokens), ...(!permis.includes(tokens) && { why: `Ce modèle s’arrête à ${max}\u00a0K.` }) })),
     grid: permis.map(context => ({ context, sizes: TAILLES.map(go => place(go, context)) })),
     forecast: carte ? { go: carte, context: Math.min(128, max) * K } : null,
   };

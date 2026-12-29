@@ -74,6 +74,8 @@ const scenes = {
     await a.js(`document.querySelector('.lab-scene canvas')?.focus()`);
     await a.touche('Enter');
   },
+  'lab-2-devineur': aTaille(12, { devineur: 'dflash' }),
+  'lab-2-sans-devineur': aTaille(12, { devineur: 'mtp', devine: false }),
   'lab-2-referme': async a => {
     await aTaille(12)(a);
     await a.clic('.lab-panneau.vue .lab-fermer');

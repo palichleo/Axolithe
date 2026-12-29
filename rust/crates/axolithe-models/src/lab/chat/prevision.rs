@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use self::tableau::Tableau;
 use super::carnet::{DERNIER, Melange};
+use super::devineur::Devineur;
 use super::fiche::Surs;
 use super::nommer::{Niveau, Nom, egale, nommer};
 use super::notes::entieres::Lecture;
@@ -16,6 +17,7 @@ use super::notes::{Arrondi, Notes};
 use super::partage::{Partage, Plan};
 use super::types::Type;
 use super::{Version, en_court};
+use crate::faits::GenreDevineur;
 use crate::origine::Signature;
 use crate::placement::marge_de_carte;
 
@@ -34,6 +36,8 @@ pub struct Compte {
     pub contexte: u32,
     pub octets: u64,
     pub calcul: u64,
+    /// Ce qu'il faut de plus à sa tête pour deviner les mots suivants, quand il en a une ; ses poids n'y sont pas.
+    pub tete: u64,
 }
 
 /// Ce qu'il y a à prévoir.
@@ -52,6 +56,9 @@ pub struct Demande<'a> {
     pub comptes: Vec<Compte>,
     /// Sa vision, qui s'ouvre avec lui sur la carte.
     pub projecteur: u64,
+    /// De quoi deviner ses mots suivants ; et si sa place se garde sur la carte.
+    pub devineur: Option<&'a Devineur>,
+    pub devine: bool,
     /// Celles déjà faites de cet original.
     pub versions: &'a [Version],
     /// Ce qu'une étude en a appris, comment la version s'arrondira, et les mélanges connus pour lui.
@@ -69,6 +76,9 @@ pub struct Demande<'a> {
 pub struct Contexte {
     pub tokens: u32,
     pub bytes: Option<u64>,
+    /// Ce qu'y prend ce qui devine ses mots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guess: Option<u64>,
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -118,8 +128,9 @@ pub struct Prevu {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Taille {
     pub go: u64,
-    /// De `bytes`, ce que la carte porte : une table que le moteur lit sur le disque n'y est pas.
+    /// De `bytes`, ce que la carte porte, et la table que le moteur lit sur le disque. (La tête qui devine n'est ni dans l'un ni dans l'autre.)
     pub card: u64,
+    pub table: u64,
     #[serde(flatten)]
     pub prevu: Prevu,
 }
@@ -214,9 +225,18 @@ pub struct Connus {
     pub versions: Vec<Connu>,
 }
 
+/// Ce qui devine ses mots, et si sa place se garde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Devine {
+    pub kind: GenreDevineur,
+    pub on: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Grille {
     pub layers: Option<Dessin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guess: Option<Devine>,
     pub contexts: Vec<Contexte>,
     pub types: Vec<Employe>,
     /// Rien tant qu'il n'a pas été étudié : leur ordre ne se sait pas.
@@ -270,6 +290,12 @@ impl Calcul<'_> {
         self.demande.comptes.iter().find(|un| un.contexte == contexte).copied()
     }
 
+    /// Ce qui devine ses mots garde sa place, quand on en veut.
+    fn devine(&self, contexte: u32) -> u64 {
+        let devineur = self.demande.devineur.filter(|_| self.demande.devine);
+        devineur.map_or(0, |devineur| devineur.prend(contexte))
+    }
+
     fn memoire(&self, go: u64) -> u64 {
         match self.demande.carte {
             Some(carte) if en_go(carte) == go => carte,
@@ -289,7 +315,8 @@ impl Calcul<'_> {
     fn prevoir(&self, place: &Place) -> (Prevu, Plan) {
         let compte = self.compte(place.contexte);
         let marge = marge_de_carte(place.memoire as f64) as u64;
-        let pris = compte.map(|un| un.octets + un.calcul + self.demande.projecteur + marge);
+        let a_cote = self.demande.projecteur + self.devine(place.contexte) + marge;
+        let pris = compte.map(|un| un.octets + un.calcul + a_cote);
         let libre = pris.map_or(0, |pris| place.memoire.saturating_sub(pris));
         let entier = self.entier.carte <= libre;
         let made = self.deja_faite(place);
@@ -347,6 +374,7 @@ impl Calcul<'_> {
         let sienne = |version: &&Version| {
             let marque = &version.marque;
             (marque.go, marque.contexte, marque.etudiee) == (place.go, place.contexte, self.partage.etudiee())
+                && marque.devine == self.demande.devine
                 && (marque.recette.is_some() || suivie.is_none())
         };
         let siennes = self.demande.versions.iter().filter(sienne);
@@ -397,6 +425,7 @@ impl Calcul<'_> {
         Contexte {
             tokens,
             bytes: self.compte(tokens).filter(|_| !trop).map(|un| un.octets),
+            guess: self.demande.devineur.map(|devineur| devineur.prend(tokens)),
             available: why.is_none(),
             why: why.map(|why| why.texte()),
         }
@@ -480,6 +509,7 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
                 Taille {
                     go,
                     card: partage.portes(&plan),
+                    table: partage.lus(&plan),
                     prevu,
                 }
             })
@@ -535,6 +565,10 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
     Grille {
         vaut: plan.as_ref().and_then(|plan| calcul.vaut(plan)),
         layers: calcul.tableau.dessin(demande.notes),
+        guess: demande.devineur.map(|devineur| Devine {
+            kind: devineur.genre,
+            on: demande.devine,
+        }),
         types: employes
             .iter()
             .map(|un| Employe {

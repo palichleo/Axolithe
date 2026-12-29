@@ -20,6 +20,8 @@ use axolithe_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use axolithe_models::dossiers::{DossiersModeles, Racines};
 use axolithe_models::familles::Familles;
 use axolithe_models::gguf::dflash;
+use axolithe_models::gguf::nature::Fiche;
+use axolithe_models::origine::Marque;
 use axolithe_models::reglages::{self as reglages_du_llm, Dflash};
 use axolithe_models::reunis::Modele;
 use axolithe_models::sources::{self, licences_par_workflow};
@@ -279,6 +281,13 @@ pub(super) async fn devineur_de(etat: &Etat, chemin: &Path, llm: Option<&Llm>) -
     };
     let (chemin, devineurs) = (chemin.to_path_buf(), devineurs(etat, &dossiers(etat).await.ok()?));
     let chercher = move || axolithe_models::gguf::dflash::sien(&chemin, &choisi, &devineurs);
+    tokio::task::spawn_blocking(chercher).await.ok().flatten()
+}
+
+/// Le même, d'un modèle livré en dossier : son en-tête dirait `lui`, et personne n'a rien choisi pour lui, qui n'est pas dans la liste.
+pub(super) async fn devineur_d_un_dossier(etat: &Etat, chemin: &Path, lui: Fiche) -> Option<PathBuf> {
+    let (chemin, devineurs) = (chemin.to_path_buf(), devineurs(etat, &dossiers(etat).await.ok()?));
+    let chercher = move || dflash::pour(&lui, &chemin, &devineurs);
     tokio::task::spawn_blocking(chercher).await.ok().flatten()
 }
 
@@ -681,13 +690,13 @@ async fn prendre(
 }
 
 /// La `version` qu'une conversion a faite d'un `original` (rien : il n'est pas dans la liste) : ajoutée aux LLM avec sa `vision`
-/// (vide : aucune) et ses réglages, à ce contexte, et prise pour le chat.
+/// (vide : aucune) et ses réglages, tels que `marque` dit qu'elle est faite, et prise pour le chat.
 pub(super) async fn prendre_une_version(
     etat: &Etat,
     original: Option<&Llm>,
     version: &Path,
     vision: String,
-    contexte: u32,
+    marque: &Marque,
 ) -> Result<Llm, Probleme> {
     let _tenu = tenir_le_chat(etat, Code::OperationEnCours).await?;
     let bibliotheque = la_bibliotheque(etat).await?;
@@ -696,7 +705,7 @@ pub(super) async fn prendre_une_version(
     let (llm, _) = bibliotheque.ajouter(&mut donnees, entree.as_object().unwrap_or(&Map::new()))?;
     let config = config(etat).await?;
     let original = original.map(|original| original.id.as_str());
-    let memoire = Bibliotheque::memoire_d_une_version(&donnees, original, contexte);
+    let memoire = Bibliotheque::memoire_d_une_version(&donnees, original, marque.contexte, marque.devine);
     Bibliotheque::retenir(&mut donnees, &json!({ llm.id.as_str(): memoire }), &config)?;
     ecrire_donnees(etat, &donnees).await?;
     prendre(etat, &donnees, &llm, &config, true).await?;

@@ -6,7 +6,8 @@
 //! à lui dans les essais. Tout est trié une fois ; une taille de plus coûte un parcours.
 //!
 //! Une table qui attend sur le disque (`Tenseur::sur_disque`) ne prend rien à la carte : son type ne se choisit pas avec les autres, mais
-//! d'après ce que perd déjà le reste de la version.
+//! d'après ce que perd déjà le reste de la version. La tête qui devine les mots suivants n'y est pas non plus : sa place se garde à part
+//! (`devineur`).
 //!
 //! Sans étude, rien ne dit quels tenseurs comptent : la même précision partout, la plus fine qui tienne.
 
@@ -149,7 +150,7 @@ fn poids(original: &Original, types: &[&'static Type]) -> (u64, u64) {
     for (un, genre) in original.tenseurs.iter().zip(types) {
         let siens = un.a(genre);
         octets += Tenseur::sur_le_disque(siens);
-        carte += if un.sur_disque() { 0 } else { siens };
+        carte += if un.sur_la_carte() { siens } else { 0 };
     }
     (octets, carte)
 }
@@ -321,17 +322,24 @@ impl Partage {
         self.au_total(sien)
     }
 
-    /// Ce que pèse le fichier de ce partage, et ce que la carte en porte : tout, sauf une table que le moteur lit sur le disque.
+    /// Ce que la carte porte du fichier de ce partage : tout, sauf une table que le moteur lit sur le disque et la tête qui devine.
     pub fn portes(&self, plan: &Plan) -> u64 {
         let mut genres = plan.types.iter();
         self.au_total(|un| genres.next().map_or(0, |genre| un.a(genre))).1
+    }
+
+    /// Ce que le moteur en lit sur le disque, au fil des mots.
+    pub fn lus(&self, plan: &Plan) -> u64 {
+        let tables = self.original.tenseurs.iter().zip(&plan.types);
+        let tables = tables.filter(|(un, _)| un.sur_disque());
+        tables.map(|(un, genre)| un.a(genre)).sum()
     }
 
     /// Chaque tenseur comme il est dans un fichier, son remplissage compris : tous, et ceux que la carte porte.
     fn au_total(&self, mut octets: impl FnMut(&Tenseur) -> u64) -> (u64, u64) {
         self.original.tenseurs.iter().fold((0, 0), |(tous, portes), un| {
             let siens = Tenseur::sur_le_disque(octets(un));
-            (tous + siens, portes + if un.sur_disque() { 0 } else { siens })
+            (tous + siens, portes + if un.sur_la_carte() { siens } else { 0 })
         })
     }
 
@@ -339,7 +347,7 @@ impl Partage {
     pub fn entier(&self) -> Plan {
         let sien = |un: &Tenseur| un.type_d_origine().or_else(|| du_nom("bf16"));
         let types: Vec<_> = self.original.tenseurs.iter().filter_map(sien).collect();
-        let siens = |un: &&Tenseur| !un.sur_disque();
+        let siens = |un: &&Tenseur| un.sur_la_carte();
         let octets = self.original.octets();
         let carte = self.original.tenseurs.iter().filter(siens).map(|un| un.octets).sum();
         Plan {

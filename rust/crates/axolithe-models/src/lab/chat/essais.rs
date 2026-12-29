@@ -10,6 +10,8 @@ use super::notes::recette::recette;
 use super::prevision::Conseil;
 use super::types::du_nom;
 use super::*;
+use crate::faits::GenreDevineur;
+use crate::gguf::nature::essais::dflash;
 use crate::origine::{Marque, Signature};
 
 const GO: u64 = 1 << 30;
@@ -279,6 +281,7 @@ fn comptes(contextes: &[u32]) -> Vec<Compte> {
         contexte: *contexte,
         octets: u64::from(*contexte) * 17_800,
         calcul: 640 * MIO,
+        tete: 0,
     };
     contextes.iter().map(compter).collect()
 }
@@ -304,6 +307,8 @@ fn chaque_taille_et_chaque_contexte_sont_prevus_d_un_coup() {
         contextes: tous.clone(),
         comptes: comptes(&tous),
         projecteur: 0,
+        devineur: None,
+        devine: true,
         versions: &versions,
         notes: Some(&mesures),
         arrondi: Arrondi::Simple,
@@ -401,6 +406,8 @@ fn trop_petit_dit_quoi_changer() {
             contextes: tous.clone(),
             comptes: comptes(&tous),
             projecteur: 0,
+            devineur: None,
+            devine: true,
             versions: &[],
             notes: None,
             arrondi: Arrondi::Simple,
@@ -427,6 +434,8 @@ fn trop_petit_dit_quoi_changer() {
         contextes: tous.clone(),
         comptes: comptes(&tous),
         projecteur: 0,
+        devineur: None,
+        devine: true,
         versions: &[],
         notes: None,
         arrondi: Arrondi::Simple,
@@ -449,6 +458,8 @@ fn sans_carte_ou_sans_compte_rien_n_est_invente() {
         contextes: vec![32_768, CONTEXTE],
         comptes,
         projecteur: 0,
+        devineur: None,
+        devine: true,
         versions: &[],
         notes: None,
         arrondi: Arrondi::Simple,
@@ -538,8 +549,9 @@ fn la_tete_qui_devine_garde_8_bits() {
         assert_eq!((ecrits[0].1.as_str(), ecrits[3].1.as_str()), ("q2_K", "q8_0"));
         let huit = du_nom("q8_0").unwrap().octets(256 * 4096, 256).unwrap();
         let deux = du_nom("q2_K").unwrap().octets(256 * 4096, 256).unwrap();
-        assert_eq!(plan.carte, 3 * deux + huit);
-        assert_eq!(partage.entier().carte, 4 * 2 * 256 * 4096);
+        // (Elle est dans le fichier, et sa place sur la carte se compte avec ce qu'il lui faut pour deviner.)
+        assert_eq!((plan.carte, plan.octets), (3 * deux, 3 * deux + huit));
+        assert_eq!(partage.entier().carte, 3 * 2 * 256 * 4096);
     }
 }
 
@@ -549,6 +561,7 @@ fn marque(go: u64, contexte: u32, etudiee: bool) -> Marque {
         go,
         contexte,
         etudiee,
+        devine: true,
         recette: None,
     }
 }
@@ -571,6 +584,15 @@ fn une_version_s_ecrit_sous_le_nom_de_ce_pour_quoi_elle_est_faite() {
     assert_eq!(nom("BF16.gguf", 8, 32_768, true), "BF16-8Go-32K.gguf");
     // Deux contextes voisins, dont un tombe entre deux K : deux noms.
     assert_ne!(nom("m.gguf", 8, 131_072, true), nom("m.gguf", 8, 131_100, true));
+    // Sans la place de ce qui devine ses mots, c'est une autre version : coupée, elle ne reprend pas l'autre.
+    let sans = Marque {
+        devine: false,
+        ..marque(8, 32_768, true)
+    };
+    assert_eq!(
+        cible(Path::new("m.gguf"), &sans),
+        Path::new("m-8Go-32K-sans-devineur.gguf")
+    );
     assert_eq!(contextes(40_960)[..2], [32_768, 40_960]);
 }
 
@@ -681,6 +703,8 @@ fn le_devineur_n_est_pas_une_couche() {
             contextes: vec![32_768],
             comptes,
             projecteur: 0,
+            devineur: None,
+            devine: true,
             versions: &[],
             notes: None,
             arrondi: Arrondi::Simple,
@@ -758,8 +782,11 @@ fn chaque_taille_et_chaque_melange_disent_ce_que_la_carte_en_porte() {
                 contexte: 32_768,
                 octets: 0,
                 calcul: 0,
+                tete: 0,
             }],
             projecteur: 0,
+            devineur: None,
+            devine: true,
             versions: &[],
             notes: Some(&notes),
             arrondi: Arrondi::Simple,
@@ -837,8 +864,11 @@ fn valoir_un_melange_se_decide_sur_ce_que_la_carte_porte() {
             contexte: 32_768,
             octets: GO - marge(GO) - 3 * MIO,
             calcul: 0,
+            tete: 0,
         }],
         projecteur: 0,
+        devineur: None,
+        devine: true,
         versions: &[],
         notes: Some(&notes),
         arrondi: Arrondi::Simple,
@@ -854,6 +884,100 @@ fn valoir_un_melange_se_decide_sur_ce_que_la_carte_porte() {
         "{sienne:?} {connu:?}"
     );
     assert_eq!(sienne.prevu.equals.as_deref(), Some("Q8_0"));
+}
+
+/// Ce qui devine les mots suivants prend sa place avant les poids, lue dans ses fichiers : celle du petit modèle posé à part, sinon celle de la
+/// tête du modèle. Qui n'en veut pas la rend aux poids, et cela fait une autre version.
+#[test]
+fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
+    let lignes: Vec<String> = (1..=3)
+        .map(|rang| {
+            let couche = rang - 1;
+            format!(
+                "[{rang}/3] blk.{couche}.a.weight - [ 256, 8192, 1, 1], type = bf16, size = 4.00 MiB -> 2.12 MiB (q8_0)"
+            )
+        })
+        .collect();
+    let sans_tete = Original::lire(&lignes.join("\n")).unwrap();
+    let original = sans_tete.clone().avec_sa_tete(|nom| nom.starts_with("blk.2."));
+    let pese = |genre: &str| du_nom(genre).unwrap().octets(256 * 8192, 256).unwrap();
+    // Il reste six Mio aux poids et à ce qui devine.
+    let compte = |contexte, tete| Compte {
+        contexte,
+        octets: GO - marge(GO) - 6 * MIO,
+        calcul: 0,
+        tete,
+    };
+    let etude = |original: &Original| Etude {
+        original: original.clone(),
+        comptes: vec![compte(32_768, MIO), compte(65_536, 2 * MIO)],
+        ..Etude::default()
+    };
+    let tete = Devineur::de(&etude(&original), None).unwrap();
+    assert_eq!(tete.genre, GenreDevineur::Mtp);
+    assert_eq!(
+        [32_768, 65_536].map(|contexte| tete.prend(contexte)),
+        [pese("q8_0") + MIO, pese("q8_0") + 2 * MIO]
+    );
+    assert_eq!(Devineur::de(&etude(&sans_tete), None), None);
+    // Posé à part, il passe devant ; coupé, il ne s'ouvrirait pas.
+    let dossier = tempfile::tempdir().unwrap();
+    let a_part = dossier.path().join("dflash-m.gguf");
+    let octets = dflash(4096, &[2, 14]);
+    fs::write(&a_part, &octets).unwrap();
+    let petit = Devineur::de(&etude(&original), Some(&a_part)).unwrap();
+    let siens = crate::gguf::dflash::octets(&a_part, 65_536, 1).unwrap() as u64;
+    assert_eq!((petit.genre, petit.prend(65_536)), (GenreDevineur::Dflash, siens));
+    let coupe = dossier.path().join("dflash-coupe.gguf");
+    fs::write(&coupe, &octets[..octets.len() - 64]).unwrap();
+    assert_eq!(Devineur::de(&etude(&original), Some(&coupe)), Some(tete.clone()));
+
+    let prix = || vec![("q4_K".to_string(), 0.01), ("q8_0".to_string(), 0.0)];
+    let notes = Notes {
+        mesuree: true,
+        mesures: (0..2)
+            .map(|couche| (format!("blk.{couche}.a.weight"), prix()))
+            .collect(),
+        ..Notes::default()
+    };
+    let sans = Version {
+        chemin: "sans.gguf".into(),
+        marque: Marque {
+            devine: false,
+            ..marque(1, 32_768, true)
+        },
+        octets: u64::MAX,
+        surs: None,
+    };
+    let prevue = |devine: bool| {
+        let demande = Demande {
+            sert: true,
+            carte: Some(GO),
+            go: None,
+            contexte: 32_768,
+            max: 262_144,
+            contextes: vec![32_768],
+            comptes: etude(&original).comptes,
+            projecteur: 0,
+            devineur: Some(&tete),
+            devine,
+            versions: std::slice::from_ref(&sans),
+            notes: Some(&notes),
+            arrondi: Arrondi::Simple,
+            connus: &AUCUN,
+            suivie: None,
+            outil: None,
+        };
+        let grille = prevoir(&Partage::new(original.clone(), Some(&notes)), &demande);
+        assert_eq!(grille.guess.unwrap().on, devine);
+        assert_eq!(grille.contexts[0].guess, Some(pese("q8_0") + MIO));
+        let sienne = grille.grid[0].sizes.iter().find(|taille| taille.go == 1).unwrap();
+        // Elle est toujours dans le fichier, en 8 bits, et jamais dans ce que la carte porte du modèle.
+        assert_eq!((sienne.prevu.bytes, sienne.table), (sienne.card + pese("q8_0"), 0));
+        (sienne.card, sienne.prevu.made.is_some())
+    };
+    assert_eq!(prevue(true), (2 * pese("q4_K"), false));
+    assert_eq!(prevue(false), (2 * pese("q8_0"), true));
 }
 
 /// Ce qu'Axolithe laisse libre sur une carte.
@@ -876,12 +1000,13 @@ fn un_original_renomme_garde_ses_notes_et_un_autre_ne_les_prend_pas() {
     fs::rename(ici("a.gguf"), ici("c.gguf")).unwrap();
     assert_eq!(a, Carnet::new(ici("notes")).empreinte(&ici("c.gguf")).unwrap());
     let etude = Etude {
-        forme: 3,
+        forme: 4,
         max: 262_144,
         travail: Some(1104 * MIO),
         seize: None,
         moteur: "b1".into(),
         original: Original::default(),
+        entete: Default::default(),
         comptes: comptes(&[32_768]),
         connus: BTreeMap::from([(
             "Q4_K_M".to_string(),
@@ -942,6 +1067,8 @@ fn chaque_taille_dit_ses_types_et_ou_elle_se_range() {
         contextes: contextes.clone(),
         comptes: comptes(&contextes),
         projecteur: 0,
+        devineur: None,
+        devine: true,
         versions,
         notes,
         arrondi: Arrondi::Simple,

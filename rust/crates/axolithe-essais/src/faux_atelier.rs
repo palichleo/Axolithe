@@ -68,13 +68,20 @@ fn mots(texte: &str) -> Vec<u8> {
     [&(texte.len() as u64).to_le_bytes()[..], texte.as_bytes()].concat()
 }
 
-/// Une marque telle que l'outil la reçoit (« cle=int:8 »), écrite comme lui.
+/// Une marque telle que l'outil la reçoit (« cle=int:8 »), écrite comme lui ; « ints:1,3 » : une liste, qu'il ne connaît pas.
 fn marque(dite: &str) -> Option<Vec<u8>> {
     let (cle, valeur) = dite.split_once('=')?;
     let (genre, valeur) = valeur.split_once(':')?;
     let ecrite = match genre {
         "int" => [&4u32.to_le_bytes()[..], &valeur.parse::<u32>().ok()?.to_le_bytes()].concat(),
         "bool" => [&7u32.to_le_bytes()[..], &[u8::from(valeur == "true")]].concat(),
+        "ints" => {
+            let siens: Vec<u32> = valeur.split(',').map(str::parse).collect::<Result<_, _>>().ok()?;
+            let mut ecrite = [&9u32.to_le_bytes()[..], &4u32.to_le_bytes()].concat();
+            ecrite.extend((siens.len() as u64).to_le_bytes());
+            ecrite.extend(siens.iter().flat_map(|un| un.to_le_bytes()));
+            ecrite
+        }
         _ => [&8u32.to_le_bytes()[..], &mots(valeur)].concat(),
     };
     Some([mots(cle), ecrite].concat())
@@ -115,7 +122,30 @@ fn fichier(architecture: &str, tenseurs: &[Tenseur], marques: &[&str]) -> Vec<u8
 
 /// Un modèle de chat en BF16, de quatre couches de trois parties : 2,2 Mo.
 pub fn petit_modele() -> Vec<u8> {
-    fichier("llama", &tenseurs(), &[])
+    marque_ainsi(&[])
+}
+
+/// Le même, avec ces marques.
+fn marque_ainsi(marques: &[&str]) -> Vec<u8> {
+    let lui = ["llama.embedding_length=int:256", "llama.block_count=int:4"];
+    fichier("llama", &tenseurs(), &[&lui, marques].concat())
+}
+
+/// Un petit modèle fait pour deviner les mots de celui-là : un fichier DFLASH.
+pub fn petit_devineur() -> Vec<u8> {
+    let sien = Tenseur {
+        nom: "blk.0.attn_q.weight".into(),
+        forme: vec![256, 512],
+        genre: "q8_0",
+    };
+    let dites = [
+        "dflash.block_count=int:1",
+        "dflash.embedding_length=int:256",
+        "dflash.attention.head_count=int:4",
+        "dflash.attention.key_length=int:1",
+        "dflash.target_layers=ints:1,3",
+    ];
+    fichier("dflash", &[sien], &dites)
 }
 
 /// Le même, avec une matrice si large que ce qu'elle entend ne tient sur aucun disque.
@@ -490,7 +520,7 @@ fn passer(arguments: &[String], regle: &Value) -> u8 {
     let origine = valeur(arguments, "--print").map(|dite| format!("axolithe.original=str:{dite}"));
     let marques: Vec<&str> = origine.iter().map(String::as_str).collect();
     let voit = vision != "-" && regle["aveugle"] != true;
-    let entier = fichier("llama", &tenseurs(), &marques);
+    let entier = marque_ainsi(&marques);
     let yeux = fichier("clip", &tenseurs()[..1], &marques);
     for (chemin, octets) in [(modele, entier), (vision, yeux)] {
         let voulu = chemin != "-" && (chemin != vision || voit);

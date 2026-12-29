@@ -5,7 +5,13 @@
 use serde_json::{Map, Value};
 
 use super::Disposition;
-use crate::moe;
+
+/// Ce que llama.cpp lit d'une conversation en une fois (`--batch-size`), tant que personne ne le change.
+pub(super) const LOT: f64 = 2048.0;
+const MIO: f64 = 1_048_576.0;
+/// Ce que llama.cpp prend de plus autour d'elle, et par jeton de contexte.
+const AUTOUR: f64 = 32.0 * MIO;
+const AUTOUR_D_UN_JETON: f64 = 40.0;
 
 /// Les couches MTP que ce modèle annonce (`<architecture>.nextn_predict_layers`).
 fn annoncees(disposition: &Disposition) -> u64 {
@@ -33,7 +39,7 @@ pub(super) fn nombre(architecture: &str, metadonnees: &Map<String, Value>, cle: 
         .filter(|nombre| *nombre > 0.0)
 }
 
-/// Ce qu'une couche garde d'un jeton, en 16 bits : en octets.
+/// Ce qu'une couche garde d'un jeton, en 16 bits : en octets. Une attention qui trie d'abord ce qu'elle relira garde une clé de plus.
 pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) -> f64 {
     let nombre = |cle: &str| nombre(architecture, metadonnees, cle);
     let largeur = nombre("embedding_length").unwrap_or(LARGEUR);
@@ -41,7 +47,8 @@ pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) ->
     let gardees = nombre("attention.head_count_kv").unwrap_or(tetes);
     let cle = nombre("attention.key_length").unwrap_or(largeur / tetes);
     let valeur = nombre("attention.value_length").unwrap_or(cle);
-    gardees * (cle + valeur) * 2.0
+    let tri = nombre("attention.indexer.head_count").map_or(0.0, |_| cle);
+    (gardees * (cle + valeur) + tri) * 2.0
 }
 
 /// La largeur d'un modèle qui ne la dit pas.
@@ -64,13 +71,16 @@ pub fn octets(disposition: &Disposition, contexte: u32) -> f64 {
     poids as f64 + travail(disposition, contexte)
 }
 
-/// Ce qu'elle prend sans ses poids : sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ses tampons de calcul.
+/// Ce qu'elle prend sans ses poids : sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ce que la dernière couche de son modèle
+/// écrit d'un lot, qu'elle relit en 32 bits. Elle calcule dans les tampons de son modèle (llama.cpp, depuis b13368 au moins).
 pub fn travail(disposition: &Disposition, contexte: u32) -> f64 {
     let (architecture, metadonnees) = (&disposition.architecture, &disposition.metadonnees);
     let jetons = f64::from(contexte);
     let memoire = annoncees(disposition) as f64 * par_jeton(architecture, metadonnees) * jetons;
     let largeur = nombre(architecture, metadonnees, "embedding_length").unwrap_or(LARGEUR);
-    memoire + moe::tampons(largeur, jetons)
+    // Un modèle à plusieurs flux les lui donne tous.
+    let flux = nombre(architecture, metadonnees, "hyper_connection.count").unwrap_or(1.0);
+    memoire + largeur * flux * 4.0 * (LOT + 1.0) + AUTOUR + jetons * AUTOUR_D_UN_JETON
 }
 
 /// Les valeurs qui retirent la couche annoncée sans poids, pour un moteur qui refuse le fichier. Rien quand tout est
@@ -136,6 +146,44 @@ mod essais {
             let avec = modele(architecture, &en_tete, &["blk.3.nextn.eh_proj.weight"]);
             assert!(present(&avec));
             assert_eq!(remplacement(&avec), None);
+        }
+    }
+
+    /// Ce que la carte a pris de plus avec elle, le 29/12/2026 (RTX 3090, b13759), en Mio : jamais plus que ce qui est compté, ni guère moins.
+    #[test]
+    fn sa_place_est_celle_que_la_carte_a_mesuree() {
+        let qwen4 = json!({
+            "qwen4exp.block_count": 41, "qwen4exp.nextn_predict_layers": 1, "qwen4exp.embedding_length": 2048,
+            "qwen4exp.attention.head_count": 16, "qwen4exp.attention.head_count_kv": 2,
+            "qwen4exp.attention.key_length": 256, "qwen4exp.attention.value_length": 256,
+            "qwen4exp.attention.indexer.head_count": 4, "qwen4exp.hyper_connection.count": 4,
+        });
+        let ornith = json!({
+            "qwen35.block_count": 33, "qwen35.nextn_predict_layers": 1, "qwen35.embedding_length": 4096,
+            "qwen35.attention.head_count": 16, "qwen35.attention.head_count_kv": 4,
+            "qwen35.attention.key_length": 256, "qwen35.attention.value_length": 256,
+        });
+        let mesures = [
+            (
+                "qwen4exp",
+                &qwen4,
+                873,
+                &[(32_768, 1048.0), (131_072, 1279.0), (524_288, 2267.0)][..],
+            ),
+            ("qwen35", &ornith, 247, &[(32_768, 427.0), (131_072, 809.0)][..]),
+        ];
+        for (architecture, metadonnees, poids, prises) in mesures {
+            let couche = metadonnees[format!("{architecture}.block_count")].as_u64().unwrap() - 1;
+            let mut lui = modele(architecture, metadonnees, &["blk.0.attn_norm.weight"]);
+            lui.tenseurs
+                .insert(format!("blk.{couche}.nextn.eh_proj.weight"), poids << 20);
+            for (contexte, pris) in prises {
+                let compte = octets(&lui, *contexte) / MIO;
+                assert!(
+                    (*pris..pris * 1.04).contains(&compte),
+                    "{architecture}, {contexte} : {compte} pour {pris}"
+                );
+            }
         }
     }
 

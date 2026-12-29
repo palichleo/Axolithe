@@ -33,6 +33,7 @@ pub const TAILLE: &str = "axolithe.go";
 pub const CONTEXTE: &str = "axolithe.contexte";
 /// (Le nom qu'elle avait au premier jour : les versions déjà faites la portent.)
 pub const ETUDIEE: &str = "axolithe.mesuree";
+pub const DEVINE: &str = "axolithe.devine";
 pub const RECETTE: &str = "axolithe.recette";
 pub const NUMERO: &str = "axolithe.recette_numero";
 
@@ -134,6 +135,8 @@ pub struct Marque {
     pub contexte: u32,
     /// Ses bits ont été choisis d'après une étude.
     pub etudiee: bool,
+    /// Ce qui devine ses mots suivants, s'il en a un, a sa place à côté d'elle.
+    pub devine: bool,
     /// La recette qu'elle a suivie d'un bout à l'autre ; rien : elle n'en porte pas le nom.
     pub recette: Option<Signature>,
 }
@@ -161,6 +164,8 @@ pub fn marque(chemin: &Path) -> Option<Marque> {
         go: dites.get(TAILLE)?.as_u64()?,
         contexte: u32::try_from(dites.get(CONTEXTE)?.as_u64()?).ok()?,
         etudiee: dites.get(ETUDIEE)?.as_bool()?,
+        // (Avant la 0.7.378, elle se gardait toujours, et ne se disait pas.)
+        devine: dites.get(DEVINE).and_then(Value::as_bool).unwrap_or(true),
         recette: signature(&dites),
     })
 }

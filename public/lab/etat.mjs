@@ -19,6 +19,8 @@ export class Etat {
   memoire = 0;
   taille = 0;
   contexte = 0;
+  /** La place de ce qui devine les mots suivants se garde sur la carte. */
+  devine = true;
   /** L'étude et la réduction, telles que le serveur les dit, avec toutes leurs parties. */
   etude = null;
   travail = null;

@@ -9,6 +9,7 @@
 //! - `original` : ce que le moteur dit de ses tenseurs, et ses couches ;
 //! - `types` : ceux de llama.cpp, leur poids et ce qu'ils abîment ;
 //! - `partage` : le type de chaque tenseur sous un poids donné ;
+//! - `devineur` : ce qui devinera les mots suivants, et sa place sur la carte ;
 //! - `poids` : un modèle de chat en safetensors, reconnu à sa forme ;
 //! - `prevision` : ce que donnent chaque taille de carte et chaque contexte ;
 //! - `nommer` : où une version se range parmi les mélanges connus, son nom et sa bulle ;
@@ -17,6 +18,7 @@
 
 pub mod carnet;
 pub mod chantier;
+pub mod devineur;
 pub mod disques;
 pub mod dossier;
 pub mod fiche;
@@ -38,6 +40,7 @@ use crate::gguf::{entete, morceaux};
 
 pub use carnet::{CONNUS, Carnet, DERNIER, Etude, Melange, ORDINAIRE, Refus, Tenu};
 pub use chantier::{Chantier, Gardes, Issue};
+pub use devineur::Devineur;
 pub use dossier::{EnDossier, Seize, decrit, en_dossier, vision, vision_faite};
 pub use notes::Notes;
 pub use original::{Original, Sort, Tenseur};

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use axolithe_core::chemins::Dossiers;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Place, Politique};
-use axolithe_essais::faux_atelier::{self, petit_modele, petite_vision, types_de};
+use axolithe_essais::faux_atelier::{self, petit_devineur, petit_modele, petite_vision, types_de};
 use axolithe_essais::{AU_PLUS, Dossier, jouer_les_essais};
 use axolithe_models::conversion::place_voulue;
 use axolithe_models::lab::chat::disques::Disques;
@@ -59,6 +59,9 @@ fn main() -> ExitCode {
         }),
         ("deux_originaux_du_meme_nom_ont_chacun_leurs_versions", || {
             deux_originaux_du_meme_nom_ont_chacun_leurs_versions().boxed()
+        }),
+        ("ce_qui_devine_a_sa_place_ou_la_rend", || {
+            ce_qui_devine_a_sa_place_ou_la_rend().boxed()
         }),
         ("une_etude_incomplete_se_refait", || {
             une_etude_incomplete_se_refait().boxed()
@@ -940,6 +943,69 @@ async fn l_utiliser_marche_apres_avoir_supprime_l_original() {
         let refus = essai.poster("/api/lab/use", demande).await;
         assert_eq!(refus.corps["code"], "version-absente", "{}", refus.corps);
     }
+}
+
+/// Un petit modèle posé à côté devine ses mots : sa place, lue dans son fichier, se garde d'office. Sans lui, elle va aux poids ; c'est une
+/// autre version, qui le sait, et qui ne le lance pas.
+async fn ce_qui_devine_a_sa_place_ou_la_rend() {
+    let mut reglage = regle();
+    // À 128 K, il reste deux Mio aux poids et à lui.
+    reglage["comptes"]["131072"] = json!([8 * 1024 - MARGE - 102, 100]);
+    let essai = Essai::nouveau(&reglage).await;
+    let original = essai.original("Petit-BF16.gguf");
+    let seul = essai
+        .poster("/api/lab/preview", json!({ "path": original }))
+        .await
+        .corps;
+    assert_eq!(
+        (&seul["guess"], &seul["contexts"][2]["guess"]),
+        (&Value::Null, &Value::Null)
+    );
+    let devineur = original.with_file_name("dflash-Petit.gguf");
+    fs::write(&devineur, petit_devineur()).unwrap();
+    let voir = async |devine: bool| {
+        let demande = json!({ "path": original, "go": 8, "context": 131_072, "guess": devine });
+        let vue = essai.poster("/api/lab/preview", demande).await.corps;
+        assert_eq!(vue["guess"], json!({ "kind": "dflash", "on": devine }), "{vue}");
+        let sienne = axolithe_models::gguf::dflash::octets(&devineur, 131_072, 1).unwrap() as u64;
+        assert_eq!(vue["contexts"][2]["guess"], json!(sienne));
+        let choisi = &vue["forecast"];
+        (choisi["bytes"].as_u64().unwrap(), choisi["made"].clone())
+    };
+    let ((avec, _), (sans, _)) = (voir(true).await, voir(false).await);
+    assert!(avec < sans, "{avec} {sans}");
+    let (mut versions, mut poids) = (Vec::new(), Vec::new());
+    for (devine, regle) in [(true, Value::Null), (false, json!("never"))] {
+        let demande = json!({ "path": original, "go": 8, "context": 131_072, "guess": devine });
+        let lancee = essai.poster("/api/lab/convert", demande).await;
+        assert_eq!(
+            (lancee.statut, &lancee.corps["guess"]),
+            (202, &json!(devine)),
+            "{}",
+            lancee.corps
+        );
+        let version = essai.faite().await;
+        assert_eq!(axolithe_models::origine::marque(&version).unwrap().devine, devine);
+        let prise = essai
+            .poster("/api/lab/use", json!({ "path": original, "target": version }))
+            .await;
+        assert_eq!(prise.statut, 200, "{}", prise.corps);
+        let regles = essai.lire("/api/models").await;
+        let sien = prise.corps["modelId"].as_str().unwrap();
+        assert_eq!(regles["settings"][sien]["mtp"], regle, "{regles}");
+        poids.push(version.metadata().unwrap().len());
+        versions.push(json!(version));
+    }
+    assert!(poids[0] < poids[1], "{poids:?}");
+    // Chacune se retrouve sous son choix, et sous lui seul.
+    assert_eq!([voir(true).await.1, voir(false).await.1], versions[..]);
+    // Un modèle livré en dossier n'a pas d'en-tête : ce que le sien dirait le reconnaît, dans le dossier des devineurs.
+    let dossier = essai.en_dossier();
+    let seul = essai.poster("/api/lab/preview", json!({ "path": dossier })).await.corps;
+    assert_eq!(seul["guess"], Value::Null);
+    fs::write(dossier.join("dflash-Grand.gguf"), petit_devineur()).unwrap();
+    let avec = essai.poster("/api/lab/preview", json!({ "path": dossier })).await.corps;
+    assert_eq!(avec["guess"], json!({ "kind": "dflash", "on": true }), "{avec}");
 }
 
 async fn une_etude_incomplete_se_refait() {

@@ -220,7 +220,7 @@ pub enum EtatDevineur {
     NoRoom,
     /// Mis de côté sans avoir été mesuré : la mémoire de la carte ne se lit pas.
     Unmeasured,
-    /// Axolithe ne l'essaie pas de lui-même aujourd'hui (`llama::Options::mtp_essaye`).
+    /// Axolithe ne l'essaie pas de lui-même (`llama::Options::mtp_essaye`, coupé).
     Paused,
     /// Coupé par l'utilisateur.
     Off,

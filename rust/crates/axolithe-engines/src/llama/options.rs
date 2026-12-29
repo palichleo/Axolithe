@@ -104,10 +104,11 @@ pub struct Options {
     pub reprise: Option<PathBuf>,
     /// Dit, juste avant qu'il réponde, que toutes ses places sont vides, sauf celle où cette conversation l'attend.
     pub places_vides: Option<Arc<dyn Fn(Option<Conversation>) + Send + Sync>>,
-    /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
-    /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
-    /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur. Un fichier DFLASH,
-    /// lui, est essayé.
+    /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? À couper si un moteur s'arrête avec
+    /// elle : « Toujours » reste alors au choix de l'utilisateur, et un fichier DFLASH est essayé quand même. (Coupé du 22 au
+    /// 29/12/2026 : llama.cpp peut s'arrêter à la demande qui suit une réponse presque vide, ggml-org/llama.cpp n° 35474,
+    /// toujours ouvert. La suite qui le provoque chez eux, jouée de quatre façons avec Qwen 4, n'arrête ni b13712 ni b13759.
+    /// Un moteur qui tombe avec elle la fait mettre de côté.)
     pub mtp_essaye: bool,
     /// Ce que llama.cpp demande à Windows, posé s'il manque avant de lancer un modèle.
     pub visual_cpp: VisualCpp,
@@ -133,7 +134,7 @@ impl Options {
             journaux: None,
             reprise: None,
             places_vides: None,
-            mtp_essaye: false,
+            mtp_essaye: true,
             visual_cpp: VisualCpp::du_systeme(),
         }
     }

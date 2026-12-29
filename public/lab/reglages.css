@@ -1,4 +1,4 @@
-/* Le bas du Lab : la taille et le contexte, sur toute la largeur, à gauche de la boule. */
+/* Le bas du Lab : la taille, le contexte et le devineur, sur toute la largeur, à gauche de la boule. */
 .lab-pied {
   position: absolute;
   z-index: 1;
@@ -24,6 +24,11 @@
   gap: 20px;
   color: var(--gris-1);
   font-size: var(--t-lu);
+}
+.lab-reglage.court {
+  flex: none;
+  grid-template-columns: auto minmax(44px, auto) auto;
+  gap: 14px;
 }
 .lab-reglage > b {
   color: var(--ivoire);
