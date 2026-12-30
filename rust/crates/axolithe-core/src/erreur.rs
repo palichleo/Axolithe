@@ -855,6 +855,14 @@ codes! {
     LabEtudeEnCours => "lab-etude-en-cours", 409;
     LabRelit => "lab-relit", 409;
     LabCompte => "lab-compte", 409;
+    LabLeconPrepare => "lab-lecon-prepare", 409;
+    LabLeconAttend => "lab-lecon-attend", 409;
+    LabLeconMemoire => "lab-lecon-memoire", 409;
+    LabLeconDisque => "lab-lecon-disque", 409;
+    LabLeconMoteur => "lab-lecon-moteur", 409;
+    LabLeconArretee => "lab-lecon-arretee", 409;
+    LabLeconRatee => "lab-lecon-ratee", 409;
+    LabLeconSans => "lab-lecon-sans", 409;
     LabOutil => "lab-outil", 409;
     LabOutilSansCarte => "lab-outil-sans-carte", 409;
     LabOutilCarteAncienne => "lab-outil-carte-ancienne", 409;

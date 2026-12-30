@@ -293,7 +293,7 @@ async fn une_version_des_cartes_attend_qu_on_la_redemande() {
     couper();
     conversions.nettoyer();
     let juste = m.conversions(MARGE + 60, ecrit(100));
-    let reprise = juste.commencer_un_chat((Sorte::Cartes, VISEE), vec![piece.clone()], 0, ecrit(100));
+    let reprise = juste.commencer_un_chat((Sorte::Cartes, VISEE), vec![piece.clone()], 0, (ecrit(100), None));
     assert_eq!(reprise.unwrap().written, 40);
     juste.attendre().await;
     assert_eq!((juste.etat().state, commencee(&piece.vers)), (EtatTache::Done, 0));
@@ -302,7 +302,7 @@ async fn une_version_des_cartes_attend_qu_on_la_redemande() {
     for (sorte, demandee) in [(Sorte::Cartes, &autre), (Sorte::Chat, &piece)] {
         couper();
         conversions.nettoyer();
-        let lancee = conversions.commencer_un_chat((sorte, VISEE), vec![demandee.clone()], 0, ecrit(100));
+        let lancee = conversions.commencer_un_chat((sorte, VISEE), vec![demandee.clone()], 0, (ecrit(100), None));
         assert_eq!(lancee.unwrap().written, 0);
         assert_eq!(commencee(&piece.vers), 0);
         conversions.attendre().await;
@@ -333,7 +333,7 @@ async fn axolithe_qui_se_ferme_garde_ce_que_les_cartes_ont_ecrit() {
         let piece = m.piece("a.gguf", 100);
         let vers = piece.vers.clone();
         conversions
-            .commencer_un_chat((sorte, VISEE), vec![piece], 0, journalise.clone())
+            .commencer_un_chat((sorte, VISEE), vec![piece], 0, (journalise.clone(), None))
             .unwrap();
         attendre_que("le début de la version", async || match commencee(&vers) {
             0 => Err("rien"),
@@ -469,7 +469,7 @@ async fn un_modele_de_chat_est_ecrit_par_un_autre_et_garde_sa_vitesse_a_part() {
     fs::write(piece().de, b"original").unwrap();
     // Un safetensors sous le nom d'un GGUF n'est jamais posé.
     conversions
-        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, faire(entier(100)))
+        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, (faire(entier(100)), None))
         .unwrap();
     conversions.attendre().await;
     assert_eq!(
@@ -480,7 +480,7 @@ async fn un_modele_de_chat_est_ecrit_par_un_autre_et_garde_sa_vitesse_a_part() {
     let mut gguf = crate::gguf::lecteur::fabrique::gguf(3, &[], &[tenseur]);
     gguf.resize(gguf.len() + 64, 0);
     let dit = conversions
-        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, faire(gguf))
+        .commencer_un_chat((Sorte::Chat, VISEE), vec![piece()], 0, (faire(gguf), None))
         .unwrap();
     assert_eq!(dit.total, 60);
     conversions.attendre().await;
@@ -627,4 +627,86 @@ fn supprimer_un_original_converti_rend_sa_place_et_rien_d_autre() {
     fs::remove_file(&autre).unwrap();
     assert_eq!(effacer_originaux(std::slice::from_ref(&original)).unwrap(), 300);
     assert!(!original.exists() && converti.exists());
+}
+
+/// Une version a son nom dès qu'elle est écrite ; elle apprend ensuite. Arrêtée là, elle reste. Et elle apprend encore, quand on veut.
+#[tokio::test]
+async fn une_version_a_son_nom_avant_d_apprendre_et_apprend_encore_quand_on_veut() {
+    let monde = Monde::new();
+    let conversions = monde.conversions(GRAND, ecrit(100));
+    let mut gguf = crate::gguf::lecteur::fabrique::gguf(3, &[], &[("token_embd.weight".to_string(), vec![4], 0, 0)]);
+    gguf.resize(gguf.len() + 64, 0);
+    let ecrire: Arc<Convertisseur> = Arc::new(move |_, sortie, _| {
+        let gguf = gguf.clone();
+        Box::pin(async move {
+            fs::write(sortie, gguf).map_err(Probleme::interne)?;
+            Ok(None)
+        })
+    });
+    let piece = Piece {
+        de: monde.chemin("chat-BF16.gguf"),
+        suite: Vec::new(),
+        vers: monde.chemin("chat-8Go-128K.gguf"),
+        octets: 60,
+        passage: None,
+    };
+    fs::write(&piece.de, b"original").unwrap();
+    // Une leçon qui ne finit que quand on l'arrête.
+    let lecons = Arc::new(Mutex::new(Vec::new()));
+    let suite: Arc<Suite> = {
+        let lecons = lecons.clone();
+        Arc::new(move |version: PathBuf, annulation: Annulation| {
+            let lecons = lecons.clone();
+            Box::pin(async move {
+                lecons.lock().unwrap().push((version.is_file(), version));
+                annulation.annulee().await;
+            })
+        })
+    };
+    let commencee = |rang: usize| {
+        let (lecons, version) = (lecons.clone(), piece.vers.clone());
+        async move {
+            attendre_que("la leçon commence", async || {
+                let vues = lecons.lock().unwrap().len();
+                if vues == rang { Ok(()) } else { Err(vues) }
+            })
+            .await;
+            assert_eq!(lecons.lock().unwrap()[rang - 1], (true, version));
+        }
+    };
+    conversions
+        .commencer_un_chat(
+            (Sorte::Cartes, VISEE),
+            vec![piece.clone()],
+            0,
+            (ecrire, Some(suite.clone())),
+        )
+        .unwrap();
+    commencee(1).await;
+    let etat = conversions.etat();
+    assert_eq!((etat.state, etat.written), (EtatTache::Running, etat.total));
+    conversions.arreter();
+    conversions.attendre().await;
+    assert_eq!(conversions.etat().state, EtatTache::Done);
+    let encore = || {
+        let siens = (piece.de.as_path(), piece.vers.as_path());
+        conversions.faire_apprendre(siens, VISEE, (suite.clone(), "elle se prépare".to_string()))
+    };
+    let dit = encore().unwrap();
+    assert_eq!(
+        (dit.state, dit.why.as_deref()),
+        (EtatTache::Running, Some("elle se prépare"))
+    );
+    assert_eq!(
+        (dit.go, dit.context, dit.target),
+        (Some(VISEE.go), Some(VISEE.contexte), etat.target)
+    );
+    commencee(2).await;
+    assert_eq!(encore().unwrap_err().code, Code::ConversionEnCours);
+    conversions.fermer().await;
+    let fini = conversions.etat();
+    assert_eq!(
+        (fini.state, fini.why, piece.vers.is_file()),
+        (EtatTache::Done, None, true)
+    );
 }

@@ -164,14 +164,20 @@ impl Faux {
             connus: &BTreeMap::new(),
             suivie: None,
             outil: None,
+            sans: &|_| String::new(),
         };
         prevoir(&Partage::new(self.original.clone(), Some(&self.notes)), &demande)
     }
 
     /// La version qu'il ferait pour cette carte, si elle tient ; et si la place y a choisi ses types.
     fn version(&self, carte: Memoire, contexte: u32) -> Option<(Disposition, bool)> {
-        let grille = self.prevoir(&[carte], None, contexte);
-        let plan = grille.plan.filter(|_| grille.forecast.unwrap().prevu.fits)?;
+        self.lue_de(&self.prevoir(&[carte], None, contexte))
+    }
+
+    /// Celle que cette prévision a choisie.
+    fn lue_de(&self, grille: &Grille) -> Option<(Disposition, bool)> {
+        let tient = grille.forecast.as_ref().unwrap().prevu.fits;
+        let plan = grille.plan.clone().filter(|_| tient)?;
         let choisis = self.original.tenseurs.iter().zip(&plan.types);
         let serree = choisis
             .filter(|(un, _)| un.sort == Sort::Libre)
@@ -458,6 +464,50 @@ fn elle_s_ouvre_entiere_aussi_avec_d_autres_cartes_a_cote() {
         }
     }
     assert!(prevues > 400, "{prevues}");
+    assert!(
+        ratees.is_empty(),
+        "{} sur {prevues} :\n{}",
+        ratees.len(),
+        ratees.join("\n")
+    );
+}
+
+/// La version faite pour toutes ses cartes ensemble s'ouvre entière sur elles, avec sa tête, et rien ne déborde. Elle vaut mieux que celle de sa
+/// plus grande carte, et ne laisse vide que ce que des couches entières ne remplissent pas.
+#[test]
+fn celle_de_toutes_ses_cartes_s_ouvre_entiere_sur_elles() {
+    let (mut prevues, mut ratees) = (0, Vec::new());
+    for sortie in [true, false] {
+        let faux = Faux::new(true, sortie);
+        for (tailles, ecran) in ENSEMBLE.iter().flat_map(|tailles| ECRANS.map(|ecran| (tailles, ecran))) {
+            let siennes = tailles.iter().zip(ecran);
+            let cartes: Vec<Memoire> = siennes.map(|(totale, tenu)| carte(*totale, tenu)).collect();
+            let total = ensemble::total(&cartes).unwrap();
+            for contexte in CONTEXTES {
+                let grille = faux.prevoir(&cartes, Some(total), contexte);
+                let dites = grille.cards.iter().map(|une| (une.go, une.count));
+                let premiere = en_go(cartes[0].totale as u64);
+                assert!(dites.eq([(premiere, 1), (total, cartes.len())]));
+                let Some((version, serree)) = faux.lue_de(&grille) else {
+                    continue;
+                };
+                prevues += 1;
+                let ouverte = faux.lancer(&version, &cartes, contexte, false);
+                let alloue = faux.alloue(&version, &ouverte, contexte);
+                let trop = faux.deborde(&version, &ouverte, contexte);
+                let vide: f64 = alloue.iter().map(|(prise, place)| (place - prise) / GO as f64).sum();
+                let seule = faux.prevoir(&cartes, None, contexte).forecast.unwrap().prevu;
+                let mieux = grille.forecast.unwrap().prevu.height >= seule.height;
+                // (Une couche de ce modèle pèse un Go tout au plus : une par carte, et sa part de conversation.)
+                let perdue = vide > 1.5 * cartes.len() as f64;
+                if !entier(&ouverte.placement) || !ouverte.devine || trop.is_some() || !mieux || (serree && perdue) {
+                    let ou = format!("{tailles:?}, écran {ecran:?}, {contexte}, déborde de {trop:?}, vide {vide:.1}");
+                    ratees.push(format!("{ou}, mieux {mieux} : {}", ouverte.placement.dit));
+                }
+            }
+        }
+    }
+    assert!(prevues > 100, "{prevues}");
     assert!(
         ratees.is_empty(),
         "{} sur {prevues} :\n{}",

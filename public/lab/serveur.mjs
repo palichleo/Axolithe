@@ -165,6 +165,19 @@ export function leServeur(etat, { api, choisir, change }) {
         if (learning && etat.travail.path === path) etat.changer({ travail: { ...etat.travail, learning } });
       }),
     arreterDApprendre = () => apprendreJusqua(0),
+    /** La version de cette taille, déjà faite, apprend de l'original : rien ne s'étudie ni ne s'écrit de nouveau. */
+    faireApprendre = () =>
+      tenter(async () => {
+        const travail = await demander('lab/learn', { path: etat.chemin, target: etat.place.faite });
+        if (!etat.reduit) etat.changer({ travail: { ...travail, parts: travail.parts ?? [] }, choisie: -1, libre: false });
+      }),
+    /** Ce que l'analyse gardait pour les prochaines versions s'en va ; ce qu'elle a appris reste. */
+    rendreLaPlace = () =>
+      tenter(async () => {
+        await demander('lab/release', { path: etat.chemin });
+        await relire();
+        etat.changer({});
+      }),
     ouvrirLeDossier = () => tenter(() => demander('lab/folder', { path: etat.place.faite })),
     utiliser = () =>
       tenter(async () => {
@@ -242,6 +255,8 @@ export function leServeur(etat, { api, choisir, change }) {
     arreterLaReduction,
     apprendreJusqua,
     arreterDApprendre,
+    faireApprendre,
+    rendreLaPlace,
     ouvrirLeDossier,
     utiliser,
     montrer,

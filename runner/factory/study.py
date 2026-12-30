@@ -27,6 +27,7 @@ from runner.factory.probing import Probing
 from runner.factory.rounding.replay import Unfit
 from runner.factory.rounding.types import BLOCKS
 from runner.factory.shaping import Shapes
+from runner.factory.tuning import lessons
 from runner.factory.weighing import SETS, Weighing, heavy
 
 # The pieces of each kind of text a whole version is read on, at the least.
@@ -48,7 +49,8 @@ class Asked:
     reads is the original itself: {`texts`: [{`kind`, `path`}], that the study does not read, `answers`: where its answers to them
     go}, for its versions to come (runner.factory.comparing). And `versions`, once what each matrix costs is known: those to be read whole,
     {name: {matrix: [type, the part of its energy that is left]}} (runner.factory.whole). `only_heard`: nothing but `heard` is wanted, for
-    one more version of an original that was studied."""
+    one more version of an original that was studied. `lessons`: where what the original answered goes, for its versions to learn from
+    (runner.factory.tuning.lessons)."""
 
     def __init__(self, path):
         said = json.loads(Path(path).read_text(encoding='utf-8'))
@@ -58,7 +60,7 @@ class Asked:
         self.heard, self.notes, self.found = said['heard'], said['notes'], said['found']
         self.tensors, self.cleaned, self.judged = said.get('tensors'), said['cleaned'], said.get('judged')
         self.apart, self.versions, self.spared = said.get('apart', []), said.get('versions', {}), said.get('spared', 0)
-        self.only_heard = said.get('only_heard', False)
+        self.only_heard, self.lessons = said.get('only_heard', False), said.get('lessons')
         # What tells this work from another, wherever its files are.
         texts = [(kind, hashlib.sha256(text.encode()).hexdigest(), share) for (kind, text), share in zip(self.texts, self.shares)]
         work = Path(self.engine).name, os.path.getsize(self.model), texts, self.length, self.unsettled, self.tensors, self.cleaned, BLOCKS, LAW
@@ -172,16 +174,18 @@ def _study(sources, asked, cards, say):
         if not file.whole():
             with clocks['hearing'], heard.Writer(file, asked.spared) as writer:
                 _hear(model, shapes, pieces, cards, writer, asked, say)
+        if asked.lessons and not os.path.exists(asked.lessons) and file.holds('answers.rests'):
+            lessons.noted(file, asked.lessons)
 
     if asked.only_heard:
-        if not file.whole():
+        if not file.whole() or _unlearnt(asked):
             with Model(Engine.of(asked.engine), asked.model, card=asked.card) as model:
                 hear(model, [model.pieces(text, asked.length) for _, text in asked.texts])
         return {name: round(clock.seconds, 2) for name, clock in clocks.items()}
     found = Found(asked.found, asked.mark)
     answered = not asked.judged or os.path.exists(asked.judged['answers'])
     versions = {name: types for name, types in asked.versions.items() if name not in found.of('whole')}
-    if not file.whole() or _left(file, found) or not answered or versions:
+    if not file.whole() or _unlearnt(asked) or _left(file, found) or not answered or versions:
         with Model(Engine.of(asked.engine), asked.model, card=asked.card) as model:
             pieces = [model.pieces(text, asked.length) for _, text in asked.texts]
             hear(model, pieces)
@@ -234,6 +238,11 @@ def _gauge(sources, file, found, cards, asked, say):
                 gains = {}
             found.note('gains', one.name, gains)
             say('gains', (one.name, gains))
+
+
+def _unlearnt(asked):
+    """Is what the original answered still to be put apart?"""
+    return bool(asked.lessons) and not os.path.exists(asked.lessons)
 
 
 def _left(file, found):

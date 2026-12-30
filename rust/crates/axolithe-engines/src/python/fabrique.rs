@@ -1,5 +1,5 @@
-//! La fabrique (`runner/factory`) : les cartes NVIDIA étudient un modèle de chat et en écrivent les versions, par le Python du moteur, dans
-//! une commande à part. Elle dit ce qu'elle fait à mesure, une ligne de JSON à la fois. Arrêtée, même de force, la même commande reprend
+//! La fabrique (`runner/factory`) : les cartes NVIDIA étudient un modèle de chat, en écrivent les versions, et leur font apprendre ce que
+//! répondait leur original, par le Python du moteur, chaque fois dans une commande à part. Elle dit ce qu'elle fait à mesure, une ligne de JSON à la fois. Arrêtée, même de force, la même commande reprend
 //! où elle en était : ses fichiers notent ce qui est fait. Quand elle rate, elle dit ce qui a manqué, et personne d'autre ne fait son travail
 //! à sa place : ce serait des heures au processeur.
 
@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_machine::processus::Commande;
-use axolithe_models::conversion::{Apprentissage, MARGE, oublier};
-use axolithe_models::lab::chat::fiche::{Jugee, Mesure};
+use axolithe_models::conversion::{Apprentissage, MARGE};
+use axolithe_models::lab::chat::fiche::{Jugee, Mesure, Sans};
 use axolithe_models::lab::chat::notes::Essai;
 use axolithe_models::lab::chat::notes::cloches::Cloche;
 use axolithe_models::lab::chat::notes::entieres::Types;
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::MoteurPython;
-use crate::llama::atelier::{AEcrire, Avancee, Dire, Ecrivain};
+use crate::llama::atelier::{AEcrire, Dire, Ecrivain};
 use crate::outils::{Fin, suivre_en_demandant};
 
 /// Ce qu'elle lit : un modèle livré en dossier, que le convertisseur de llama.cpp décrit ; ou un fichier du moteur, le premier de ses
@@ -52,10 +52,10 @@ pub enum Fait {
     Apprend(Apprentissage),
     /// Elle a répondu à tant de morceaux de ceux qui la jugent.
     Compare(usize),
+    /// Elle n'a pas pu apprendre.
+    Sans(Sans),
     /// Elle est faite : ce qu'elle change aux réponses de son original, et ce qu'elle a gagné à apprendre de lui.
     Compte(Jugee),
-    /// La version est entière sur le disque.
-    Entiere,
     /// Elle ne peut pas travailler avec ce moteur (`runner.factory.engine.Unknown`) : elle n'a rien commencé.
     Refuse(Refus),
     /// Elle s'arrête : ceci a manqué.
@@ -86,6 +86,12 @@ const ECRITURE: Dits = Dits {
     autre: Code::LabEcritureRatee,
 };
 
+const LECON: Dits = Dits {
+    memoire: Code::LabLeconMemoire,
+    disque: Code::LabLeconRatee,
+    autre: Code::LabLeconRatee,
+};
+
 /// Combien de fois elle est relancée quand la mémoire a manqué. Elle s'y est déjà reprise d'elle-même (`runner.factory.room.again`) ; mais un
 /// PyTorch à qui une carte a refusé de la place ne s'en remet pas toujours, et un programme neuf reprend où l'autre en était.
 const RELANCES: usize = 2;
@@ -109,14 +115,30 @@ pub struct Plan {
     /// Avec elle, ce qui s'ajoute à ses corrélations (`Recette::nettoyage`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleaned: Option<[f64; 2]>,
-    /// Le moteur avec lequel elle apprend de son original, une fois écrite.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub engine: Option<PathBuf>,
-    /// De quoi la comparer à son original, ensuite.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub judged: Option<Comparaison>,
     /// Les octets qui restent libres sur son disque.
     pub spared: u64,
+}
+
+/// Ce qu'une version écrite a à apprendre de son original (`runner.factory.tuning.tuner.Asked`).
+#[derive(Debug, Clone, Serialize)]
+pub struct Lecon {
+    /// Le dossier du moteur avec lequel elle apprend, et répond.
+    pub engine: PathBuf,
+    /// Ce que son original a répondu à nos textes (`Gardes::lecons`) ; rien : elle se compare seulement à lui.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lessons: Option<PathBuf>,
+    /// De quoi la comparer à lui, quand il a répondu lui-même.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judged: Option<Comparaison>,
+}
+
+/// Ce qui se dit d'une version pendant qu'elle apprend.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Avancee<'a> {
+    /// Où elle en est.
+    Apprend(&'a Apprentissage),
+    /// Elle répond à côté de son original.
+    Comparee,
 }
 
 /// Des textes de la même sorte.
@@ -208,6 +230,8 @@ pub struct Etude {
     pub heard: PathBuf,
     pub notes: PathBuf,
     pub found: PathBuf,
+    /// Et ce qu'il a répondu, pour ses versions à venir.
+    pub lessons: PathBuf,
     /// Seulement ce qu'entend chaque matrice : le reste est su.
     pub only_heard: bool,
     /// Les octets qui restent libres sur leur disque (`Plan::spared`).
@@ -225,8 +249,8 @@ struct Ligne {
     probed: Vec<(String, String, f64)>,
     whole: Vec<(usize, usize)>,
     learnt: Vec<Apprentissage>,
+    unlearnt: Vec<(String, String)>,
     compared: Vec<(usize, usize)>,
-    made: Vec<String>,
     unknown: Vec<String>,
     short: Vec<String>,
     took: Bilan,
@@ -265,6 +289,7 @@ fn lire(ligne: &str) -> Vec<Fait> {
     let jugee = Jugee {
         mesure: comptes.collect(),
         appris: dite.took.learnt,
+        sans: None,
     };
     let compte = (jugee != Jugee::default()).then_some(Fait::Compte(jugee));
     ecrits
@@ -272,8 +297,12 @@ fn lire(ligne: &str) -> Vec<Fait> {
         .chain(juges)
         .chain(sondes)
         .chain(entieres)
-        .chain(dite.made.into_iter().map(|_| Fait::Entiere))
         .chain(appris)
+        .chain(dite.unlearnt.iter().map(|(pourquoi, _)| match pourquoi.as_str() {
+            "memory" => Fait::Sans(Sans::Memoire),
+            "engine" => Fait::Sans(Sans::Moteur),
+            _ => Fait::Sans(Sans::Rate),
+        }))
         .chain(compares)
         .chain(compte)
         .chain(dite.unknown.iter().map(|dit| match dit.as_str() {
@@ -349,6 +378,48 @@ impl Fabrique {
             .await
     }
 
+    /// Fait apprendre cette version, `Source::Fichier`, de ce que répondait son original : ce qu'elle y a gagné, ou pourquoi elle ne l'a pas
+    /// pu, et ce qu'elle change à ses réponses. Quoi qu'il arrive, elle est au moins aussi bonne qu'avant : son fichier n'est touché qu'à la
+    /// fin, et seulement si elle y gagne. `voulue` : où poser la demande, que la commande lit.
+    pub async fn apprendre(
+        &self,
+        (demande, voulue): (&Lecon, &Path),
+        jusqua: watch::Receiver<Option<u32>>,
+        annulation: &Annulation,
+        dire: &(dyn Fn(Avancee<'_>) + Send + Sync),
+    ) -> Jugee {
+        let (mut jugee, mut sans) = (Jugee::default(), None);
+        let suivre = |fait: Fait| match fait {
+            Fait::Apprend(ou) => dire(Avancee::Apprend(&ou)),
+            Fait::Compare(_) => dire(Avancee::Comparee),
+            Fait::Compte(comptee) => jugee = comptee,
+            Fait::Sans(pourquoi) => sans = Some(pourquoi),
+            Fait::Ecrit(..)
+            | Fait::Lu(..)
+            | Fait::Juge(..)
+            | Fait::Sonde(_)
+            | Fait::Entieres(..)
+            | Fait::Refuse(_)
+            | Fait::Manque(_) => {}
+        };
+        let lancee = match poser(demande, voulue) {
+            Ok(()) => {
+                let suivi = (annulation, Some(jusqua));
+                self.lancer(voulue, ("--learn", voulue, &LECON), suivi, suivre).await
+            }
+            Err(probleme) => Err(probleme),
+        };
+        let textes = demande.judged.iter().flat_map(|comparaison| &comparaison.juges.texts);
+        for passager in textes.map(|un| un.path.as_path()).chain([voulue]) {
+            let _ = std::fs::remove_file(passager);
+        }
+        if let Err(probleme) = lancee {
+            tracing::warn!("fabrique, une version n'a pas pu apprendre : {probleme}");
+            sans = Some(Sans::apres(probleme.code, annulation.est_annulee()));
+        }
+        Jugee { sans, ..jugee }
+    }
+
     fn commande(&self, sortie: &Path, (quoi, demande): (&str, &Path)) -> Option<Commande> {
         let (module, mut arguments): (&str, Vec<OsString>) = match &self.source {
             Source::Dossier(EnDossier { dossier, morceaux }) => {
@@ -357,7 +428,7 @@ impl Fabrique {
                 arguments.extend(noms);
                 ("runner.to_gguf", arguments)
             }
-            Source::Fichier(fichier) if quoi == "--study" => ("runner.factory", vec![fichier.into()]),
+            Source::Fichier(fichier) if quoi != "--plan" => ("runner.factory", vec![fichier.into()]),
             Source::Fichier(fichier) => ("runner.factory", vec![fichier.into(), sortie.into()]),
         };
         arguments.extend([quoi.into(), demande.into()]);
@@ -452,7 +523,7 @@ impl Ecrivain for Fabrique {
         demande: &'a AEcrire<'a>,
         annulation: &'a Annulation,
         dire: Dire<'a>,
-    ) -> BoxFuture<'a, Result<Jugee, Probleme>> {
+    ) -> BoxFuture<'a, Result<(), Probleme>> {
         async move {
             let numero = demande.ensemble.numero.into();
             let mut marks = vec![("general.file_type".to_string(), "int", numero)];
@@ -466,46 +537,20 @@ impl Ecrivain for Fabrique {
                     .map(Path::to_path_buf),
                 heard: demande.entendu.map(Path::to_path_buf),
                 cleaned: demande.entendu.map(|_| recette().nettoyage),
-                engine: demande.lecon.as_ref().map(|lecon| lecon.moteur.clone()),
-                judged: demande.comparaison.clone(),
                 spared: GARDE,
             };
             let ici = demande.liste.with_extension("json");
             poser(&plan, &ici)?;
-            let (mut jugee, mut entiere) = (Jugee::default(), false);
-            let suivre = |fait: Fait| match fait {
-                Fait::Ecrit(nom, genre) => dire(Avancee::Ecrit(&nom, &genre)),
-                Fait::Apprend(ou) => dire(Avancee::Apprend(&ou)),
-                Fait::Compare(_) => dire(Avancee::Comparee),
-                Fait::Compte(comptee) => jugee = comptee,
-                Fait::Entiere => entiere = true,
-                Fait::Lu(..)
-                | Fait::Juge(..)
-                | Fait::Sonde(_)
-                | Fait::Entieres(..)
-                | Fait::Refuse(_)
-                | Fait::Manque(_) => {}
+            let suivre = |fait: Fait| {
+                if let Fait::Ecrit(nom, genre) = fait {
+                    dire(&nom, &genre);
+                }
             };
             let plan_dit = ("--plan", ici.as_path(), &ECRITURE);
-            let jusqua = demande.lecon.as_ref().map(|lecon| lecon.jusqua.clone());
-            let mut ecrite = self
-                .lancer(demande.sortie, plan_dit, (annulation, jusqua), suivre)
-                .await;
-            // Le moteur est tombé pendant qu'elle répondait : elle est entière, ses tokens ne sont pas comptés.
-            if entiere
-                && !annulation.est_annulee()
-                && let Err(probleme) = &ecrite
-            {
-                tracing::warn!("fabrique, la version n'a pas pu répondre jusqu'au bout : {probleme}");
-                oublier(demande.sortie);
-                ecrite = Ok(());
-            }
-            // (Une reprise récrit son plan, et ces textes.)
-            let textes = plan.judged.iter().flat_map(|comparaison| &comparaison.juges.texts);
-            for passager in textes.map(|un| &un.path).chain([&ici]) {
-                let _ = std::fs::remove_file(passager);
-            }
-            ecrite.map(|()| jugee)
+            let ecrite = self.lancer(demande.sortie, plan_dit, (annulation, None), suivre).await;
+            // (Une reprise récrit son plan.)
+            let _ = std::fs::remove_file(&ici);
+            ecrite
         }
         .boxed()
     }
@@ -556,7 +601,7 @@ mod essais {
         assert_eq!(lire(dite), attendus);
         // Écrite, elle apprend, puis elle répond.
         let appris = lire(
-            r#"{"compared": [[4, 138]], "made": ["D:/v.gguf"], "learnt": [
+            r#"{"compared": [[4, 138]], "learnt": [
                 {"step": 1, "most": 80, "pace": 2.0, "gains": [[0, 0.0]], "coming": [], "ends": 60},
                 {"step": 20, "most": 80, "pace": 1.5, "gains": [[0, 0.0], [20, 0.05]], "coming": [[60, 0.07]], "ends": 60}]}"#,
         );
@@ -569,18 +614,27 @@ mod essais {
             ends: 60,
             until: None,
         };
-        assert_eq!(appris, [Fait::Entiere, Fait::Apprend(ou), Fait::Compare(4)]);
+        assert_eq!(appris, [Fait::Apprend(ou), Fait::Compare(4)]);
+        for (pourquoi, sans) in [
+            ("memory", Sans::Memoire),
+            ("engine", Sans::Moteur),
+            ("else", Sans::Rate),
+        ] {
+            let dite = json!({ "unlearnt": [[pourquoi, "ses mots"]] }).to_string();
+            assert_eq!(lire(&dite), [Fait::Sans(sans)]);
+        }
         let faite = lire(
             r#"{"took": {"learnt": 0.07, "compared": {"fr": {"tokens": 9, "same": 8, "sure": 5, "lost": 1, "gap": 0.1}}}}"#,
         );
         assert!(
-            matches!(&faite[..], [Fait::Compte(Jugee { mesure, appris: Some(appris) })] if mesure["fr"].perdus == 1 && *appris == 0.07)
+            matches!(&faite[..], [Fait::Compte(Jugee { mesure, appris: Some(appris), .. })] if mesure["fr"].perdus == 1 && *appris == 0.07)
         );
         // Ce que le convertisseur écrit à côté, et le bilan de la fin.
         for autre in [
             "INFO:gguf:blk.0",
             r#"{"vision": false}"#,
             r#"{"took": {"all": 3.2}}"#,
+            r#"{"made": ["D:/m.gguf"]}"#,
             "",
             "[1",
         ] {
@@ -596,7 +650,6 @@ mod essais {
             ),
             (r#"{"short": ["disk"]}"#, Fait::Manque(Manque::Disque)),
             (r#"{"short": ["memory"]}"#, Fait::Manque(Manque::Memoire)),
-            (r#"{"made": ["D:/m.gguf"]}"#, Fait::Entiere),
         ] {
             assert_eq!(lire(dit), [attendu], "{dit}");
         }

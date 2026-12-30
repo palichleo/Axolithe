@@ -1,13 +1,16 @@
 """A version read by the engine, and gone through backwards: what the engine finds at each cut of its calculation is kept as it reads; from the
 last cut to the first, PyTorch does the few operations between two again, checked against what was kept, and goes back through them."""
 
+import math
+
 import torch
 
 from runner.factory.engine import ANSWERS, Unknown, weight_name
 from runner.factory.tuning.calculation import PRODUCT, ROUTED, VIEWS, Calculation, cuts
 from runner.factory.tuning.matrix import Matrix, readable, tunable
 from runner.factory.tuning.operations import OPERATIONS
-from runner.factory.tuning.products import Routed, Through
+from runner.factory.tuning.learning import TOKENS, WORDS
+from runner.factory.tuning.products import NUMBERS, Routed, Through
 
 # The types of ggml whose numbers can be read as they are.
 KINDS = {0: 'f32', 1: 'f16', 26: 'i32', 27: 'i64', 30: 'bf16'}
@@ -40,12 +43,12 @@ class Part:
 
 
 class Passing:
-    """`model`: a version, open; `length`, `sequences`: the pieces it reads at a time. `tuned`: the matrices whose scales may move, those
-    every token goes through. (An expert hears too few to learn anything: on Qwen 4, 30 December 2026, the answers were no closer, for twice
-    the time.)"""
+    """`model`: a version, open; `length`, `sequences`: the pieces it reads at a time; `aside`: its matrices that stay in its file, {name:
+    where} (runner.factory.tuning.placing). `tuned`: the matrices whose scales may move, those every token goes through. (An expert hears too
+    few to learn anything: on Qwen 4, 30 December 2026, the answers were no closer, for twice the time.)"""
 
-    def __init__(self, model, length, sequences):
-        self.model, self.engine, self.length, self.sequences = model, model.engine, length, sequences
+    def __init__(self, model, length, sequences, aside=None):
+        self.model, self.engine, self.length, self.sequences, self.aside = model, model.engine, length, sequences, aside or {}
         self._failed, self._rank, self._kept = None, 0, {}
         self._learn()
 
@@ -68,13 +71,16 @@ class Passing:
             if node.what in (PRODUCT, ROUTED) and node.sources[0].what == 'NONE' and readable(node.sources[0].type):
                 name, seen = node.sources[0].name, node.sources[0]
                 found[name] = seen
+                if name in self.aside and node.card is None:
+                    # (Of one that stays in its file, a card makes a copy each time: where the processor computes, there is none.)
+                    raise Unknown(f'{name} : calculé par le processeur')
                 if node.what == PRODUCT and tunable(seen.type):
                     self.tuned.add(name)
         last = calculation.nodes[-1]
         if last.name.encode() != ANSWERS:
             raise Unknown(f'réponses : {last.name}')
         nodes = calculation.follow(self.tuned, lambda what: what in OPERATIONS or what == ROUTED)
-        self.matrices = {name: Matrix(name, seen, self.engine) for name, seen in found.items()}
+        self.matrices = {name: Matrix(name, seen, self.engine, self.aside.get(name)) for name, seen in found.items()}
         # The matrix that gives the words comes last, after a cut of its own: it goes apart (`learning.Answers`).
         words = max((rank for rank, node in enumerate(nodes) if node.what == PRODUCT and node.sources[0].name in self.matrices), default=0)
         places, begun = [], 0
@@ -96,6 +102,8 @@ class Passing:
             own = {node.sources[0].name for node in nodes[at:to] if node.what == PRODUCT} & self.tuned - before
             before |= own
             self.parts.append(Part(nodes[at:to], entry, out, own))
+        # (The engine makes its copies from the file, that does not move.)
+        model.moved = {name: self.matrices[name] for name in self.tuned if name in self.aside}
         self._plan(calculation)
 
     def _plan(self, calculation):
@@ -117,7 +125,40 @@ class Passing:
             if node.rank in cut:
                 self.after.setdefault(node.rank, []).append((None, node))
             writers[node.root] = node.rank
-        self.count = len(calculation.nodes)
+
+    def takes(self):
+        """The bytes PyTorch takes of each card at the most, {its number: bytes}: what is kept of a reading there, and what the widest of the parts
+        that go on there asks for."""
+        kept, seen_ = {}, set()
+        for at in (self.after, self.before):
+            for rank, some in at.items():
+                for _, seen in some:
+                    # (Kept where the engine found it.)
+                    card = self.engine.card(seen.here)
+                    if card is not None and (rank, seen.key) not in seen_:
+                        seen_.add((rank, seen.key))
+                        kept[card] = kept.get(card, 0) + math.prod(seen.shape) * seen.size
+        words = self.words.bytes.device.index
+        widest = {words: 8 * self.words.columns * min(WORDS, self.words.rows) + 16 * TOKENS * self.words.rows}
+        for part in self.parts:
+            for card, asks in self._asks(part).items():
+                widest[card] = max(widest.get(card, 0), asks)
+        return {card: kept.get(card, 0) + widest.get(card, 0) for card in {*kept, *widest}}
+
+    def _asks(self, part):
+        """What going through a part takes of each card."""
+        asks, held = {}, {}
+        for node in part.nodes:
+            if node.card is None:
+                continue
+            asks[node.card] = asks.get(node.card, 0) + 8 * math.prod(node.shape)
+            if node.what in (PRODUCT, ROUTED) and node.sources[0].name in self.matrices:
+                held.setdefault(node.card, {})[node.sources[0].name] = self.matrices[node.sources[0].name]
+        for card, matrices in held.items():
+            # (Of an ordinary matrix: its weights, how the loss follows them, and what one is made of the other by. Of experts, a few at a time.)
+            sizes = [12 * one.rows * one.columns if one.experts == 1 else 6 * (NUMBERS + 2 * one.rows * one.columns) for one in matrices.values()]
+            asks[card] += max(sizes) + sum(one.bytes.numel() * one.bytes.element_size() for one in matrices.values() if one.aside)
+        return asks
 
     def _listening(self, function):
         def guarded(node, ask):
@@ -173,6 +214,7 @@ class Passing:
             if node.what in (PRODUCT, ROUTED) and node.sources[0].name in self.matrices:
                 name, source = node.sources[0].name, node.sources[1]
                 matrix = self.matrices[name]
+                matrix.bring(card)
                 # (What no scale moves is followed too: the matrix it goes through has some.)
                 heard = memory.read(source).to(card) if node.live[1] else self._kept[node.rank, source.key].float().requires_grad_()
                 if node.what == ROUTED:
@@ -209,5 +251,8 @@ class Passing:
             with torch.enable_grad():
                 self._run(part, entry, pulls).backward(told)
             told = None if entry is None else entry.grad
+            for node in part.nodes:
+                if node.sources and node.sources[0] is not None and node.sources[0].name in self.matrices:
+                    self.matrices[node.sources[0].name].leave()
             for name in part.tuned:
                 learn(name, pulls.pop(name))

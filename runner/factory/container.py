@@ -150,24 +150,25 @@ def written(path, marks, tensors):
             out.write(raw + bytes(-len(raw) % ALIGNED))
 
 
-def tensors(path):
-    """Those of a file of the engine: {name: (its shape, its bytes)}."""
+def leaves(path):
+    """The tensors of a file of the engine: {name: (its shape, where its bytes are)}, in their order."""
+    _, tensors, start = _read(path)
     found = {}
-    for name, sides, number, _ in _read(path)[1]:
-        rows = math.prod(sides[1:])
-        found[name] = tuple(reversed(sides)), rows * name_of(number).row(sides[0])
+    for name, sides, number, offset in tensors:
+        kind, rows = name_of(number), math.prod(sides[1:])
+        found[name] = tuple(reversed(sides)), Leaf(str(path), start + offset, rows * kind.row(sides[0]), kind.name, (rows, sides[0]))
     return found
 
 
 def rewritten(path, made):
-    """Writes over some tensors of a file of the engine, each as long as it was: {name: its bytes, a tensor of whole numbers, wherever it
-    is}."""
+    """Writes over some tensors of a file of the engine, each as long as it was: {name: what gives its bytes, a tensor of whole numbers,
+    wherever it is}. (One at a time: together, they may not hold in the RAM.)"""
     _, tensors, start = _read(path)
     with open(path, 'r+b') as out:
         for name, _, _, offset in tensors:
             if name in made:
                 out.seek(start + offset)
-                out.write(memoryview(made[name].reshape(-1).cpu().numpy()))
+                out.write(memoryview(made[name]().reshape(-1).cpu().numpy()))
         out.flush()
         os.fsync(out.fileno())
 

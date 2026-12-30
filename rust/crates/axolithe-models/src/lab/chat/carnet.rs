@@ -206,8 +206,8 @@ impl Carnet {
     }
 
     /// Ce qu'entend chacune de ses matrices, en entier, là où une étude des cartes l'a écrit : l'erreur d'un poids s'y rattrape sur les
-    /// suivants. Des gigaoctets, qui ne servent qu'à écrire (`rendre_la_place`) : une autre version les redemande, quelques minutes de
-    /// lecture.
+    /// suivants. Des gigaoctets, qui ne servent qu'à écrire : ils restent pour les versions suivantes, qui les reliraient en quelques minutes,
+    /// jusqu'à ce que la place manque (`rendre_la_place`), que l'utilisateur la reprenne, ou que personne n'en veuille plus (`vieillir`).
     pub fn entendu(&self, cle: &str) -> Option<PathBuf> {
         let [entendu, lignes] = <[PathBuf; 2]>::try_from(gros::notes(&self.dossier(cle).join(ENTENDU))).ok()?;
         // (Sa dernière ligne le dit : `runner/factory/study.py`.)
@@ -225,6 +225,7 @@ impl Carnet {
             entendu: self.dossier(cle).join(ENTENDU),
             trouve: self.dossier(cle).join(chantier::TROUVE),
             reponses: self.dossier(cle).join(chantier::REPONSES),
+            lecons: self.dossier(cle).join(chantier::LECONS),
         }
     }
 
@@ -250,9 +251,24 @@ impl Carnet {
         note.is_file() && gros::effacer(&note, &self.dossier)
     }
 
-    /// Sa version est écrite : ce qu'il fallait entendre pour elle ne sert plus.
-    pub fn effacer_l_entendu(&self, cle: &str) {
-        self.effacer_l_entendu_de(&self.dossier(cle));
+    /// L'utilisateur reprend cette place : la version suivante relira nos textes. Vrai quand il y en avait.
+    pub fn effacer_l_entendu(&self, cle: &str) -> bool {
+        self.effacer_l_entendu_de(&self.dossier(cle))
+    }
+
+    /// Ce que pèse ce qu'entend ce modèle ; rien quand il n'est pas là, ou qu'une version s'en sert.
+    pub fn entendu_pese(&self, cle: &str) -> Option<u64> {
+        let tenu = || {
+            let tenus = self.tenus.lock().unwrap_or_else(PoisonError::into_inner);
+            tenus.iter().any(|sien| sien == cle)
+        };
+        let entendu = self.entendu(cle).filter(|_| !tenu())?;
+        Some(fs::metadata(entendu).ok()?.len())
+    }
+
+    /// Ce que l'original a répondu à nos textes, si cela a été gardé (`Gardes::lecons`).
+    pub fn lecons(&self, cle: &str) -> Option<PathBuf> {
+        Some(self.gardes(cle).lecons).filter(|lecons| lecons.is_file())
     }
 
     /// La place manque : ce qu'entendent les modèles étudiés s'en va, et ce qu'attend une étude coupée ; sauf de celui-là, et de ceux dont une

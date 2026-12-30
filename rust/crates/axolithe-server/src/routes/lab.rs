@@ -33,6 +33,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/lab", route_get(fichiers))
         .route("/api/lab/preview", route_post(prevision))
         .route("/api/lab/convert", route_post(convertir))
+        .route("/api/lab/learn", route_post(apprendre))
+        .route("/api/lab/release", route_post(rendre))
         .route("/api/lab/analysis", route_get(etude).post(etudier))
         .route("/api/lab/analysis/cancel", route_post(arreter_l_etude))
         .route("/api/lab/use", route_post(utiliser))
@@ -280,6 +282,25 @@ async fn demande(entetes: &HeaderMap, corps: Body) -> Resultat<(PathBuf, Map<Str
     Ok((chemin, demande))
 }
 
+/// `POST /api/lab/learn` `{path, target}` : une version d'un modèle de chat apprend de son original, pour la première fois ou encore. Suivie et
+/// arrêtée par `/api/generation/conversion`, comme sa conversion.
+async fn apprendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let (chemin, demande) = demande(&entetes, corps).await?;
+    if etat.arret.est_annulee() {
+        return Err(Probleme::new(Code::ApplicationFermeture).into());
+    }
+    let commencee = lab_chat::faire_apprendre(&etat, &chemin, &demande).await?;
+    Ok(json(StatusCode::ACCEPTED, &commencee))
+}
+
+/// `POST /api/lab/release` `{path}` : la place que prend encore l'analyse d'un modèle de chat (`file.kept`), pour que ses versions suivantes
+/// aillent plus vite, revient à l'utilisateur. Ce qu'elle a appris reste.
+async fn rendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let (chemin, _) = demande(&entetes, corps).await?;
+    let rendus = lab_chat::rendre_la_place(&etat, &chemin).await?;
+    Ok(json(StatusCode::OK, &json!({ "freed": rendus })))
+}
+
 fn octets_de(demande: &Map<String, Value>, cle: &str) -> Option<u64> {
     let go = demande.get(cle).and_then(Value::as_f64)?;
     (go > 0.0 && go < 100_000.0).then_some((go * GO) as u64)
@@ -307,7 +328,7 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         let chemin = PathBuf::from(&nomme.fiche.path);
         let mut prevue = lab_chat::prevision(&etat, &chemin, &demande).await?;
         let mut prendre = |cle: &str| prevue.as_object_mut().and_then(|prevue| prevue.remove(cle));
-        let dits = ["contextMax", "vision", "analysis"].map(|cle| (cle, prendre(cle)));
+        let dits = ["contextMax", "vision", "analysis", "kept"].map(|cle| (cle, prendre(cle)));
         prevue["file"] = dite(&nomme.fiche, None, lab_chat::en_usage(&etat, &chemin).await?)?;
         for (cle, dit) in dits {
             prevue["file"][cle] = json!(dit);

@@ -1,7 +1,7 @@
 /**
  * Ce que le haut de la page dit et propose dans chaque état : des mots et des gestes, rien qui se dessine.
  *
- *   resumer(etat) → { dit: [{ mot, fort, bulle, aussi }], temps, avance, reduit, gestes: [{ mot, sorte, geste, avec, eteint }] }
+ *   resumer(etat) → { dit: [{ mot, fort, bulle, aussi }], temps, avance, reduit, gestes: [{ mot, sorte, geste, avec, eteint, bulle }] }
  *
  * `temps` : ce qui reste à attendre avant de commencer ; `avance` : la part faite, en grand. `reduit` : la flèche vers le poids réduit
  * s'allume. `aussi` : ce morceau en une phrase, pour la bulle où il passe quand la ligne est trop longue (`replier`). `geste` : son nom dans
@@ -16,6 +16,7 @@ const QUALITES = ['Trop loin de l’original', 'La différence se voit', 'Très 
   /** Un gain plus petit s'écrirait « 0 % ». */
   VISIBLE = 0.005,
   SUR = 'Un token est sûr quand l’original lui donnait plus de 90 %.',
+  INUTILE = 'Elle répond déjà comme l’original : apprendre de lui n’y changerait presque rien.',
   sansPoint = phrase => phrase.replace(/\.$/, '');
 
 /** Ce qu'il reste de l'original : ses tokens sûrs, comptés ou prévus, jamais plus précis que ce que le serveur sait. */
@@ -55,6 +56,10 @@ export function replier(dit) {
   return [...reste.slice(0, -1), { ...dernier, bulle: [dernier.bulle, aussi].filter(Boolean).join(' ') }];
 }
 
+/** Écrite, elle n'a pas appris de l'original : pourquoi se lit au survol, et le geste est à côté. */
+const ignorante = ({ ignore }) => ignore && { mot: 'n’a pas appris de l’original', bulle: ignore },
+  apprendre = ({ apprend, appris, inutile }) => apprend && { mot: appris ? 'Apprendre encore' : 'Faire apprendre', geste: 'faireApprendre', bulle: inutile ? INUTILE : '' };
+
 const arreter = geste => ({ mot: 'Arrêter', geste }),
   /** Le geste de la page. Il reste à sa place quand il est impossible, et dit pourquoi. */
   reduire = (eteint = '') => ({ mot: 'Réduire', sorte: 'clair', geste: 'reduire', eteint });
@@ -80,7 +85,9 @@ function pendantLaLecon({ lecon, apprend }) {
 function pendantLaReduction(etat) {
   const { travail, place, part, lecon } = etat;
   if (lecon && !travail.why) return pendantLaLecon(etat);
-  return { dit: travail.why ? [{ mot: sansPoint(travail.why) }] : [fidelite(place), deplus(etat)], avance: pourcent(part), gestes: [arreter('arreterLaReduction')] };
+  // (Tout est écrit : ce qu'elle attend maintenant ne se compte pas en octets.)
+  const avance = travail.why && part >= 1 ? '' : pourcent(part);
+  return { dit: travail.why ? [{ mot: sansPoint(travail.why) }] : [fidelite(place), deplus(etat)], avance, gestes: [arreter('arreterLaReduction')] };
 }
 function reduite(etat) {
   const { utilisee, modele, place, taille, contexte } = etat,
@@ -88,13 +95,14 @@ function reduite(etat) {
     dossier = { mot: 'Ouvrir le dossier', geste: 'ouvrirLeDossier' };
   if (utilisee)
     return {
-      dit: [{ mot: 'C’est votre modèle', fort: true }, modele.chat && { mot: `contexte ${contexteDit(contexte)}` }, deplus(etat)],
-      gestes: [dossier, { mot: 'Utilisé', sorte: 'clair', eteint: modele.chat ? 'Il répond déjà dans le chat.' : 'Axolithe s’en sert déjà.' }],
+      dit: [{ mot: 'C’est votre modèle', fort: true }, modele.chat && { mot: `contexte ${contexteDit(contexte)}` }, ignorante(place) || deplus(etat)],
+      gestes: [dossier, apprendre(place), { mot: 'Utilisé', sorte: 'clair', eteint: modele.chat ? 'Il répond déjà dans le chat.' : 'Axolithe s’en sert déjà.' }],
     };
   return {
-    dit: [{ mot: `Prêt pour ${avec(taille, 'Go')}`, fort: true }, { mot: minuscule(mot), bulle }, deplus(etat)],
+    // (Ce qui manque à la version passe devant : la phrase s'arrête où la fenêtre s'arrête.)
+    dit: [{ mot: `Prêt pour ${avec(taille, 'Go')}`, fort: true }, ...(place.ignore ? [ignorante(place), { mot: minuscule(mot), bulle, aussi: `${mot}.` }] : [{ mot: minuscule(mot), bulle }, deplus(etat)])],
     // (Un modèle qu'Axolithe ne sait pas faire tourner se réduit, et ne s'utilise pas ici.)
-    gestes: [dossier, modele.file.runs && { mot: 'L’utiliser', sorte: 'clair', geste: 'utiliser' }],
+    gestes: [dossier, apprendre(place), modele.file.runs && { mot: 'L’utiliser', sorte: 'clair', geste: 'utiliser' }],
   };
 }
 function trop(petit, { modele, contexte, remede }) {

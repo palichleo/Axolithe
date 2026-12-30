@@ -17,10 +17,13 @@ async fn ce_qui_est_ouvert_ailleurs_se_dit_et_se_relance() {
     let e = &choix.emplacements;
     let (image, licence) = (
         e.donnees.join("output/voyage/b.png"),
-        disposition.version("0.7.0").join("public/index.html"),
+        disposition.version("0.7.0").join("licences/seule.txt"),
     );
-    fs::create_dir_all(image.parent().unwrap()).unwrap();
-    fs::write(&image, b"png").unwrap();
+    // (Chacun seul dans son dossier : sous Linux et Mac, c'est le dossier entier que `tenir` retient.)
+    for tenu in [&image, &licence] {
+        fs::create_dir_all(tenu.parent().unwrap()).unwrap();
+        fs::write(tenu, b"tenu").unwrap();
+    }
     for autre in ["output/a.png", "output/z.png"] {
         fs::write(e.donnees.join(autre), b"png").unwrap();
     }

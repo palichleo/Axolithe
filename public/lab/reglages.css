@@ -89,6 +89,13 @@
 .lab-cran:hover {
   color: var(--ivoire);
 }
+/* Deux tailles, l'une près de l'autre : leurs mots s'écartent. */
+.lab-cran:not(:last-child) {
+  justify-content: flex-end;
+}
+.lab-cran + .lab-cran {
+  justify-content: flex-start;
+}
 .lab-cran::before {
   content: '';
   position: absolute;

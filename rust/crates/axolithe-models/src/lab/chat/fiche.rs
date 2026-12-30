@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use axolithe_core::Code;
 use serde::{Deserialize, Serialize};
 
 use super::carnet::ORDINAIRE;
@@ -50,8 +51,44 @@ pub type Mesures = BTreeMap<String, Mesure>;
 pub struct Jugee {
     /// Ses réponses comparées aux siennes, comptées pour de vrai ; vide quand elles n'ont pas pu l'être.
     pub mesure: Mesures,
-    /// De combien elle s'en est rapprochée en apprenant de lui : la part du chemin, de 0 à 1 ; rien quand elle n'a pas appris.
+    /// De combien elle s'en est rapprochée en apprenant de lui : la part du chemin, de 0 à 1 ; rien quand elle n'a pas appris, et pourquoi,
+    /// quand cela se sait.
     pub appris: Option<f64>,
+    pub sans: Option<Sans>,
+}
+
+/// Pourquoi une version n'a pas appris de son original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sans {
+    /// La mémoire a manqué, même en laissant une part d'elle sur le disque.
+    Memoire,
+    /// Le disque n'a plus de quoi relire nos textes, quand il le faut.
+    Disque,
+    /// Son moteur calcule autrement que la fabrique ne sait le refaire.
+    Moteur,
+    /// L'utilisateur, ou Axolithe en se fermant, l'a arrêtée avant.
+    Arretee,
+    /// Elle répond déjà comme lui : elle n'y gagnerait presque rien, et personne ne le lui a demandé.
+    Inutile,
+    /// Autre chose : le journal le dit.
+    Rate,
+}
+
+impl Sans {
+    /// Ce qui l'en a empêchée, d'après ce que dit le programme. `arretee` : quelqu'un l'a demandé.
+    pub fn apres(code: Code, arretee: bool) -> Sans {
+        let un_de = |codes: &[Code]| codes.contains(&code);
+        if arretee {
+            Sans::Arretee
+        } else if un_de(&[Code::LabLeconMemoire, Code::LabEtudeMemoire]) {
+            Sans::Memoire
+        } else if un_de(&[Code::LabEtudeDisque, Code::ConversionPlace]) {
+            Sans::Disque
+        } else {
+            Sans::Rate
+        }
+    }
 }
 
 /// Combien, de mille tokens dont l'original était sûr, la version en garde ; dit comme la page l'écrit.
@@ -77,6 +114,11 @@ const PRESQUE_TOUS: u32 = 999;
 const TROP_PEU: u32 = 980;
 
 impl Surs {
+    /// Elle les garde presque tous : apprendre de son original n'y changerait presque rien.
+    pub fn presque_tous(&self) -> bool {
+        matches!(self.gardes, Gardes::Over(_))
+    }
+
     /// `perdus` : la part de ceux qui changent.
     fn de(perdus: f64, counted: bool) -> Surs {
         let gardes = match 1000.0 * (1.0 - perdus) {
@@ -127,6 +169,8 @@ pub struct Fiche {
     pub mesure: Mesures,
     #[serde(default)]
     pub appris: Option<f64>,
+    #[serde(default)]
+    pub sans: Option<Sans>,
     pub parties: Vec<Partie>,
 }
 
@@ -142,10 +186,21 @@ pub struct Ecrite<'a> {
     pub notes: Option<&'a Notes>,
     pub trouve: Option<&'a Trouve>,
     pub ordinaire: &'a BTreeMap<String, String>,
-    pub jugee: Jugee,
 }
 
 impl Fiche {
+    /// Elle vient d'apprendre, ou d'essayer : ce qu'elle y gagne s'ajoute à ce qu'elle savait. Quand elle n'a pas pu, ce qu'elle savait reste.
+    pub fn apprend(&mut self, jugee: Jugee) {
+        self.sans = jugee.sans;
+        if let Some(gagne) = jugee.appris {
+            let deja = self.appris.filter(|deja| *deja > 0.0);
+            self.appris = Some(deja.map_or(gagne, |deja| 1.0 - (1.0 - deja) * (1.0 - gagne)));
+        }
+        if !jugee.mesure.is_empty() {
+            self.mesure = jugee.mesure;
+        }
+    }
+
     pub fn de(ecrite: &Ecrite<'_>) -> Fiche {
         let Ecrite {
             marque,
@@ -185,8 +240,9 @@ impl Fiche {
             arrondi,
             prevu: prevu.map(|lecture| lecture.ecarts()),
             ordinaire: autre.map(|lecture| lecture.ecarts()),
-            mesure: ecrite.jugee.mesure.clone(),
-            appris: ecrite.jugee.appris,
+            mesure: Mesures::new(),
+            appris: None,
+            sans: None,
             parties: types.iter().map(partie).collect(),
         }
     }
@@ -195,6 +251,50 @@ impl Fiche {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn ce_qu_elle_apprend_s_ajoute_a_ce_qu_elle_savait() {
+        let mut fiche = Fiche::de(&Ecrite {
+            version: Path::new("v.gguf"),
+            octets: 1,
+            marque: &Marque {
+                original: String::new(),
+                go: 24,
+                contexte: 32_768,
+                etudiee: true,
+                devine: true,
+                autres: None,
+                recette: None,
+            },
+            moteur: "",
+            arrondi: Arrondi::Fin,
+            types: &[],
+            notes: None,
+            trouve: None,
+            ordinaire: &BTreeMap::new(),
+        });
+        let mesure: Mesures = [("fr".to_string(), Mesure::default())].into();
+        let mut apprend = |appris, sans, mesure: &Mesures| {
+            fiche.apprend(Jugee {
+                appris,
+                sans,
+                mesure: mesure.clone(),
+            });
+            (fiche.appris, fiche.sans, fiche.mesure.len())
+        };
+        let vide = Mesures::new();
+        assert_eq!(
+            apprend(None, Some(Sans::Memoire), &mesure),
+            (None, Some(Sans::Memoire), 1)
+        );
+        assert_eq!(apprend(Some(0.5), None, &mesure), (Some(0.5), None, 1));
+        // Encore : la moitié de ce qui restait. Ratée, elle garde ce qu'elle savait.
+        assert_eq!(apprend(Some(0.5), None, &vide), (Some(0.75), None, 1));
+        assert_eq!(
+            apprend(None, Some(Sans::Rate), &vide),
+            (Some(0.75), Some(Sans::Rate), 1)
+        );
+    }
 
     #[test]
     fn les_tokens_surs_se_disent_sur_mille() {

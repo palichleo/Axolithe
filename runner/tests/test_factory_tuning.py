@@ -1,12 +1,17 @@
 """The scales that learn from the answers of the original (runner.factory.tuning): what the bytes say, what goes through a matrix and back,
 where a calculation is cut, what is gained, and when it stops."""
 
+import gc
+import itertools
 import math
 import os
+import re
 import sys
+import tempfile
 import time
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from runner.to_gguf import HERE
@@ -104,6 +109,43 @@ class TuningOnCardTest(unittest.TestCase):
         self.assertTrue(torch.allclose(heard.grad, one.grad, rtol=1e-3, atol=1e-3 * float(one.grad.abs().max())), matrix.kind)
         return weights
 
+    def test_a_matrix_that_stays_in_its_file_is_the_same(self):
+        from runner.factory.disk import Leaf
+        from runner.factory.rounding.types import Type
+        from runner.factory.tuning.matrix import Matrix
+        from runner.factory.tuning.products import Through
+
+        blocks = packed('q4_k', 24 * 512 // 256)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'version'
+            path.write_bytes(b'the head' + blocks.numpy().tobytes())
+            engine = types.SimpleNamespace(numbers=lambda *_: blocks.to(self.card))
+            leaf = Leaf(str(path), 8, blocks.numel(), 'q4_k', (24, 512))
+            near, far = (Matrix('one', seen((1, 1, 24, 512), 'q4_k'), engine, where) for where in (None, leaf))
+            moves = 0.1 * torch.randn_like(near.first)
+            told, back = torch.randn(1, 1, 40, 512, device=self.card), torch.randn(1, 1, 40, 24, device=self.card)
+            for moved in (False, True):
+                if moved:
+                    near.move(moves.to(self.card))
+                    far.move(moves.to(self.card))
+                given = []
+                for one in (near, far):
+                    one.bring(self.card)
+                    heard, pull = told.clone().requires_grad_(), torch.zeros(one.first.shape, device=self.card)
+                    out = Through.apply(heard, one, pull)
+                    out.backward(back)
+                    given.append((out.detach(), heard.grad, pull, one.written().cpu()))
+                    one.leave()
+                self.assertTrue(all(torch.equal(a, b) for a, b in zip(*given)), moved)
+                # (Its file is only read, and the copy a card made of it goes by its scales of now.)
+                copy = blocks.to(self.card)
+                far.patch(copy)
+                self.assertTrue(torch.equal(copy.cpu(), given[1][3]))
+                self.assertEqual(path.read_bytes()[8:], blocks.numpy().tobytes())
+            # (What the file holds cannot go on Windows while something looks at it: the way back does too.)
+            del near, far, one, out
+            gc.collect()
+
     def test_a_matrix_moves_where_the_engine_reads_it(self):
         matrix = self.matrix('q5_k', 1, 8, 256)
         before = matrix.numbers()
@@ -115,6 +157,10 @@ class TuningOnCardTest(unittest.TestCase):
 
 @unittest.skipIf(torch is None, 'torch is required')
 class TuningTest(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(HERE / 'gguf-py'))
+        self.addCleanup(sys.path.remove, str(HERE / 'gguf-py'))
+
     def test_what_is_kept_of_answers_says_how_far_others_are(self):
         from runner.factory import answers
 
@@ -258,9 +304,9 @@ class TuningTest(unittest.TestCase):
         self.assertEqual((none.ends, none.best, {gained for _, gained in none.coming()}), (10 * SURE, 0, {0}))
 
     def test_it_stops_when_it_is_told_to_and_keeps_the_best(self):
-        from runner.factory.tuning import tuner
+        from runner.factory.tuning import lessons, tuner
 
-        class Lessons(tuner.Lessons):
+        class Lessons(lessons.Lessons):
             def __init__(self):
                 self.learnt, self._mixing = list(range(21)), None
 
@@ -297,31 +343,177 @@ class TuningTest(unittest.TestCase):
         self.assertEqual(learnt(until=lambda: 0)[1], 1)
         one, last, _ = learnt(worse=7, until=lambda: 12)
         self.assertEqual((last, one.kept[-1], one.read[10]), (12, 7, (20, 19)))
-        self.assertEqual(learnt(until=lambda: 1000)[1], 10 * tuner.TIMES)
+        self.assertEqual(learnt(until=lambda: 1000)[1], 10 * lessons.TIMES)
 
-    def test_two_cards_do_what_one_has_no_room_for(self):
+    def version(self, folder, layers=8, experts=0):
+        """A small version of a model: its words, and layers of three matrices, one of which is read by its rows."""
+        from runner.factory import container
+
+        path, matrix = Path(folder) / 'version.gguf', torch.zeros(64, 32)
+        tensors = [('token_embd.weight', torch.zeros(100, 32)), ('output.weight', torch.zeros(100, 32))]
+        for layer in range(layers):
+            wide = torch.zeros(experts, 128, 32) if experts else torch.zeros(128, 32)
+            tensors += [(f'blk.{layer}.{name}.weight', one) for name, one in (('ffn_up', wide), ('attn_q', matrix), ('attn_norm', matrix[0]))]
+        container.written(path, [('general.architecture', 'str', 'small')], tensors)
+        return path
+
+    def test_a_version_always_finds_a_place(self):
+        from runner.factory.tuning.placing import Short, Version, spread
+
+        self.assertEqual([spread(count, list(range(8))) for count in (1, 2, 4, 8)], [[4], [2, 6], [1, 3, 5, 7], list(range(8))])
+        cards = [torch.device('cuda', rank) for rank in range(2)]
+        with tempfile.TemporaryDirectory() as folder:
+            version = Version(self.version(folder), 10)
+        wide, narrow, norm, words = 4 * 128 * 32, 4 * 64 * 32, 4 * 32, 4 * 100 * 32
+        self.assertEqual(version.on_cards, 8 * (wide + narrow + norm) + words + 4 * 100 * 10)
+        all_of_it, work = version.on_cards, 1000
+        # Whole on the one that has most room; on both when it takes both.
+        self.assertEqual(version.place({cards[0]: 10, cards[1]: all_of_it + work}, work), type(version.place({cards[0]: 1 << 30}, 0))(cards[1], {}))
+        both = version.place({cards[0]: all_of_it, cards[1]: work}, work)
+        self.assertEqual((both.card, both.aside, both.like), (None, {}, ''))
+        # What they have no room for stays in its file: the widest first, no more than it takes, as far apart as can be.
+        half = version.place({cards[0]: all_of_it - 2 * wide, cards[1]: 0}, 0)
+        self.assertEqual((half.card, list(half.aside)), (None, ['blk.2.ffn_up.weight', 'blk.6.ffn_up.weight']))
+        alone = version.place({cards[0]: all_of_it - 8 * wide - 1}, 0)
+        self.assertEqual((alone.card, len(alone.aside)), (cards[0], 9))
+        # The engine finds these by their names, and no other.
+        found = {name for name in version.leaves if re.search(alone.like, name)}
+        self.assertEqual(found, {*alone.aside})
+        # (Nothing is left to put aside.)
+        self.assertIsNone(version.place({cards[0]: words}, 0))
+        # The room ran out all the same: more is left to PyTorch, exactly what it lacked when that is known.
+        with self.assertRaises(Short) as short:
+            # (The engine took 90 more than the version weighs.)
+            version.fits({0: 700_000}, half, {cards[0]: all_of_it, cards[1]: 0}, {cards[0]: 2 * wide - 90, cards[1]: 0})
+        self.assertEqual(version.more(work, short.exception), 2 * (700_000 - 2 * wide + 90) + 2 * wide)
+        alone_too, rooms = version.place({cards[0]: 1 << 30}, 0), {cards[0]: 5000, cards[1]: 9000}
+        with self.assertRaises(Short) as short_too:
+            version.fits({0: 7000}, alone_too, {cards[0]: all_of_it + 5000, cards[1]: 9000}, rooms)
+        self.assertEqual(short_too.exception.work, 7000)
+        version.fits({0: 2 * wide}, half, {cards[0]: all_of_it, cards[1]: 0}, {cards[0]: 2 * wide, cards[1]: 0})
+        # (All of them have enough, but one does not.)
+        with self.assertRaises(Short):
+            version.fits({0: 10, 1: 500}, half, {cards[0]: all_of_it, cards[1]: 0}, {cards[0]: 9000, cards[1]: 400})
+        # (Always more than the time before.)
+        self.assertGreater(version.more(800_000, short.exception), 800_000)
+        self.assertGreater(version.more(work, MemoryError()), work)
+
+    def test_a_version_learns_with_less_and_less_until_it_does(self):
         from runner.factory import room
         from runner.factory.tuning import tuner
+        from runner.factory.tuning.placing import Short
 
-        cards, free, tried = [torch.device('cuda', rank) for rank in range(2)], {0: 20, 1: 10}, []
+        cards, tried = [torch.device('cuda', rank) for rank in range(2)], []
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.version(folder)
+            version = tuner.Version(path, 10)
+            takes, beside = version.on_cards, version.work
 
-        def once(path, plan, lessons, alone, *_):
-            tried.append(alone)
-            if alone:
-                raise torch.OutOfMemoryError('out of memory')
-            return 'learnt'
+            def learnt(room_, failures):
+                tried.clear()
+                failures = iter(failures)
 
-        about = {'Lessons': mock.MagicMock(), '_tuned': once, 'room': mock.Mock(hold=lambda card: free[card.index], lacked=room.lacked)}
-        for takes, places in ((15, [cards[0], None]), (25, [None]), (35, [])):
-            tried.clear()
-            with mock.patch.multiple(tuner, **about, _takes=lambda *_, takes=takes: takes):
-                tune = lambda some: tuner.tuned('one', mock.Mock(), some, print, None)  # noqa: E731
-                if places:
-                    self.assertEqual(tune(cards), 'learnt')
-                    self.assertEqual(tried, places)
-                # (Alone, it can do no more.)
-                with self.assertRaises((MemoryError, torch.OutOfMemoryError)):
-                    tune(cards[:1])
+                def once(path, asked, lessons, how, *_):
+                    tried.append((how[1].card, len(how[1].aside)))
+                    if (error := next(failures, None)) is not None:
+                        raise error
+                    return 'learnt'
+
+                free = mock.Mock(together=lambda some, _: {one: room_[one.index] for one in some}, lacked=room.lacked)
+                lessons = mock.Mock(return_value=types.SimpleNamespace(length=10 / tuner.AT_ONCE))
+                with mock.patch.multiple(tuner, _tuned=once, room=free, Lessons=lessons), mock.patch.object(tuner.torch.cuda, 'empty_cache'):
+                    with mock.patch.object(tuner.Version, 'place', autospec=True, side_effect=tuner.Version.place) as places:
+                        said = tuner.tuned(path, mock.Mock(), cards, print, None)
+                        self.assertTrue(places.called)
+                        return said
+
+            full = torch.OutOfMemoryError('CUDA out of memory')
+            self.assertEqual((learnt((1 << 30, 1), []), tried), ('learnt', [(cards[0], 0)]))
+            # One card has no room for what PyTorch takes beside: both do. Then a part of it stays in its file, then more.
+            self.assertEqual(learnt((takes + beside, 20_000), [Short(beside + 10_000, 0, 5_000), full, full]), 'learnt')
+            self.assertEqual([one for one, _ in tried], [cards[0], None, None, None])
+            asides = [count for _, count in tried]
+            self.assertEqual(asides[0], 0)
+            self.assertTrue(asides[1] <= asides[2] < asides[3], asides)
+            # Whatever happens, it ends; and anything else is not a matter of room.
+            with self.assertRaises(MemoryError):
+                learnt((takes + beside, 0), itertools.repeat(full))
+            with self.assertRaises(ValueError):
+                learnt((1 << 30, 1), [ValueError('else')])
+
+    def test_it_says_why_it_did_not_learn(self):
+        from runner.factory.engine import Unknown
+        from runner.factory.tuning import tuner
+
+        def said(error, judged=None, beside=lambda *_: 'counted'):
+            say, asked = mock.Mock(), types.SimpleNamespace(lessons='lessons', judged=judged, engine='engine')
+            with mock.patch.multiple(tuner, tuned=mock.Mock(side_effect=error), Orders=mock.Mock()):
+                with mock.patch.object(tuner.comparing, 'beside', beside):
+                    took = tuner.learnt('one', asked, [], say)
+            return took, say.call_args.args
+
+        self.assertEqual(said(MemoryError('no room')), ({}, ('unlearnt', ('memory', 'no room'))))
+        self.assertEqual(said(Unknown('ROPE'), {'length': 4}), ({'compared': 'counted'}, ('unlearnt', ('engine', 'ROPE'))))
+        self.assertEqual(said(OSError('gone'))[1], ('unlearnt', ('else', 'gone')))
+        # (The version is whole, whatever became of the rest.)
+        self.assertEqual(said(OSError('gone'), {'length': 4}, mock.Mock(side_effect=ValueError('no answer'))), ({}, ('uncounted', 'no answer')))
+
+    def test_what_all_the_cards_hold_can_be_promised(self):
+        from runner.factory import room
+
+        cards, giga = [torch.device('cuda', rank) for rank in range(2)], 1 << 30
+        free = {cards[0]: (24 * giga, 24 * giga), cards[1]: (8 * giga, 12 * giga)}
+        about = {'card': free.get, '_Status': mock.Mock(now=lambda: types.SimpleNamespace(promised=promised * giga, pages=64 * giga))}
+        with mock.patch.multiple(room, **about), mock.patch.multiple(torch.cuda, memory_reserved=lambda _: 0, set_per_process_memory_fraction=mock.Mock()):
+            with mock.patch.object(room.os, 'name', 'nt'):
+                promised = 60
+                self.assertEqual(room.together(cards), {cards[0]: 21 * giga, cards[1]: 7 * giga})
+                # Little is left to promise: all of them together keep to it, and what the work takes of the RAM counts too.
+                promised = 20
+                self.assertAlmostEqual(sum(room.together(cards).values()) / giga, 16, places=3)
+                self.assertAlmostEqual(sum(room.together(cards, 4 * giga).values()) / giga, 12, places=3)
+                promised = 3
+                self.assertEqual(sum(room.together(cards).values()), 0)
+            with mock.patch.object(room.os, 'name', 'posix'):
+                self.assertEqual(room.together(cards)[cards[1]], 7 * giga)
+
+    def test_what_was_answered_is_kept_for_good(self):
+        from runner.factory.tuning import lessons
+
+        torch.manual_seed(0)
+        given = {'tokens': torch.randint(0, 99, (24, 40), dtype=torch.int32), 'counts': torch.rand(24), 'rests': torch.rand(960)}
+        given |= {'words': torch.randint(0, 99, (960, 8), dtype=torch.int32), 'chances': -torch.rand(960, 8).half()}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'lessons.npz'
+            lessons.noted(types.SimpleNamespace(small=lambda name: given[name.removeprefix('answers.')]), path)
+            self.assertEqual(os.listdir(folder), ['lessons.npz'])
+            kept = lessons.Lessons(path)
+        self.assertEqual((len(kept.apart), kept.once, kept.length), (2, 11, 40))
+        pieces, (words, chances, rests), counts = kept.of([5, 3], torch.device('cpu'))
+        self.assertEqual(pieces, [given['tokens'][5].tolist(), given['tokens'][3].tolist()])
+        self.assertTrue(torch.equal(words, torch.cat([given['words'][200:240], given['words'][120:160]])))
+        self.assertTrue(torch.equal(chances[:40], given['chances'][200:240].float()) and torch.equal(rests[40:], given['rests'][120:160]))
+        self.assertEqual((float(counts[:lessons.UNSETTLED].sum()), float(counts[20])), (0, float(given['counts'][5])))
+
+    def test_a_copy_goes_by_the_scales_of_now(self):
+        from runner.factory.engine import Model
+
+        model, shown = Model.__new__(Model), []
+        matrix = types.SimpleNamespace(scales=None, how=('u8', (1, 1)), patch=shown.append)
+        model.engine = types.SimpleNamespace(product=7, numbers=lambda tensor, *how: types.SimpleNamespace(device='card', of=tensor.name))
+        model.listener, model.moved, model._broken = (lambda node, ask: ask), {'blk.1.ffn_up.weight': matrix}, None
+        copy = lambda name: types.SimpleNamespace(contents=types.SimpleNamespace(name=name))  # noqa: E731
+        node = lambda op, name: types.SimpleNamespace(op=op, src=[copy(name)])  # noqa: E731
+        nodes = [node(7, b'CUDA0#blk.1.ffn_up.weight#0'), node(7, b'CUDA0#blk.2.ffn_up.weight#0'), node(8, b'CUDA0#blk.1.ffn_up.weight#0')]
+        with mock.patch.object(torch.cuda, 'synchronize'):
+            self.assertEqual([model._shown(one, True) for one in nodes], [True] * 3)
+            self.assertEqual(shown, [])
+            matrix.scales = 'moved'
+            self.assertEqual([model._shown(one, ask) for one in nodes for ask in (True, False)], [True, False] * 3)
+            self.assertEqual([one.of for one in shown], [b'CUDA0#blk.1.ffn_up.weight#0'])
+            matrix.patch = mock.Mock(side_effect=ValueError('no'))
+            model._shown(nodes[0], True)
+            self.assertIsInstance(model._broken, ValueError)
 
     def tuned(self, gaps, judged=True):
         """A version that gained a tenth on the pieces of its study; `gaps`: how far it is from its original on those that judge it, before and
@@ -331,7 +523,7 @@ class TuningTest(unittest.TestCase):
         model, gaps, written = mock.MagicMock(), iter(gaps), []
 
         class Tuner:
-            learner = types.SimpleNamespace(tuned={'a': types.SimpleNamespace(bytes=7)})
+            learner = types.SimpleNamespace(tuned={'a': types.SimpleNamespace(written=lambda: 7)})
 
             def __init__(self, *_):
                 pass
@@ -341,12 +533,16 @@ class TuningTest(unittest.TestCase):
                 assert not torch.is_inference_mode_enabled()
                 return 0.1
 
-        about = {'Lessons': model, 'Engine': model, 'Model': model, 'Tuner': Tuner, '_takes': lambda *_: 0, 'room': mock.Mock(hold=lambda _: 1)}
+        free = mock.Mock(together=lambda cards, *_: dict.fromkeys(cards, 1), card=lambda _: (1, 1))
+        place = types.SimpleNamespace(card=None, aside={}, like='')
+        version = mock.Mock(return_value=types.SimpleNamespace(work=0, in_ram=0, place=lambda *_: place, fits=lambda *_: None))
+        about = {'Lessons': model, 'Engine': model, 'Model': model, 'Tuner': Tuner, 'Version': version, 'room': free}
+        about['Passing'] = mock.Mock(return_value=types.SimpleNamespace(takes=lambda: {0: 1}))
         answering = lambda *_: {kind: {'gap': gap, 'tokens': tokens} for kind, tokens, gap in zip('ab', (100, 300), next(gaps))}  # noqa: E731
-        plan = types.SimpleNamespace(engine='engine', heard=None, judged={'length': 4} if judged else None)
+        asked = types.SimpleNamespace(engine='engine', lessons=None, judged={'length': 4} if judged else None)
         with mock.patch.multiple(tuner, **about), mock.patch.object(tuner.comparing, 'answering', answering), torch.inference_mode():
-            with mock.patch.object(tuner.container, 'rewritten', lambda path, made: written.append(made)):
-                return tuner.tuned('one', plan, [torch.device('cpu')], mock.Mock(), lambda: None), written
+            with mock.patch.object(tuner.container, 'rewritten', lambda path, made: written.append({name: one() for name, one in made.items()})):
+                return tuner.tuned('one', asked, [torch.device('cpu')], mock.Mock(), lambda: None), written
 
     def test_it_is_only_kept_if_it_is_closer_on_texts_no_one_learnt_from(self):
         said, written = self.tuned([(0.4, 0.2), (0.2, 0.2)])

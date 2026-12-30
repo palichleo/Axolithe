@@ -29,6 +29,9 @@ CARD_SHARE = 7 / 8
 # Another program can take, meanwhile, what was free when the work was cut out: how many times it is begun again, and the seconds left to
 # that program before.
 TRIES, WAIT = 3, 5
+# Of all that Windows can promise to programs, what stays for the others when several cards work together: this part, and never less than so
+# many bytes.
+KEPT, AT_LEAST = 1 / 16, 2 << 30
 # What PyTorch takes of a card for each thing it is asked, rounded up; and all at once, for the small ones.
 BLOCK, SMALL = 1 << 21, 20 << 20
 
@@ -209,6 +212,26 @@ def card(device):
 
 
 _allowed = {}
+
+
+def together(devices, besides=0):
+    """{card: what this process may hold of it from now on}, for a work that goes on all of these at once: a share of what is free on each, less
+    when all of it together could not be promised, with what the work takes of the RAM (`besides`). What it already holds counts as free. Set
+    as PyTorch's limits."""
+    import torch
+
+    held = {one: torch.cuda.memory_reserved(one) for one in devices}
+    states = {one: card(one) for one in devices}
+    may = {one: (free + held[one]) * CARD_SHARE for one, (free, _) in states.items()}
+    if os.name == 'nt':
+        now = _Status.now()
+        promised = now.promised + sum(held.values()) - max(KEPT * now.pages, AT_LEAST) - besides
+        part = min(1.0, max(0.0, promised) / max(1.0, sum(may.values())))
+        may = {one: part * size for one, size in may.items()}
+    for one, (_, total) in states.items():
+        _allowed[one] = int(may[one])
+        torch.cuda.set_per_process_memory_fraction(min(1.0, may[one] / total), one)
+    return {one: int(size) for one, size in may.items()}
 
 
 def allowed(device):

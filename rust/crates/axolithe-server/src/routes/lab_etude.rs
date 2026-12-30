@@ -161,8 +161,8 @@ fn publier(etat: &Etat) {
 enum But<'a> {
     /// Tout ce que ce modèle peut apprendre.
     Apprendre,
-    /// Il est étudié, et une version a effacé ce qu'entend chaque matrice : une autre en a besoin, de tant d'octets, qui s'écrira ensuite dans
-    /// ce dossier. `dire` : où elle en est, pour elle.
+    /// Il est étudié, et ce qu'entend chaque matrice n'est plus là : une version en a besoin, de tant d'octets, qui s'écrira ensuite dans ce
+    /// dossier. `dire` : où elle en est, pour elle.
     Relire {
         version: (&'a Path, u64),
         dire: &'a (dyn Fn(Code) + Send + Sync),
@@ -361,9 +361,7 @@ pub async fn commencer(etat: &Etat, chemin: &Path) -> Result<Vue, Probleme> {
     Ok(tache.vue.clone())
 }
 
-/// Ce qu'entend chaque matrice d'un modèle étudié, pour écrire une version de lui (`version` : dans quel dossier, et de combien d'octets). La
-/// dernière l'a peut-être effacé (`Carnet::effacer_l_entendu`) : nos textes se relisent, et rien d'autre de son étude ne bouge. La page suit
-/// cette lecture comme une étude ; l'arrêter arrête la version. `dire` : ce qui est attendu, ou en cours.
+/// Ce qu'entend chaque matrice d'un modèle étudié, pour écrire une version de lui (`version` : dans quel dossier, et de combien d'octets).
 pub(super) async fn entendu(
     etat: &Etat,
     (chemin, cle): (&Path, &str),
@@ -372,11 +370,28 @@ pub(super) async fn entendu(
     dire: &(dyn Fn(Code) + Send + Sync),
 ) -> Result<PathBuf, Probleme> {
     let carnet = etat.lab_chat.carnet();
+    let garde = || carnet.se_servir_de_l_entendu(cle);
+    relu(etat, chemin, version, annulation, (dire, &garde)).await
+}
+
+/// Ce que `garde` donne de l'étude de ce modèle. La place en a peut-être été reprise (`Carnet::rendre_la_place`) : nos textes se relisent alors,
+/// et rien d'autre de son étude ne bouge. La page suit cette lecture comme une étude ; l'arrêter arrête la version. `dire` : ce qui est
+/// attendu, ou en cours.
+pub(super) async fn relu(
+    etat: &Etat,
+    chemin: &Path,
+    version: (&Path, u64),
+    annulation: &Annulation,
+    (dire, garde): (
+        &(dyn Fn(Code) + Send + Sync),
+        &(dyn Fn() -> Option<PathBuf> + Send + Sync),
+    ),
+) -> Result<PathBuf, Probleme> {
     let but = But::Relire { version, dire };
     let mut relu = false;
     loop {
-        if let Some(entendu) = carnet.se_servir_de_l_entendu(cle) {
-            return Ok(entendu);
+        if let Some(gardee) = garde() {
+            return Ok(gardee);
         }
         if relu {
             let nom = chemin.file_name().unwrap_or_default().to_string_lossy();

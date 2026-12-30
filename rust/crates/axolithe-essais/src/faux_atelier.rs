@@ -287,8 +287,8 @@ pub fn petite_vision() -> Vec<u8> {
     fichier("clip", &tenseurs()[..1], &[])
 }
 
-/// Ce que la fabrique lit : `-s -m runner.factory MODELE [SORTIE] --plan|--study …`, ou `-s -m runner.to_gguf DOSSIER SORTIE - MORCEAU…
-/// --plan|--study …`.
+/// Ce que la fabrique lit : `-s -m runner.factory MODELE [SORTIE] --plan|--study|--learn …`, ou `-s -m runner.to_gguf DOSSIER SORTIE -
+/// MORCEAU… --plan|--study …`.
 fn a_fabriquer(arguments: &[String]) -> Option<Vec<Tenseur>> {
     match arguments.get(2)?.as_str() {
         "runner.factory" => lire(Path::new(arguments.get(3)?)),
@@ -409,18 +409,35 @@ fn fabriquer(arguments: &[String], plan: &str, regle: &Value) -> Option<()> {
         dire(un);
     }
     drop((noter, sortie));
-    println!("{}", json!({ "made": [arguments.get(4)?] }));
-    // Elle apprend de ce que l'étude a gardé, puis répond, avant que son journal ne s'efface : coupée là, elle reprendrait.
-    let mut bilan = serde_json::Map::new();
-    if plan["engine"].is_string() {
-        bilan.insert("learnt".into(), apprendre(regle["apprend"] == true).into());
+    println!("{}", json!({ "made": [arguments.get(4)?], "took": {} }));
+    if let Some(entete) = entete {
+        std::fs::remove_file(entete).ok()?;
     }
-    if plan["judged"].is_object() {
+    std::fs::remove_file(journal).ok()
+}
+
+/// Une version, écrite, apprend de ce que l'étude a gardé, puis répond (`runner/factory/tuning`).
+fn faire_la_lecon(version: &Path, demande: &str, regle: &Value) -> Option<()> {
+    let demande: Value = serde_json::from_slice(&std::fs::read(demande).ok()?).ok()?;
+    lire(version)?;
+    let lecons = demande["lessons"].as_str();
+    if lecons.is_some_and(|lecons| std::fs::metadata(lecons).is_err()) || manque(regle, "lecon") {
+        return None;
+    }
+    let mut bilan = serde_json::Map::new();
+    match regle["sans_lecon"].as_str() {
+        _ if lecons.is_none() => {}
+        Some(pourquoi) => println!("{}", json!({ "unlearnt": [[pourquoi, "elle ne peut pas"]] })),
+        None => {
+            bilan.insert("learnt".into(), apprendre(regle["apprend"] == true).into());
+        }
+    }
+    if demande["judged"].is_object() {
         if regle["tombe"] == true {
             // (Comme un moteur qui s'arrête net : rien ne se dit, rien ne se range.)
             std::process::exit(3);
         }
-        match comparer(Path::new(arguments.get(4)?), &plan["judged"]).filter(|_| regle["muette"] != true) {
+        match comparer(version, &demande["judged"]).filter(|_| regle["muette"] != true) {
             Some(comptes) => {
                 bilan.insert("compared".into(), json!(comptes));
             }
@@ -428,10 +445,7 @@ fn fabriquer(arguments: &[String], plan: &str, regle: &Value) -> Option<()> {
         }
     }
     println!("{}", json!({ "took": bilan }));
-    if let Some(entete) = entete {
-        std::fs::remove_file(entete).ok()?;
-    }
-    std::fs::remove_file(journal).ok()
+    Some(())
 }
 
 /// L'énergie qu'un type ajoute : quatre fois plus à chaque bit de moins.
@@ -463,8 +477,9 @@ fn lire_entieres(etude: &Value, libres: &[Tenseur], regle: &Value) -> Option<()>
         let morceaux = |sorte: &&str| ((*sorte).to_string(), json!([0.9 * perdu, 1.1 * perdu]));
         let gaps: serde_json::Map<String, Value> = sortes.iter().map(morceaux).collect();
         let memes = (1000.0 * (1.0 - (perdu / 2.0).sqrt().min(1.0))) as u64;
-        let lue =
-            json!({ "gaps": gaps, "tokens": 1000, "same": memes, "sure": 500, "lost": (5.0 * perdu.min(1.0)) as u64 });
+        // (`perdus` : tant de tokens sûrs, sur cinq cents.)
+        let perdus = regle["perdus"].as_u64().unwrap_or((5.0 * perdu.min(1.0)) as u64);
+        let lue = json!({ "gaps": gaps, "tokens": 1000, "same": memes, "sure": 500, "lost": perdus });
         lignes.push_str(&format!(
             "{}\n",
             json!({ "sort": "whole", "tensor": nom, "found": lue })
@@ -545,6 +560,7 @@ fn etudier(arguments: &[String], etude: &str, regle: &Value) -> Option<()> {
     for (chemin, dit) in [(entendu.to_string(), ENTENDU), (format!("{entendu}.lines"), &lignes)] {
         std::fs::write(chemin, dit).ok()?;
     }
+    std::fs::write(etude["lessons"].as_str()?, "ce que l'original a répondu").ok()?;
     std::fs::write(etude["notes"].as_str()?, "importance").ok()
 }
 
@@ -566,6 +582,14 @@ fn passer(arguments: &[String], regle: &Value) -> u8 {
     }
     if let Some(etude) = valeur(arguments, "--study") {
         return u8::from(etudier(arguments, etude, regle).is_none());
+    }
+    if let Some(demande) = valeur(arguments, "--learn") {
+        let version = arguments.get(3).map(Path::new);
+        return u8::from(
+            version
+                .and_then(|version| faire_la_lecon(version, demande, regle))
+                .is_none(),
+        );
     }
     let [_, _, module, _, modele, vision, ..] = arguments else {
         return 2;

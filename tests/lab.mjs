@@ -168,6 +168,14 @@ test('prêt : son poids, celui qu’il aura, ses tokens sûrs, la durée ; gliss
   assert.equal(lu(f.un('.lab-reglage').children.at(-1)), '24 Go', '« votre carte »');
 });
 
+test('deux cartes : la première, puis les deux ensemble, chacune son repère', async t => {
+  const f = await avecUnChat(t, chat({ ensemble: 36 })),
+    reperes = f.tous('.lab-crans .lab-cran');
+  assert.deepEqual(reperes.map(lu), ['votre carte', 'vos deux cartes']);
+  reperes[1].click();
+  assert.equal(lu(f.un('.lab-reglage').children.at(-1)), '36 Go');
+});
+
 test('les tokens sûrs ne sont jamais plus précis que ce que le serveur sait ; comptés, ils le disent', async t => {
   const phrase = async safe => {
     const f = await avecUnChat(t, chat({ taille: { safe } }));
@@ -182,7 +190,7 @@ test('les tokens sûrs ne sont jamais plus précis que ce que le serveur sait ; 
 
 test('le contexte s’arrête où le modèle s’arrête ; sans carte connue, pas de « votre carte », et la plus petite taille qui tienne', async t => {
   const f = await avecUnChat(t, chat({ max: 256, carte: 0 }));
-  assert.ok(f.un('.lab-cran').hidden === false, 'sa mémoire est connue par la liste');
+  assert.ok(f.un('.lab-crans .lab-cran'), 'sa mémoire est connue par la liste');
   f.regler(1, 5);
   assert.deepEqual([lu(f.tous('.lab-reglage')[1].children.at(-1)), f.tous('input')[1].value], ['256 K', '3']);
   assert.equal(f.bulle, 'Ce modèle s’arrête à 256 K.', 'arrêtée là, elle dit pourquoi');
@@ -190,7 +198,7 @@ test('le contexte s’arrête où le modèle s’arrête ; sans carte connue, pa
   f.regler(1, 2);
   assert.equal(f.tous('.lab-reglage')[1].children.at(-1).dataset.tip, undefined);
   const sans = await avecUnChat(t, chat({ carte: 0 }), {}, { lab: { card: null, files: [] } });
-  assert.ok(sans.un('.lab-cran').hidden);
+  assert.equal(sans.tous('.lab-crans .lab-cran').length, 0);
   assert.doesNotMatch(sans.dit(), /trop petit/);
   sans.regler(0, Number(sans.tous('input')[0].value) - 1);
   assert.match(sans.dit(), /trop petit/);
@@ -485,6 +493,54 @@ test('« S’arrêter là » garde ce qu’elle a appris ; puis elle se compte, 
   assert.match(f.dit(), /^Prêt pour 12 Go · /);
   assert.match(f.un('.lab-dit').children[1].dataset.tip, /Apprendre l’a rapprochée de l’original de 7.%\.$/);
   assert.equal(f.reglages().length, 2, 'la taille et le contexte reviennent');
+});
+
+test('une version qui n’a pas appris le dit, dit pourquoi, et peut le faire sans rien refaire ; elle peut aussi apprendre encore', async t => {
+  const pourquoi = 'Elle n’a pas appris de l’original : la mémoire a manqué.',
+    faite = plus => chat({ faites: ['12/128'], taille: { teachable: true, ...plus } }),
+    f = await avecUnChat(t, faite({ unlearnt: pourquoi })),
+    { made } = faite().grid[2].sizes[6];
+  f.regler(0, 12);
+  assert.match(f.dit(), /^Prêt pour 12 Go · n’a pas appris de l’original · environ 9\d\d tokens sûrs/);
+  assert.equal(f.un('.lab-dit').children[1].dataset.tip, pourquoi);
+  assert.deepEqual(f.gestes(), ['Ouvrir le dossier', 'Faire apprendre', 'L’utiliser']);
+  f.reponses['lab/learn'] = enLecon(null, { target: made, why: 'Elle se prépare à apprendre de l’original.' });
+  f.bouton('Faire apprendre').click();
+  await attendre();
+  assert.deepEqual(f.demandes('lab/learn'), [{ path: CHAT, target: made }]);
+  assert.equal(f.demandes('lab/convert').length + f.demandes('lab/analysis').filter(Boolean).length, 0, 'rien ne se refait');
+  // (Tout est écrit : ce qu'elle attend ne se compte pas en octets.)
+  assert.deepEqual([f.page.dataset.phase, f.dit(), lu(f.un('.lab-temps')), f.gestes()], ['cours', 'Elle se prépare à apprendre de l’original', '', ['Arrêter']]);
+  await f.lab.suivre(enLecon(AVANCE));
+  assert.deepEqual(f.gestes(), ['S’arrêter là']);
+  f.reponses['lab/preview'] = faite({ learnt: 0.068 });
+  await f.lab.suivre(enLecon(AVANCE, { state: 'done' }));
+  assert.doesNotMatch(f.dit(), /pas appris/);
+  assert.deepEqual(f.gestes(), ['Ouvrir le dossier', 'Apprendre encore', 'L’utiliser']);
+  // Elle n'y gagnerait presque rien : ce n'est pas un défaut, et le geste reste, avec sa raison.
+  const pareille = await avecUnChat(t, faite({ needless: true }));
+  pareille.regler(0, 12);
+  assert.doesNotMatch(pareille.dit(), /pas appris/);
+  assert.match(pareille.bouton('Faire apprendre').dataset.tip, /presque rien/);
+  assert.deepEqual([f.un('.lab-reglage').hidden, lu(f.un('.lab-reglage').children.at(-1))], [false, '12 Go'], 'la taille reste');
+});
+
+test('ce que l’analyse garde pour les prochaines versions se voit dans la liste, et se libère', async t => {
+  const f = await avecUnChat(t, chat({ garde: 23 * GO })),
+    lignes = async () => {
+      f.un('.lab-nom').click();
+      await attendre();
+      return document.body.querySelectorAll('.menu-lignes button');
+    },
+    garde = (await lignes()).at(-1);
+  assert.match(lu(garde), /^Libérer la place gardée23 Go$/);
+  assert.match(garde.dataset.tip, /quelques minutes/);
+  f.reponses['lab/release'] = { freed: 23 * GO };
+  f.reponses['lab/preview'] = chat();
+  garde.click();
+  await attendre();
+  assert.deepEqual(f.demandes('lab/release'), [{ path: CHAT }]);
+  assert.match(lu((await lignes()).at(-1)), /^Un autre fichier/);
 });
 
 test('finie : prête pour cette taille seulement ; « L’utiliser » la choisit sans quitter la page', async t => {

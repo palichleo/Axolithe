@@ -71,7 +71,7 @@ Measured on 27 December 2026 unless noted, on Windows 11, with an **RTX 3090** (
 - **Engine time only.** The engine is running, the model is not loaded, the chat is closed. The time shown in the app includes preparation, so it is longer.
 - **Krea 2.** The first image loads the model. The next ones use a new prompt (11 and 13 s) or the same prompt (9 and 11 s). No prompt enhancement, which is what Axolithe does when your prompt is already detailed.
 - **LTX 2.5.** Distilled model, 145 frames from a start image, 8 steps plus a full-size refining pass. One run.
-- **Qwen 4, shrunk.** Divergence is Kullback–Leibler against the 16-bit original, over 138 passages of 512 tokens from 23 kinds of text the study never read. The Q4_K_M was made by llama.cpp from the same notes. Ours takes 20.3 GB on the card instead of 22.0, and 42.1 GB on disk instead of 36.1. It writes 11% slower: 128 tokens/s instead of 144. Since 0.7.379, a version also learns from the original once it is written, when memory allows. That time is not counted here.
+- **Qwen 4, shrunk.** Divergence is Kullback–Leibler against the 16-bit original, over 138 passages of 512 tokens from 23 kinds of text the study never read. The Q4_K_M was made by llama.cpp from the same notes. Ours takes 20.3 GB on the card instead of 22.0, and 42.1 GB on disk instead of 36.1. It writes 11% slower: 128 tokens/s instead of 144. A version also learns from the original once it is written (since 0.7.379), or later, when you ask (since 0.7.380). That time is not counted here.
 - **How quiet the machine was.** For the 0.7.362 timings the cards were reserved, but we did not check that the rest of the computer was idle. It was idle for the 0.7.370 conversion.
 
 </details>

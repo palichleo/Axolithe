@@ -20,10 +20,11 @@ const somme = liste => liste.reduce((total, un) => total + un, 0),
 
 /**
  * Un modèle de chat de `poids` Go. `mesure` : ses réponses ont été comparées. `faites` : ses versions déjà là, « 12/128 ». `taille` : ce
- * qui change dans chaque taille. `devineur` : ce qui devine ses mots, « mtp » ou « dflash », et `devine` : sa place se garde. Le nom des
+ * qui change dans chaque taille. `devineur` : ce qui devine ses mots, « mtp » ou « dflash », et `devine` : sa place se garde. `ensemble` : la
+ * taille de ses deux cartes, en Go ; `garde` : ce que l'analyse garde pour ses prochaines versions, en octets. Le nom des
  * versions ne ressemble exprès à aucun vrai : la page montre celui que le serveur donne.
  */
-export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure = true, analysis = 'done', faites = [], vision = null, table = 0, devineur = null, devine = true, taille = {} } = {}) {
+export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure = true, analysis = 'done', faites = [], vision = null, table = 0, devineur = null, devine = true, ensemble = 0, garde = null, taille = {} } = {}) {
   const parCouche = (poids * GO) / 2 / couches,
     weights = Array.from({ length: couches }, () => NOMS.map(nom => Math.round((parCouche * PARTIES[nom]) / somme(Object.values(PARTIES))))),
     /** Ce que la réponse perd sans elle : plus aux deux bouts, et jamais deux fois pareil. */
@@ -64,7 +65,8 @@ export function chat({ poids = 30, couches = 32, carte = 24, max = 256, mesure =
   };
   const permis = CONTEXTES.filter(tokens => tokens <= max * K);
   return {
-    file: { path: CHAT, file: 'Essai-16B-BF16.gguf', name: 'Essai 16B', version: null, kind: 'llm', precision: '16\u00a0bits', bytes: poids * GO, size: poids * GO, method: 'gguf', runs: true, why: null, used: false, vision, analysis, contextMax: max * K },
+    file: { path: CHAT, file: 'Essai-16B-BF16.gguf', name: 'Essai 16B', version: null, kind: 'llm', precision: '16\u00a0bits', bytes: poids * GO, size: poids * GO, method: 'gguf', runs: true, why: null, used: false, vision, analysis, contextMax: max * K, kept: garde },
+    ...(carte && { cards: [{ go: carte, count: 1 }, ...(ensemble ? [{ go: ensemble, count: 2 }] : [])] }),
     layers: {
       count: couches,
       parts: NOMS.map(name => ({ name })),

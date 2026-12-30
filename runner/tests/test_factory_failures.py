@@ -144,27 +144,13 @@ class FactoryFailuresTest(unittest.TestCase):
                     self.assertEqual(room.cards(), [torch.device('cuda', rank) for rank in range(count)])
             self.assertEqual(asked.mock_calls, wanted)
 
-    def test_a_whole_file_is_said_before_it_answers(self):
+    def test_a_whole_file_is_said_and_is_all_that_its_making_does(self):
         from runner.factory import assembly
 
-        def fails(what):
-            def asked(*_):
-                said.append(what)
-                raise ValueError('no answer')
-
-            return asked
-
-        for judged, engine, wanted in (
-            ({}, None, ['made']),
-            ({'texts': []}, None, ['made', 'compared', 'asked', 'uncounted']),
-            # (That it cannot learn takes nothing from it: it still answers beside its original.)
-            ({'texts': []}, 'here', ['made', 'compared', 'taught', 'unlearnt', 'asked', 'uncounted']),
-        ):
-            said, plan = [], SimpleNamespace(judged=judged, engine=engine, heard=None)
-            taught = mock.patch.object(assembly.tuning, 'tuned', fails('taught'))
-            with mock.patch.object(assembly, '_assembled', return_value={}), mock.patch.object(assembly.comparing, 'beside', fails('asked')), taught:
-                assembly.written(((), (), b''), self.path, plan, [], lambda what, _: said.append(what))
-            self.assertEqual(said, wanted)
+        said = []
+        with mock.patch.object(assembly, '_assembled', return_value={'all': 1}), mock.patch.object(assembly, 'forget', lambda path: said.append(('forgotten', path))):
+            took = assembly.written(((), (), b''), self.path, SimpleNamespace(), [], lambda *told: said.append(told))
+        self.assertEqual((took, said), ({'all': 1}, [('made', str(self.path)), ('forgotten', self.path)]))
 
     def test_an_engine_whose_tensors_changed_is_refused_before_anything_is_opened(self):
         import ctypes

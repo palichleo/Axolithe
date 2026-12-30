@@ -90,6 +90,12 @@ const scenes = {
     await a.js(`document.querySelector('.lab-scene canvas')?.focus()`);
     await a.touche('Enter');
   },
+  'lab-2-deux-cartes': aTaille(36, { ensemble: 36, devineur: 'mtp' }),
+  'lab-2-deux-cartes-proches': aTaille(8, { carte: 8, ensemble: 14, garde: 23 * GO }),
+  'lab-2-place-gardee': async a => {
+    await aTaille(12, { garde: 23 * GO })(a);
+    await a.clic('.lab-nom');
+  },
   'lab-2-devineur': aTaille(12, { devineur: 'dflash' }),
   'lab-2-sans-devineur': aTaille(12, { devineur: 'mtp', devine: false }),
   'lab-2-referme': async a => {
@@ -109,6 +115,8 @@ const scenes = {
   'lab-5-lecon': apprend(130),
   'lab-5-lecon-plus-loin': apprend(130, { until: 400 }),
   'lab-6-pret-a-l-emploi': aTaille(12, { faites: ['12/128'] }),
+  'lab-6-sans-lecon': aTaille(12, { faites: ['12/128'], taille: { teachable: true, unlearnt: 'Elle n’a pas appris de l’original : la mémoire a manqué.' } }),
+  'lab-6-apprendre-encore': aTaille(12, { faites: ['12/128'], taille: { teachable: true, learnt: 0.07 } }),
   'lab-6-utilise': async a => {
     await prendre(a, FAITE, { fichiers: [FAITE.file, { ...FAITE.file, path: VERSION, method: null, used: true }] });
     await regler(a, 0, 12);

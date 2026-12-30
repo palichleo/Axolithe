@@ -2,9 +2,10 @@
 
     python -s -m runner.factory ORIGINAL.gguf TARGET.gguf --plan PLAN.json
     python -s -m runner.factory ORIGINAL.gguf --study STUDY.json
+    python -s -m runner.factory VERSION.gguf --learn ASKED.json
 
-(One published as a folder goes through llama.cpp's converter: runner.to_gguf, `--plan` and `--study`.) What goes on is told
-on the output, a line of JSON at a time (runner.factory.saying).
+(One published as a folder goes through llama.cpp's converter: runner.to_gguf, `--plan` and `--study`.) A version learns from what its
+original answered, whatever the original is, as often as it is asked (runner.factory.tuning). What goes on is told on the output, a line of JSON at a time (runner.factory.saying).
 """
 
 import json
@@ -28,6 +29,10 @@ def main(arguments):
             case [original, '--study', study]:
                 sources, asked = container.Original(original).sources, studying.Asked(study)
                 took = room.again(lambda: studying.study(sources, asked, cards, say))
+            case [version, '--learn', asked]:
+                from runner.factory.tuning import tuner
+
+                took = tuner.learnt(version, tuner.Asked(asked), cards, say)
             case _:
                 raise SystemExit(__doc__)
     print(json.dumps({'took': took}))

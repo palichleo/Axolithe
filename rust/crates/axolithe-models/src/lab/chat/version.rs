@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::carnet::CONNUS;
 use super::en_court;
-use super::fiche::Surs;
+use super::fiche::{Sans, Surs};
 use super::notes::recette::recette;
 use super::original::{Original, Sort};
 use super::partage::Plan;
@@ -23,8 +23,9 @@ pub struct Version {
     pub octets: u64,
     /// Ses tokens sûrs, quand elle a répondu à côté de son original (`Carnet::fiche`).
     pub surs: Option<Surs>,
-    /// Et de combien elle s'en est rapprochée en apprenant de lui (`Jugee::appris`).
+    /// Et de combien elle s'en est rapprochée en apprenant de lui, ou pourquoi elle ne l'a pas pu (`Jugee`).
     pub appris: Option<f64>,
+    pub sans: Option<Sans>,
 }
 
 /// Les GGUF posés à côté de cet original.
@@ -44,6 +45,7 @@ pub fn versions(chemin: &Path, empreinte: &str, marque: impl Fn(&Path) -> Option
             marque,
             surs: None,
             appris: None,
+            sans: None,
         })
     };
     voisins(chemin).filter_map(sienne).collect()

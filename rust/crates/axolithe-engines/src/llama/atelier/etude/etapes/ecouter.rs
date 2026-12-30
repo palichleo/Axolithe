@@ -66,7 +66,7 @@ impl Avancee {
             | Fait::Apprend(..)
             | Fait::Compare(_)
             | Fait::Compte(_)
-            | Fait::Entiere
+            | Fait::Sans(_)
             | Fait::Refuse(_)
             | Fait::Manque(_) => return Vec::new(),
         };
@@ -131,6 +131,7 @@ impl Etape for Ecouter {
                 heard: chantier.entendu(),
                 notes: chantier.importance(),
                 found: chantier.trouve(),
+                lessons: chantier.lecons(),
                 only_heard: self.seulement,
                 spared: GARDE,
             };

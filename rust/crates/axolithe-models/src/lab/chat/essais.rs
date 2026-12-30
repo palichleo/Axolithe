@@ -334,6 +334,7 @@ fn chaque_taille_et_chaque_contexte_sont_prevus_d_un_coup() {
         octets: u64::MAX,
         surs: None,
         appris: None,
+        sans: None,
     }];
     let tous = contextes(262_144);
     let cartes = seule(8188 * MIO);
@@ -355,6 +356,7 @@ fn chaque_taille_et_chaque_contexte_sont_prevus_d_un_coup() {
         connus: &AUCUN,
         suivie: None,
         outil: None,
+        sans: &|_| String::new(),
     };
     let etudie = Partage::new(original.clone(), Some(&mesures));
     let grille = prevoir(&etudie, &demande(None, CONTEXTE));
@@ -455,6 +457,7 @@ fn trop_petit_dit_quoi_changer() {
             connus: &AUCUN,
             suivie: None,
             outil: None,
+            sans: &|_| String::new(),
         };
         let choisi = prevoir(&partage, &demande).forecast.unwrap();
         assert_eq!(choisi.advised.is_some(), !choisi.prevu.fits);
@@ -484,6 +487,7 @@ fn trop_petit_dit_quoi_changer() {
         connus: &AUCUN,
         suivie: None,
         outil: None,
+        sans: &|_| String::new(),
     };
     assert_eq!(prevoir(&partage, &demande).grid[0].sizes[0].go, 4);
 }
@@ -509,6 +513,7 @@ fn sans_carte_ou_sans_compte_rien_n_est_invente() {
         connus: &AUCUN,
         suivie: None,
         outil: None,
+        sans: &|_| String::new(),
     };
     let partage = Partage::new(original, None);
     let grille = prevoir(&partage, &demande(comptes(&[32_768])));
@@ -700,7 +705,6 @@ fn la_fiche_d_une_version_attend_que_son_disque_revienne() {
         notes: None,
         trouve: None,
         ordinaire: &Melange::new(),
-        jugee: fiche::Jugee::default(),
     });
     carnet.ficher("cle", &fiche).unwrap();
     fs::rename(ici("amovible"), ici("range")).unwrap();
@@ -756,6 +760,7 @@ fn le_devineur_n_est_pas_une_couche() {
             connus: &AUCUN,
             suivie: None,
             outil: None,
+            sans: &|_| String::new(),
         };
         let grille = prevoir(&Partage::new(original.clone(), None), &demande);
         let dessin = grille.layers.unwrap();
@@ -840,6 +845,7 @@ fn chaque_taille_et_chaque_melange_disent_ce_que_la_carte_en_porte() {
             connus: &connus,
             suivie: None,
             outil: None,
+            sans: &|_| String::new(),
         };
         serde_json::to_value(prevoir(&Partage::new(original, Some(&notes)), &demande)).unwrap()
     };
@@ -924,6 +930,7 @@ fn valoir_un_melange_se_decide_sur_ce_que_la_carte_porte() {
         connus: &connus,
         suivie: None,
         outil: None,
+        sans: &|_| String::new(),
     };
     let grille = prevoir(&Partage::new(original, Some(&notes)), &demande);
     let sienne = grille.grid[0].sizes.iter().find(|taille| taille.go == 1).unwrap();
@@ -999,6 +1006,7 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
         octets: u64::MAX,
         surs: None,
         appris: None,
+        sans: None,
     };
     let prevue = |devine: bool| {
         let demande = Demande {
@@ -1019,6 +1027,7 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
             connus: &AUCUN,
             suivie: None,
             outil: None,
+            sans: &|_| String::new(),
         };
         let grille = prevoir(&Partage::new(original.clone(), Some(&notes)), &demande);
         assert_eq!(grille.guess.unwrap().on, devine);
@@ -1112,6 +1121,7 @@ fn chaque_taille_dit_ses_types_et_ou_elle_se_range() {
         octets: u64::MAX,
         surs: None,
         appris: None,
+        sans: None,
     };
     let cartes = seule(2 * GO);
     let demande = |notes, connus, versions| Demande {
@@ -1132,6 +1142,7 @@ fn chaque_taille_dit_ses_types_et_ou_elle_se_range() {
         connus,
         suivie: Some(&suivie),
         outil: None,
+        sans: &|_| String::new(),
     };
     let mut grille = prevoir(
         &Partage::new(original.clone(), Some(&notes)),

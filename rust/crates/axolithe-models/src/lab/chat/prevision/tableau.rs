@@ -76,6 +76,24 @@ impl<'a> Tableau<'a> {
         couches.into_iter().map(moyenne).collect()
     }
 
+    /// Combien il a de couches.
+    pub(super) fn nombre(&self) -> usize {
+        self.nombre
+    }
+
+    /// Ce que la carte porte de chaque couche, puis de ce qui n'est dans aucune.
+    pub(super) fn portes(&self, plan: &Plan) -> (Vec<u64>, u64) {
+        let (mut couches, mut reste) = (vec![0u64; self.nombre], 0);
+        let tenseurs = self.partage.original().tenseurs.iter();
+        for ((un, genre), case) in tenseurs.zip(&plan.types).zip(&self.cases) {
+            if un.sur_la_carte() {
+                let siens = Tenseur::sur_le_disque(un.a(genre));
+                *case.map_or(&mut reste, |(couche, _)| &mut couches[couche]) += siens;
+            }
+        }
+        (couches, reste)
+    }
+
     /// Où finit chaque couche dans le fichier écrit : le moteur (`llama-quantize`) y met d'abord ce qui n'est dans aucune, puis
     /// les couches dans leur ordre.
     pub(super) fn ecrits(&self, plan: &Plan) -> Vec<u64> {

@@ -137,6 +137,12 @@ fn main() -> ExitCode {
         ("reprendre_une_etude_ne_demande_que_la_place_du_reste", || {
             reprendre_une_etude_ne_demande_que_la_place_du_reste().boxed()
         }),
+        ("une_version_deja_fidele_n_apprend_que_si_on_le_demande", || {
+            une_version_deja_fidele_n_apprend_que_si_on_le_demande().boxed()
+        }),
+        ("une_version_apprend_quand_on_le_redemande", || {
+            une_version_apprend_quand_on_le_redemande().boxed()
+        }),
         ("la_place_de_relire_se_demande_avant_de_commencer", || {
             la_place_de_relire_se_demande_avant_de_commencer().boxed()
         }),
@@ -569,6 +575,13 @@ fn regle() -> Value {
         "131072": [plein - 101, 100],
         "262144": [plein, 100],
     } })
+}
+
+/// Le même, dont les versions gardent moins de tokens sûrs : elles ont de quoi apprendre de lui.
+fn loin_de_l_original() -> Value {
+    let mut regle = regle();
+    regle["perdus"] = json!(5);
+    regle
 }
 
 async fn toutes_les_tailles_d_un_coup() {
@@ -1428,6 +1441,7 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
         "entendu.json",
         "etude.json",
         "importance.imatrix",
+        "lecons.npz",
         "notes.json",
         "trouve.lignes",
     ];
@@ -1506,10 +1520,14 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     let plans = |essai: &Essai| avec_ce_mot(&essai.appels("python"), "--plan").len();
     assert_eq!((plans(&essai), ecritures(&essai)), (2, 0));
     assert_eq!(noms(version.parent().unwrap()), ["Petit-BF16.gguf", nom]);
-    // La version écrite, ce qu'entendaient ses matrices s'en va : des gigaoctets. Une autre taille le fait relire, et rien d'autre ne se perd.
+    // La version écrite, ce qu'entendaient ses matrices reste pour la suivante : des gigaoctets. La place reprise, une autre taille le fait relire,
+    // et rien d'autre ne se perd.
+    assert_eq!(essai.entendus().len(), 1);
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     let petites = [
         "etude.json",
         "importance.imatrix",
+        "lecons.npz",
         "notes.json",
         "trouve.lignes",
         "versions",
@@ -1551,6 +1569,7 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     assert_eq!(essai.finie().await["state"], "done");
     // (La première étude est revenue lire des versions entières ; celle-ci les a déjà.)
     assert_eq!(avec_ce_mot(&essai.appels("python"), "--study").len(), 3);
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     assert_eq!(
         (essai.notes(), notes() == avant),
         (petites.map(str::to_string).to_vec(), true)
@@ -1577,7 +1596,7 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
 }
 
 async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
-    let essai = Essai::avec_la_fabrique(&regle()).await;
+    let essai = Essai::avec_la_fabrique(&loin_de_l_original()).await;
     let dossier = essai.en_dossier();
     let premier = dossier.join("model-00001-of-00002.safetensors");
     let demande = json!({ "path": premier, "go": 8, "context": 131_072 });
@@ -1598,7 +1617,7 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
         "{choisi}"
     );
     // Ses tokens sûrs se prévoient avant même qu'elle soit faite : des versions entières ont été lues.
-    assert_eq!(choisi["safe"], json!({ "over": 999 }), "{choisi}");
+    assert_eq!(choisi["safe"], json!({ "about": 990 }), "{choisi}");
     essai.poster("/api/lab/convert", demande.clone()).await;
     let version = essai.faite().await;
     // L'original tenait sur la carte : il a répondu pendant l'étude, la version répond à son tour, et ses tokens sûrs sont comptés.
@@ -1615,7 +1634,7 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
     );
     // Elle apprend tant qu'on la laisse faire ; arrêtée là, elle garde ce qu'elle a appris, se compte, et elle est prête.
     fs::remove_file(&version).unwrap();
-    let mut studieuse = regle();
+    let mut studieuse = loin_de_l_original();
     studieuse["apprend"] = json!(true);
     essai.regler(&studieuse);
     essai.poster("/api/lab/convert", demande.clone()).await;
@@ -1637,7 +1656,7 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
     );
     // Une version qui ne sait pas répondre est faite quand même : ses tokens ne sont pas comptés, la prévision reste.
     fs::remove_file(&version).unwrap();
-    let mut muette = regle();
+    let mut muette = loin_de_l_original();
     muette["muette"] = json!(true);
     essai.regler(&muette);
     essai.poster("/api/lab/convert", demande.clone()).await;
@@ -1646,7 +1665,7 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
     let faite = &vue["forecast"];
     assert_eq!(
         (&faite["made"], &faite["safe"]),
-        (&json!(version), &json!({ "over": 999 })),
+        (&json!(version), &json!({ "about": 990 })),
         "{faite}"
     );
     // Les seuls fichiers entiers en 16 bits qu'aurait lus l'outil du moteur n'ont jamais été écrits.
@@ -1654,7 +1673,7 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
     let en_seize = |appel: &&Value| {
         let dits = appel["args"].as_array().unwrap();
         dits[4] != "-"
-            && !["--plan", "--study", "--outline"]
+            && !["--plan", "--study", "--learn", "--outline"]
                 .iter()
                 .any(|mot| dits.contains(&json!(mot)))
     };
@@ -2021,9 +2040,20 @@ async fn le_disque_des_donnees_presque_plein_l_etude_va_au_bout() {
     assert_eq!(lab.len(), 1, "{lab:?}");
     let entendus = essai.entendus();
     assert!(entendus.len() == 1 && entendus[0].starts_with(&dossier), "{entendus:?}");
-    // La version s'en sert ; ensuite, plus rien n'en reste.
+    // La version s'en sert, et la suivante s'en servira ; l'utilisateur en reprend la place, et plus rien n'en reste.
     let version = essai.reduire(&demande).await;
+    assert_eq!(essai.entendus(), entendus);
+    let vue = essai.poster("/api/lab/preview", demande.clone()).await.corps;
+    let garde = vue["file"]["kept"].clone();
+    assert!(garde.as_u64() > Some(0), "{vue}");
+    let rendre = async || essai.poster("/api/lab/release", demande.clone()).await.corps["freed"].clone();
+    assert_eq!((rendre().await, rendre().await), (garde, json!(0)));
     assert_eq!(essai.entendus(), Vec::<PathBuf>::new());
+    let vue = essai.poster("/api/lab/preview", demande.clone()).await.corps;
+    assert_eq!(
+        (&vue["file"]["kept"], &vue["file"]["analysis"]),
+        (&Value::Null, &json!("done"))
+    );
     let mut attendus = siens;
     attendus.extend([
         version.file_name().unwrap().to_string_lossy().into_owned(),
@@ -2067,13 +2097,112 @@ async fn reprendre_une_etude_ne_demande_que_la_place_du_reste() {
     essai.etudier(&demande).await;
 }
 
-/// Une autre taille d'un modèle déjà fait relit d'abord nos textes : la place que cela prend se dit et se demande avant de commencer.
+/// Une autre taille d'un modèle déjà fait n'étudie rien, et ne relit rien. Et une version apprend de son original quand on le demande : quand
+/// elle n'a pas pu la première fois, elle dit pourquoi.
+async fn une_version_apprend_quand_on_le_redemande() {
+    let mut sans = loin_de_l_original();
+    sans["sans_lecon"] = json!("memory");
+    let essai = Essai::avec_la_fabrique(&sans).await;
+    let original = essai.original("Petit-BF16.gguf");
+    let demande = json!({ "path": original, "go": 8, "context": 131_072 });
+    essai.etudier(&demande).await;
+    let etudes = || avec_ce_mot(&essai.appels("python"), "--study").len();
+    let avant = etudes();
+    let version = essai.reduire(&demande).await;
+    essai
+        .reduire(&json!({ "path": original, "go": 9, "context": 131_072 }))
+        .await;
+    assert_eq!(etudes(), avant);
+    let vue = async || essai.poster("/api/lab/preview", demande.clone()).await.corps["forecast"].clone();
+    let faite = vue().await;
+    let dit = faite["unlearnt"].as_str().unwrap_or_default();
+    assert!(dit.contains("la mémoire a manqué"), "{faite}");
+    assert_eq!(
+        (&faite["teachable"], &faite["learnt"]),
+        (&json!(true), &Value::Null),
+        "{faite}"
+    );
+    // La mémoire est revenue : elle apprend, sans que rien ne s'étudie ni ne s'écrive de nouveau.
+    essai.regler(&loin_de_l_original());
+    let ecritures = || avec_ce_mot(&essai.appels("python"), "--plan").len();
+    let ecrites = ecritures();
+    let lecon = json!({ "path": original, "target": version });
+    for appris in [0.07, 1.0 - 0.93 * 0.93] {
+        let lancee = essai.poster("/api/lab/learn", lecon.clone()).await;
+        assert_eq!(lancee.statut, 202, "{}", lancee.corps);
+        assert_eq!(
+            (&lancee.corps["target"], &lancee.corps["go"]),
+            (&json!(version), &json!(8))
+        );
+        assert_eq!(essai.faite().await, version);
+        let faite = vue().await;
+        let sien = faite["learnt"].as_f64().unwrap_or_default();
+        assert!((sien - appris).abs() < 1e-9 && faite["unlearnt"].is_null(), "{faite}");
+    }
+    assert_eq!((etudes(), ecritures()), (avant, ecrites));
+    // Une étude d'avant n'a pas gardé ce que l'original répondait : nos textes se relisent une fois, et c'est gardé.
+    let carnet = essai.lance.etat.lab_chat.carnet();
+    fs::remove_file(essai.dossier_des_notes().join("lecons.npz")).unwrap();
+    assert!(carnet.rendre_la_place(None));
+    for relues in [1, 1] {
+        essai.poster("/api/lab/learn", lecon.clone()).await;
+        essai.faite().await;
+        assert_eq!(etudes(), avant + relues);
+    }
+    // Arrêtée avant d'avoir commencé, elle reste ce qu'elle était ; et une version d'un autre modèle n'apprend rien de celui-ci.
+    let creation = une_creation(&essai).await.unwrap();
+    essai.poster("/api/lab/learn", lecon.clone()).await;
+    let attend = "La carte est prise : votre version apprendra ensuite.";
+    essai.conversion(|etat| etat["why"] == attend).await;
+    essai.poster("/api/generation/conversion/cancel", json!({})).await;
+    assert_eq!(essai.faite().await, version);
+    drop(creation);
+    assert!(vue().await["learnt"].as_f64() > Some(0.0));
+    let autre = json!({ "path": original, "target": original });
+    assert_eq!(
+        essai.poster("/api/lab/learn", autre).await.corps["code"],
+        "version-absente"
+    );
+}
+
+/// Une version qui répond déjà comme l'original n'apprend pas d'office : elle se compare à lui, s'il a pu répondre, et c'est tout. Elle le fait
+/// si on le lui demande.
+async fn une_version_deja_fidele_n_apprend_que_si_on_le_demande() {
+    let essai = Essai::avec_la_fabrique(&regle()).await;
+    let premier = essai.en_dossier().join("model-00001-of-00002.safetensors");
+    let demande = json!({ "path": premier, "go": 8, "context": 131_072 });
+    essai.etudier(&demande).await;
+    let version = essai.reduire(&demande).await;
+    let vue = async || essai.poster("/api/lab/preview", demande.clone()).await.corps["forecast"].clone();
+    let faite = vue().await;
+    assert_eq!(
+        (&faite["teachable"], &faite["needless"]),
+        (&json!(true), &json!(true)),
+        "{faite}"
+    );
+    assert!(faite["learnt"].is_null() && faite["unlearnt"].is_null(), "{faite}");
+    assert_eq!(faite["safe"]["counted"], true, "{faite}");
+    essai
+        .poster("/api/lab/learn", json!({ "path": premier, "target": version }))
+        .await;
+    essai.faite().await;
+    let faite = vue().await;
+    assert_eq!(
+        (&faite["learnt"], &faite["needless"]),
+        (&json!(0.07), &Value::Null),
+        "{faite}"
+    );
+}
+
+/// Une taille d'un modèle dont l'utilisateur a repris la place relit d'abord nos textes : la place que cela prend se dit et se demande avant de
+/// commencer.
 async fn la_place_de_relire_se_demande_avant_de_commencer() {
     let essai = Essai::avec_la_fabrique(&regle()).await;
     let original = essai.original("Petit-BF16.gguf");
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     essai.etudier(&demande).await;
     essai.reduire(&demande).await;
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     let autre = json!({ "path": original, "go": 9, "context": 131_072 });
     let vue = essai.poster("/api/lab/preview", autre.clone()).await.corps;
     let pese = vue["forecast"]["bytes"].as_u64().unwrap();
@@ -2111,6 +2240,7 @@ async fn une_deuxieme_taille_attend_l_etude_d_un_autre_modele() {
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     essai.etudier(&demande).await;
     essai.reduire(&demande).await;
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     let autre = original.with_file_name("Autre-BF16.gguf");
     let mut octets = petit_modele();
     *octets.last_mut().unwrap() = 1;
@@ -2148,6 +2278,7 @@ async fn une_relecture_qui_rate_garde_l_etude() {
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     essai.etudier(&demande).await;
     essai.reduire(&demande).await;
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     let gardees = || {
         ["notes.json", "importance.imatrix", "trouve.lignes"].map(|nom| {
             let sien = essai.dossier_des_notes().join(nom);
@@ -2180,6 +2311,7 @@ async fn une_relecture_dit_ce_qu_elle_attend() {
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     essai.etudier(&demande).await;
     essai.reduire(&demande).await;
+    assert!(essai.lance.etat.lab_chat.carnet().rendre_la_place(None));
     let creation = une_creation(&essai).await.unwrap();
     let grande = json!({ "path": original, "go": 9, "context": 131_072 });
     essai.poster("/api/lab/convert", grande).await;
@@ -2213,6 +2345,8 @@ async fn personne_n_efface_ce_dont_une_version_se_sert() {
     assert_eq!(essai.entendus().len(), 1);
     drop(creation);
     assert!(recette_de(&essai.faite().await).is_some());
+    // Elle est écrite : elle le rend, si la place manque encore.
+    assert!(carnet.rendre_la_place(None));
     assert_eq!(essai.entendus().len(), 0);
 }
 

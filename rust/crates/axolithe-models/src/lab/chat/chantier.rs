@@ -22,6 +22,8 @@ pub struct Gardes {
     pub trouve: PathBuf,
     /// Les réponses de l'original aux textes qui jugent ses versions, quand il a pu répondre.
     pub reponses: PathBuf,
+    /// Ce qu'il a répondu à nos textes : ses versions en apprennent, aussi souvent qu'on le leur demande.
+    pub lecons: PathBuf,
 }
 
 /// Le dossier d'une étude qui se fait, dans les notes de son modèle.
@@ -39,6 +41,7 @@ const LEGERE: &str = "legere";
 /// Ce que les cartes ont trouvé, une ligne chaque fois.
 pub(super) const TROUVE: &str = "trouve.lignes";
 pub(super) const REPONSES: &str = "reponses.npz";
+pub(super) const LECONS: &str = "lecons.npz";
 /// Les essais d'effacer un fichier encore tenu par un programme tout juste arrêté : dix secondes.
 const PATIENCE: usize = 20;
 const PAS: Duration = Duration::from_millis(500);
@@ -178,6 +181,10 @@ impl Chantier {
         self.ici.join(REPONSES)
     }
 
+    pub fn lecons(&self) -> PathBuf {
+        self.ici.join(LECONS)
+    }
+
     /// L'importance de chaque colonne, entière ; puis la même avec les essais de la sonde.
     pub fn importance(&self) -> PathBuf {
         self.ici.join("importance.gguf")
@@ -205,20 +212,17 @@ impl Chantier {
     /// Ce qui se garde sort du chantier : l'importance ; et, d'une étude par les cartes, ce qu'elle a trouvé et ce qu'entend chaque matrice.
     pub fn garder(&self, gardes: &Gardes) -> io::Result<()> {
         self.garder_l_entendu(gardes)?;
-        let sortent = [
+        sortir(&[
             (self.importance(), &gardes.importance),
             (self.trouve(), &gardes.trouve),
             (self.reponses(), &gardes.reponses),
-        ];
-        for (de, vers) in sortent.iter().filter(|(de, _)| de.is_file()) {
-            axolithe_core::fichiers::renommer_avec_reessai(de, vers, 20)?;
-        }
-        Ok(())
+        ])
     }
 
-    /// Seulement ce qu'entend chaque matrice : une version l'avait effacé, le reste était déjà su. Des gigaoctets : ils restent où ils ont été
-    /// écrits, et c'est leur note qui change de place.
+    /// Seulement ce qui se relit : ce qu'entend chaque matrice, et ce que répond l'original. Le reste était déjà su. Des gigaoctets : ils
+    /// restent où ils ont été écrits, et c'est leur note qui change de place.
     pub fn garder_l_entendu(&self, gardes: &Gardes) -> io::Result<()> {
+        sortir(&[(self.lecons(), &gardes.lecons)])?;
         let note = self.ici.join(ENTENDU);
         let entendu = gros::notes(&note);
         if entendu.is_empty() || !entendu.iter().all(|chemin| chemin.is_file()) {
@@ -249,6 +253,14 @@ impl Chantier {
         }
         tracing::warn!("lab, étude pas nettoyée : {}", self.ici.display());
     }
+}
+
+/// Ces fichiers, ceux qui y sont, prennent leur place dans les notes du modèle.
+fn sortir(sortent: &[(PathBuf, &PathBuf)]) -> io::Result<()> {
+    for (de, vers) in sortent.iter().filter(|(de, _)| de.is_file()) {
+        axolithe_core::fichiers::renommer_avec_reessai(de, vers, 20)?;
+    }
+    Ok(())
 }
 
 /// Au lancement : les gros fichiers qu'une étude coupée avec Axolithe a laissés dans les notes d'un modèle. Ce qu'elle a entendu reste cette

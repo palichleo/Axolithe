@@ -3,6 +3,7 @@
 //! sait de lui).
 
 mod ecriture;
+mod lecon;
 mod original;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ use axolithe_models::versions::meme;
 use serde_json::{Map, Value, json};
 
 pub use self::ecriture::convertir;
+pub use self::lecon::faire_apprendre;
 pub use self::original::LabChat;
 use self::original::cle;
 pub(super) use self::original::{Etudie, des_cartes_d_ici, etudier};
@@ -81,7 +83,7 @@ struct Prevue {
     par_les_cartes: bool,
     /// La recette que la version suivra d'un bout à l'autre.
     suivie: Option<Signature>,
-    /// Une version a effacé ce qu'entend chaque matrice : la suivante relira nos textes d'abord, et voici ce que cela prendra à son disque.
+    /// La place de ce qu'entend chaque matrice a été reprise : la version relira nos textes d'abord, et voici ce que cela prendra à son disque.
     /// Rien quand c'est encore là, ou qu'un autre disque le portera.
     relecture: Option<EnPassant>,
 }
@@ -175,7 +177,7 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu, cartes: Vec<Memoire>)
         let commencees = chat::commencees(&chemin, &etudie.empreinte);
         for version in &mut versions {
             if let Some(fiche) = suivi.lab_chat.carnet.fiche(&etudie.cle, &version.chemin) {
-                (version.surs, version.appris) = (Surs::comptes(&fiche.mesure), fiche.appris);
+                (version.surs, version.appris, version.sans) = (Surs::comptes(&fiche.mesure), fiche.appris, fiche.sans);
             }
         }
         let devineur = Devineur::de(&etudie.etude, a_part.as_deref());
@@ -197,6 +199,7 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu, cartes: Vec<Memoire>)
             arrondi,
             connus: &etudie.etude.connus,
             suivie: suivie.as_ref(),
+            sans: &lecon::dite,
             outil: outil.as_deref(),
         };
         let vision = chat::vision(&chemin, &etudie.empreinte);
@@ -271,6 +274,8 @@ pub async fn prevision(etat: &Etat, chemin: &Path, demande: &Map<String, Value>)
         (false, false) if etudie.atelier.sait_etudier().await => json!("none"),
         (false, false) => Value::Null,
     };
+    // Ce que l'analyse garde encore, pour que les versions suivantes n'aient rien à relire.
+    dite["kept"] = json!(etat.lab_chat.carnet.entendu_pese(&etudie.cle));
     if dite["analysis"] == "none" {
         let voulu = super::lab_etude::place(etat, etudie).await;
         // (Rien ne dit encore sur quel disque : celui de l'original.)
@@ -346,6 +351,20 @@ pub async fn utiliser(etat: &Etat, chemin: &Path, demande: &Map<String, Value>) 
     };
     let llm = super::modeles::prendre_une_version(etat, original.as_ref(), &version, vision, &marque).await?;
     Ok(json!({ "modelId": llm.id, "modelName": llm.name, "context": marque.contexte }))
+}
+
+/// Rend la place que prend ce que l'analyse de ce modèle garde pour ses versions suivantes : combien d'octets.
+pub async fn rendre_la_place(etat: &Etat, chemin: &Path) -> Result<u64, Probleme> {
+    let cle = etudier(etat, chemin).await?.cle;
+    let suivi = etat.clone();
+    hors_du_fil(move || {
+        let carnet = &suivi.lab_chat.carnet;
+        // (Une version s'en sert : elle le garde.)
+        let pese = carnet.entendu_pese(&cle).unwrap_or(0);
+        let rendue = pese > 0 && carnet.effacer_l_entendu(&cle);
+        Ok(if rendue { pese } else { 0 })
+    })
+    .await
 }
 
 /// Ce fichier est-il le modèle de chat choisi ?

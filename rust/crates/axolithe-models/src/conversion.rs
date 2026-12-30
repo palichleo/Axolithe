@@ -10,6 +10,8 @@
 //!   version que les cartes écrivaient : la même demande la reprend où elle en était (`commencee`). Personne ne la refait : elle
 //!   s'efface au lancement d'après, ou dès qu'une autre commence. De même quand elle rate : ce qui est écrit reste à reprendre.
 //! - Ce qui est sur un disque débranché attend son retour pour s'effacer.
+//! - Une version d'un modèle de chat a son nom dès qu'elle est écrite ; elle apprend ensuite de son original (`Suite`), et peut l'apprendre
+//!   de nouveau quand on veut (`faire_apprendre`). Quoi qu'il arrive à la leçon, la version reste.
 
 mod apprentissage;
 mod restes;
@@ -104,6 +106,10 @@ impl Piece {
 pub type Convertisseur =
     dyn Fn(Vec<PathBuf>, PathBuf, Annulation) -> Futur<Result<Option<PathBuf>, Probleme>> + Send + Sync;
 
+/// Ce qui suit une version une fois qu'elle a son nom : ce qu'elle apprend de son original ; arrêté si on l'annule. Rien n'y rate pour elle :
+/// elle est au moins aussi bonne qu'avant.
+pub type Suite = dyn Fn(PathBuf, Annulation) -> Futur<()> + Send + Sync;
+
 /// Où en est la conversion, tel que la page le lit.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +155,21 @@ pub struct Partie {
 }
 
 impl Etat {
+    /// De ce fichier à celui-là : tant d'octets sont écrits, sur tant.
+    fn en_route((de, vers): (&Path, &Path), visee: Option<Visee>, (written, total): (u64, u64)) -> Self {
+        Etat {
+            state: EtatTache::Running,
+            path: Some(de.to_string_lossy().into_owned()),
+            target: Some(vers.to_string_lossy().into_owned()),
+            go: visee.map(|visee| visee.go),
+            context: visee.map(|visee| visee.contexte),
+            guess: visee.map(|visee| visee.devine),
+            written,
+            total,
+            ..Etat::repos()
+        }
+    }
+
     fn repos() -> Self {
         Etat {
             state: EtatTache::Idle,
@@ -304,18 +325,46 @@ impl Conversions {
 
     /// Commence. `reserve` : ce qu'un téléchargement en cours a encore à écrire sur le même disque.
     pub fn commencer(&self, pieces: Vec<Piece>, reserve: u64) -> Result<Etat, Probleme> {
-        self.lancer((Sorte::Creation, None), pieces, reserve, self.0.convertir.clone())
+        self.lancer(
+            (Sorte::Creation, None),
+            pieces,
+            reserve,
+            (self.0.convertir.clone(), None),
+        )
     }
 
-    /// Commence celle d'un modèle de chat, que `convertir` écrit.
+    /// Commence celle d'un modèle de chat, que `convertir` écrit ; puis la `suite` de cette version, quand elle en a une.
     pub fn commencer_un_chat(
         &self,
         (sorte, visee): (Sorte, Visee),
         pieces: Vec<Piece>,
         reserve: u64,
-        convertir: Arc<Convertisseur>,
+        (convertir, suite): (Arc<Convertisseur>, Option<Arc<Suite>>),
     ) -> Result<Etat, Probleme> {
-        self.lancer((sorte, Some(visee)), pieces, reserve, convertir)
+        self.lancer((sorte, Some(visee)), pieces, reserve, (convertir, suite))
+    }
+
+    /// Une version déjà faite de `original` apprend de lui, pour la première fois ou encore. `pourquoi` : ce qui se dit en attendant.
+    pub fn faire_apprendre(
+        &self,
+        (original, version): (&Path, &Path),
+        visee: Visee,
+        (suite, pourquoi): (Arc<Suite>, String),
+    ) -> Result<Etat, Probleme> {
+        let pese = fs::metadata(version).map_err(Probleme::interne)?.len();
+        let tache = self.0.verrou();
+        if tache.etat.state == EtatTache::Running {
+            return Err(Probleme::new(Code::ConversionEnCours));
+        }
+        let etat = Etat {
+            why: Some(pourquoi),
+            ..Etat::en_route((original, version), Some(visee), (pese, pese))
+        };
+        let (interieur, version) = (self.0.clone(), version.to_path_buf());
+        Ok(self.0.partir(tache, etat, |annulation| async move {
+            suite(version.clone(), annulation).await;
+            interieur.finir(Ok(vec![version]), false);
+        }))
     }
 
     fn lancer(
@@ -323,9 +372,9 @@ impl Conversions {
         (sorte, visee): (Sorte, Option<Visee>),
         pieces: Vec<Piece>,
         reserve: u64,
-        convertir: Arc<Convertisseur>,
+        (convertir, suite): (Arc<Convertisseur>, Option<Arc<Suite>>),
     ) -> Result<Etat, Probleme> {
-        let mut tache = self.0.verrou();
+        let tache = self.0.verrou();
         if tache.etat.state == EtatTache::Running {
             return Err(Probleme::new(Code::ConversionEnCours));
         }
@@ -363,29 +412,12 @@ impl Conversions {
         restent.retain(|vers| !siens.contains(vers) && !effacer_de(vers));
         noter(&self.0.note, &[siens, restent].concat()).map_err(Probleme::interne)?;
         effacer(&self.0.attente());
-        tache.etat = Etat {
-            state: EtatTache::Running,
-            path: Some(premiere.de.to_string_lossy().into_owned()),
-            target: Some(premiere.vers.to_string_lossy().into_owned()),
-            go: visee.map(|visee| visee.go),
-            context: visee.map(|visee| visee.contexte),
-            guess: visee.map(|visee| visee.devine),
-            written: deja,
-            total,
-            ..Etat::repos()
-        };
-        (tache.a_dire, tache.dites) = (false, 0);
-        self.0.jusqua.send_replace(None);
-        let annulation = Annulation::new();
-        tache.annulation = Some(annulation.clone());
+        let etat = Etat::en_route((&premiere.de, &premiere.vers), visee, (deja, total));
         let interieur = self.0.clone();
-        tache.fin = Some(tokio::spawn(async move {
-            interieur.faire(sorte, (pieces, deja), &*convertir, annulation).await
-        }));
-        let etat = tache.etat.clone();
-        drop(tache);
-        (self.0.dire)(&etat);
-        Ok(etat)
+        Ok(self.0.partir(tache, etat, |annulation| async move {
+            let travail = (&*convertir, suite.as_deref());
+            interieur.faire(sorte, (pieces, deja), travail, annulation).await;
+        }))
     }
 
     /// Celle qui tourne attend quelque chose, ou ne l'attend plus.
@@ -454,6 +486,24 @@ fn nom(chemin: &Path) -> String {
 impl Interieur {
     fn verrou(&self) -> MutexGuard<'_, Tache> {
         self.tache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ce travail commence, d'où part cet état ; rend ce qui en est dit tout de suite.
+    fn partir<F: Future<Output = ()> + Send + 'static>(
+        &self,
+        mut tache: MutexGuard<'_, Tache>,
+        etat: Etat,
+        travail: impl FnOnce(Annulation) -> F,
+    ) -> Etat {
+        tache.etat = etat.clone();
+        (tache.a_dire, tache.dites) = (false, 0);
+        self.jusqua.send_replace(None);
+        let annulation = Annulation::new();
+        tache.annulation = Some(annulation.clone());
+        tache.fin = Some(tokio::spawn(travail(annulation)));
+        drop(tache);
+        (self.dire)(&etat);
+        etat
     }
 
     fn changer(self: &Arc<Self>, changer: impl FnOnce(&mut Etat)) {
@@ -533,7 +583,7 @@ impl Interieur {
         self: &Arc<Self>,
         sorte: Sorte,
         (pieces, deja): (Vec<Piece>, u64),
-        convertir: &Convertisseur,
+        (convertir, suite): (&Convertisseur, Option<&Suite>),
         annulation: Annulation,
     ) {
         let debut = Instant::now();
@@ -577,6 +627,20 @@ impl Interieur {
                 tracing::warn!("conversion, vitesse non notée : {erreur}");
             }
         }
+        if let (Ok(noms), Some(suite)) = (&fait, suite)
+            && let Some(version) = noms.first()
+        {
+            self.changer(|etat| {
+                (etat.remaining, etat.written) = (None, etat.total);
+                etat.target = Some(version.to_string_lossy().into_owned());
+            });
+            suite(version.clone(), annulation.clone()).await;
+        }
+        self.finir(fait, annulation.est_annulee());
+    }
+
+    /// Dit comment c'est fini ; `annulee` : raté, c'est l'utilisateur qui l'a arrêté.
+    fn finir(self: &Arc<Self>, fait: Result<Vec<PathBuf>, Probleme>, annulee: bool) {
         self.changer(|etat| {
             (etat.remaining, etat.why) = (None, None);
             match fait {
@@ -585,7 +649,7 @@ impl Interieur {
                     etat.target = noms.first().map(|vers| vers.to_string_lossy().into_owned());
                     etat.written = etat.total;
                 }
-                Err(_) if annulation.est_annulee() => etat.state = EtatTache::Cancelled,
+                Err(_) if annulee => etat.state = EtatTache::Cancelled,
                 Err(probleme) => {
                     tracing::warn!("conversion : {probleme}");
                     etat.state = EtatTache::Error;

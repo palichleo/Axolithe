@@ -340,7 +340,7 @@ class FactoryFilesTest(unittest.TestCase):
 
         from runner.factory import study
 
-        asked = SimpleNamespace(tensors=None, heard=self.path, found=self.path + '.found', mark='m', judged=None, versions={}, engine='', model='', card=None, only_heard=False)
+        asked = SimpleNamespace(tensors=None, heard=self.path, found=self.path + '.found', mark='m', judged=None, versions={}, engine='', model='', card=None, only_heard=False, lessons=None)
         said, unknown = [], study.Unknown('ModelParams')
         with mock.patch.object(study.Engine, 'of', side_effect=unknown), self.assertRaises(study.Unknown):
             study.study([], asked, [], lambda *told: said.append(told))
@@ -354,6 +354,7 @@ class FactoryFilesTest(unittest.TestCase):
 
         asked = SimpleNamespace(tensors=None, heard=self.path, found=self.path + '.found', mark='m', judged=None, versions={}, engine='', model='')
         asked.card, asked.only_heard, asked.spared, asked.texts, asked.length = None, True, 0, [], 512
+        asked.lessons = None
         heards = []
 
         def hears(model, shapes, pieces, cards, writer, asked, say):

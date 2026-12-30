@@ -24,7 +24,7 @@ use crate::placement::{Materiel, Memoire, Placement, Suite, utiles};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
 /// (sa place libre, moins ce qu'elle porte d'autre) ; la dernière tient aussi `sortie`.
-pub(super) fn repartir(poids: &[f64], places: &[f64], sortie: f64) -> Option<Vec<usize>> {
+pub(crate) fn repartir(poids: &[f64], places: &[f64], sortie: f64) -> Option<Vec<usize>> {
     let total: f64 = poids.iter().sum::<f64>() + sortie;
     let place: f64 = places.iter().sum();
     if places.is_empty() || total > place {

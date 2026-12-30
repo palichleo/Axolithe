@@ -33,6 +33,8 @@ from runner.factory.shared import KINDS, lent
 
 F32 = 0
 DECODE = 1
+# How it opens a model (`llama_load_mode`): its weights read, or seen where the file holds them.
+READ, MAPPED = 0, 1
 # What the graphs of the engine call the answers.
 ANSWERS = b'result_output'
 # What the engine keeps after the settings described here, carried as it is. Longer than any of its versions.
@@ -62,8 +64,22 @@ class ModelParams(Structure):
         ('lazy_mode', c_int32),
         ('main_gpu', c_int32),
         ('tensor_split', c_void_p),
+        ('progress_callback', c_void_p),
+        ('progress_callback_user_data', c_void_p),
+        ('kv_overrides', c_void_p),
+        ('vocab_only', c_bool),
+        ('check_tensors', c_bool),
+        ('use_extra_bufts', c_bool),
+        ('no_host', c_bool),
+        ('no_alloc', c_bool),
         ('rest', c_char * REST),
     ]
+
+
+class Override(Structure):
+    """Where the weights whose name is like this go (`llama_model_tensor_buft_override`)."""
+
+    _fields_ = [('pattern', c_char_p), ('where', c_void_p)]
 
 
 class ContextParams(Structure):
@@ -137,6 +153,9 @@ Log = ctypes.CFUNCTYPE(None, c_int32, c_char_p, c_void_p)
 # What each field holds in the structures the engine gives by default: the last ones of each say that nothing came
 # before them. The number of threads is left out: it is the engine's to choose.
 MODEL_DEFAULTS = {'n_gpu_layers': -1, 'split_mode': 1, 'load_mode': -1, 'lazy_mode': 1, 'main_gpu': 0, 'tensor_split': None}
+# Those that are only looked at when a part of a model stays on the disk (`Model`, `aside`): an engine that orders them otherwise does all the rest.
+ASIDE_DEFAULTS = {'progress_callback': None, 'progress_callback_user_data': None, 'kv_overrides': None, 'vocab_only': False}
+ASIDE_DEFAULTS |= {'check_tensors': False, 'use_extra_bufts': True, 'no_host': False, 'no_alloc': False}
 CONTEXT_DEFAULTS = {'n_ctx': 512, 'n_batch': 2048, 'n_ubatch': 512, 'n_seq_max': 1, 'n_outputs_max_per_seq': 1}
 CONTEXT_DEFAULTS |= {'ctx_type': 0, 'rope_scaling_type': -1, 'pooling_type': -1, 'attention_type': -1}
 CONTEXT_DEFAULTS |= {'flash_attn_type': -1, 'rope_freq_scale': 0.0, 'yarn_ext_factor': -1.0, 'yarn_beta_slow': -1.0}
@@ -254,6 +273,7 @@ class Engine:
                 'ggml_mul_mat': (POINTER(Tensor), [handle, POINTER(Tensor), POINTER(Tensor)]),
                 'ggml_backend_buffer_name': (c_char_p, [handle]),
                 'ggml_backend_buffer_is_host': (c_bool, [handle]),
+                'ggml_backend_cpu_buffer_type': (handle, []),
             },
             self.ggml: {
                 'ggml_backend_load_all_from_path': (None, [text]),
@@ -297,9 +317,23 @@ class Engine:
     def _check(self):
         known = ((self.llama.llama_model_default_params(), MODEL_DEFAULTS), (self.llama.llama_context_default_params(), CONTEXT_DEFAULTS))
         for given, wanted in known:
-            wrong = {name: getattr(given, name) for name, value in wanted.items() if getattr(given, name) != value}
-            if wrong:
-                raise Unknown(f'{type(given).__name__} {wrong}')
+            self._same(given, wanted)
+
+    @staticmethod
+    def _same(given, wanted):
+        wrong = {name: getattr(given, name) for name, value in wanted.items() if getattr(given, name) != value}
+        if wrong:
+            raise Unknown(f'{type(given).__name__} {wrong}')
+
+    def aside(self, wanted, pattern):
+        """Has the weights whose name is like this stay on the disk: the cards read them there, each time they go through them. Gives what has to
+        be held as long as the model is opened."""
+        self._same(wanted, ASIDE_DEFAULTS)
+        told = (Override * 2)(Override(pattern.encode(), self.base.ggml_backend_cpu_buffer_type()), Override(None, None))
+        wanted.tensor_buft_overrides = ctypes.cast(told, c_void_p).value
+        # (Kept as the file has them, not in an order of the processor's own.)
+        wanted.load_mode, wanted.use_extra_bufts = MAPPED, False
+        return told
 
     def _check_cards(self):
         """Whether it computes on NVIDIA cards. An engine that was made without that part never will; one that has it, and finds no card
@@ -340,19 +374,24 @@ class Engine:
 class Model:
     """An open model, and the context its texts go through. A context manager."""
 
-    def __init__(self, engine, path, *, gpu_layers=-1, card=None):
-        """`card`: the one it goes to, whole; none: all of them, by layers."""
+    def __init__(self, engine, path, *, gpu_layers=-1, card=None, aside=''):
+        """`card`: the one it goes to, whole; none: all of them, by layers. `aside`: what the names of the weights left on the disk are like
+        (`Engine.aside`)."""
         self.engine, self.context, self._batch, self.listener = engine, None, None, None
+        # Of the weights left on the disk, those that are not what the file says any more: {name: a matrix (runner.factory.tuning.matrix)}.
+        self.moved, self._broken = {}, None
         # (What went wrong before says nothing of this one.)
         engine.words.clear()
         wanted = engine.llama.llama_model_default_params()
         wanted.n_gpu_layers = gpu_layers
         # (Its weights are read, not mapped: mapped, their pages stay in the RAM of this process. Only a table the engine can read
         # on the disk as it goes is mapped, and left there: LLAMA_LOAD_MODE_NONE, LLAMA_LAZY_MODE_ON.)
-        wanted.load_mode, wanted.lazy_mode = 0, 2
+        wanted.load_mode, wanted.lazy_mode = READ, 2
+        told = engine.aside(wanted, aside) if aside else None
         if card is not None:
             wanted.split_mode, wanted.main_gpu = 0, card
         self.handle = engine.llama.llama_model_load_from_file(str(path).encode(), wanted)
+        del told
         if not self.handle:
             raise engine.refused(f'llama.cpp n’a pas pu ouvrir {path}')
         self.vocabulary = engine.llama.llama_model_get_vocab(self.handle)
@@ -407,12 +446,32 @@ class Model:
         wanted.n_seq_max = sequences
         # (The cards compute; the processor looks the words up, some of them in a table left on the disk: several at a time.)
         wanted.n_threads = wanted.n_threads_batch = _threads()
-        self._called = Eval(lambda node, ask, _: self.listener(node.contents, ask) if self.listener else False)
+        self._called = Eval(lambda node, ask, _: self._shown(node.contents, ask))
         wanted.cb_eval = ctypes.cast(self._called, c_void_p).value
         self.context = library.llama_init_from_model(self.handle, wanted)
         if not self.context:
             raise self.engine.refused('llama.cpp n’a pas pu ouvrir de contexte')
         self._batch = library.llama_batch_ext_init(self.context)
+
+    def _shown(self, node, ask):
+        if ask and self.moved and node.op == self.engine.product:
+            try:
+                self._refresh(node.src[0].contents)
+            except BaseException as error:  # noqa: BLE001 - raised once the engine is back: nothing crosses it
+                self._broken = self._broken or error
+        return self.listener(node, ask) if self.listener else False
+
+    def _refresh(self, tensor):
+        """The copy a card just made of a matrix that stays in its file goes by what this matrix is now."""
+        matrix = self.moved.get(weight_name(tensor.name))
+        if matrix is None or matrix.scales is None:
+            return
+        import torch
+
+        copy = self.engine.numbers(tensor, *matrix.how)
+        torch.cuda.synchronize(copy.device)
+        matrix.patch(copy)
+        torch.cuda.synchronize(copy.device)
 
     def read(self, *pieces, answers=0):
         """Reads these pieces, each alone, from the start. `answers`: the first token of each whose answer is asked for."""
@@ -430,5 +489,7 @@ class Model:
         code = library.llama_process(self.context, DECODE, self._batch)
         library.llama_synchronize(self.context)
         room.hand_back()
+        if self._broken:
+            raise self._broken
         if code:
             raise self.engine.refused(f'llama_process {code}')

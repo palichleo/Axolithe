@@ -70,12 +70,20 @@ export function lesReglages(etat, { regler, deviner, apprendreJusqua }, bulles) 
   }
   const taille = unReglage({ mot: 'Taille', nom: 'Taille de la carte', bouge: go => regler({ taille: go }) }),
     contexte = unReglage({ mot: 'Contexte', nom: 'Contexte à garder', bouge: choisirLeContexte }),
-    /** La taille de sa carte, sous la glissière. */
-    repere = noeud('button', { classe: 'lab-cran', type: 'button', tabindex: -1, texte: 'votre carte', onclick: () => regler({ taille: etat.modele.carte }) }),
+    /** Les tailles de ses cartes, sous la glissière. */
+    reperes = noeud('div', { classe: 'lab-crans' }),
+    unRepere = ({ go, mot }) => noeud('button', { classe: 'lab-cran', type: 'button', tabindex: -1, texte: mot, onclick: () => regler({ taille: go }) }),
     devineur = leDevineur(deviner),
     arret = lArret(apprendreJusqua),
     element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element, devineur.element, arret.element);
-  taille.rail.append(repere);
+  taille.rail.append(reperes);
+  let cartes = [];
+  /** Entre ces deux tailles. */
+  function reperer(siennes, premiere, derniere) {
+    if (siennes !== cartes) reperes.replaceChildren(...(cartes = siennes).map(unRepere));
+    for (const [rang, { go }] of cartes.entries())
+      reperes.children[rang].style.left = `calc(var(--lab-poignee) / 2 + (100% - var(--lab-poignee)) * ${((go - premiere) / (derniere - premiere)).toFixed(4)})`;
+  }
   return {
     element,
     montrer() {
@@ -87,11 +95,10 @@ export function lesReglages(etat, { regler, deviner, apprendreJusqua }, bulles) 
       const { modele, occupe } = etat,
         places = modele.tailles(etat.contexte),
         [premiere, derniere] = [places[0].go, places.at(-1).go],
-        { contextes, carte } = modele;
+        { contextes } = modele;
       taille.montrer({ rang: etat.taille, bornes: [premiere, derniere], dit: avec(etat.taille, 'Go'), hauteurs: places.map(une => une.hauteur), fige: occupe });
-      repere.hidden = !carte;
+      reperer(modele.cartes, premiere, derniere);
       devineur.montrer(modele, etat.contexte, occupe);
-      repere.style.left = `calc(var(--lab-poignee) / 2 + (100% - var(--lab-poignee)) * ${((carte - premiere) / (derniere - premiere)).toFixed(4)})`;
       contexte.element.hidden = !contextes.length;
       if (!contextes.length) return;
       const rang = contextes.findIndex(un => un.tokens === etat.contexte);

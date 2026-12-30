@@ -97,12 +97,10 @@ impl Etape for Alleger {
                 ensemble: ensemble(banc.original, &plan, None),
                 importance: None,
                 entendu: None,
-                lecon: None,
-                comparaison: None,
                 liste: &banc.chantier.types(),
             };
             let regarder = || (suivi.dire)(Pas::Part(part_ecrite(&sortie, plan.octets)));
-            let ecrite = ecrivain.ecrire(&demande, suivi.annulation, &|_| ());
+            let ecrite = ecrivain.ecrire(&demande, suivi.annulation, &|_, _| ());
             let ecrite = en_regardant(ecrite, regarder).await.map(|_| ());
             ecrite.map_err(|probleme| match banc.fabrique.filter(|_| self.par_les_cartes) {
                 _ if suivi.annulation.est_annulee() => probleme,

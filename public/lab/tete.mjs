@@ -71,7 +71,7 @@ export function laTete(faire, classement) {
       entiere.hidden = !etat.libre || etat.visite >= 0;
       temps.textContent = resume.avance || resume.temps;
       temps.classList.toggle('fort', Boolean(resume.avance));
-      poser(gestes, resume.gestes, un => bouton({ mot: un.mot, sorte: un.sorte, eteint: un.eteint, action: () => faire[un.geste](un.avec) }));
+      poser(gestes, resume.gestes, un => bouton({ mot: un.mot, sorte: un.sorte, eteint: un.eteint, bulle: un.bulle, action: () => faire[un.geste](un.avec) }));
       eteindre(comparer, comparable ? '' : 'Rien à comparer pour l’instant');
       comparer.setAttribute('aria-expanded', String(panneau === 'versions'));
       // (En dernier : ce qui lui reste de place dépend des boutons.)

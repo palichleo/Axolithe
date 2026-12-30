@@ -1,84 +1,38 @@
-"""A version, whole on the disk, learns from the answers that were kept while its original was studied (runner.factory.hearing), once over them,
-or until it is told to stop. Its file is only touched then, and only if it gained by it: on texts that no one learnt from, beside answers that
-were noted apart (runner.factory.comparing)."""
+"""A version, whole on the disk, learns from the answers that were kept while its original was studied (runner.factory.tuning.lessons), once over
+them, or until it is told to stop; as soon as it is written, or whenever it is asked. Its file is only touched at the end, and only if it gained by
+it: on texts that no one learnt from, beside answers that were noted apart (runner.factory.comparing)."""
 
 import gc
 import itertools
+import json
 import math
 import time
+from pathlib import Path
 
 import torch
 
 from runner.factory import comparing, container, room
-from runner.factory.engine import Engine, Model
+from runner.factory.engine import Engine, Model, Unknown
 from runner.factory.hearing import quick
-from runner.factory.tuning.gains import Gains
+from runner.factory.orders import Orders
 from runner.factory.tuning.learning import Answers, Learner
+from runner.factory.tuning.lessons import AT_ONCE, Lessons
 from runner.factory.tuning.passing import Passing
+from runner.factory.tuning.placing import Version
 
-# The pieces read at a time; and, out of so many, the one that is not learnt from: what the version gains is seen on those.
-AT_ONCE, ONE_IN = 2, 12
 # The steps it takes to go as far as it may in one (runner.factory.tuning.learning, `REACH`). Then it goes slower and slower, as one over the
 # square root of the steps: half as far after three times so many of these.
 WARM, SLOWER = 5, 30
-# The first tokens of a piece say nothing of the answers: too little was read before them.
-UNSETTLED = 16
 # It learns for so many times as long as it takes to see what it gained.
 LOOKS = 4
-# Once over the pieces does most of it; it can be asked for up to so many times. (Qwen3.5-4B, 30 December 2026, on texts it never saw: 7.0 %
-# closer to its original after one, 8.2 % after four; the fourth brought nothing.)
-TIMES = 3
-# The matrix that gives the words, the table that reads them, and gives them too when it is alone; the one that is read on the disk as it goes.
-WORDS, TABLE, ASIDE = 'output.weight', 'token_embd.weight', 'per_layer_token_embd.weight'
-
-
-class Lessons:
-    """The pieces the original answered to (`Heard`, `answers.*`), a few at a time, in an order that mixes the kinds of text."""
-
-    def __init__(self, heard):
-        self.heard = heard
-        self.tokens, self.counts = heard.small('answers.tokens'), heard.small('answers.counts')
-        self.length = self.tokens.shape[1]
-        self._mixing = torch.Generator().manual_seed(0)
-        order = self._mixed(range(len(self.tokens)))
-        apart = max(1, round(len(order) / ONE_IN / AT_ONCE)) * AT_ONCE
-        self.apart, self.learnt = order[:apart], order[apart:]
-        self.words, self.chances, self.rests = (heard.small(f'answers.{name}') for name in ('words', 'chances', 'rests'))
-
-    def _mixed(self, ranks):
-        return [ranks[place] for place in torch.randperm(len(ranks), generator=self._mixing).tolist()]
-
-    @property
-    def once(self):
-        """The steps it takes to go over the pieces to learn from."""
-        return len(self.learnt) // AT_ONCE
-
-    def __iter__(self):
-        """The pieces to learn from, a step after another, in another order each time."""
-        for _ in range(TIMES):
-            yield from itertools.batched(self.learnt[: self.once * AT_ONCE], AT_ONCE)
-            self.learnt = self._mixed(self.learnt)
-
-    def gains(self, before):
-        """What is to be gained of them, by a version that was so far from its original."""
-        return Gains(before, self.once, TIMES * self.once)
-
-    def of(self, ranks, card):
-        """These pieces: (their tokens, what was answered, how much each token counts)."""
-        ranks = list(ranks)
-        lines = torch.cat([torch.arange(rank * self.length, (rank + 1) * self.length) for rank in ranks])
-        known = self.words[lines].to(card), self.chances[lines].to(card).float(), self.rests[lines].to(card)
-        counts = self.counts[ranks].repeat_interleave(self.length).to(card).clone()
-        counts.view(len(ranks), -1)[:, :UNSETTLED] = 0
-        return [self.tokens[rank].tolist() for rank in ranks], known, counts
 
 
 class Tuner:
-    """`model`: the version, open, whole on the cards. `until()`: the step it is asked to stop at, now that it learns; None: where it stops by
-    itself (`Gains.ends`)."""
+    """`model`: the version, open; `aside`: its matrices that stay in its file (`Passing`). `until()`: the step it is asked to stop at, now that it
+    learns; None: where it stops by itself (`Gains.ends`)."""
 
-    def __init__(self, model, lessons, until):
-        self.lessons, self.passing, self.until = lessons, Passing(model, lessons.length, AT_ONCE), until
+    def __init__(self, model, lessons, until, aside=None):
+        self.lessons, self.passing, self.until = lessons, Passing(model, lessons.length, AT_ONCE, aside), until
         self.answers = Answers(self.passing)
         self.learner = Learner({name: self.passing.matrices[name] for name in self.passing.tuned})
 
@@ -133,60 +87,85 @@ class Tuner:
         return gains.best
 
 
-def _takes(path, tokens):
-    """What the engine takes of the cards, at the least, to read so many tokens with this version: its matrices, and an answer for each token.
-    (Asked for more than there is, a card on Windows spills into the RAM, and says nothing.)"""
-    held = container.tensors(path)
-    words = held.get(WORDS) or held[TABLE]
-    # (The tables whose rows are read wait in the RAM, unless one gives the words too.)
-    aside = {ASIDE, *([TABLE] if WORDS in held else [])}
-    return sum(size for name, (_, size) in held.items() if name not in aside) + 4 * words[0][0] * tokens
+class Asked:
+    """What is asked, a JSON file. `engine`: the folder of the engine the version learns with; `lessons`: what its original answered
+    (runner.factory.tuning.lessons), or none: it is only judged; `judged`, when the original could answer a few texts itself: what the answers of
+    the version are compared with (runner.factory.comparing, `beside`)."""
+
+    def __init__(self, path):
+        said = json.loads(Path(path).read_text(encoding='utf-8'))
+        self.engine, self.lessons, self.judged = said['engine'], said.get('lessons'), said.get('judged')
 
 
-# (The converter, for a model that comes in a folder, has PyTorch keep nothing of the ways back: learning needs them.)
-@torch.inference_mode(False)
-def tuned(path, plan, cards, say, until):
-    """Tunes the version written there, as its plan says (runner.factory.assembly, `Plan`: `engine`, `heard`, `judged`). `until`: as in `Tuner`.
-    Gives the part of the way to its original that it made (`learnt`), and what it makes now of its answers, when they are known
-    (`compared`)."""
-    lessons, free = Lessons(plan.heard), {card: room.hold(card) for card in cards}
-    takes, card = _takes(path, AT_ONCE * lessons.length), max(cards, key=free.get)
-    # On one card when it holds it: from one to the other, each reading loses time. Else on all of them.
-    places = [one for one, fits in ((card, takes <= free[card]), (None, len(cards) > 1 and takes <= sum(free.values()))) if fits]
-    for place in places:
+def learnt(path, asked, cards, say):
+    """Has the version written there learn, and compares its answers with those of its original, when they are known. Gives what it gained and what
+    it makes of them; `say('unlearnt', (why, what))` when it could not learn: 'memory', or 'engine', that does what this does not know, or 'else'.
+    The version is as good as it was, whatever happens."""
+    took = {}
+    if asked.lessons:
+        orders = Orders()
         try:
-            return _tuned(path, plan, lessons, place, cards, say, until)
+            took = tuned(path, asked, cards, say, lambda: orders('learn_until'))
+        except Exception as error:  # noqa: BLE001 - said, and the version stays as it was
+            why = 'engine' if isinstance(error, Unknown) else 'memory' if room.lacked(error) == 'memory' else 'else'
+            say('unlearnt', (why, str(error)))
+    if asked.judged and 'compared' not in took:
+        try:
+            took['compared'] = room.again(lambda: comparing.beside(path, asked.judged, cards, say))
+        except Exception as error:  # noqa: BLE001 - the same
+            say('uncounted', str(error))
+    return took
+
+
+# (PyTorch keeps nothing of the ways back when it is told so, as the converter does: learning needs them.)
+@torch.inference_mode(False)
+def tuned(path, asked, cards, say, until):
+    """Tunes the version written there. `until`: as in `Tuner`. Gives the part of the way to its original that it made (`learnt`), and what it
+    makes now of its answers, when they are known (`compared`). When the cards have no room for all of it, a part stays in its file; more of
+    it each time the room runs out all the same."""
+    lessons = Lessons(asked.lessons)
+    version = Version(path, AT_ONCE * lessons.length)
+    work = version.work
+    while True:
+        free = room.together(cards, version.in_ram)
+        place = version.place(free, work)
+        if place is None:
+            raise MemoryError(f'il faut {version.on_cards + work} octets sur les cartes pour apprendre, il y en a {sum(free.values())}')
+        try:
+            return _tuned(path, asked, lessons, (version, place, free), cards, say, until)
         except (MemoryError, RuntimeError) as error:
-            # (A card may hold the version, and not what it takes to learn besides.)
-            if place is places[-1] or room.lacked(error) != 'memory':
+            if room.lacked(error) != 'memory':
                 raise
+            work = version.more(work, error)
         gc.collect()
-    raise MemoryError(f'il faut {takes} octets sur les cartes pour apprendre, il y en a {sum(free.values())}')
+        torch.cuda.empty_cache()
 
 
-def _tuned(path, plan, lessons, alone, cards, say, until):
-    """`alone`: the card that has it whole; None: all of them share it."""
-    card = alone or max(cards, key=room.hold)
-    with quick(), Model(Engine.of(plan.engine), path, card=alone and alone.index) as model:
-        before = after = plan.judged and comparing.answering(model, plan.judged, card, say)
-        # (Looked at before it learns: a big one takes a minute.)
+def _tuned(path, asked, lessons, how, cards, say, until):
+    """`how`: what it takes, where it lies, and what the cards had before."""
+    version, place, free = how
+    with quick(), Model(Engine.of(asked.engine), path, card=place.card and place.card.index, aside=place.like) as model:
+        # (Looked at before anything long: what PyTorch will take of the cards beside the engine.)
+        needs = Passing(model, lessons.length, AT_ONCE, place.aside).takes()
+        version.fits(needs, place, free, room.together(cards, version.in_ram))
+        card = place.card or max(cards, key=lambda one: room.card(one)[0])
+        before = after = asked.judged and comparing.answering(model, asked.judged, card, say)
         say('learnt', lessons.gains(1.0).told(0, 0.0))
-        tuner = Tuner(model, lessons, until)
+        tuner = Tuner(model, lessons, until, place.aside)
         # (What is left is ours: past it, PyTorch refuses.)
-        for one in cards:
-            room.hold(one)
+        room.together(cards)
         gained, matrices = tuner.learn(say), tuner.learner.tuned
         # (What it took to learn is given back.)
         del tuner
         gc.collect()
-        if gained and plan.judged:
-            after = comparing.answering(model, plan.judged, card, say)
+        if gained and asked.judged:
+            after = comparing.answering(model, asked.judged, card, say)
             gained = max(0.0, 1 - comparing.far(after) / (comparing.far(before) or 1))
         if gained:
-            container.rewritten(path, {name: one.bytes for name, one in matrices.items()})
+            container.rewritten(path, {name: one.written for name, one in matrices.items()})
         else:
             after = before
         # (Its matrices lie in the memory of the engine: nothing of them is held once it is gone.)
         del matrices
         gc.collect()
-    return {'learnt': gained} | ({'compared': after} if plan.judged else {})
+    return {'learnt': gained} | ({'compared': after} if asked.judged else {})

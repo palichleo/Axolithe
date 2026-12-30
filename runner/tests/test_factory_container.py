@@ -242,7 +242,7 @@ class RewrittenTest(unittest.TestCase):
             container.written(path, [('general.type', 'str', 'model')], list(numbers.items()))
             before = path.read_bytes()
             made = torch.arange(15, dtype=torch.float32).view(3, 5)
-            container.rewritten(path, {'b': made.view(torch.uint8)})
+            container.rewritten(path, {'b': lambda: made.view(torch.uint8)})
             after = path.read_bytes()
             self.assertEqual(len(after), len(before))
             at = before.index(numbers['b'].numpy().tobytes())

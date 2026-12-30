@@ -14,8 +14,6 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_machine::commande;
 use axolithe_machine::processus::Commande;
 use axolithe_models::besoin::Mesure;
-use axolithe_models::conversion::Apprentissage;
-use axolithe_models::lab::chat::fiche::Jugee;
 use axolithe_models::lab::chat::moyens::{Cadence, ecriture};
 use axolithe_models::lab::chat::notes::recette::recette;
 use axolithe_models::lab::chat::notes::textes::{self, Lot};
@@ -23,7 +21,6 @@ use axolithe_models::lab::chat::original::{ecrit, types_choisis};
 use axolithe_models::lab::chat::{Chantier, Compte, Ensemble, Original};
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use tokio::sync::watch;
 
 use super::arguments::HUIT_BITS;
 use super::environnement;
@@ -66,44 +63,22 @@ pub struct AEcrire<'a> {
     /// Ce qu'une étude par les cartes sait de plus : comment les colonnes vont ensemble. L'erreur d'un poids se rattrape alors sur les
     /// suivants.
     pub entendu: Option<&'a Path>,
-    /// Une fois écrite, de quoi apprendre des réponses gardées par l'étude (`runner.factory.tuning`).
-    pub lecon: Option<Lecon>,
-    /// De quoi la comparer à son original, une fois écrite, quand il a répondu lui-même.
-    pub comparaison: Option<Comparaison>,
     /// Où écrire la liste des types, que l'outil lit : dans les notes de ce modèle.
     pub liste: &'a Path,
 }
 
-/// Le dossier du moteur avec lequel une version apprend, et le pas où l'utilisateur veut qu'elle cesse, à mesure qu'il le dit.
-#[derive(Debug, Clone)]
-pub struct Lecon {
-    pub moteur: PathBuf,
-    pub jusqua: watch::Receiver<Option<u32>>,
-}
-
-/// Ce qui se dit d'une version pendant qu'elle se fait.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Avancee<'a> {
-    /// Ce tenseur est écrit, à ce type.
-    Ecrit(&'a str, &'a str),
-    /// Écrite, elle apprend de ce que répond son original.
-    Apprend(&'a Apprentissage),
-    /// Écrite, elle répond à côté de son original.
-    Comparee,
-}
-
-pub type Dire<'a> = &'a (dyn Fn(Avancee<'_>) + Send + Sync);
+/// Ce tenseur est écrit, à ce type.
+pub type Dire<'a> = &'a (dyn Fn(&str, &str) + Send + Sync);
 
 /// Qui sait écrire une version d'un modèle : l'outil du moteur, sur le processeur ; la fabrique, sur les cartes.
 pub trait Ecrivain: Send + Sync {
-    /// Écrit le modèle ; arrêté si on l'annule. Rend ce qu'il change aux réponses de son original, compté pour de vrai ; rien quand il n'a
-    /// pas pu l'être.
+    /// Écrit le modèle ; arrêté si on l'annule.
     fn ecrire<'a>(
         &'a self,
         demande: &'a AEcrire<'a>,
         annulation: &'a Annulation,
         dire: Dire<'a>,
-    ) -> BoxFuture<'a, Result<Jugee, Probleme>>;
+    ) -> BoxFuture<'a, Result<(), Probleme>>;
 }
 
 /// Ce qui ne montre à un programme qu'une carte : les variables du module `axolithe_machine::affectation`, vides sur un ordinateur d'une carte.
@@ -413,7 +388,7 @@ impl Atelier {
             .argument(demande.ensemble.nom);
         let lire = |ligne: &str| {
             if let Some((nom, genre)) = ecrit(ligne) {
-                dire(Avancee::Ecrit(&nom, &genre));
+                dire(&nom, &genre);
             }
         };
         let Fin::Ratee(mots) = suivre(commande, annulation, lire).await? else {
@@ -449,9 +424,8 @@ impl Ecrivain for Atelier {
         demande: &'a AEcrire<'a>,
         annulation: &'a Annulation,
         dire: Dire<'a>,
-    ) -> BoxFuture<'a, Result<Jugee, Probleme>> {
-        let ecrit = self.quantifier(demande, annulation, dire);
-        ecrit.map(|ecrit| ecrit.map(|()| Jugee::default())).boxed()
+    ) -> BoxFuture<'a, Result<(), Probleme>> {
+        self.quantifier(demande, annulation, dire).boxed()
     }
 }
 
