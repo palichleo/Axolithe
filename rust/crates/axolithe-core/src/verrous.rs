@@ -15,7 +15,17 @@ const NOM: &str = "axolithe.verrou";
 /// Les verrous tenus ; lâchés avec lui.
 #[derive(Debug)]
 pub struct Verrous {
-    _tenus: Vec<File>,
+    tenus: Vec<File>,
+}
+
+/// Rendus pour de bon, pas seulement fermés : sous Linux et Mac, un programme lancé au même instant tient un moment une copie des
+/// fichiers ouverts, et les verrous avec elle.
+impl Drop for Verrous {
+    fn drop(&mut self) {
+        for fichier in &self.tenus {
+            let _ = fichier.unlock();
+        }
+    }
 }
 
 /// Ceux que prend un serveur de `donnees`, l'ancien d'abord : il décide si les données changent de nom.
@@ -48,7 +58,7 @@ pub fn prendre(donnees: &Path) -> io::Result<Option<Verrous>> {
             Err(TryLockError::Error(erreur)) => return Err(erreur),
         }
     }
-    Ok(Some(Verrous { _tenus: tenus }))
+    Ok(Some(Verrous { tenus }))
 }
 
 /// Un serveur tient ce dossier : regardé, jamais gardé, et rien d'écrit.
@@ -76,8 +86,11 @@ mod essais {
         let tenus = prendre(ici.path()).unwrap();
         assert!(tenus.is_some() && tenu(ici.path()));
         assert!(prendre(ici.path()).unwrap().is_none());
+        // (Une copie du fichier reste ouverte, comme dans un programme lancé au même instant.)
+        let copie = tenus.as_ref().unwrap().tenus[0].try_clone().unwrap();
         drop(tenus);
         assert!(!tenu(ici.path()));
+        drop(copie);
         // Un dossier neuf ne reçoit rien sous l'ancien nom.
         assert_eq!(noms(), [NOM]);
         // L'ancien programme le tient : la place est prise.

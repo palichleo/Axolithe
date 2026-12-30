@@ -69,7 +69,7 @@ use crate::lanceur::{self, Cible, Echec, Identite};
 use lancements::{lancements, noter};
 use places::{MINIMUM, Place, a_l_ouverture, cadrer, dessous, disposer, disposer_bientot, sur_la_page};
 pub use salle::{SALLES, en_css, lire_css, salle_enregistree};
-use serveur::{aller_a_la_page, echec_dit, fin_du_programme, repondre_aux_suivantes, revenir_a_celle_d_avant, veiller};
+use serveur::{echec_dit, fin_du_programme, repondre_aux_suivantes, revenir_a_celle_d_avant, veiller};
 
 /// La barre de titre, puis le cadre à gauche, à droite et en bas.
 const BARRE: f64 = 40.0;
@@ -683,7 +683,7 @@ fn refaire_les_vues(handle: &AppHandle) {
     }
     // Le serveur répondait : la page y va. Sinon, son attente l'y mènera (`veiller`).
     if etat(handle).jeton().is_some() {
-        aller_a_la_page(handle);
+        serveur::aller_a_la_page(handle);
     }
 }
 

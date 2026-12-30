@@ -13,8 +13,18 @@ use sha2::{Digest, Sha256};
 /// Tenu jusqu'à ce qu'il soit lâché ; avec lui, celui d'une version d'avant le changement de nom, s'il a servi ici.
 #[derive(Debug)]
 pub struct Verrou {
-    _fichier: Option<File>,
-    _ancien: Option<File>,
+    fichier: Option<File>,
+    ancien: Option<File>,
+}
+
+/// Rendu pour de bon, pas seulement fermé : sous Linux et Mac, un programme lancé au même instant tient un moment une copie du
+/// fichier ouvert, et le verrou avec elle.
+impl Drop for Verrou {
+    fn drop(&mut self) {
+        for fichier in [&self.fichier, &self.ancien].into_iter().flatten() {
+            let _ = fichier.unlock();
+        }
+    }
 }
 
 /// Prend le verrou `nom` de `dossier` ; `None` si un autre le tient. Un dossier qui ne s'écrit pas ne bloque rien : le
@@ -24,8 +34,8 @@ pub fn prendre(dossier: &Path, nom: &str) -> Option<Verrou> {
     let [neuf, ancien] = des_deux(dossier, nom);
     let ancien = if ancien.is_file() { seul(&ancien)? } else { None };
     Some(Verrou {
-        _fichier: seul(&neuf)?,
-        _ancien: ancien,
+        fichier: seul(&neuf)?,
+        ancien,
     })
 }
 
@@ -102,6 +112,19 @@ pub fn redemande(passage: &Path) -> bool {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Un programme lancé au même instant tient un moment une copie de tous les fichiers ouverts, sous Linux et Mac : lâché, le
+    /// verrou est libre quand même.
+    #[test]
+    fn lache_il_est_libre_meme_si_une_copie_du_fichier_reste_ouverte() {
+        let ici = tempfile::tempdir().unwrap();
+        let verrou = prendre(ici.path(), INSTALLEUR).unwrap();
+        let copie = verrou.fichier.as_ref().unwrap().try_clone().unwrap();
+        assert!(prendre(ici.path(), INSTALLEUR).is_none());
+        drop(verrou);
+        assert!(prendre(ici.path(), INSTALLEUR).is_some());
+        drop(copie);
+    }
 
     #[test]
     fn deux_ecritures_dans_la_meme_installation_ne_se_croisent_jamais() {

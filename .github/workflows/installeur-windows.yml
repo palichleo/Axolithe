@@ -77,7 +77,9 @@ jobs:
           [[ "$DEMANDEE" =~ ^v?(0\.7\.[0-9]+)$ ]] || { echo 'Version attendue de la forme 0.7.4'; exit 1; }
           echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
       - run: rustup update stable --no-self-update
-      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup
+      # Chaque raté est aussi une annotation : elle se lit sans compte, les journaux non.
+      - run: echo "::add-matcher::.github/essais-rates.json"
+      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup --no-fail-fast
       - run: node rust/outils/fabriquer.mjs --version "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -108,7 +110,8 @@ jobs:
           echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
       - run: rustup update stable --no-self-update
       # Jamais joués sur un Mac : un raté se lit ici, il ne prive pas de l'installeur, publié comme essai.
-      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup
+      - run: echo "::add-matcher::.github/essais-rates.json"
+      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup --no-fail-fast
         continue-on-error: true
       - name: Photographier l'installeur
         continue-on-error: true

@@ -18,6 +18,7 @@ const SAVENT = ['rust/crates/axolithe-core/src/ancien_nom.rs', 'public/ancien-no
 const GARDES = [
   // Sa branche de travail.
   ['rust/juge/INTERFACE.md', 'la dernière fusion de moodix-rust', 1],
+  ['.github/workflows/essais-linux.yml', 'branches: [moodix-rust]', 1],
   ['.github/workflows/essais-windows.yml', 'branches: [moodix-rust]', 1],
   ['rust/outils/CLES.md', 'la branche `moodix-rust`', 1],
   // Deux noms écrits dans les bases des gens par des migrations déjà jouées (`ancien_nom` les nomme pour le reste du code).

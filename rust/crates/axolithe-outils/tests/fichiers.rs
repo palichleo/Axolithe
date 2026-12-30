@@ -784,6 +784,8 @@ async fn les_cles_d_axolithe_ne_se_lisent_ni_ne_se_changent_quel_que_soit_l_acco
     assert!(lu.unwrap().contains("CLE-DU-PROJET"));
 }
 
+/// `//serveur/partage` est un serveur du réseau sous Windows ; sous Linux et Mac, c'est un chemin de cet ordinateur, hors
+/// du Workspace. Dans les deux cas, chaque outil demande avant d'y toucher.
 #[tokio::test]
 async fn un_serveur_du_reseau_n_est_joint_qu_une_fois_accorde() {
     let d = Dossier::new(&[]);
@@ -802,7 +804,8 @@ async fn un_serveur_du_reseau_n_est_joint_qu_une_fois_accorde() {
         assert!(dit.starts_with("the user did not allow this"), "{outil} : {dit}");
     }
     assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
-    assert!(non.demandes().iter().all(|demande| demande.lieu == Lieu::Reseau));
+    let lieu = if cfg!(windows) { Lieu::Reseau } else { Lieu::Dehors };
+    assert!(non.demandes().iter().all(|demande| demande.lieu == lieu));
     assert_eq!(non.demandes().len(), 5);
 }
 

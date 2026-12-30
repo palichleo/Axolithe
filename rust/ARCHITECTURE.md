@@ -1572,7 +1572,9 @@ routes et les phrases ne changent pas.
 - **La veille attend** (`axolithe-machine::eveil`) : de son accord à sa fin, une création (d'ici ou payante) retient la veille de
   l'ordinateur, pas celle de l'écran ; la file la retient aussi tant qu'elle partira seule. Rendue 60 s après la dernière
   garde (la création suivante), jamais tenue pour « Générer », un téléchargement, « Reprendre » ni une file en pause.
-  Windows : `PowerCreateRequest` ; Linux et Mac : la garde ne fait rien.
+  Windows : `PowerCreateRequest` ; Linux : `systemd-inhibit` et `gnome-session-inhibit` quand ils sont là ; Mac :
+  `caffeinate` (pas essayé). Chacun tient tant que vit un `cat` qui lit un tuyau d'Axolithe : fermé, ou Axolithe mort,
+  la veille revient. Absent ou refusé : une ligne au journal.
 - **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne

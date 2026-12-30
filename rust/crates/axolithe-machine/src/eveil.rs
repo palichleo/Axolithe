@@ -6,7 +6,10 @@
 //! - Windows : `PowerCreateRequest` et `PowerRequestSystemRequired`, qui valent pour le processus
 //!   (`SetThreadExecutionState` vaut pour un fil, et tokio change les travaux de fil). La raison se lit dans
 //!   `powercfg /requests`. Un échec est une ligne au journal, jamais une création gênée.
-//! - Linux et Mac : la garde existe et ne fait rien ; l'ordinateur suit ses réglages de veille.
+//! - Linux et Mac : les commandes du système, quand elles sont là (`systemd-inhibit` et `gnome-session-inhibit` ; sur
+//!   Mac, `caffeinate`, jamais essayé sur un Mac). Aucune ne suffit seule partout. Chacune retient la veille tant que le
+//!   programme qu'on lui donne vit : `cat`, qui lit un tuyau d'Axolithe. La garde rendue le ferme, et le système aussi
+//!   quand Axolithe meurt, même tué. Absente ou refusée : une ligne au journal, jamais une création gênée.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -213,15 +216,119 @@ mod systeme {
 
 #[cfg(not(windows))]
 mod systeme {
-    pub(super) struct DuSysteme;
+    use std::ffi::OsString;
+    use std::io;
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use axolithe_core::Code;
+
+    /// Les commandes du système qui retiennent la veille tant que vit le programme ajouté à la fin de leurs arguments.
+    fn commandes(raison: &str) -> Vec<(&'static str, Vec<String>)> {
+        let mots = |mots: &[&str]| mots.iter().map(|mot| (*mot).to_owned()).collect();
+        if cfg!(target_os = "macos") {
+            vec![("caffeinate", mots(&["-i"]))]
+        } else {
+            vec![
+                // La mise en veille et l'inactivité qui y mène ; jamais l'arrêt de l'ordinateur.
+                (
+                    "systemd-inhibit",
+                    mots(&["--what=idle:sleep", "--who=Axolithe", &format!("--why={raison}")]),
+                ),
+                (
+                    "gnome-session-inhibit",
+                    mots(&["--app-id", "Axolithe", "--reason", raison, "--inhibit", "suspend"]),
+                ),
+            ]
+        }
+    }
+
+    /// Une commande lancée : fermer son tuyau (la lâcher) rend la veille.
+    struct Tenue {
+        rendue: Arc<AtomicBool>,
+        _tuyau: ChildStdin,
+    }
+
+    impl Drop for Tenue {
+        // Dit avant que le tuyau se ferme (les champs sont lâchés après) : sa fin n'est plus un refus.
+        fn drop(&mut self) {
+            self.rendue.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[derive(Default)]
+    pub(super) struct DuSysteme {
+        /// Où chercher les commandes, quand ce n'est pas le `PATH` d'Axolithe (les essais).
+        pub(super) chemin: Option<OsString>,
+        tenues: Mutex<Vec<Tenue>>,
+    }
 
     pub(super) fn du_systeme() -> DuSysteme {
-        DuSysteme
+        DuSysteme::default()
+    }
+
+    impl DuSysteme {
+        fn lancer(&self, programme: &'static str, arguments: Vec<String>) -> Option<Tenue> {
+            let mut commande = Command::new(programme);
+            commande
+                .args(arguments)
+                .arg("cat")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            if let Some(chemin) = &self.chemin {
+                commande.env("PATH", chemin);
+            }
+            match commande.spawn().and_then(|enfant| suivre(programme, enfant)) {
+                Ok(tenue) => Some(tenue),
+                Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {
+                    tracing::info!("veille de l'ordinateur : {programme} n'est pas là");
+                    None
+                }
+                Err(erreur) => {
+                    tracing::warn!("veille de l'ordinateur non retenue par {programme} : {erreur}");
+                    None
+                }
+            }
+        }
+    }
+
+    /// Un fil attend sa fin : il ne reste pas en zombie, et un refus se lit au journal quand il arrive.
+    fn suivre(programme: &'static str, mut enfant: Child) -> io::Result<Tenue> {
+        let tuyau = enfant
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        let rendue = Arc::new(AtomicBool::new(false));
+        let vue = rendue.clone();
+        std::thread::Builder::new()
+            .name("axolithe-veille".into())
+            .spawn(move || match enfant.wait_with_output() {
+                Ok(sortie) if !vue.load(Ordering::SeqCst) => tracing::warn!(
+                    "veille de l'ordinateur non retenue par {programme} ({}) : {}",
+                    sortie.status,
+                    String::from_utf8_lossy(&sortie.stderr).trim()
+                ),
+                Ok(_) => {}
+                Err(erreur) => tracing::warn!("veille de l'ordinateur, {programme} : {erreur}"),
+            })?;
+        Ok(Tenue { rendue, _tuyau: tuyau })
     }
 
     impl super::Veille for DuSysteme {
-        fn retenir(&self) {}
-        fn rendre(&self) {}
+        fn retenir(&self) {
+            let raison = axolithe_core::textes::texte(Code::VeilleRaison, &[]);
+            let tenues = commandes(&raison)
+                .into_iter()
+                .filter_map(|(programme, arguments)| self.lancer(programme, arguments))
+                .collect();
+            *self.tenues.lock().unwrap_or_else(PoisonError::into_inner) = tenues;
+        }
+
+        fn rendre(&self) {
+            self.tenues.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        }
     }
 }
 
@@ -300,5 +407,142 @@ mod essais {
     #[test]
     fn windows_prend_la_demande_et_la_rend() {
         systeme::Demande::faire().unwrap().retirer().unwrap();
+    }
+
+    /// De fausses commandes dans un `PATH` à elles : ce qu'elles reçoivent, quand elles finissent.
+    #[cfg(unix)]
+    mod commandes {
+        use std::path::{Path, PathBuf};
+        use std::process::Command;
+
+        use super::*;
+
+        const SYSTEMD: &str = "systemd-inhibit";
+        const GNOME: &str = "gnome-session-inhibit";
+        /// La commande du système : elle note ce qu'elle a reçu, fait vivre `cat` comme la vraie, et note sa fin.
+        const TIENT: &str = "#!/bin/sh\necho \"$@\" > \"$0.lance\"\n/bin/cat\n: > \"$0.fini\"\n";
+        const REFUSE: &str = "#!/bin/sh\necho 'Access denied' >&2\n: > \"$0.fini\"\nexit 1\n";
+        /// Mac n'en a qu'une.
+        const NOMS: &[&str] = if cfg!(target_os = "macos") {
+            &["caffeinate"]
+        } else {
+            &[SYSTEMD, GNOME]
+        };
+
+        /// Écrit par un autre programme : un fichier qu'un essai voisin tiendrait encore ouvert ne se lancerait pas.
+        fn poser(dossier: &Path, nom: &str, texte: &str) {
+            let fait = Command::new("/bin/sh")
+                .args(["-c", "printf '%s' \"$1\" > \"$0\" && chmod +x \"$0\""])
+                .arg(dossier.join(nom))
+                .arg(texte)
+                .status()
+                .unwrap();
+            assert!(fait.success());
+        }
+
+        fn eveil(dossier: &Path, repit: Duration) -> Eveil {
+            let mut veille = systeme::du_systeme();
+            veille.chemin = Some(dossier.into());
+            Eveil::avec(veille, repit)
+        }
+
+        fn note(dossier: &Path, nom: &str, quoi: &str) -> PathBuf {
+            dossier.join(format!("{nom}.{quoi}"))
+        }
+
+        fn attendre(dossier: &Path, nom: &str, quoi: &str) -> String {
+            let chemin = note(dossier, nom, quoi);
+            axolithe_essais::attendre_ici(&format!("{nom} : {quoi}"), || match std::fs::read_to_string(&chemin) {
+                Ok(texte) if quoi == "fini" || texte.ends_with('\n') => Ok(texte),
+                vue => Err(format!("{vue:?}")),
+            })
+        }
+
+        #[test]
+        fn les_commandes_tiennent_de_la_premiere_garde_au_repit() {
+            let dossier = axolithe_essais::dossier().unwrap();
+            for nom in NOMS {
+                poser(dossier.path(), nom, TIENT);
+            }
+            let repit = Duration::from_secs(1);
+            let eveil = eveil(dossier.path(), repit);
+            let garde = eveil.garder();
+            for nom in NOMS {
+                let recu = attendre(dossier.path(), nom, "lance");
+                assert!(recu.ends_with(" cat\n"), "{nom} : {recu}");
+                let voulu = match *nom {
+                    SYSTEMD => "--what=idle:sleep --who=Axolithe --why=",
+                    GNOME => "--inhibit suspend",
+                    _ => "-i",
+                };
+                assert!(recu.contains(voulu), "{nom} : {recu}");
+            }
+            drop(garde);
+            std::thread::sleep(repit / 4);
+            for nom in NOMS {
+                assert!(
+                    !note(dossier.path(), nom, "fini").exists(),
+                    "{nom} rendue avant le répit"
+                );
+            }
+            for nom in NOMS {
+                attendre(dossier.path(), nom, "fini");
+            }
+        }
+
+        #[test]
+        fn une_commande_absente_ou_qui_refuse_ne_gene_rien() {
+            let dossier = axolithe_essais::dossier().unwrap();
+            // Aucune commande.
+            drop(eveil(dossier.path(), Duration::ZERO).garder());
+            // La première refuse, la seconde (hors Mac) tient quand même.
+            poser(dossier.path(), NOMS[0], REFUSE);
+            for nom in &NOMS[1..] {
+                poser(dossier.path(), nom, TIENT);
+            }
+            let eveil = eveil(dossier.path(), Duration::ZERO);
+            let garde = eveil.garder();
+            attendre(dossier.path(), NOMS[0], "fini");
+            for nom in &NOMS[1..] {
+                attendre(dossier.path(), nom, "lance");
+                assert!(!note(dossier.path(), nom, "fini").exists());
+            }
+            drop(garde);
+            for nom in &NOMS[1..] {
+                attendre(dossier.path(), nom, "fini");
+            }
+        }
+
+        /// L'essai se relance comme un « Axolithe » qui tient la veille, puis le tue sans le prévenir.
+        #[test]
+        fn axolithe_tue_rend_la_veille() {
+            const TENIR: &str = "AXOLITHE_ESSAI_VEILLE";
+            if let Some(dossier) = std::env::var_os(TENIR) {
+                let _garde = eveil(Path::new(&dossier), REPIT).garder();
+                std::thread::sleep(Duration::from_secs(600));
+                return;
+            }
+            let dossier = axolithe_essais::dossier().unwrap();
+            for nom in NOMS {
+                poser(dossier.path(), nom, TIENT);
+            }
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let mut axolithe = Command::new(std::env::current_exe().unwrap())
+                .args([&format!("{module}::axolithe_tue_rend_la_veille"), "--exact"])
+                .env(TENIR, dossier.path())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            for nom in NOMS {
+                attendre(dossier.path(), nom, "lance");
+                assert!(!note(dossier.path(), nom, "fini").exists());
+            }
+            // SIGKILL : rien n'a le temps de se ranger.
+            axolithe.kill().unwrap();
+            axolithe.wait().unwrap();
+            for nom in NOMS {
+                attendre(dossier.path(), nom, "fini");
+            }
+        }
     }
 }

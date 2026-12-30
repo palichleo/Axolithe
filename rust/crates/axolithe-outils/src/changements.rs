@@ -137,10 +137,22 @@ pub(crate) fn lister(dossier: &Path, max: usize) -> io::Result<Option<Liste>> {
     Ok(Some(tout))
 }
 
+/// Ce que le système dit de `chemin`, aucun lien suivi. Sous un fichier pris pour un dossier, Linux et Mac répondent « pas
+/// un dossier » là où Windows répond « introuvable » : c'est la même chose, rien n'est là.
+fn regarder(chemin: &Path) -> io::Result<fs::Metadata> {
+    fs::symlink_metadata(chemin).map_err(|erreur| {
+        if erreur.kind() == io::ErrorKind::NotADirectory {
+            io::ErrorKind::NotFound.into()
+        } else {
+            erreur
+        }
+    })
+}
+
 impl Etat {
     /// Sans rien lire de ce qu'il y a dedans.
     pub(crate) fn leger(chemin: &Path) -> io::Result<Etat> {
-        Etat::d_apres(chemin, &fs::symlink_metadata(chemin)?)
+        Etat::d_apres(chemin, &regarder(chemin)?)
     }
 
     /// … d'après ce que le système en a déjà dit, aucun lien suivi.
@@ -174,7 +186,7 @@ impl Etat {
 
     /// … avec les octets d'un fichier, quand ils ont été lus.
     fn lire_octets(chemin: &Path, reste: &mut u64) -> io::Result<(Etat, Option<Vec<u8>>)> {
-        let infos = fs::symlink_metadata(chemin)?;
+        let infos = regarder(chemin)?;
         let mut etat = Etat::d_apres(chemin, &infos)?;
         let mut lus = None;
         match etat.nature {
@@ -485,7 +497,7 @@ impl Acte {
 }
 
 fn introuvable(chemin: &Path) -> bool {
-    matches!(fs::symlink_metadata(chemin), Err(erreur) if erreur.kind() == io::ErrorKind::NotFound)
+    matches!(regarder(chemin), Err(erreur) if erreur.kind() == io::ErrorKind::NotFound)
 }
 
 /// Le disque de `chemin` n'est pas là (débranché) : rien de ce qu'il porte ne peut être dit.
