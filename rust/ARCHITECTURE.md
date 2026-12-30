@@ -897,6 +897,9 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   qu'elle sorte par le haut. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
   n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`,
   `tests/descente.mjs`.
+  « Essayé », « dernier essai raté », « changé depuis l’essai » (30/12, `trace/essai.mjs`) : d’après les seules étapes, jamais les
+  mots du modèle ; une commande y porte `essai` (elle ne fait pas que lire : `true` finie, `"fond"` encore en marche). Dans le
+  doute (sous-agent depuis, maquette montrée, ancienne conversation), aucune marque.
 
 Ce que l'étape 6 a décidé en le codant (`axolithe-boucle`, `routes/tours.rs`) :
 - L'arbre de `conduite/` (24/12) : `registre.rs` (les tours vivants, ce que les routes en demandent), `debut.rs` (ce qui commence un
@@ -1302,6 +1305,15 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   réponse est jetée et redemandée au modèle local, trois fois de suite au plus (`conduite/manque.rs`). Ce qu'il lit alors n'est ni
   montré ni gardé, et sert une fois. Pas pour un service en ligne (une réponse se paie), un exemple dans du code, un texte coupé, ni
   un passage dont aucun appel n'est attendu (annonce, résumé, suite muette d'une création).
+- « C’est fait » sans essai (30/12, `conduite/controle.rs`) : un modèle de cet ordinateur répond après avoir changé un fichier
+  sans rien lancer depuis. Sa réponse est gardée, il lit une fois quoi contrôler. Tant qu’il n’a rien lancé ni changé, ses mots
+  sont tus ; fini ainsi, arrêté ou interrompu par un message, rien de ce qui suit sa réponse n’est gardé (ni note, ni appels, ni
+  étapes), la page ne bouge pas. Les sortes de fichiers s’apprennent (`controle/sortes.rs`, réglage `sortes-de-fichiers`) : après
+  trois contrôles de suite sans rien à lancer, une extension n’est plus contrôlée, jusqu’à ce qu’une commande suive un tel
+  fichier changé. Jamais un nom de fichier n’y entre. Jamais de contrôle après une commande refusée, à un sous-agent, à un service
+  en ligne, ni sans outil de commande.
+- Fichiers du même nom (30/12, `axolithe-outils/src/homonymes.rs`) : un fichier inconnu de la conversation, lu ou écrit, son
+  résultat nomme ceux du projet qui portent son nom (cinq au plus, 10 000 entrées parcourues au plus, sinon rien).
 - Une réflexion qui tourne en rond (23/12, `conduite/en_rond.rs`) : le modèle local réécrit le même passage, mot pour mot, trois fois de
   suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
   longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte. La réponse, elle, peut avoir raison de se répéter (un

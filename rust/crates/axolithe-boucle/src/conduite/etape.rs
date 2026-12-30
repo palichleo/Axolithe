@@ -3,7 +3,7 @@
 
 use super::{Vivant, appel_ecrit};
 use crate::etapes::{Ouverte, debut_de_pensee, premiere_ligne};
-use axolithe_store::etapes::{Genre, Issue, Lignes};
+use axolithe_store::etapes::{Essai, Genre, Issue, Lignes};
 use axolithe_store::recherche::vues::Anciennes;
 use serde_json::Value;
 
@@ -119,6 +119,18 @@ impl Vivant {
             .as_mut()
         {
             ouverte.lignes = lignes;
+        }
+    }
+
+    /// Ce que la commande en cours essayait.
+    pub(super) fn etape_essai(&self, essai: Essai) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.essai = Some(essai);
         }
     }
 

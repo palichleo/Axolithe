@@ -357,6 +357,9 @@ pub struct Donnees {
     pub projet: String,
     pub demande: DemandeDuTour,
     pub compteurs: Compteurs,
+    /// Le contrôle d'une réponse qui a changé un fichier sans rien lancer (`conduite::controle`).
+    #[serde(default, skip_serializing_if = "crate::conduite::controle::Controle::est_vide")]
+    pub controle: crate::conduite::controle::Controle,
     /// Les mots du passage en cours, et sa réflexion (relus par une page qui revient).
     #[serde(default)]
     pub texte: String,

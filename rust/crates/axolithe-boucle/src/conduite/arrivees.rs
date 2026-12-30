@@ -165,6 +165,11 @@ impl Conduite {
             return Ok(());
         }
         self.a_effacer.extend(pris.iter().map(|arrivee| arrivee.id));
+        // Un message pendant un contrôle qui n'a rien essayé : il est abandonné, la réponse au message se montre.
+        if self.donnees().controle.en_cours() {
+            self.effacer_le_controle();
+            self.manques.repondu();
+        }
         // Ce qu'Axolithe annonce, rien d'autre : le modèle l'apprend, la page n'a rien à montrer.
         if pris.iter().all(|arrivee| arrivee.origine != Origine::Utilisateur) {
             // Devant un message encore sans réponse, comme à son départ : arrêté là, il est rendu, et doit être le dernier.

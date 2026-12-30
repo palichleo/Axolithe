@@ -39,8 +39,10 @@ use axolithe_core::{Code, Probleme};
 use axolithe_outils::changements::Temoin;
 use axolithe_outils::questions::Questions;
 use axolithe_outils::sous_agent::Fin;
-use axolithe_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, Suivant, plan};
-use axolithe_store::etapes::{Genre, Issue};
+use axolithe_outils::{
+    Accord, Boite, Contexte, Demande, Ecoute, FinDeCommande, Genre as Demandee, Rendu, Sortie, Suivant, plan,
+};
+use axolithe_store::etapes::{Essai, Genre, Issue};
 use axolithe_store::projets::INBOX;
 use axolithe_store::recherche::vues::Anciennes;
 use axolithe_store::reglages::{self, Cle};
@@ -244,11 +246,15 @@ struct ParLaConduite {
     lecture: Option<String>,
     /// Un accord a été refusé à cet appel : son étape le dit.
     refuse: AtomicBool,
+    /// Cet appel demande une commande qui ne fait pas que lire : lancée, elle essaie quelque chose.
+    essaie: AtomicBool,
 }
 
 impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            let essaie = demande.genre == Demandee::Commande && !demande.lecture_seule;
+            self.essaie.store(essaie, Ordering::Relaxed);
             let repondus = || self.repondus.lock().unwrap_or_else(PoisonError::into_inner);
             let deja = repondus().remove(&self.appel);
             let le_meme = |vu: &str| demande.actions.first().is_some_and(|action| action.empreinte == vu);
@@ -406,6 +412,7 @@ fn lire_ensemble(
                 repondus: Repondus::default(),
                 lecture: Some(id.clone()),
                 refuse: AtomicBool::new(false),
+                essaie: AtomicBool::new(false),
             };
             let (boite, annulation) = (boite.clone(), annulation.clone());
             let (outil, ecrit) = (nom_de_l_appel(appel).to_string(), ecrit.clone());
@@ -602,6 +609,7 @@ impl Conduite {
                 repondus: repondus.clone(),
                 lecture: None,
                 refuse: AtomicBool::new(false),
+                essaie: AtomicBool::new(false),
             };
             // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
             // avec les autres de la réponse, il est attendu ici.
@@ -739,6 +747,8 @@ impl Conduite {
                     .map_or(&self.vivant.conversation, |famille| &famille.parent);
                 crate::maquettes::suivre_et_dire(&self.services, conversation, Some(boite.workspace.clone())).await;
             }
+            let essaie = accord.essaie.load(Ordering::Relaxed);
+            self.noter_pour_le_controle(etape, &sortie, refuse, essaie).await;
             if let Some(genre) = etape {
                 // Refusée : son étape s'est effacée devant l'attente de l'accord et n'a pas repris.
                 if !self.vivant.etape_ouverte() {
@@ -770,6 +780,15 @@ impl Conduite {
                 }
                 if let Some((issue, code)) = crate::agent::issue(&sortie.rendu, sortie.echoue, refuse) {
                     self.vivant.etape_issue(issue, code);
+                }
+                // (Refusée ou jamais partie, elle ne rend pas une fin de commande : elle n'a rien essayé.)
+                if let Rendu::Commande { fin, .. } = &sortie.rendu
+                    && accord.essaie.load(Ordering::Relaxed)
+                {
+                    self.vivant.etape_essai(match fin {
+                        FinDeCommande::Continue(_) => Essai::EnFond,
+                        FinDeCommande::Code(_) | FinDeCommande::Delai => Essai::Fini,
+                    });
                 }
                 self.vivant.etape_finie(Some(crate::agent::resume(&sortie)));
             } else if delegues.last().is_some_and(|(derniere, _)| *derniere == id) {
@@ -869,6 +888,10 @@ impl Conduite {
                 }
                 if qui.is_none() && jugee == Some(Jugee::ARefaire) {
                     return Ok(true);
+                }
+                // Ce qui ne fait pas que lire part : un contrôle en cours a essayé, arrêté ou non ensuite.
+                if matches!(jugee, Some(Jugee::Accordee | Jugee::Permise)) && !demande.lecture_seule {
+                    self.changer(|d| d.controle.lance());
                 }
                 (retour, jugee)
             }

@@ -451,6 +451,8 @@ export async function tourParLeServeur(t) {
         ui.messageDuSousAgent?.({ view, talkId, evenement });
         return;
       case 'suite':
+        // Ses derniers mots, avant que ceux d'après aillent dessous : le dessin les retient un instant.
+        if (output) render();
         // Sous la création : ce qu'Axolithe y a adapté, ou ce qui a manqué après elle.
         sousLaCreation(view, evenement.note);
         nouvelleVue();
@@ -567,7 +569,7 @@ export async function tourParLeServeur(t) {
       throw Object.assign(new Error(fin.erreur || 'La connexion a été interrompue.'), { fin });
     }
     // Une réponse sans mot, sans réflexion ni outil : une réponse quand même, vide.
-    if (complete && !output && !reasoning && !usedTool) {
+    if (complete && !output && !reasoning && !usedTool && !view.silent) {
       render();
       view.body.replaceChildren(ui.node('div', 'text-block', 'Aucune réponse finale reçue.'));
     }

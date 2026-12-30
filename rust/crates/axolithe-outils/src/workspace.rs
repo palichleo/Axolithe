@@ -405,9 +405,18 @@ impl Workspace {
         self.racine.as_deref()
     }
 
-    /// Le dossier d'où partent les chemins relatifs, et où une commande tourne par défaut.
+    /// Le dossier d'où partent les chemins relatifs.
     pub fn depart(&self) -> &Path {
         &self.depart
+    }
+
+    /// Celui où une commande tourne par défaut : le même, sauf quand Axolithe a rangé ailleurs ce que le modèle croit y avoir écrit.
+    pub(crate) fn depart_des_commandes(&self) -> PathBuf {
+        let range = self
+            .rangement
+            .as_ref()
+            .and_then(|rangement| rangement.depart(&self.depart));
+        range.unwrap_or_else(|| self.depart.clone())
     }
 
     /// Où mène `absolu`, et ce que cela demande pour cet usage : la seule règle.

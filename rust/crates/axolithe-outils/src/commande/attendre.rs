@@ -93,7 +93,10 @@ impl Lancer {
                     tokio::select! {
                         biased;
                         () = contexte.annulation.annulee() => break Fin::Arret,
-                        fin = &mut attente => break Fin::Finie(fin.ok().and_then(|fin| fin.code())),
+                        fin = &mut attente => {
+                            let code = fin.ok().and_then(|fin| fin.code());
+                            break Fin::Finie(code.map(|code| self.interprete.code(code)));
+                        }
                         () = &mut limite => break Fin::Delai,
                         () = tokio::time::sleep(direct::PAS), if contexte.ecoute.is_some() || self.programmes.is_some() => {
                             let ecrit = partie.ecrit.lock().await;

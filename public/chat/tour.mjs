@@ -241,7 +241,9 @@ export function tourDuServeur(axolithe) {
           // (« Régénérer » sans un mot : c'est la réponse d'avant qui se lit là, rien ne l'a interrompue ; un échec se dit.)
           if (fin.ancienne) {
             if (fin.erreur) notice(fin.erreur);
-          } else if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
+          }
+          // (Arrêtée pendant le contrôle de son travail, elle est entière : le serveur la dit finie.)
+          else if (arrete && fin.etat !== 'fini' && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
         },
       });
       // (22/12) Des messages écrits pendant elle : la réponse qu'ils lancent au serveur est suivie aussi, comme celle d'un message.

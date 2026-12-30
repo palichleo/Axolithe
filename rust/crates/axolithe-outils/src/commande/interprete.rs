@@ -178,6 +178,28 @@ impl Interprete {
         self.powershell || ["bash", "sh", "dash", "zsh", "ksh"].contains(&nom.as_str())
     }
 
+    /// Il sait dire l'échec d'un programme dont la sortie passe à un autre (`essais | tail`) : sans cela, seul le dernier compte, et
+    /// des essais ratés finissaient « sans erreur ». `dash`, lui, refuse l'option.
+    fn dit_l_echec_d_un_tube(&self) -> bool {
+        let nom = self
+            .programme
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        !self.powershell && ["bash", "zsh", "ksh"].contains(&nom.as_str())
+    }
+
+    /// Le code d'une commande finie. Un programme dont le lecteur se ferme avant la fin (`journal | head`) n'a pas échoué.
+    pub(super) fn code(&self, code: i32) -> i32 {
+        const LECTEUR_FERME: i32 = 141;
+        if code == LECTEUR_FERME && self.dit_l_echec_d_un_tube() {
+            0
+        } else {
+            code
+        }
+    }
+
     /// La commande qui lui fait lancer `ligne` dans `dossier`.
     pub(crate) fn commande(&self, ligne: &str, dossier: &Path) -> Commande {
         let commande = match EnUtf8::new(&self.programme, ligne, dossier) {
@@ -194,7 +216,13 @@ impl Interprete {
         if self.powershell {
             POUR_POWERSHELL.into_iter().chain([ligne]).map(OsString::from).collect()
         } else {
-            vec!["-c".into(), pour_git_bash(ligne).into()]
+            let tube: &[&str] = if self.dit_l_echec_d_un_tube() {
+                &["-o", "pipefail"]
+            } else {
+                &[]
+            };
+            let options = tube.iter().chain(&["-c"]).map(OsString::from);
+            options.chain([pour_git_bash(ligne).into()]).collect()
         }
     }
 }

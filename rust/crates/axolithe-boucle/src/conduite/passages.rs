@@ -99,6 +99,8 @@ impl Conduite {
                 compteurs.outils = plan.outils;
                 compteurs.lectures_coupees = plan.lectures_coupees;
             }
+            // Le passage de contrôle (`controle`) : ses mots sont retenus, sa réflexion reste.
+            let au_controle = self.donnees().controle.en_cours();
             // Une réflexion trop longue, redemandée : coupée pour de bon.
             let coupee = muet.then(|| {
                 if sans_reflexion {
@@ -147,7 +149,7 @@ impl Conduite {
                 sans_fin: (en_rond::EnRond::default(), passage_seul.arret.clone()),
                 parametres: Default::default(),
                 ecrits: 0,
-                tus: self.silencieux.then(String::new),
+                tus: (self.silencieux || au_controle).then(String::new),
             };
             self.vitesses
                 .lock()
@@ -255,7 +257,7 @@ impl Conduite {
                 continue;
             }
             if let Some(deraillement) = deraillement {
-                if self.silencieux && matches!(deraillement, Deraillement::Motif(_)) {
+                if (self.silencieux || au_controle) && matches!(deraillement, Deraillement::Motif(_)) {
                     self.se_taire();
                     return Ok(());
                 }
@@ -391,7 +393,8 @@ impl Conduite {
             }
             // Après une création, ses mots ne paraissent qu'avec l'appel qu'ils annoncent, même raté.
             let pas_lu = matches!(&sortie.manque, Some(manque) if manque.raison != Raison::EnTexte);
-            let tus = self.silencieux && sortie.demande.is_none() && !pas_lu;
+            let retient = self.silencieux || au_controle;
+            let tus = retient && sortie.demande.is_none() && !pas_lu;
             self.changer(|d| {
                 d.compteurs.lectures_comptees = lectures;
                 d.compteurs.repete = repete;
@@ -400,7 +403,8 @@ impl Conduite {
                 }
                 d.raisonnement = sortie.raisonnement.clone();
             });
-            if self.silencieux && !tus && !sortie.texte.is_empty() {
+            // (Le contrôle qui appelle un outil retient ses mots : `garder_la_note`.)
+            if retient && !(au_controle && sortie.demande.is_some()) && !tus && !sortie.texte.is_empty() {
                 self.publier(EvenementTour::Texte {
                     texte: sortie.texte.clone(),
                 });
@@ -470,6 +474,12 @@ impl Conduite {
             }
             if tus {
                 self.se_taire();
+                if au_controle {
+                    if !sortie.coupe && sortie.fin != "length" {
+                        self.rien_a_lancer().await;
+                    }
+                    self.effacer_le_controle();
+                }
                 return Ok(());
             }
             if sortie.coupe && !briefing {
@@ -511,6 +521,13 @@ impl Conduite {
                 self.redemander_sans_reflexion(notes::REFLEXION_TROP_LONGUE);
                 continue;
             }
+            // Il a changé un fichier et rien lancé depuis : sa réponse est gardée, et il contrôle à la suite.
+            if sortie.demande.is_none() && reprend && !perdu && self.demander_le_controle(&sortie).await {
+                self.changer(|d| d.note.clear());
+                self.garder_la_reponse(&sortie, Vec::new());
+                self.vue_suivante(EtatTour::Contexte).await?;
+                continue;
+            }
             let Some(demande) = sortie.demande.take() else {
                 let redemande = self.donnees().compteurs.redemande;
                 let note = if sortie.fin == "length" {
@@ -548,6 +565,18 @@ impl Conduite {
             // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
             // Un outil non offert n'est pas gardé comme un appel : sa réponse reste, sans appel.
             self.montrer_la_suite().await?;
+            // Une création, une question, un film : il a fait quelque chose, tout reste.
+            if matches!(
+                demande,
+                passage::Demande::Creation { .. }
+                    | passage::Demande::Personnage { .. }
+                    | passage::Demande::Film { .. }
+                    | passage::Demande::Avis { .. }
+                    | passage::Demande::SurPrises { .. }
+            ) {
+                self.changer(|d| d.controle.lance());
+            }
+            self.garder_la_note(&sortie.texte);
             let avant = self.messages.len();
             self.garder_la_reponse(&sortie, demande.appels());
             self.ecrire(EtatTour::Outil, None, true).await?;
@@ -641,7 +670,7 @@ impl Conduite {
     }
 
     /// Un passage qui ne pouvait qu'enchaîner un outil n'en a appelé aucun : rien de ce qu'il a écrit ne reste.
-    fn se_taire(&self) {
+    pub(super) fn se_taire(&self) {
         self.changer(|d| {
             d.texte.clear();
             d.raisonnement.clear();

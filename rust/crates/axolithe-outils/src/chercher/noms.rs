@@ -69,7 +69,7 @@ fn chercher(
             .any(|partie| partie.starts_with('.'));
     let mut trouves = Vec::new();
     let mut plus = false;
-    parcourir(workspace, racine, caches, annulation, |trouve| {
+    parcourir(workspace, racine, caches, usize::MAX, annulation, |trouve| {
         // Un motif écrit depuis le Workspace marche aussi depuis un sous-dossier.
         if !motif.correspond(trouve.depuis_depart) && !motif.correspond(trouve.depuis_base) {
             return true;

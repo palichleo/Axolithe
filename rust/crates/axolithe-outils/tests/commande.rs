@@ -39,9 +39,13 @@ impl Dossier {
     }
 
     fn boite(&self, octets: usize) -> Boite {
+        self.boite_dans(Workspace::dossier(&self.travail()).unwrap(), octets)
+    }
+
+    fn boite_dans(&self, workspace: Workspace, octets: usize) -> Boite {
         outils_d_agent(Options {
             creation: true,
-            workspace: Workspace::dossier(&self.travail()).unwrap(),
+            workspace,
             limites: Limites {
                 octets,
                 dossier: Some(self.temp.path().join("sorties")),
@@ -141,6 +145,65 @@ async fn une_commande_rend_sa_sortie_et_son_code_et_s_arrete_au_bout_de_son_dela
         "{lente}"
     );
     assert!(debut.elapsed() < AU_PLUS);
+}
+
+/// Des essais ratés dont la sortie passe par `tail` ne finissent pas « sans erreur ».
+#[tokio::test]
+async fn un_echec_ne_se_cache_pas_derriere_un_tube() {
+    let interprete = Interprete::detecter();
+    let nom = interprete
+        .programme()
+        .file_stem()
+        .unwrap()
+        .to_string_lossy()
+        .to_lowercase();
+    if !["bash", "zsh", "ksh"].contains(&nom.as_str()) {
+        return;
+    }
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let ratee = lancer(&b, json!({"command":"(echo boum; exit 3) | tail -n 5"}))
+        .await
+        .unwrap();
+    assert!(ratee.starts_with("boum\n\n[exit code 3, "), "{ratee}");
+    // Un lecteur qui se ferme avant la fin n'est pas un échec.
+    for bonne in ["echo 42 | tail -n 5", "yes 42 | head -n 1"] {
+        assert_eq!(lancer(&b, json!({"command": bonne})).await.unwrap(), "42", "{bonne}");
+    }
+}
+
+/// Sans dossier choisi, Axolithe range un fichier écrit sans dossier : la commande qui le lance le trouve, et l'accord dit d'où elle part.
+#[tokio::test]
+async fn une_commande_trouve_le_fichier_qu_axolithe_a_range() {
+    let d = Dossier::new();
+    let travaux = d.temp.path().join("travaux");
+    fs::create_dir(&travaux).unwrap();
+    let b = d.boite_dans(Workspace::par_travail(&travaux).unwrap(), 50 * 1024);
+    let (annulation, oui) = (Annulation::new(), Repond::new(true));
+    let contexte = Contexte {
+        accord: &oui,
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+        temoin: None,
+    };
+    let ecrire = json!({"path": "total.txt", "content": "42"}).to_string();
+    assert!(!b.appeler("write", &ecrire, &contexte).await.unwrap().echoue);
+    let oui = Repond::new(true);
+    let lu = lancer_avec(&b, json!({"command": "cat total.txt"}), &oui)
+        .await
+        .unwrap();
+    assert_eq!(lu, "42");
+    // Ce dossier, Axolithe l'a choisi : la demande ne le dit pas. Un autre, si.
+    assert_eq!(oui.demandes.lock().unwrap()[0].detail, "cat total.txt");
+    let ailleurs = json!({"command": "cat total/total.txt", "workdir": travaux.to_string_lossy()});
+    assert_eq!(lancer_avec(&b, ailleurs, &oui).await.unwrap(), "42");
+    let demande = oui.demandes.lock().unwrap()[1].detail.clone();
+    assert!(
+        demande.starts_with("cd '") && demande.ends_with("travaux' && cat total/total.txt"),
+        "{demande}"
+    );
 }
 
 #[tokio::test]

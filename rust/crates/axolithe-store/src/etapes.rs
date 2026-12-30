@@ -118,6 +118,30 @@ impl Issue {
     }
 }
 
+/// Une commande qui essayait quelque chose, c'est-à-dire qui ne faisait pas que lire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Essai {
+    /// Elle a fini : son issue dit comment.
+    Fini,
+    /// Elle continuait encore quand son étape a fini : rien ne dit comment elle finira.
+    EnFond,
+}
+
+impl Essai {
+    fn json(self) -> Value {
+        match self {
+            Essai::Fini => json!(true),
+            Essai::EnFond => json!("fond"),
+        }
+    }
+
+    fn lire(valeur: &Value) -> Option<Essai> {
+        [Essai::Fini, Essai::EnFond]
+            .into_iter()
+            .find(|essai| essai.json() == *valeur)
+    }
+}
+
 /// Ce qu'une écriture a changé dans son fichier, compté sur lui avant et après.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Lignes {
@@ -152,6 +176,9 @@ pub struct Etape {
     pub issue: Option<Issue>,
     /// Le code rendu par une commande en échec, quand il est connu.
     pub code: Option<i32>,
+    /// La commande essayait quelque chose (genre `commande` seulement) ; rien : elle ne faisait que lire, elle n'a pas été
+    /// lancée, ou l'étape est d'avant.
+    pub essai: Option<Essai>,
     /// L'appel d'outil dont elle est l'étape, ou dont elle attend l'accord. Une pensée, un allègement n'en ont pas.
     pub appel: Option<String>,
     /// Ce que l'écriture a changé (genre `ecrit` réussie seulement).
@@ -180,6 +207,7 @@ impl Etape {
             feuille: None,
             issue: None,
             code: None,
+            essai: None,
             appel: None,
             lignes: None,
             appels: Vec::new(),
@@ -227,6 +255,12 @@ impl Etape {
             )
         });
         self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));
+        self
+    }
+
+    /// Avec ce que la commande essayait ; laissé de côté pour une étape d'un autre genre.
+    pub fn avec_essai(mut self, essai: Option<Essai>) -> Etape {
+        self.essai = essai.filter(|_| self.genre == Genre::Commande);
         self
     }
 
@@ -295,6 +329,9 @@ impl Etape {
             }
         }
         if let Some(objet) = json.as_object_mut() {
+            if let Some(essai) = self.essai {
+                objet.insert("essai".into(), essai.json());
+            }
             if let Some(appel) = &self.appel {
                 objet.insert("appel".into(), json!(appel));
             }
@@ -331,6 +368,7 @@ impl Etape {
             .get("code")
             .and_then(Value::as_i64)
             .and_then(|code| i32::try_from(code).ok());
+        let essai = valeur.get("essai").and_then(Essai::lire);
         let appel = valeur.get("appel").and_then(Value::as_str).map(str::to_string);
         let nombre = |cle: &str| valeur.get(cle).and_then(Value::as_u64);
         let lignes = nombre("plus").zip(nombre("moins")).map(|(plus, moins)| Lignes {
@@ -352,6 +390,7 @@ impl Etape {
                 .avec_apercu(apercu)
                 .avec_feuille(feuille)
                 .avec_issue(issue, code)
+                .avec_essai(essai)
                 .avec_appel(appel)
                 .avec_lignes(lignes)
                 .avec_appels(appels),
@@ -479,6 +518,28 @@ mod essais {
         // Une issue inconnue est laissée de côté, l'étape reste.
         let inconnue = Etape::lire(&json!({"genre": "lit", "ms": 1, "resume": "x", "issue": "danse"})).unwrap();
         assert_eq!(inconnue.issue, None);
+    }
+
+    #[test]
+    fn une_commande_garde_ce_qu_elle_essayait_et_aucune_autre_etape() {
+        let commande = || Etape::new(Genre::Commande, 9, "npm test");
+        // Lue sans ce champ (une étape d'avant, une commande qui ne fait que lire) : elle reste sans lui.
+        assert_eq!(
+            axolithe_core::json::ecrire(&commande().json()),
+            r#"{"genre":"commande","ms":9,"resume":"npm test"}"#
+        );
+        assert_eq!(Etape::lire(&commande().json()).unwrap().essai, None);
+        for (essai, ecrit) in [(Essai::Fini, json!(true)), (Essai::EnFond, json!("fond"))] {
+            let gardee = commande().avec_essai(Some(essai));
+            assert_eq!(gardee.json()["essai"], ecrit);
+            assert_eq!(Etape::lire(&gardee.json()), Some(gardee));
+        }
+        for faux in [json!(false), json!("oui"), json!(1)] {
+            let lue = Etape::lire(&json!({"genre": "commande", "ms": 9, "resume": "x", "essai": faux}));
+            assert_eq!(lue.unwrap().essai, None);
+        }
+        let ecriture = Etape::lire(&json!({"genre": "ecrit", "ms": 9, "resume": "a.txt", "essai": true}));
+        assert!(ecriture.unwrap().json().get("essai").is_none());
     }
 
     #[test]

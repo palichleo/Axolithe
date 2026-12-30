@@ -45,6 +45,8 @@ impl Conduite {
     /// L'état où un tour finit, et ce qui s'en dit.
     pub(super) fn fin_de(&self, fin: Result<(), Arret>) -> (EtatTour, Fin) {
         match fin {
+            // Arrêtée pendant le contrôle, sa réponse était entière : elle finit comme telle.
+            Err(Arret::Arrete) if self.donnees().controle.en_cours() => self.fin_de(Ok(())),
             Ok(()) => (
                 EtatTour::Fini,
                 Fin {
@@ -88,6 +90,11 @@ impl Conduite {
         self.vivant.etape_finie(None);
         // Arrêtée pendant les mots d'Axolithe au-dessus d'une carte : la carte n'est jamais venue.
         self.plan_jamais_montre();
+        // Arrêté, coupé ou raté pendant le contrôle : rien n'en reste, la réponse d'avant est la dernière.
+        if self.donnees().controle.en_cours() {
+            self.se_taire();
+            self.effacer_le_controle();
+        }
         let donnees = self.donnees();
         if donnees.ancienne.is_some() && !self.a_dit_quelque_chose(&donnees) {
             return self.garder_l_ancienne(etat, fin).await;

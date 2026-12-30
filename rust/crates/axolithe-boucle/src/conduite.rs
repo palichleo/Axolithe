@@ -10,6 +10,7 @@ mod appel_ecrit;
 mod arrivees;
 mod au_lancement;
 mod compaction;
+pub(crate) mod controle;
 mod coupee;
 pub mod creation;
 mod debut;

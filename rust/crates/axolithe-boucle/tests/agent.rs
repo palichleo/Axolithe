@@ -49,6 +49,8 @@ mod anciennes;
 mod attente_montree;
 #[path = "agent/changements.rs"]
 mod changements;
+#[path = "agent/controle.rs"]
+mod controle;
 #[path = "agent/dites.rs"]
 mod dites;
 #[path = "agent/extensions.rs"]
@@ -113,6 +115,11 @@ struct FauxModele {
     reussies: std::sync::atomic::AtomicU32,
     /// Il lit les consignes d'un grand modèle (`Formulation::Capable`).
     grand: std::sync::atomic::AtomicBool,
+    /// Le contrôle d'une réponse (`conduite::controle`) prend sa réponse dans la liste et se note comme une demande ; sinon
+    /// il répond d'un mot à part : les essais d'autre chose écrivent sans rien lancer, et ce mot est tu (`agent/controle.rs`).
+    controle_joue: std::sync::atomic::AtomicBool,
+    /// Il répond d'un service en ligne (`Modeles::distant`).
+    en_ligne: std::sync::atomic::AtomicBool,
     /// Le compte par lequel il répond ; rien : vos LLM locaux.
     chez: Mutex<Option<axolithe_boucle::accords::Fournisseur>>,
     /// Les programmes que l'agent peut laisser tourner ; rien, comme aujourd'hui : aucun.
@@ -186,6 +193,17 @@ impl FauxModele {
 
 impl Fournisseur for FauxModele {
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
+        let dernier = demande.corps["messages"]
+            .as_array()
+            .and_then(|messages| messages.last());
+        let controle = dernier
+            .and_then(|m| m["content"].as_str())
+            .is_some_and(|dit| dit.contains("nothing has been run since"));
+        if controle && !self.controle_joue.load(std::sync::atomic::Ordering::Relaxed) {
+            let mots = [texte("Non."), fin("stop")].map(|morceau| Ok(Morceau::Json(morceau)));
+            let flux: Flux = Box::pin(futures_util::stream::iter(mots));
+            return async move { Ok(Reponse::Flux(flux)) }.boxed();
+        }
         let morceaux = self.suivante(&demande.corps);
         self.recus.lock().unwrap().push(demande.corps.clone());
         self.cases.lock().unwrap().push(demande.case.numero);
@@ -331,7 +349,7 @@ impl Modeles for ModelesAgent {
     }
 
     fn distant(&self) -> bool {
-        false
+        self.modele.en_ligne.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn pret(&self) -> bool {
@@ -809,6 +827,10 @@ async fn refuser_une_commande_et_une_ecriture_ne_lance_ni_n_ecrit_rien_et_le_mod
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert!(!dehors.exists() && !monde.workspace.path().join("fait.txt").exists());
+    // Refusée, elle n'a rien essayé.
+    let essayees = messages(&monde).await;
+    let essayees = essayees.iter().filter_map(|message| message["etapes"].as_array());
+    assert!(essayees.flatten().all(|etape| etape["essai"].is_null()));
     let recus = monde.modele.recus.lock().unwrap().clone();
     let resultats: Vec<&Value> = recus[1]["messages"]
         .as_array()
@@ -1286,6 +1308,36 @@ async fn chaque_etape_garde_comment_elle_a_fini() {
             ("ecrit".into(), rien.clone(), rien.clone()),
             ("commande".into(), json!("echec"), json!(3)),
             ("commande".into(), json!("delai"), rien),
+        ]
+    );
+}
+
+/// L'étape d'une commande dit si elle essayait quelque chose : pas quand elle ne fait que lire, réussie ou non.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_commande_qui_ne_fait_pas_que_lire_le_dit_a_son_etape() {
+    let monde = monde(puis_des_mots(&[
+        ("write", json!({"path": "ici.txt", "content": "1"})),
+        ("shell", json!({"command": COMPTEE})),
+        ("shell", json!({"command": "cat ici.txt"})),
+        ("shell", json!({"command": "echo boum >> fait.txt; exit 3"})),
+    ]));
+    regler(&monde, "tout-autoriser").await;
+    let tour = commencer(&monde, "Écris, puis essaie.").await;
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let gardees: Vec<(Value, Value)> = messages(&monde)
+        .await
+        .iter()
+        .flat_map(|message| message["etapes"].as_array().cloned().unwrap_or_default())
+        .map(|etape| (etape["genre"].clone(), etape["essai"].clone()))
+        .collect();
+    let commande = |essai: Value| (json!("commande"), essai);
+    assert_eq!(
+        gardees,
+        [
+            (json!("ecrit"), Value::Null),
+            commande(json!(true)),
+            commande(Value::Null),
+            commande(json!(true)),
         ]
     );
 }

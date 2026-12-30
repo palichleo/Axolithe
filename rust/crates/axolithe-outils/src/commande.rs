@@ -121,9 +121,10 @@ impl Lancer {
     }
 
     /// Ce que la demande montre, et ce qu'un accord retenu compare : la commande exacte, avec le dossier où elle se
-    /// lance quand ce n'est pas celui du projet. « npm test » ici n'est pas « npm test » dans un autre dossier.
+    /// lance quand ce n'est pas celui d'où elles partent. « npm test » ici n'est pas « npm test » dans un autre dossier.
     fn dite(&self, commande: &str, chemin: &Chemin) -> String {
-        if chemin.reel == self.workspace.depart() {
+        let depart = self.workspace.depart_des_commandes();
+        if chemin.reel == depart || chemin.absolu == depart {
             return commande.to_owned();
         }
         let dossier = self.workspace.dit(&self.workspace.afficher(&chemin.absolu), chemin);
@@ -140,7 +141,7 @@ impl Lancer {
         }
         let chemin = match &saisie.workdir {
             Some(chemin) => self.workspace.resoudre(chemin)?,
-            None => self.workspace.a_lire(self.workspace.depart().to_owned()),
+            None => self.workspace.a_lire(self.workspace.depart_des_commandes()),
         };
         let dossier = &chemin.absolu;
         // Un serveur du réseau n'est pas joint avant l'accord : le lancement dira si son dossier n'existe pas.

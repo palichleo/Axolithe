@@ -178,7 +178,7 @@ fn chercher(
         let affiche = workspace.afficher(racine);
         fouiller(&affiche, &affiche, racine);
     } else {
-        parcourir(workspace, racine, false, annulation, |trouve| {
+        parcourir(workspace, racine, false, usize::MAX, annulation, |trouve| {
             fouiller(trouve.affiche, trouve.depuis_base, trouve.chemin)
         });
     }

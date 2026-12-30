@@ -9,6 +9,7 @@
 import { noeud } from '../../composants/noeud.mjs';
 import { lieuDit, perdue } from '../../memoire/mots.mjs';
 import { avecLeursAppels } from './appels.mjs';
+import { essaiDe } from './essai.mjs';
 import { aSaLigne, avecDelegations, avecLeursTextes, avecSonChemin, ditParSonCadre, estUnGeste, etapeLue, ligneDite, ouIlEcrit, regroupees, vousAttend } from './etapes.mjs';
 import { ligneDEtape, seLit, seMontre } from './ligne.mjs';
 import { ligneDeReflexion, vitessesLues } from './reflexion.mjs';
@@ -172,6 +173,7 @@ export function traceDeReponse({
     const gardes = vivant || ouverte ? [] : etapes.filter(etape => etape.genre === 'retient' && !perdue(etape));
     ligne.signet(gardes.map(etape => etape.souvenir.texte), arrive);
     arrive = false;
+    ligne.essai(vivant ? null : essaiDe(etapes));
     // (Une conversation d'avant peut n'avoir rien gardé de cette réponse : rien à dire, rien à ouvrir.)
     ligne.element.hidden = seTait() || (!vivant && !ouvrable && base === null && !dites);
     if (ouverte && ouvrable) dessinerLaTrace(etapes);

@@ -61,6 +61,7 @@ pub mod ecrit;
 pub mod empreintes;
 pub mod extensions;
 pub mod feuille;
+mod homonymes;
 pub mod image;
 mod lances;
 pub mod lignes;

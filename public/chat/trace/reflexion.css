@@ -6,6 +6,7 @@
   width: 100%;
   min-height: 34px;
   margin: 6px 0;
+  container: reflexion / inline-size;
   color: var(--gris-2);
   text-align: left;
 }
@@ -13,7 +14,7 @@
 .reflexion[data-etat='cours'] {
   grid-template-columns: var(--signes) minmax(0, 1fr) auto auto;
 }
-:is(.reflexion, .reflexion-phrase, .reflexion-signet, .reflexion-vitesses, .reflexion-vitesses > span)[hidden] {
+:is(.reflexion, .reflexion-phrase, .reflexion-signet, .reflexion-essai, .reflexion-vitesses, .reflexion-vitesses > span)[hidden] {
   display: none;
 }
 /* Son logo ; parti, sa colonne reste vide. */
@@ -136,6 +137,27 @@
   height: 14px;
 }
 
+/* S'il a essayé ce qu'il a changé, d'après ses étapes : discret ; un dernier essai raté se voit un peu plus. */
+.reflexion-essai {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+.reflexion-essai > .icone {
+  width: 14px;
+  height: 14px;
+}
+.reflexion-essai[data-etat='rate'] {
+  color: var(--ivoire);
+}
+/* La place manque : le signe seul, avec sa bulle. */
+@container reflexion (width < 480px) {
+  .reflexion-essai-mots {
+    display: none;
+  }
+}
+
 /* Les vitesses : celle qui se fait s'allume, son icône et son nombre ensemble ; l'autre est grise, les deux à la fin. */
 .reflexion-vitesses {
   display: flex;
@@ -172,7 +194,7 @@
 body > #chat-panel .reflexion {
   min-height: 30px;
 }
-body > #chat-panel :is([data-etat='cours'] > .reflexion-duree, .reflexion-vitesses > em) {
+body > #chat-panel :is([data-etat='cours'] > .reflexion-duree, .reflexion-vitesses > em, .reflexion-essai-mots) {
   display: none;
 }
 body > #chat-panel .reflexion[data-etat='cours'] {

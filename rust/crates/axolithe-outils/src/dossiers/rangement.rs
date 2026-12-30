@@ -1,6 +1,7 @@
 //! Un fichier écrit sans dossier dans les travaux reçoit le sien. Un petit modèle lit la consigne et l'oublie (mesuré :
 //! 8 fichiers sur 9 posés à la racine) ; le refuser lui ferait réécrire tout le fichier. Axolithe le range donc, et le
-//! résultat de l'outil dit où. Les fichiers suivants du même tour vont dans le même dossier.
+//! résultat de l'outil dit où. Les fichiers suivants du même tour vont dans le même dossier, et ses commandes en partent : pour
+//! le modèle, qui n'a nommé aucun dossier, ses fichiers sont là où elles tournent.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -16,8 +17,15 @@ const NOM: usize = 40;
 
 #[derive(Debug, Default)]
 pub struct Rangement {
-    /// Le dossier du travail en cours dans ce tour.
-    dossier: Mutex<Option<String>>,
+    en_cours: Mutex<EnCours>,
+}
+
+/// Le travail en cours dans ce tour.
+#[derive(Debug, Default)]
+struct EnCours {
+    dossier: Option<String>,
+    /// Son dernier fichier a été nommé sans dossier : c'est Axolithe qui l'y a mis.
+    range: bool,
 }
 
 /// Un nom que Windows garde pour ses appareils (`aux`, `com1`…) : un dossier ne peut pas le porter.
@@ -69,8 +77,15 @@ fn titre(contenu: &str) -> Option<&str> {
 }
 
 impl Rangement {
-    fn dossier(&self) -> MutexGuard<'_, Option<String>> {
-        self.dossier.lock().unwrap_or_else(PoisonError::into_inner)
+    fn en_cours(&self) -> MutexGuard<'_, EnCours> {
+        self.en_cours.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// D'où part une commande qui ne dit pas son dossier ; rien : de la racine.
+    pub(crate) fn depart(&self, racine: &Path) -> Option<PathBuf> {
+        let en_cours = self.en_cours();
+        let dossier = en_cours.dossier.as_ref().filter(|_| en_cours.range)?;
+        Some(racine.join(dossier)).filter(|dossier| dossier.is_dir())
     }
 
     /// Où lire ou modifier `absolu` : un fichier nommé sans dossier, que ce tour a rangé, est dans le sien.
@@ -80,7 +95,7 @@ impl Rangement {
         }
         let range = absolu
             .file_name()
-            .zip(self.dossier().as_ref())
+            .zip(self.en_cours().dossier.as_ref())
             .map(|(nom, dossier)| racine.join(dossier).join(nom));
         range.filter(|range| range.exists()).unwrap_or(absolu)
     }
@@ -96,15 +111,18 @@ impl Rangement {
         };
         let nom = premiere.as_os_str().to_string_lossy().into_owned();
         if suite.is_some() {
-            *self.dossier() = Some(nom);
+            *self.en_cours() = EnCours {
+                dossier: Some(nom),
+                range: false,
+            };
             return absolu;
         }
         if absolu.exists() {
             return absolu;
         }
-        let mut en_cours = self.dossier();
-        let dossier = en_cours.get_or_insert_with(|| nouveau(racine, &nom, contenu)).clone();
-        drop(en_cours);
+        let mut en_cours = self.en_cours();
+        en_cours.range = true;
+        let dossier = en_cours.dossier.get_or_insert_with(|| nouveau(racine, &nom, contenu));
         racine.join(dossier).join(nom)
     }
 }
@@ -157,6 +175,29 @@ mod essais {
         // Un autre tour qui en écrit un autre du même nom ne l'écrase pas.
         let autre = Rangement::default().placer(racine, racine.join("jeu_du_pendu.py"), "");
         assert_eq!(autre, racine.join("jeu-du-pendu-2").join("jeu_du_pendu.py"));
+    }
+
+    #[test]
+    fn une_commande_part_du_dossier_que_le_modele_n_a_pas_nomme() {
+        let temp = tempfile::tempdir().expect("dossier");
+        let racine = temp.path();
+        let tour = Rangement::default();
+        assert_eq!(tour.depart(racine), None);
+        let ecrire = |nom: &str| {
+            let place = tour.placer(racine, racine.join(nom), "");
+            fs::create_dir_all(place.parent().expect("dossier")).expect("dossier");
+            fs::write(place, "").expect("fichier");
+        };
+        ecrire("total.py");
+        assert_eq!(tour.depart(racine), Some(racine.join("total")));
+        // Il nomme le dossier : ses commandes le nommeront aussi.
+        ecrire("total/essai.py");
+        assert_eq!(tour.depart(racine), None);
+        ecrire("suite.py");
+        assert_eq!(tour.depart(racine), Some(racine.join("total")));
+        // Le dossier parti, la racine.
+        fs::remove_dir_all(racine.join("total")).expect("dossier");
+        assert_eq!(tour.depart(racine), None);
     }
 
     #[test]

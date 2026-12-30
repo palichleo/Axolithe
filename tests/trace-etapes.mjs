@@ -65,6 +65,17 @@ test('un fichier se nomme depuis le dossier du projet ; ailleurs, un long chemin
   const lu = etapeLue({ genre: 'lit', ms: 10, resume: projet + '\\phare.png' }),
     ligne = ligneDite({ nombre: 1, ...avecSonChemin(lu, projet) });
   assert.deepEqual([ligne.verbe, ligne.objet, ligne.entier], ['Regardé', 'phare.png', projet + '\\phare.png'], 'son chemin entier reste dans la bulle');
+  // Une commande se lit sans le dossier entier où elle va d'abord ; un dossier du projet, lui, dit où.
+  for (const [commande, attendu] of [
+    [`cd "${projet}" && npm test`, 'npm test'],
+    [`cd '${projet}'; cd "${projet}" && npm test`, 'npm test'],
+    ['cd /home/moi/projet\nnpm test', 'npm test'],
+    ['cd outils && npm test', 'cd outils && npm test'],
+    [`cd "${projet}"`, `cd "${projet}"`],
+  ]) {
+    const dite = ligneDite({ nombre: 1, ...avecSonChemin(etapeLue({ genre: 'commande', ms: 10, resume: commande }), projet) });
+    assert.deepEqual([dite.objet, dite.entier], [attendu, attendu === commande ? '' : commande], commande);
+  }
   // Une commande n'est pas un chemin, une page non plus ; aucune étape, rien.
   for (const autre of [etapeLue({ genre: 'commande', ms: 10, resume: projet + '\\essais.cmd' }), etapeLue(page('docs.rs')), null]) assert.equal(avecSonChemin(autre, projet), autre);
 });

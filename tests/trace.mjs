@@ -142,6 +142,25 @@ test('finie, la réponse ne montre que ses mots, et sous eux son temps et la fri
   assert.equal(ancienne.dit(), null);
 });
 
+test('finie, sa ligne dit s’il a essayé ce qu’il a changé : la marque et sa commande en bulle, jamais pendant qu’il travaille', t => {
+  const r = reponse(t);
+  const marque = () => r.trace.ligne.querySelector('.reflexion-essai');
+  const ecrit = { genre: 'ecrit', ms: 1, resume: 'a.py', plus: 1, moins: 0 },
+    lance = { genre: 'commande', ms: 1, resume: 'pytest -q\necho fin', essai: true };
+  r.trace.commencer();
+  r.trace.montrer([ecrit, lance], null, 2);
+  assert.ok(marque().hidden);
+  r.trace.finir([ecrit, lance]);
+  assert.equal(marque().hidden, false);
+  assert.equal(marque().textContent, 'essayé');
+  assert.equal(marque().dataset.tip, 'Lancé après son dernier changement, sans erreur :\npytest -q …');
+  r.trace.finir([ecrit, { ...lance, issue: 'echec' }]);
+  assert.equal(marque().textContent, 'dernier essai raté');
+  assert.ok(marque().querySelector('.signe.rate'));
+  r.trace.finir([ecrit]);
+  assert.ok(marque().hidden);
+});
+
 test('le temps d’une réponse est celui du serveur ; il s’arrête quand Axolithe vous attend, et rien n’est inventé quand il n’est pas connu', t => {
   const r = reponse(t);
   r.trace.commencer();

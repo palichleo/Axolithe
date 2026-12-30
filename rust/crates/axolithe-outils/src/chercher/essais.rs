@@ -12,22 +12,29 @@ fn le_parcours_suit_l_ordre_des_noms_et_s_arrete_quand_l_utilisateur_arrete() {
     }
     let workspace = Workspace::dossier(temp.path()).unwrap();
     let mut vus = Vec::new();
-    parcourir(&workspace, workspace.depart(), false, &Annulation::new(), |trouve| {
-        vus.push(trouve.affiche.to_owned());
-        true
-    });
+    parcourir(
+        &workspace,
+        workspace.depart(),
+        false,
+        usize::MAX,
+        &Annulation::new(),
+        |trouve| {
+            vus.push(trouve.affiche.to_owned());
+            true
+        },
+    );
     assert_eq!(vus, ["a.txt", "b.txt", "y/d.txt", "z/c.txt"]);
     // Arrêté pendant le parcours : plus rien n'est visité.
     let annulation = Annulation::new();
     let mut vus = 0;
-    parcourir(&workspace, workspace.depart(), true, &annulation, |_| {
+    parcourir(&workspace, workspace.depart(), true, usize::MAX, &annulation, |_| {
         vus += 1;
         annulation.annuler();
         true
     });
     assert_eq!(vus, 1);
     let mut vus = 0;
-    parcourir(&workspace, workspace.depart(), true, &annulation, |_| {
+    parcourir(&workspace, workspace.depart(), true, usize::MAX, &annulation, |_| {
         vus += 1;
         true
     });

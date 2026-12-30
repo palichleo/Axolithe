@@ -56,6 +56,8 @@ pub enum Cle {
     Skills,
     /// Les extensions installées, sans leurs clés (`extensions`).
     Extensions,
+    /// Les sortes de fichiers où un contrôle n'a rien trouvé à lancer, plusieurs fois de suite (`axolithe-boucle`, `controle/sortes`).
+    Sortes,
 }
 
 impl Cle {
@@ -82,6 +84,7 @@ impl Cle {
             Cle::Agent => "agent",
             Cle::Skills => "skills",
             Cle::Extensions => "extensions",
+            Cle::Sortes => "sortes-de-fichiers",
         }
     }
 }

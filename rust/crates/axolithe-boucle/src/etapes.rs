@@ -8,7 +8,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use axolithe_agent::valeur::{ecrit_par_l_utilisateur, role_est};
-use axolithe_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre, Issue, Lignes};
+use axolithe_store::etapes::{CHAMP, ETAPES_MAX, Essai, Etape, Genre, Issue, Lignes};
 
 /// Ce que la page qui revient lit de la sortie d'une commande en cours : sa fin, en caractères.
 pub const SORTIE_MAX: usize = 4000;
@@ -33,6 +33,8 @@ pub struct Ouverte {
     pub feuille: Option<(u32, u32)>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
     pub issue: Option<(Issue, Option<i32>)>,
+    /// Ce que la commande essayait ; dit juste avant sa fin.
+    pub essai: Option<Essai>,
     /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
     /// pendant qu'elle dure, jamais gardé.
     pub accord: bool,
@@ -63,6 +65,7 @@ impl Ouverte {
             apercu: None,
             feuille: None,
             issue: None,
+            essai: None,
             accord: false,
             appel: None,
             lignes: None,
@@ -116,6 +119,7 @@ impl Ouverte {
                 self.issue.map(|(issue, _)| issue),
                 self.issue.and_then(|(_, code)| code),
             )
+            .avec_essai(self.essai)
             .avec_appel(self.appel.clone())
             .avec_lignes(self.lignes)
             .avec_appels(self.appels.clone())
@@ -153,6 +157,11 @@ impl Carnet {
         Carnet {
             posees: portees.min(finies.len()),
         }
+    }
+
+    /// Les `finies` premières étapes ne se posent plus : celles qui n'ont pas été posées ne le seront jamais.
+    pub fn passer(&mut self, finies: usize) {
+        self.posees = self.posees.max(finies);
     }
 
     /// Pose les étapes finies qui ne le sont pas encore sur le dernier message d'Axolithe du tour (ceux d'après le

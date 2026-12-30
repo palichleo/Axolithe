@@ -137,7 +137,7 @@ pub(crate) fn choisir(
 ) -> Vec<PathBuf> {
     let mut trouves = Vec::new();
     let caches = choix.is_some_and(|choix| choix.caches);
-    parcourir(workspace, depart, caches, annulation, |trouve| {
+    parcourir(workspace, depart, caches, usize::MAX, annulation, |trouve| {
         if choix.is_none_or(|choix| choix.motif.correspond(trouve.depuis_depart)) {
             trouves.push(trouve.chemin.to_owned());
         }
@@ -147,14 +147,14 @@ pub(crate) fn choisir(
 }
 
 /// Un fichier trouvé, nommé de trois façons.
-struct Trouve<'a> {
+pub(crate) struct Trouve<'a> {
     /// Comme le modèle le lit (relatif au Workspace, entier ailleurs).
-    affiche: &'a str,
+    pub(crate) affiche: &'a str,
     /// Depuis le dossier où l'on cherche.
     depuis_depart: &'a str,
     /// Depuis le dossier du `.gitignore` : le Workspace quand on cherche dedans, sinon le départ.
     depuis_base: &'a str,
-    chemin: &'a Path,
+    pub(crate) chemin: &'a Path,
 }
 
 /// `chemin` sous `base`, avec des `/`.
@@ -167,14 +167,16 @@ fn relatif(chemin: &Path, base: &Path) -> String {
 }
 
 /// Les fichiers sous `depart`, dans un ordre stable : les fichiers d'un dossier, puis ses sous-dossiers, chacun
-/// par son nom. `visite` rend faux pour s'arrêter ; un arrêt de l'utilisateur arrête aussi.
-fn parcourir(
+/// par son nom. `visite` rend faux pour s'arrêter ; un arrêt de l'utilisateur arrête aussi. `entrees` : ce qu'on en lit au
+/// plus, dossiers compris ; faux : il y en avait davantage, tout n'a pas été vu.
+pub(crate) fn parcourir(
     workspace: &Workspace,
     depart: &Path,
     caches: bool,
+    mut entrees: usize,
     annulation: &Annulation,
     mut visite: impl FnMut(&Trouve<'_>) -> bool,
-) {
+) -> bool {
     let base = match workspace.racine() {
         Some(racine) if depart.starts_with(racine) => racine.to_owned(),
         Some(_) | None => depart.to_owned(),
@@ -183,15 +185,20 @@ fn parcourir(
     let mut restants = vec![depart.to_owned()];
     while let Some(dossier) = restants.pop() {
         if annulation.est_annulee() {
-            return;
+            return true;
         }
-        let Ok(entrees) = fs::read_dir(&dossier) else {
+        let Ok(lues) = fs::read_dir(&dossier) else {
             continue;
         };
-        let mut entrees: Vec<_> = entrees.flatten().collect();
-        entrees.sort_by_key(fs::DirEntry::file_name);
+        // (Une de plus que permis dit qu'il en reste : un dossier énorme n'est pas lu en entier pour le savoir.)
+        let mut lues: Vec<_> = lues.flatten().take(entrees.saturating_add(1)).collect();
+        let Some(reste) = entrees.checked_sub(lues.len()) else {
+            return false;
+        };
+        entrees = reste;
+        lues.sort_by_key(fs::DirEntry::file_name);
         let mut dossiers = Vec::new();
-        for entree in entrees {
+        for entree in lues {
             if !caches && entree.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
@@ -212,12 +219,13 @@ fn parcourir(
                     chemin: &chemin,
                 };
                 if !visite(&trouve) || annulation.est_annulee() {
-                    return;
+                    return true;
                 }
             }
         }
         restants.extend(dossiers.into_iter().rev());
     }
+    true
 }
 
 #[cfg(test)]

@@ -347,6 +347,13 @@ async fn l_etape_d_un_arret_dit_la_commande_du_programme() {
         ]
     );
     assert!(programmes.en_cours(None).is_empty());
+    // Partie pour durer, rien ne dit comment elle finira.
+    let lancee = fini["etapes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|etape| etape["genre"] == "commande");
+    assert_eq!(lancee.unwrap()["essai"], "fond");
     // Gardée avec la conversation, elle se relit.
     let gardees: Vec<Value> = messages(&monde)
         .await

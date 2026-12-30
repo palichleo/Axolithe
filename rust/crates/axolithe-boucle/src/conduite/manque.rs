@@ -84,6 +84,11 @@ impl Manques {
         true
     }
 
+    /// Ce que le modèle lira avec sa prochaine demande, à la fin de la conversation.
+    pub(super) fn dire(&mut self, note: String) {
+        self.a_dire = Some((note, 0));
+    }
+
     /// `combien` messages viennent d'être ajoutés à la fin de la conversation.
     pub(super) fn arrives(&mut self, combien: usize) {
         if let Some((_, depuis)) = &mut self.a_dire {

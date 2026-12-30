@@ -274,6 +274,7 @@ async fn commencer_dedans(
             iterations: suite.as_ref().map_or(0, |suite| suite.iterations),
             ..Compteurs::default()
         },
+        controle: Default::default(),
         texte: String::new(),
         raisonnement: String::new(),
         note: String::new(),

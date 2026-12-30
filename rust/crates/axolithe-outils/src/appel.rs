@@ -16,6 +16,7 @@ use crate::changements::Temoin;
 use crate::commande;
 use crate::dossiers::DuTour;
 use crate::extensions::{self, Installee, Pont, Utiliser};
+use crate::homonymes;
 use crate::outil::{Outil, Rendu};
 use crate::programmes::Acces;
 use crate::programmes::arreter::{self, Arreter};
@@ -321,7 +322,13 @@ impl Boite {
         if contexte.annulation.est_annulee() {
             return Err(arrete());
         }
-        let fait = outil.executer(&saisis, contexte).await;
+        let inconnu = homonymes::inconnu(&self.workspace, &nom, &saisis);
+        let mut fait = outil.executer(&saisis, contexte).await;
+        if let Some(saisi) = inconnu
+            && let Ok(rendu) = fait
+        {
+            fait = Ok(homonymes::ajouter(&self.workspace, &saisi, rendu, contexte.annulation).await);
+        }
         if contexte.annulation.est_annulee() {
             return Err(arrete());
         }

@@ -7,6 +7,7 @@
  */
 import { compte, jourDit, lieuxDits, OU_DIT, perdue, remplacee } from '../../memoire/mots.mjs';
 import { ouvreUnTour } from '../../transcript.mjs';
+import { commandeDite } from './commande.mjs';
 import { tailles } from './jauge.mjs';
 import { rangementDe, rangementDit } from './rangement.mjs';
 import { estUnePage, estUneRecherche, raisonDite } from './web.mjs';
@@ -73,6 +74,7 @@ export function etapeLue(etape) {
   for (const nom of ['texte', 'appel']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
   for (const nom of ['compact', 'web', 'recherche', 'apercu', 'feuille', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
   if (SIGNES[etape.issue]) Object.assign(lue, { issue: etape.issue, code: etape.code });
+  if (etape.essai) lue.essai = etape.essai;
   // Une page ou une recherche ratée sans issue (une conversation d'avant) : son erreur le dit.
   const erreur = etape.web?.erreur ?? etape.recherche?.erreur;
   if (!lue.issue && typeof erreur === 'string' && erreur) lue.issue = /^the user did not allow/.test(erreur) ? 'refuse' : 'echec';
@@ -174,8 +176,12 @@ export function cheminDit(chemin, dossier = '') {
   if (chemin.length <= CHEMIN_MAX || parts.length < tete + 3) return chemin;
   return [...parts.slice(0, tete), '…', ...parts.slice(-2)].join(chemin.includes('\\') ? '\\' : '/');
 }
-/** Une étape sur un fichier, avec ce que sa ligne en montre (`vise`) quand ce n'est pas son chemin entier. */
+/** Une étape sur un fichier ou une commande, avec ce que sa ligne en montre (`vise`) quand ce n'est pas tout. */
 export function avecSonChemin(etape, dossier) {
+  if (etape?.genre === 'commande') {
+    const vise = commandeDite(etape.resume);
+    return vise === etape.resume ? etape : { ...etape, vise };
+  }
   if (!etape || !['lit', 'cherche', 'ecrit', 'montre'].includes(etape.genre) || etape.web || etape.recherche) return etape;
   if (etape.conversations || etape.conversation) return etape;
   const range = rangementDe(etape);
@@ -213,7 +219,7 @@ export function objetDit(etape) {
   if (etape.genre === 'rappelle') return compte(etape.souvenirs.length);
   if (etape.conversations) return ['vos conversations', etape.resume.split(/\s+/).filter(Boolean).join(', ')].filter(Boolean).join(' : ');
   if (etape.conversation) return effacee(etape) ? EFFACEE : etape.conversation.titre || etape.resume;
-  if (etape.genre === 'attend') return [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', surUneLigne(etape.resume)].filter(Boolean).join(' · ');
+  if (etape.genre === 'attend') return [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', surUneLigne(commandeDite(etape.resume))].filter(Boolean).join(' · ');
   if (etape.genre === 'allege') return 'la conversation';
   if (etape.genre === 'inconnu') return 'un outil qui n’existe pas';
   // La pensée qui s'écrit montre son dernier paragraphe : on suit où il en est.

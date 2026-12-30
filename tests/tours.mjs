@@ -159,6 +159,26 @@ test('(23/12) une question attend pendant l’image : le tour finit sur elle san
   assert.deepEqual([view.silent, complete, output], [true, true, '']);
 });
 
+test('un contrôle tu : la première réponse reste entière, rien sous elle, ni bulle ni « Aucune réponse »', async () => {
+  const blocs = [];
+  const bloc = () => {
+    const nouveau = { trace: new Proxy({}, { get: () => () => {} }), note: {}, article: {}, placer() {}, body: { dit: [], replaceChildren: (...dit) => (nouveau.body.dit = dit) } };
+    blocs.push(nouveau);
+    return nouveau;
+  };
+  const mots = content => ({ quoi: 'morceau', morceau: { choices: [{ delta: { content } }] } });
+  await tour([{ quoi: 'etat', etat: 'modele', tour: {} }, mots('C’est '), mots('fait.'), { quoi: 'suite', note: '' }, { quoi: 'etat', etat: 'modele', tour: {} }, { quoi: 'silence' }, fin], {
+    vue: bloc,
+    assistantMessage: bloc,
+    renderText: (cible, texte) => (cible.dit = [texte]),
+    node: (...quoi) => quoi.join(' '),
+  });
+  assert.deepEqual(
+    blocs.map(({ body }) => body.dit),
+    [['C’est fait.'], []],
+  );
+});
+
 test('« En attente » laisse place à la réponse dès que le modèle répond, pas avant', async () => {
   const contexte = { quoi: 'etat', etat: 'contexte', tour: {} },
     modele = { quoi: 'etat', etat: 'modele', tour: {} },
