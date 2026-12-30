@@ -13,6 +13,7 @@
  */
 import { CAST_LIMITS, KIND_WORDS, castSentence, describePrompt, folded, isSheet, memberOfTake as memberOf, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
+import { nomsDesModeles, orList } from './fiches.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
 /** Une prise que la Distribution prend pour image : une image (pas une vidéo, un son ni un objet 3D). */
@@ -840,7 +841,7 @@ export function setupDistribution({
       why =
         making.get(member.id) ||
         (!reference ? 'Donnez-lui d’abord une image.' : !recordOf(reference) ? 'Son image n’est plus dans le projet.' : '') ||
-        (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
+        (!tool ? `Il faut ${orList(nomsDesModeles(item => item.camera?.create_image === 'turn')) || 'un modèle de retouche'} pour faire sa planche.` : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
         busyWith() ||
         (create ? '' : 'La création d’images n’est pas disponible ici.');
     return {

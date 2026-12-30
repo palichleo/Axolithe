@@ -6,6 +6,20 @@ use super::{Contexte, Refaite};
 use crate::createur::Createur;
 
 impl Createur {
+    /// Les noms des modèles de création, ceux des fiches et ceux des comptes en ligne : leur numéro n'est pas une durée.
+    pub(super) async fn noms_des_modeles(&self) -> Vec<String> {
+        let familles = self.monde().familles();
+        let mut noms: Vec<String> = familles
+            .familles
+            .values()
+            .flat_map(|famille| [famille.model.name.clone(), famille.label.clone()])
+            .collect();
+        if let Some(directeur) = self.monde().directeur() {
+            noms.extend(directeur.noms_en_ligne().await);
+        }
+        noms
+    }
+
     /// Une suite que personne n'a demandée, comme la nouvelle vidéo qu'elle représente (`#asNewVideo`).
     pub(super) async fn comme_nouvelle_video(&self, appel: &Value, contexte: &Contexte) -> Option<Refaite> {
         let demande = Self::arguments_de(appel).ok()?;
@@ -37,7 +51,7 @@ impl Createur {
             &workflow.clone().en_valeur(),
             &roles,
             &pris,
-            axolithe_agent::longueur::parle_de_longueur(&dit),
+            axolithe_agent::longueur::parle_de_longueur(&dit, &self.noms_des_modeles().await),
         )?;
         let rang = axolithe_agent::valeur::entier(source.get("index")).unwrap_or(0).max(0) as usize;
         let sortie = fiche

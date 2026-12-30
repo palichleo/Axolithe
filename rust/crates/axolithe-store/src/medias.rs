@@ -226,7 +226,8 @@ impl Presence {
     }
 }
 
-/// Un modèle tel qu'un nom de fichier le tient (`modelSlug`) : « Krea 2 » → `krea-2` ; `axolithe` quand rien ne reste.
+/// Un modèle tel qu'un nom de fichier le tient (`modelSlug`) : « Mon Modèle 2 » → `mon-modele-2` ; `axolithe` quand rien
+/// ne reste.
 pub fn modele_en_nom(nom: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     use unicode_normalization::char::is_combining_mark;
@@ -250,7 +251,7 @@ pub fn modele_en_nom(nom: &str) -> String {
 }
 
 /// Le nom d'une création commencée maintenant (heure locale) par `modele`, sans son extension (`creationName`) :
-/// `2026-11-17_14-32-05_krea-2_a3f9`.
+/// `2026-11-17_14-32-05_mon-modele-2_a3f9`.
 pub fn nom_de_creation(modele: &str) -> String {
     nom_a(&jiff::ZonedDateTime::now(), modele)
 }
@@ -267,6 +268,22 @@ fn nom_a(a: &jiff::ZonedDateTime, modele: &str) -> String {
         a.second(),
         modele_en_nom(modele)
     )
+}
+
+/// Où va une vidéo de l'ordinateur gardée comme une création : sa source dans `video/`, et le fichier à côté d'elle où
+/// la recevoir avant de la lui donner (renommé une fois lue : une vidéo refusée ou coupée n'est jamais une sortie).
+pub fn place_de_video_importee(sorties: &Path, extension: &str) -> Result<(Source, std::path::PathBuf), Probleme> {
+    let dossier = sorties.join("video");
+    fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
+    let nom = format!("{}.{extension}", nom_de_creation("video importee"));
+    let recue = dossier.join(format!("{nom}.partiel"));
+    Ok((
+        Source {
+            dossier: "video".into(),
+            nom,
+        },
+        recue,
+    ))
 }
 
 /// Une image de l'ordinateur gardée comme une création (`keepPicture`, la fiche d'un membre de la Distribution) :

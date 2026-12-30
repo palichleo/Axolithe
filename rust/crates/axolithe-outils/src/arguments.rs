@@ -57,8 +57,19 @@ fn genre(valeur: &Value) -> &'static str {
     }
 }
 
-/// La valeur d'un paramètre de type `voulu`, réparée quand le doute n'est pas permis ; rien : le paramètre part.
-fn reparee(valeur: &Value, voulu: &str, exige: bool) -> Option<Value> {
+/// Une liste écrite comme un texte : la liste elle-même, encodée une fois de trop, ou son seul élément sans ses crochets.
+fn en_liste(texte: &str, propriete: &Value) -> Option<Value> {
+    if texte.trim_start().starts_with('[')
+        && let Ok(liste @ Value::Array(_)) = serde_json::from_str(texte)
+    {
+        return Some(liste);
+    }
+    (propriete["items"]["type"] == "string" && !texte.trim().is_empty()).then(|| Value::from(vec![texte]))
+}
+
+/// La valeur d'un paramètre tel que `propriete` le veut, réparée quand le doute n'est pas permis ; rien : le paramètre part.
+fn reparee(valeur: &Value, propriete: &Value, exige: bool) -> Option<Value> {
+    let voulu = propriete["type"].as_str().unwrap_or_default();
     match valeur {
         Value::Null if !exige => None,
         Value::String(texte) if voulu == "integer" || voulu == "number" => texte
@@ -78,6 +89,7 @@ fn reparee(valeur: &Value, voulu: &str, exige: bool) -> Option<Value> {
         Value::String(texte) if voulu == "boolean" && (texte == "true" || texte == "false") => {
             Some(Value::Bool(texte == "true"))
         }
+        Value::String(texte) if voulu == "array" => en_liste(texte, propriete).or(Some(valeur.clone())),
         Value::Number(_) | Value::Bool(_) if voulu == "string" => Some(Value::String(valeur.to_string())),
         // Un objet ou une liste écrits dans un texte.
         Value::String(texte) if voulu == "object" || voulu == "array" => {
@@ -141,8 +153,7 @@ pub fn reparer(saisis: Map<String, Value>, parametres: &Value) -> Result<Value, 
         let Some(valeur) = sortie.get(nom).cloned() else {
             continue;
         };
-        let voulu = propriete["type"].as_str().unwrap_or_default();
-        match reparee(&valeur, voulu, exiges.contains(&nom.as_str())) {
+        match reparee(&valeur, propriete, exiges.contains(&nom.as_str())) {
             Some(valeur) => sortie.insert(nom.clone(), valeur),
             None => sortie.remove(nom),
         };

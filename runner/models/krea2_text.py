@@ -6,7 +6,11 @@ from pathlib import Path
 
 from runner import hardware
 from runner.models import pieces
+from runner.models import forgotten
 from runner.models.precision import SCALES
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('krea2 text encoder', (r'^model\.visual\.', forgotten.TEXT_ALONE))
 
 # The conditioning of the last prompts, kept in RAM between images (the worker outlives a job):
 # the same prompt drawn again with another seed does not bring the 5 GiB encoder back.
@@ -100,7 +104,6 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
     from accelerate.utils import set_module_tensor_to_device
     from transformers import Qwen3Config, Qwen3ForCausalLM, AutoTokenizer
 
-    from runner.models import forgotten
     from runner.models.pool import PIECE, PIECE_RESERVE
     from runner.models.residency import open_store
 

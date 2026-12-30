@@ -27,13 +27,15 @@ import {
   unfinishedBoxes,
 } from './layout-boxes.mjs';
 import { placeChips, takeBoxes, takeEye } from './take-eye.mjs';
+import { fiches } from './fiches.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 
-/** The « ? » of « Expérimental »: what the guide of MOSS Image says of its boxes, and what the eye is for. */
-export const LAYOUT_HELP =
-  'Expérimental, comme le dit le guide de MOSS Image : dans les essais publiés, environ un objet demandé sur quatre ' +
-  'n’apparaît pas.\nAprès la prise, l’œil en haut à droite de l’image montre les boîtes : vous voyez ce qui manque.';
+/** The « ? » of « Expérimental »: what the model that reads the boxes says of them (`layoutNote`), and what the eye is for. */
+export function layoutHelp() {
+  const [note] = fiches(item => item.layoutNote).map(item => item.layoutNote);
+  return `Expérimental${note ? ', ' + note : ''}.\nAprès la prise, l’œil en haut à droite de l’image montre les boîtes : vous voyez ce qui manque.`;
+}
 /** What the window of the piece says while it has no box (B20). */
 export const LAYOUT_HINT =
   'Tracez une boîte dans le cadre, puis dites ce qu’elle contient : un objet, un personnage ou un texte.';
@@ -200,8 +202,8 @@ export function setupLayoutEditor({
     const help = node('span', 'help-tip studio-tip', '?');
     help.tabIndex = 0;
     help.setAttribute('role', 'img');
-    help.setAttribute('aria-label', 'Aide : ' + LAYOUT_HELP);
-    help.dataset.help = LAYOUT_HELP;
+    help.setAttribute('aria-label', 'Aide : ' + layoutHelp());
+    help.dataset.help = layoutHelp();
     help.onclick = event => event.preventDefault();
     return help;
   }

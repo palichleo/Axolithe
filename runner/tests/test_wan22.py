@@ -630,7 +630,7 @@ class SamplingTests(unittest.TestCase):
                     'runner.models.headers.header': lambda path: path,
                     'runner.models.pool.require': lambda *_: None,
                     'runner.hardware.free_bytes': lambda _: 64 * 1024**3,
-                    'runner.pipelines.ltx25.memory': lambda: {},
+                    'runner.memory.memory': lambda: {},
                     'runner.pipelines.wan_scail2.read_image': lambda _: torch.zeros(3, 32, 32),
                     'runner.video.scail.cover': lambda picture, *_: picture,
                     'runner.video.scail.sigmas': lambda *_: [1.0, 0.5, 0.0],
@@ -1239,7 +1239,7 @@ class CameraRuleTests(unittest.TestCase):
         self.assertTrue(args.same_prompt)
         args.new_prompts = 1
         self.assertEqual(bench.FAMILIES['wan22_camera'][0], 'runner.pipelines.wan22')
-        jobs = [bench.wan22_camera_job(args, run) for run in (1, 2, 3, 4)]
+        jobs = [bench.FAMILIES['wan22_camera'][1](args, run) for run in (1, 2, 3, 4)]
         moves = [made['parameters']['camera'] for made in jobs]
         self.assertEqual(moves, ['none', 'pan_left', 'orbit_left', 'orbit_left'])
         # Videos that differ by the camera alone: one prompt, one seed, the step LoRAs as shipped.
@@ -1251,10 +1251,10 @@ class CameraRuleTests(unittest.TestCase):
             self.assertEqual((made['parameters']['steps'], made['parameters']['cfg']), (pipeline.CAMERA_STEPS, 1))
             validate_job(dict(made, schemaVersion=1, workflowId='bench', workflowDigest='d' * 64))
         args.steps = pipeline.CAMERA_STEPS_HARD
-        self.assertEqual(bench.wan22_camera_job(args, 1)['parameters']['steps'], 20)
+        self.assertEqual(bench.FAMILIES['wan22_camera'][1](args, 1)['parameters']['steps'], 20)
         # Wan 2.2 itself keeps its four steps.
         args.steps = None
-        self.assertEqual(bench.wan22_job(args, 1)['parameters']['steps'], pipeline.STEPS)
+        self.assertEqual(bench.FAMILIES['wan22'][1](args, 1)['parameters']['steps'], pipeline.STEPS)
         self.assertEqual([pipeline.camera_of(made) for made in jobs[:2]], [None, dict(move='pan_left', speed=2.0)])
 
 

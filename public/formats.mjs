@@ -25,30 +25,24 @@ export const FORMATS = [
   { id: '21:9', label: '21:9 · Cinéma', ratio: 21 / 9, sizes: sizes([672, 288], [896, 384], [1344, 576], [1792, 768]) },
 ];
 
-/**
- * The sizes of a family of models that has lists of its own (0.6.92): Krea 2, a model of images,
- * whose pictures may be larger than the clips of the video models. Each of its lists leaves out the
- * two smallest sizes of the common one and goes two sizes further, by the step that list takes
- * (16:9: 1920 × 1088, then 2240 × 1248 and 2560 × 1440). On the card of 12 GB, Krea 2 was measured
- * up to 1536 × 1536 and 1920 × 1088 (17 November 2026); the two larger sizes were tried by the
- * user on 18 November 2026: 30 s then 53 s a picture.
- */
-const further = {
-  '16:9': sizes([2240, 1248], [2560, 1440]),
-  '1:1': sizes([1792, 1792], [2048, 2048]),
-  '4:3': sizes([1792, 1344], [2048, 1536]),
-  '3:2': sizes([1728, 1152], [1920, 1280]),
-  '21:9': sizes([2240, 960], [2688, 1152]),
-};
+// A portrait format is its landscape one turned: a list given for the landscape one holds for it, turned.
 const TURNED = { '9:16': '16:9', '3:4': '4:3', '2:3': '3:2' };
-export const FAMILY_SIZES = {
-  krea2: Object.fromEntries(
-    FORMATS.map(format => [
-      format.id,
-      [...format.sizes.slice(2), ...(further[format.id] ?? portrait(further[TURNED[format.id]]))],
-    ]),
-  ),
-};
+/**
+ * The list of a format, whole (not only what a model accepts): the common one, or the one the sheet of the model says
+ * (`sizes`, 0.6.92, axolithe-core/formats.rs): its `skip` smallest sizes left out, and those of `further` added, by
+ * format (Krea 2, a model of images, whose pictures may be larger than the clips of the video models). Its own: on the
+ * card of 12 GB, Krea 2 was measured up to 1536 × 1536 and 1920 × 1088 (17 November 2026); the two larger sizes were
+ * tried by the user on 18 November 2026, 30 s then 53 s a picture.
+ */
+export function listOf(format, family) {
+  const own = fiche(family).sizes;
+  if (!own) return format.sizes;
+  const turned = TURNED[format.id],
+    further = own.further?.[format.id] ?? own.further?.[turned]?.map(([width, height]) => [height, width]) ?? [];
+  return [...format.sizes.slice(own.skip ?? 0), ...sizes(...further)];
+}
+
+import { fiche } from './fiches.mjs';
 
 const fits = (value, spec = {}) =>
   Number.isInteger(value) &&
@@ -89,8 +83,7 @@ export function sizeFits(size, { width, height } = {}) {
  * family when it has its own (`family`: its pipeline, « krea2 »).
  */
 export function sizesFor(format, limits = {}, family = null) {
-  const list = Object.hasOwn(FAMILY_SIZES, family ?? '') ? FAMILY_SIZES[family][format.id] : format.sizes;
-  return (list ?? format.sizes).filter(size => sizeFits(size, limits));
+  return listOf(format, family).filter(size => sizeFits(size, limits));
 }
 
 /** The formats with at least one size the model accepts. */
@@ -146,9 +139,6 @@ const gridOf = (spec = {}) => spec.multipleOf || LIST_GRID;
 const onGrid = (size, limits = {}) =>
   size.width % gridOf(limits.width) === 0 && size.height % gridOf(limits.height) === 0;
 const exact = (format, size) => Math.abs(size.width / size.height / format.ratio - 1) <= 0.01;
-/** The list of a format, whole (not only what a model accepts): its family's when it has its own (Krea 2). */
-const listOf = (format, family) =>
-  (Object.hasOwn(FAMILY_SIZES, family ?? '') ? FAMILY_SIZES[family][format.id] : null) ?? format.sizes;
 /**
  * In `list`, the size nearest to step `id` when one is near it, else null: the size of a step in a list that is all
  * there is (the sizes a bobine may have, axolithe-store/bobines/modele.rs: nothing computed there).

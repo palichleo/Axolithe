@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from runner.said import CARD, ENGINE, FRENCH, FULL, UNWRITTEN, about, said
 
@@ -86,6 +87,18 @@ class SaidTest(unittest.TestCase):
             said(ValueError('Unsupported Wan VAE tensor: decoder.conv1.weight'), 'preflight', job()),
             'Le fichier « vae.safetensors » ne convient pas à Wan 2.2 (« VAE vidéo ») : choisissez-en un autre.',
         )
+
+    def test_a_refusal_that_names_a_model_finds_its_file_by_what_its_family_calls_it(self):
+        components = dict(
+            model=dict(label='Modèle', errorNames=['Zed-9']), depth=dict(label='Profondeur', errorNames=['Sonde'])
+        )
+        given = dict(pipeline='zed', components=dict(model='D:/m/zed.safetensors', depth='D:/m/sonde.safetensors'))
+        with patch('runner.registry.families', return_value={'zed': dict(label='Zed', components=components)}):
+            self.assertEqual(
+                said(ValueError('Not a Sonde checkpoint of this layout: x'), 'preflight', given),
+                'Le fichier « sonde.safetensors » ne convient pas à Zed (« Profondeur ») : choisissez-en un autre.',
+            )
+            self.assertIn('« zed.safetensors »', said(ValueError('Unsupported Zed-9 tensor: x'), 'preflight', given))
 
     def test_a_damaged_file_is_named_by_whoever_reads_it(self):
         from runner.models.headers import header

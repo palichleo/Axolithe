@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LAYOUT_BLANK,
-  LAYOUT_HELP,
+  layoutHelp,
   LAYOUT_HINT,
   LAYOUT_PROPOSED,
   boxWindowPlace,
@@ -11,6 +11,9 @@ import {
 } from '../public/layout-editor.mjs';
 import { LAYOUT_LIMITS, LAYOUT_SAYS, layoutBoxes, layoutPrompt, pixelBox } from '../public/layout-boxes.mjs';
 import { eyeTip, placeChips, takeBoxes, takeEye } from '../public/take-eye.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 // (0.6.477) The editor of the boxes of MOSS Image (public/layout-editor.mjs) and its eye (public/take-eye.mjs), in a
 // small page of their own: the piece and its window, the gestures in the frame, the window of a box, what goes to the
@@ -277,8 +280,8 @@ test('(B20) « Boîtes » put on the plateau from « Ajouter », its window open
   assert.deepEqual([pane.attributes.role, pane.attributes['aria-label']], ['dialog', 'Boîtes']);
   const [head, hint, foot] = pane.children;
   assert.deepEqual(head.children.map(part => part.textContent), ['Boîtes', '0 / 12', 'Expérimental', '?']);
-  assert.equal(head.children[3].dataset.help, LAYOUT_HELP);
-  assert.match(LAYOUT_HELP, /un objet demandé sur quatre/);
+  assert.equal(head.children[3].dataset.help, layoutHelp());
+  assert.match(layoutHelp(), /comme le dit le guide de MOSS Image : .* un objet demandé sur quatre/);
   assert.equal(hint.textContent, LAYOUT_HINT);
   assert.deepEqual(foot.children.map(part => [part.text(), part.title]), [['Retirer', 'Retirer la pièce']]);
   // The empty frame says how to draw, and can be drawn in.

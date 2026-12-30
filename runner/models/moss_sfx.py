@@ -21,6 +21,11 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('moss_sfx model')
+
 # The published transformer uses diffusers names; the blocks below keep Wan's own.
 BLOCK_NAMES = {
     'attn1.norm_k.weight': 'self_attn.norm_k.weight',
@@ -196,8 +201,6 @@ class Transformer(nn.Module):
 
 def load_transformer(folder, dtype=torch.float32):
     from safetensors.torch import load_file
-
-    from runner.models import forgotten
 
     folder = Path(folder)
     config = json.loads((folder / 'config.json').read_text(encoding='utf-8'))

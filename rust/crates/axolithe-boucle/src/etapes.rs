@@ -33,7 +33,7 @@ pub struct Ouverte {
     pub feuille: Option<(u32, u32)>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
     pub issue: Option<(Issue, Option<i32>)>,
-    /// Ce que la commande essayait ; dit juste avant sa fin.
+    /// Ce qu'elle a essayé (commande, maquette) ; dit juste avant sa fin.
     pub essai: Option<Essai>,
     /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
     /// pendant qu'elle dure, jamais gardé.

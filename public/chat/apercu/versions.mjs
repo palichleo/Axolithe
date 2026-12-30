@@ -56,6 +56,12 @@ export function versionsDesMaquettes({ api, voir = regarder }) {
       poser(conversation, versions);
       return gardee ? une(conversation, gardee) : null;
     },
+    /** Ses retouches à la main (prises/maquette-retouche.mjs). Rend le numéro de la version de la séance, ou rien. */
+    async retoucher(conversation, numero, corps) {
+      const { seance, versions } = await (await api(adresse(conversation, `/${numero}/retoucher`), corps)).json();
+      poser(conversation, versions);
+      return seance;
+    },
     code: async (conversation, numero) => (await (await api(adresse(conversation, `/${numero}/code`))).json()).code,
     ouvrirLeDossier: (conversation, numero) => api(adresse(conversation, `/${numero}/dossier`), {}),
     /** Son relevé en français, en lignes de journal (releve.mjs) ; rien quand la conversation n'en garde pas. */

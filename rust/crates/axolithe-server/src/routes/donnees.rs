@@ -84,7 +84,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/gallery/mark", ecriture(marquer))
         .route("/api/gallery/thumbnail", ecriture(vignette_recue))
         .route("/api/gallery/thumbnail-colors", ecriture(couleurs_recues))
-        .route("/api/distribution/import", ecriture(image_importee))
+        .route("/api/distribution/import", ecriture(importer::importer))
         .route("/api/project-gallery/{projet}", lecture(galerie_projet))
         .route("/api/library", lecture(bibliotheque))
         .route("/api/takes/preview", lecture(apercu_numeros))
@@ -100,6 +100,7 @@ pub fn routes() -> Router<Etat> {
 }
 
 mod bobines_touchees;
+mod importer;
 
 // ——— Ce que les routes partagent ———
 
@@ -1705,82 +1706,4 @@ async fn couleurs_recues(State(etat): State<Etat>, requete: Request) -> Resultat
     vignettes::peindre(&etat.base, &cle, &couleurs).await?;
     garder_si_la(&etat, &conversation, &creation, Some(rang)).await?;
     Ok(json(StatusCode::CREATED, &json!({})))
-}
-
-/// Une image de l'ordinateur donnée à la fiche d'un membre de la Distribution : gardée comme une prise de la
-/// conversation nommée, dans son projet (`X-Cast-Name`, `X-Cast-Project`, `X-Cast-Conversation`).
-async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat {
-    if etat.arret.est_annulee() {
-        return Err(refus(Code::ApplicationOccupee));
-    }
-    let (parties, corps) = requete.into_parts();
-    let entetes = parties.headers;
-    let decode =
-        |texte: &str| axolithe_store::js::decoder_uri(texte).ok_or_else(|| Probleme::new(Code::NomFichierInvalide));
-    let nom = decode(entete_texte(&entetes, "x-cast-name"))?;
-    let nom = axolithe_store::texte::debut(nom.trim_matches(axolithe_store::js::espace), 120).to_string();
-    let nom = if nom.is_empty() {
-        "Image importée".to_string()
-    } else {
-        nom
-    };
-    let projet = match entete_texte(&entetes, "x-cast-project") {
-        "" => projets::INBOX.to_string(),
-        donne => decode(donne)?,
-    };
-    let projet = projets::verifier_id(Some(&json!(projet)))?;
-    let conversation = entete_texte(&entetes, "x-cast-conversation").to_string();
-    if !axolithe_store::js::est_uuid(&conversation) {
-        return Err(refus(Code::ConversationInvalide));
-    }
-    if projet != projets::INBOX {
-        let cible = projet.clone();
-        etat.base
-            .faire(move |connexion| projets::exiger(connexion, &cible))
-            .await?;
-    }
-    etat.session.nommer_projet(&conversation, &projet);
-    let mime = entete_texte(&entetes, "content-type")
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    if mime != "image/png" && mime != "image/jpeg" {
-        return Err(refus(Code::ImagePngOuJpeg));
-    }
-    let annoncee: u64 = entete_texte(&entetes, "content-length").parse().unwrap_or(0);
-    if annoncee > 64 * 1024 * 1024 {
-        return Err(refus(Code::ImageImporteeTropLourde));
-    }
-    let octets = octets_du_corps(corps, 64 * 1024 * 1024, Code::ImageImporteeTropLourde).await?;
-    let sorties = etat.dossiers.sorties.clone();
-    let (source, largeur, hauteur) =
-        tokio::task::spawn_blocking(move || axolithe_store::medias::garder_image_importee(&sorties, &octets, &mime))
-            .await
-            .map_err(Probleme::interne)??;
-    let fiche = json!({
-        "id": uuid::Uuid::new_v4().to_string(),
-        "conversationId": conversation,
-        "provider": "native",
-        "mediaType": "image",
-        "workflowId": "image-importee",
-        "workflowName": "Image importée",
-        "prompt": nom,
-        "parameters": { "width": largeur, "height": hauteur },
-        "createdAt": axolithe_store::instants::maintenant(),
-        "outputs": [{
-            "source": { "filename": source.nom, "subfolder": source.dossier, "type": "output" },
-            "width": largeur,
-            "height": hauteur,
-        }],
-    });
-    let ecrite = historique_garde(&etat).await?;
-    let session = etat.session.clone();
-    let creation = etat
-        .base
-        .faire(move |connexion| prises::mettre(connexion, &session, &fiche, ecrite))
-        .await?;
-    let connues = connues(&etat).await?;
-    Ok(json(StatusCode::CREATED, &vue_galerie(&etat, creation, &connues)))
 }

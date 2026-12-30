@@ -12,9 +12,21 @@
     ]
   },
   "tasks": ["create_image"],
+  "shown": ["steps", "cfg", "denoise", "expandPrompt"],
+  "camera": { "create_image": "angle" },
   "hardware": { "cuda": true },
   "memory": { "works": 3.4, "least": 3.4 },
   "styles": true,
+  "sizes": {
+    "skip": 2,
+    "further": {
+      "16:9": [[2240, 1248], [2560, 1440]],
+      "1:1": [[1792, 1792], [2048, 2048]],
+      "4:3": [[1792, 1344], [2048, 1536]],
+      "3:2": [[1728, 1152], [1920, 1280]],
+      "21:9": [[2240, 960], [2688, 1152]]
+    }
+  },
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors", "PIL", "comfy_kitchen"],
   "components": {
     "model": {

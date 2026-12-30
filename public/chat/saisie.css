@@ -426,6 +426,20 @@ body[data-chat='open'] .composer-tools .dictation-mic.has-look {
 body[data-chat='open'] .composer-tools :is(.workspace-choice, .model-choice) {
   padding: 0 7px;
 }
+/* La place manque : le nom du modèle se coupe d'abord, puis celui du dossier. Le dossier garde son icône et son air, qui
+   la tiennent à plus de 8 px du nom du modèle. */
+body[data-chat='open'] .composer-tools .workspace-choice {
+  flex-shrink: 1;
+  min-width: 28px;
+}
+body[data-chat='open'] .composer-tools .model-choice {
+  flex-shrink: 1000;
+  /* (Assez pour quelques lettres et le niveau de réflexion.) */
+  min-width: 5.5em;
+}
+.composer-tools :is(.workspace-choice, .model-choice) > .icone {
+  flex: none;
+}
 /* Le petit chat : sans dossier, l'icône suffit (sa bulle le dit) ; « Dossier » coupé en « D… » ne disait plus rien. */
 @container conv (width < 430px) {
   .composer-tools .workspace-choice.is-none .workspace-choice-text {

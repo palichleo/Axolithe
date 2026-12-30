@@ -6,6 +6,7 @@
 import { FORMATS, RESOLUTIONS, nearestFormat, nearestSize, resolutionIn } from './formats.mjs';
 import { takeSeconds as lengthOf } from './take-length.mjs';
 import { layoutOf } from './layout-boxes.mjs';
+import { orList } from './fiches.mjs';
 
 /** Frames a second of a film. LTX 2.5 and MiniMax H3 draw 24; a take at another rate is brought to it. */
 export const MONTAGE_RATES = Object.freeze([24]);
@@ -992,6 +993,7 @@ export function creationOf(montage, id, lengthOf = () => null, { limits = {}, ab
   const own = limitsFor(limits, plan),
     able = typeof abilities === 'function' ? abilities(plan) : null;
   // (0.6.461) A model this computer cannot run (no NVIDIA card): its reason, nothing asked.
+  if (able?.gone) return { reason: able.gone };
   if (able?.unavailable) return { reason: `${able.name} : ${able.unavailable}` };
   // (0.6.152) Made in parts: what is asked now is its first part; the photo it arrives on is the one
   // of its last part.
@@ -1048,7 +1050,7 @@ export function creationOf(montage, id, lengthOf = () => null, { limits = {}, ab
 }
 
 /** (0.6.461) Names said one after the other, the last with « ou »: « LTX 2.5 ou MiniMax H3 », « A, B ou C »; '' for none. */
-export const orList = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' ou ' + names.at(-1) : (names[0] ?? ''));
+export { orList };
 /**
  * (0.6.461) A length as a sentence says it, to the tenth: « 14,4 s ». (0.6.464) Down for what a model makes at most
  * (`way` 'down': pi H3 makes 14,375 s, « 14,3 s au plus », where « 14,4 s au plus » refused a take of 14,4 s), up for what

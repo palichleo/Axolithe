@@ -1,6 +1,9 @@
 //! Le nom de chaque réglage d'un workflow tel que Paramètres › Modèles le montre (public/setting-names.mjs, ce que le
 //! serveur en lit) : une valeur refusée, ou attendue et pas donnée, est dite sous ce nom, jamais par sa clé
-//! anglaise (« steps is required »). La page garde sa copie tant qu'elle n'est pas générée d'ici.
+//! anglaise (« steps is required »). La page garde sa copie tant qu'elle n'est pas générée d'ici. Les réglages propres à
+//! un modèle sont nommés par sa fiche (`label` d'un réglage).
+
+use serde_json::{Map, Value};
 
 /// `SETTING_NAMES`.
 pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
@@ -22,9 +25,7 @@ pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
         "end_strength" => "Influence de l’image de fin",
         "image_compression" => "Compression des images (CRF)",
         "overlap_frames" => "Images de chevauchement",
-        "follow_sound" => "Suivre le son",
-        "msr_frames" => "Durée latente des sujets",
-        "msr_strength" => "Influence des sujets",
+
         "tile" => "Taille des tuiles (px, 0 = entière)",
         "max_side" => "Plus grand côté de sortie (px, 0 = libre)",
         "multiplier" => "Multiplicateur d’images",
@@ -35,9 +36,7 @@ pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
         "guidance_scale" => "Guidage",
         "shift" => "Décalage (shift)",
         "attention" => "Attention",
-        "sparse_attention" => "Attention creuse",
-        "sparse_keep" => "Part gardée par l’attention creuse (%)",
-        "sparse_start" => "Début de l’attention creuse",
+
         "scale" => "Agrandissement par passe",
         "passes" => "Passes",
         "color_correction" => "Correction des couleurs",
@@ -46,7 +45,7 @@ pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
         "step_lora_strength" => "Intensité du LoRA d’étapes",
         "identity_lora_strength" => "Intensité du LoRA d’identité",
         "hfov" => "Angle de champ supposé (degrés)",
-        "lora_strength" => "Intensité du LoRA CrossView-Warp",
+
         "detail" => "Finesse",
         "texture" => "Texture",
         "quality" => "Qualité",
@@ -55,9 +54,12 @@ pub fn nom_du_reglage(cle: &str) -> Option<&'static str> {
     })
 }
 
-/// Un réglage par son nom, sa clé quand il n'en a pas (`nameOf`).
-pub fn nom(cle: &str) -> &str {
-    nom_du_reglage(cle).unwrap_or(cle)
+/// Un réglage par son nom : celui que la fiche de son modèle lui donne (`label`), sinon le nom commun, sinon sa clé
+/// (`nameOf`).
+pub fn nom_dans<'a>(spec: Option<&'a Map<String, Value>>, cle: &'a str) -> &'a str {
+    spec.and_then(|spec| spec.get("label")?.as_str())
+        .or_else(|| nom_du_reglage(cle))
+        .unwrap_or(cle)
 }
 
 /// `CHOICE_NAMES` : les valeurs dites par un mot.
@@ -102,4 +104,18 @@ pub const DEMANDES: [&str; 17] = [
 /// Un réglage du modèle, et non une part de la demande (`isSetting`).
 pub fn est_reglage(cle: &str) -> bool {
     !DEMANDES.contains(&cle)
+}
+
+#[cfg(test)]
+mod essais {
+    use serde_json::json;
+
+    /// Un réglage qu'un modèle nomme lui-même se dit sous ce nom, y compris dans un refus.
+    #[test]
+    fn la_fiche_nomme_le_reglage_propre_a_son_modele() {
+        let spec = json!({ "type": "boolean", "label": "Lueur creuse" });
+        let refus =
+            crate::workflows::regles::convient(Some(&json!(3)), spec.as_object().unwrap(), "lueur").unwrap_err();
+        assert!(refus.texte().contains("Lueur creuse"), "{}", refus.texte());
+    }
 }

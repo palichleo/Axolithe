@@ -205,15 +205,16 @@ class PreviewTests(unittest.TestCase):
         from PIL import Image
 
         from runner import preview
+        from runner.models import moss_image_colours
 
-        factors, bias = preview.FLUX2
+        factors, bias = moss_image_colours.FLUX2
         self.assertEqual((len(factors), {len(row) for row in factors}, len(bias)), (128, {3}, 3))
         # A latent of zeros is the colour of the bias; a channel alone adds its own three weights.
         for channel, value in ((None, 0.0), (3, 4.0), (77, -4.0)):
             latent = torch.zeros(128, 2, 3)
             if channel is not None:
                 latent[channel] = value
-            sent = preview.picture(latent, preview.FLUX2)
+            sent = preview.picture(latent, moss_image_colours.FLUX2)
             image = Image.open(io.BytesIO(base64.b64decode(sent['data'])))
             self.assertEqual((sent['mime'], image.size), ('image/jpeg', (3, 2)))
             row = factors[channel] if channel is not None else (0, 0, 0)

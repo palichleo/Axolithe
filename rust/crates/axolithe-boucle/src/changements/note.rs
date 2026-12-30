@@ -35,6 +35,14 @@ pub fn maquette(nom: &str, version: u32) -> Value {
     json!({ "role": "user", "internal": true, "content": dit })
 }
 
+/// La note d'une maquette que l'utilisateur a retouchée à la main : à garder, le modèle relit le fichier avant d'y toucher.
+pub fn retouche(nom: &str, version: u32, retouches: &str) -> Value {
+    let nom = nom.replace(char::is_control, " ");
+    let retouches = retouches.replace(char::is_control, " ");
+    let dit = format!("{DEBUT} the user edited {nom} by hand (now version {version}): {retouches}. Keep these edits.");
+    json!({ "role": "user", "internal": true, "content": dit })
+}
+
 /// La note d'une remise, avec la réponse `id` telle que `vue` (`super::vue`) la dit maintenant : partie, le serveur l'oubliera,
 /// et la page n'aura plus qu'elle (`axolithe_store::remise`).
 pub fn avec_la_reponse(mut note: Value, vue: &Value, id: &str) -> Value {

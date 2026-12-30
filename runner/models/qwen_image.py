@@ -294,7 +294,7 @@ def _projected(attn, normed, table, added):
 def _attend(query, key, value, fast):
     """Attention of [1, tokens, heads, 128] queries over keys and values, [1, tokens, heads, 128]."""
     from runner.models import attention8
-    from runner.models.ltx25_block import _attention
+    from runner.models.attention import _attention
 
     if fast:
         # The kernel reads [batch, heads, tokens, head size]. (A row it fails on is computed again.)
@@ -307,7 +307,7 @@ def _feed(mlp, stream, scale, shift, gate):
     caller's to write: the block made it)."""
     import comfy_kitchen
 
-    from runner.models.ltx25_block import _joined
+    from runner.models.residual import _joined
 
     normed = comfy_kitchen.adaln(stream, scale, shift, EPS)
     project, out = mlp.net[0].proj, mlp.net[2]
@@ -329,7 +329,7 @@ def block(module, made, given, text, rows, prepared, last=False):
     modulations (made, given, text), see `modulations`. The tensors handed in are not written."""
     import comfy_kitchen
 
-    from runner.models.ltx25_block import _joined
+    from runner.models.residual import _joined
 
     attn = module.attn
     own, words = _rows(rows[0]), _rows(rows[2])

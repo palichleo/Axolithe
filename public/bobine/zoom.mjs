@@ -18,6 +18,22 @@ const SLIDING = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
 // (0.6.169) How far the take in the hand must jump, in pixels, to slide there rather than follow it
 // (0.6.173: further than the hand itself went, which may go fast).
 const JUMP = 24;
+// L'air que le petit menu d'un plan garde du bord de la fenêtre, et de sa piste.
+const AIR = 8,
+  AU_DESSUS = 4;
+
+/**
+ * Où va le petit menu d'un plan, en pixels de la fenêtre : centré sur ce qu'on voit du plan (`vue` : la bande),
+ * au-dessus de sa piste, entier dans la fenêtre. Près d'un bord il se décale ; sans place au-dessus, il passe dessous.
+ */
+export function placeDuMenu({ plan, vue, menu, fenetre }) {
+  const gauche = Math.max(plan.left, vue.left),
+    droite = Math.min(plan.right, vue.right),
+    milieu = gauche < droite ? (gauche + droite) / 2 : plan.right <= vue.left ? vue.left : vue.right,
+    x = Math.max(AIR, Math.min(milieu - menu.width / 2, fenetre.width - AIR - menu.width)),
+    dessus = plan.top - AU_DESSUS - menu.height;
+  return { x: Math.round(x), y: Math.round(dessus < AIR ? plan.bottom + AU_DESSUS : dessus) };
+}
 
 export function setupZoom(b) {
   // (0.6.149) How much the timeline is zoomed (1: the whole bobine), and how far it is scrolled.
@@ -80,7 +96,7 @@ export function setupZoom(b) {
     resized = b.timers.set(() => {
       resized = null;
       paintFilms();
-      fitBar();
+      placerLeMenu();
     }, 150);
   }
   /** Le zoom dans le coin de la bande : − et +, et une glissière entre les deux ; tout à gauche, toute la bobine. Et la molette. */
@@ -97,7 +113,10 @@ export function setupZoom(b) {
     b.live.zoom = { inner, reel, less, more, range };
     sayZoom();
     // (How far it is scrolled is given back once it is on the page: draw, update.)
-    reel.onscroll = () => (scrolled = reel.scrollLeft);
+    reel.onscroll = () => {
+      scrolled = reel.scrollLeft;
+      placerLeMenu();
+    };
     reel.onwheel = event => {
       if (event.ctrlKey) {
         event.preventDefault?.();
@@ -110,11 +129,20 @@ export function setupZoom(b) {
       }
     };
   }
-  /** La piste des plans remesurée quand elle change de taille, jusqu'à `oublierLaTaille`. */
+  /**
+   * La piste des plans remesurée quand elle change de taille, jusqu'à `oublierLaTaille`. Le menu d'un plan la suit aussitôt ;
+   * la page autour aussi (le bureau) : la fenêtre changée de hauteur déplace la bande sans la redimensionner.
+   */
   function suivreLaTaille() {
     taille?.disconnect();
-    taille = b.page?.ResizeObserver ? new b.page.ResizeObserver(onResize) : null;
+    taille = b.page?.ResizeObserver
+      ? new b.page.ResizeObserver(() => {
+          placerLeMenu();
+          onResize();
+        })
+      : null;
     taille?.observe(b.live.lane);
+    if (b.root) taille?.observe(b.root);
   }
   function oublierLaTaille() {
     if (resized !== null) b.timers.clear(resized);
@@ -158,25 +186,28 @@ export function setupZoom(b) {
     sayZoom();
     if (b.live.reel) b.live.reel.scrollLeft = scrolled;
     paintFilms();
-    fitBar();
     const after = b.live.lane?.getBoundingClientRect?.();
     if (zoom > 1 && after?.width && b.live.reel) b.live.reel.scrollLeft = scrolled = Math.max(0, (b.live.reel.scrollLeft ?? 0) + after.left + (time / b.span()) * after.width - x);
+    placerLeMenu();
   }
   /**
-   * (0.6.155) The bar of the take chosen never lies over its photos nor their empty places (capture 78:
-   * its trash covered the place of the start): centred, it does when the take is narrow; it then goes
-   * into the take, at its top. Measured once on the page.
+   * Le petit menu du plan choisi, à sa place sur la page (placeDuMenu). Il est fixé à la fenêtre : la bande coupe ce qui
+   * dépasse d'elle, et il dépassait par le haut. Sa place se compte de la piste, pas du plan, qui peut être en train de
+   * glisser.
    */
-  function fitBar() {
-    const { bar, id } = b.live.pop ?? {};
-    if (!bar?.isConnected || !bar.getBoundingClientRect) return;
-    const box = bar.getBoundingClientRect();
-    if (!box.width) return;
-    const over = (b.live.pieces?.get(id) ?? []).slice(1).some(pin => {
-      const at = pin.getBoundingClientRect();
-      return at.width > 0 && at.left < box.right - 1 && at.right > box.left + 1;
-    });
-    bar.dataset.inside = String(over);
+  function placerLeMenu() {
+    const { bar, lane, from, to } = b.live.pop ?? {};
+    const box = lane?.getBoundingClientRect?.();
+    if (!bar || !(box?.width > 0)) return;
+    const vue = b.live.reel?.getBoundingClientRect?.(),
+      { x, y } = placeDuMenu({
+        plan: { left: box.left + from * box.width, right: box.left + to * box.width, top: box.top ?? 0, bottom: box.bottom ?? 0 },
+        vue: { left: vue?.left ?? box.left, right: vue?.right ?? box.left + box.width },
+        menu: { width: bar.offsetWidth ?? 0, height: bar.offsetHeight ?? 0 },
+        fenetre: { width: b.page?.innerWidth ?? Infinity },
+      });
+    bar.style.left = x + 'px';
+    bar.style.top = y + 'px';
   }
   /**
    * (0.6.169) Where each take of the timeline and its photos are on the screen now, and at what scale; null
@@ -239,5 +270,5 @@ export function setupZoom(b) {
       });
     }
   }
-  return { sayRuler, paintFilms, onResize, poserLeZoom, suivreLaTaille, oublierLaTaille, remettreLeDefilement, auZoom, zoomTo, fitBar, placesNow, slide };
+  return { sayRuler, paintFilms, onResize, poserLeZoom, suivreLaTaille, oublierLaTaille, remettreLeDefilement, auZoom, zoomTo, placerLeMenu, placesNow, slide };
 }

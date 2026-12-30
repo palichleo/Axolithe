@@ -7,7 +7,7 @@ import { setupLayoutEditor } from '../../layout-editor.mjs';
 import { engineOnly } from '../../missing-file.mjs';
 import { PIECES } from '../../pieces.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
-import { boutonDuModele, ceQuIlPrend, sorteEtNom } from '../modele.mjs';
+import { boutonDuModele, ceQuIlPrend, sorteEtNom, toutAuxTouches } from '../modele.mjs';
 import { BUSY_HERE } from '../mots.mjs';
 import { missingSize } from '../telecharger.mjs';
 
@@ -131,72 +131,68 @@ export function ligneDuModele(studio) {
   }
   /**
    * Le modèle en main, au début de la ligne : son nom ouvre la liste des autres, avec ce que chacun prend (modele.mjs).
-   * La liste du navigateur reste, sans se voir : elle tient la valeur et ce qui est indisponible. Un seul : son nom.
+   * La liste du navigateur reste, sans se voir : elle tient la valeur et ce qui est indisponible. Rien quand il n'y a
+   * pas là un choix que le reste de l'écran ne donne pas : un seul modèle, ou les touches qui les disent tous.
    */
   function modelPick(workflow, list) {
     // A clip made here is continued with the model that made it, never chosen; one of the disk has none of its own: its
     // model is chosen like that of a new video.
-    if (list.length > 1 && (!etat.extending || !etat.extending.workflowId)) {
-      const model = select(
-        list.map(item => [
-          item.id,
-          item.name +
-            // (0.6.479) Its files all here on a new installation, the engine alone to fetch: it is on this computer.
-            (item.missing
-              ? engineOnly(item.missing)
-                ? ' · il manque le moteur'
-                : ' · pas sur cet ordinateur'
-              : item.unavailable
-                ? ' · indisponible'
-                : ''),
-        ]),
-        workflow.id,
-        choose,
-      );
-      // Greyed, with its reason in its bubble: never left out unexplained.
-      list.forEach((item, index) => {
-        // (0.6.480) Not on this computer: chosen all the same, to be downloaded (« Télécharger » in the place of
-        // « Créer »), its size in its bubble; its name alone on the face of the list (glass-menu.mjs), in amber.
-        if (item.missing) {
-          const option = model.children[index];
-          option.title = missingSize(item) + ' à télécharger';
-          option.dataset.face = item.name;
-        } else if (item.unavailable) Object.assign(model.children[index], { disabled: true, title: item.unavailable });
-        // (0.6.714) « CLOUD » and its price after its name.
-        cloudStudio.cloudOption(model.children[index], item);
-      });
-      model.className = 'studio-model-pick' + (workflow.missing ? ' is-absent' : '');
-      model.title = workflow.description || workflow.name;
-      model.disabled = locked();
-      model.setAttribute('aria-label', 'Modèle : ' + workflow.name);
-      model.hidden = true;
-      const face = boutonDuModele({
-        liste: list.map((item, index) => ({
-          id: item.id,
-          nom: sorteEtNom(item.name).nom,
-          dit: ceQuIlPrend(item) || sorteEtNom(item.name).sorte,
-          note: item.cloud ? model.children[index].dataset.note : item.missing && !engineOnly(item.missing) ? missingSize(item) : '',
-          eteint: item.missing ? '' : (item.unavailable ?? ''),
-          bulle: item.missing ? model.children[index].title : '',
-        })),
-        choisi: workflow.id,
-        change: id => {
-          model.value = id;
-          model.onchange();
-        },
-        absent: Boolean(workflow.missing),
-        tenu: locked() ? whyNot() || BUSY_HERE : '',
-        bulle: workflow.description || '',
-      });
-      aiTarget(face, 'model');
-      return [model, face];
-    }
-    const name = node('span', 'studio-model-name', workflow.name);
-    name.title = workflow.description || workflow.name;
-    // (0.6.480) Not on this computer: in amber, as in the list.
-    if (workflow.missing) name.className += ' is-absent';
-    else if (workflow.unavailable) name.classList.add('is-unavailable');
-    return [name];
+    const fixed = Boolean(etat.extending?.workflowId),
+      elsewhere = Boolean(studio.soundSetting(workflow)) && toutAuxTouches(list);
+    if (list.length < 2 || fixed || elsewhere) return [];
+    const model = select(
+      list.map(item => [
+        item.id,
+        item.name +
+          // (0.6.479) Its files all here on a new installation, the engine alone to fetch: it is on this computer.
+          (item.missing
+            ? engineOnly(item.missing)
+              ? ' · il manque le moteur'
+              : ' · pas sur cet ordinateur'
+            : item.unavailable
+              ? ' · indisponible'
+              : ''),
+      ]),
+      workflow.id,
+      choose,
+    );
+    // Greyed, with its reason in its bubble: never left out unexplained.
+    list.forEach((item, index) => {
+      // (0.6.480) Not on this computer: chosen all the same, to be downloaded (« Télécharger » in the place of
+      // « Créer »), its size in its bubble; its name alone on the face of the list (glass-menu.mjs), in amber.
+      if (item.missing) {
+        const option = model.children[index];
+        option.title = missingSize(item) + ' à télécharger';
+        option.dataset.face = item.name;
+      } else if (item.unavailable) Object.assign(model.children[index], { disabled: true, title: item.unavailable });
+      // (0.6.714) « CLOUD » and its price after its name.
+      cloudStudio.cloudOption(model.children[index], item);
+    });
+    model.className = 'studio-model-pick' + (workflow.missing ? ' is-absent' : '');
+    model.title = workflow.description || workflow.name;
+    model.disabled = locked();
+    model.setAttribute('aria-label', 'Modèle : ' + workflow.name);
+    model.hidden = true;
+    const face = boutonDuModele({
+      liste: list.map((item, index) => ({
+        id: item.id,
+        nom: sorteEtNom(item.name).nom,
+        dit: ceQuIlPrend(item) || sorteEtNom(item.name).sorte,
+        note: item.cloud ? model.children[index].dataset.note : item.missing && !engineOnly(item.missing) ? missingSize(item) : '',
+        eteint: item.missing ? '' : (item.unavailable ?? ''),
+        bulle: item.missing ? model.children[index].title : '',
+      })),
+      choisi: workflow.id,
+      change: id => {
+        model.value = id;
+        model.onchange();
+      },
+      absent: Boolean(workflow.missing),
+      tenu: locked() ? whyNot() || BUSY_HERE : '',
+      bulle: workflow.description || '',
+    });
+    aiTarget(face, 'model');
+    return [model, face];
   }
   /**
    * (0.6.600, his choice 10 of 04/12) The boxes of MOSS Image: a line of the window of the Réglages, no longer a choice

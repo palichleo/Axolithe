@@ -443,12 +443,11 @@ def _generate(job, config, report, key, loras, holder):
 
     from runner import preview
     from runner.media import open_image, save_image
+    from runner.memory import memory, smaller
     from runner.see_through import shown
     from runner.models import qwen_image
     from runner.models.ladder import short
     from runner.models.pool import require
-    from runner.pipelines.ltx25 import memory
-    from runner.pipelines.wan_scail2 import smaller
 
     if not torch.cuda.is_available():
         raise RuntimeError('Native Qwen-Image-Edit requires CUDA')
@@ -543,7 +542,14 @@ def _generate(job, config, report, key, loras, holder):
                 for index in range(len(sigmas) - 1):
                     prediction = qwen_image.predict(loaded.model, prepared, current.to(torch.bfloat16), index)
                     preview.send(
-                        report, preview.KREA2, finished, current, prediction, sigmas[index], height // 8, width // 8
+                        report,
+                        preview.QWEN_IMAGE,
+                        finished,
+                        current,
+                        prediction,
+                        sigmas[index],
+                        height // 8,
+                        width // 8,
                     )
                     current = current + prediction.float() * (sigmas[index + 1] - sigmas[index])
                     if not torch.isfinite(current).all():

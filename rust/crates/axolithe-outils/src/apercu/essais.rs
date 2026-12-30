@@ -10,6 +10,7 @@ use crate::appel::{Boite, Sortie};
 struct FausseVitrine {
     gardes: Mutex<Vec<(PathBuf, Vec<u8>, Ecran)>>,
     voisins: Mutex<Vec<String>>,
+    essais: Mutex<Vec<Essai>>,
     regard: Result<Regard, Aveugle>,
 }
 
@@ -32,7 +33,14 @@ impl Vitrine for FausseVitrine {
             })
         })
     }
-    fn regarder<'a>(&'a self, _: Gardee, _: Ecran, _: &'a Annulation) -> BoxFuture<'a, Result<Regard, Aveugle>> {
+    fn regarder<'a>(
+        &'a self,
+        _: Gardee,
+        _: Ecran,
+        essai: &'a Essai,
+        _: &'a Annulation,
+    ) -> BoxFuture<'a, Result<Regard, Aveugle>> {
+        self.essais.lock().unwrap().push(essai.clone());
         Box::pin(async { self.regard.clone() })
     }
 }
@@ -55,6 +63,7 @@ fn releve(defauts: Value) -> Result<Regard, Aveugle> {
     Ok(Regard {
         releve: Releve::lire(&json!({"hauteur": 1640, "defauts": defauts})),
         image: Ok(PathBuf::from("1.png")),
+        suite: None,
     })
 }
 
@@ -66,6 +75,7 @@ impl Monde {
         let vitrine = Arc::new(FausseVitrine {
             gardes: Mutex::default(),
             voisins: Mutex::default(),
+            essais: Mutex::default(),
             regard,
         });
         let workspace = Arc::new(Workspace::dossier(&temp.path().join("travail")).unwrap());
@@ -113,14 +123,15 @@ fn ce_que_le_modele_lit_de_l_outil_tient_en_peu_de_mots() {
                     "look": {"description": "Also get a picture of it", "type": "boolean"},
                     "path": {"description": "The .html file", "type": "string"},
                     "size": {"description": "Screen size, 1280x800 by default (390x844 for a phone)", "type": "string"},
+                    "try": {"description": ESSAYER, "items": {"type": "string"}, "type": "array"},
                 },
                 "required": ["path"],
                 "type": "object",
             },
         }})
     );
-    // Environ quatre caractères par jeton : cent cinquante jetons au plus.
-    assert!(dit[0].to_string().len() <= 600, "{}", dit[0].to_string().len());
+    // Environ quatre caractères par jeton : deux cent vingt-cinq jetons au plus, dont soixante-quinze pour essayer.
+    assert!(dit[0].to_string().len() <= 900, "{}", dit[0].to_string().len());
     // Un modèle qui ne voit pas les images n'apprend pas qu'il pourrait en demander une.
     let aveugle = Monde::new(Err(Aveugle::SansPage), false).boite.pour_le_modele();
     assert_eq!(aveugle[0]["function"]["parameters"]["properties"].get("look"), None);
@@ -180,6 +191,7 @@ async fn son_image_n_est_rendue_que_demandee_et_a_un_modele_qui_voit() {
         Ok(Regard {
             releve: Releve::default(),
             image: Err("SecurityError: tainted canvas".into()),
+            suite: None,
         }),
         true,
     );
@@ -190,6 +202,54 @@ async fn son_image_n_est_rendue_que_demandee_et_a_un_modele_qui_voit() {
             .texte()
             .ends_with("\nNo picture: SecurityError: tainted canvas")
     );
+}
+
+#[tokio::test]
+async fn ce_qu_il_essaie_est_joue_puis_dit_et_l_image_rendue_est_celle_d_apres() {
+    let suite = Suite::lire(
+        &json!({
+            "fin": "finie",
+            "faits": [[{"genre": "vient", "texte": "Accueil Boutique", "ligne": 11}], [{"genre": "rien"}]],
+            "releve": {"defauts": [{"genre": "deborde", "ligne": 11, "quoi": "nav", "px": 200}]},
+        }),
+        Ok(Arc::new(actions::DePassage(PathBuf::from("apres.png")))),
+    );
+    let regard = Regard {
+        suite: Some(suite),
+        ..releve(json!([])).unwrap()
+    };
+    let monde = Monde::new(Ok(regard), true);
+    let arguments = json!({"path": "accueil.html", "look": true, "try": ["click Menu", "click Commander"]});
+    let sortie = monde.montrer(arguments).await;
+    assert_eq!(
+        sortie.rendu.texte(),
+        "accueil.html (version 1, 1280x800) is shown to the user.\n\
+         No layout problem found. The whole page is 1640 px high.\n\
+         What you tried:\n\
+         1. click Menu: \"Accueil Boutique\" appears (line 11)\n\
+         2. click Commander: nothing changed\n\
+         After that, 1 new problem:\n\
+         - line 11: <nav> goes 200 px past the right edge of the screen"
+    );
+    let Rendu::Apercu { image, montree, .. } = sortie.rendu else {
+        panic!("une maquette")
+    };
+    assert_eq!(image.as_deref(), Some("data:image/png;apres.png"));
+    assert_eq!(montree.defauts, Ok(1), "le défaut apparu compte");
+    // Le second n'a rien changé : joués tous les deux, sans rien pouvoir en dire.
+    let joue = montree.joue.expect("des gestes joués");
+    assert_eq!(
+        (joue.gestes.as_str(), joue.bilan),
+        ("click Menu, click Commander", actions::Bilan::Doute)
+    );
+    // Une seule chose écrite sans ses crochets ; sans rien à essayer, la page n'en sait rien.
+    monde
+        .montrer(json!({"path": "accueil.html", "try": "click Menu"}))
+        .await;
+    monde.montrer(json!({"path": "accueil.html"})).await;
+    let essais = monde.vitrine.essais.lock().unwrap();
+    let vus: Vec<(usize, bool)> = essais.iter().map(|essai| (essai.actions.len(), essai.image)).collect();
+    assert_eq!(vus, [(2, true), (1, false), (0, false)]);
 }
 
 #[tokio::test]

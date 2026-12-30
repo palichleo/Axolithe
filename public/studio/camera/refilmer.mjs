@@ -51,7 +51,7 @@ export function refilmer(studio) {
       output = etat.extending?.outputs?.[0] ?? {},
       made = etat.extending?.parameters ?? {},
       seconds = clipSeconds(made),
-      sizes = refilmSizes({ width: output.width ?? made.width, height: output.height ?? made.height });
+      sizes = refilmSizes({ width: output.width ?? made.width, height: output.height ?? made.height }, bounds);
     if (state.clip !== etat.extending?.id || !sizes.some(size => sizeKey(size) === state.size)) {
       const start = refilmStart(sizes, seconds, bounds);
       state.clip = etat.extending?.id;

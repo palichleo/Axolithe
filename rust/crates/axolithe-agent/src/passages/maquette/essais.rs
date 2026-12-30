@@ -247,6 +247,42 @@ async fn le_guide_ses_images_ecrites_une_a_une_faites_video_le_dossier_parti() {
     assert_eq!(refus.texte(), "Les images du relief sont illisibles.");
 }
 
+/// La maquette d'un modèle que le programme ne connaît pas : sa fiche dit son LoRA, et elle seule.
+#[tokio::test]
+async fn une_famille_inconnue_fait_la_maquette_que_sa_fiche_dit() {
+    let racine = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(racine.path().join("loras")).unwrap();
+    let manifestes = json!({
+        "muette": { "model": { "name": "Muette", "order": 1 }, "icLoras": [{ "name": "Gris", "size": 3 }] },
+        "neuve": { "model": { "name": "Neuve 3", "order": 2 }, "mockup": { "lora": "Gris" },
+            "icLoras": [{ "name": "Gris", "size": 4, "source": "Atelier" }] },
+    });
+    let manifestes = manifestes.as_object().unwrap();
+    assert_eq!(qui_fait_la_maquette(manifestes), "Neuve 3");
+    assert_eq!(ic_loras(manifestes).len(), 2);
+    let faux = Faux {
+        racine: racine.path().to_path_buf(),
+        pret: true,
+        appels: Mutex::new(Vec::new()),
+    };
+    let m = Maquette::new(faux, racine.path(), manifestes);
+    let manque = m.etat().await.unwrap();
+    assert_eq!(manque.loras.keys().collect::<Vec<_>>(), ["neuve"]);
+    assert_eq!(
+        manque.loras["neuve"].as_deref().unwrap(),
+        format!(
+            "Il manque le LoRA « Gris » de Neuve 3 (Atelier) : posez son fichier dans {}.",
+            racine.path().join("loras").display()
+        )
+    );
+    std::fs::write(racine.path().join("loras/gris.safetensors"), "gris").unwrap();
+    assert_eq!(
+        m.lora("neuve").await,
+        Some(racine.path().join("loras/gris.safetensors"))
+    );
+    assert_eq!(m.lora("muette").await, None);
+}
+
 /// Une vidéo guidée attend dans la file depuis la veille : dessiner le guide d'une autre n'efface pas le sien.
 #[tokio::test]
 async fn un_guide_attend_avec_sa_video_les_plus_vieux_partent() {
@@ -274,7 +310,7 @@ async fn ce_qui_manque_au_cube_le_lora_le_modele_de_profondeur_chacun_avec_ou_le
     let racine = tempfile::tempdir().unwrap();
     let m = maquette(racine.path(), true);
     let manque = m.etat().await.unwrap();
-    let lora = manque.lora.unwrap();
+    let lora = manque.loras["ltx25"].clone().unwrap();
     assert_eq!(
         lora,
         format!(
@@ -288,10 +324,12 @@ async fn ce_qui_manque_au_cube_le_lora_le_modele_de_profondeur_chacun_avec_ou_le
             .unwrap()
             .ends_with(&format!("{}.", racine.path().join("3d").display()))
     );
-    let taille = fiche_layout(manifestes()).unwrap().unwrap()["size"].as_u64().unwrap();
-    let fiches = manifestes()["ltx25"]["icLoras"].as_array().unwrap();
-    assert_eq!(fiche_ic_de_taille(taille, fiches).unwrap()["name"], "Layout to Render");
-    assert_eq!(fiche_ic_de_taille(1, fiches), None);
+    let taille = lora_de_maquette(&manifestes()["ltx25"]).unwrap()["size"]
+        .as_u64()
+        .unwrap();
+    let fiches = ic_loras(manifestes());
+    assert_eq!(fiche_ic_de_taille(taille, &fiches).unwrap()["name"], "Layout to Render");
+    assert_eq!(fiche_ic_de_taille(1, &fiches), None);
     assert_eq!(
         Probleme::new(Code::IcLoraPasUnStyle)
             .avec("nom", "Layout to Render")

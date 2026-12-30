@@ -224,7 +224,7 @@ class GenerationTests(unittest.TestCase):
             'runner.models.headers.header': lambda path: path,
             'runner.models.pool.require': lambda *_: None,
             'runner.hardware.free_bytes': lambda _: 64 * 1024**3,
-            'runner.pipelines.ltx25.memory': lambda: {},
+            'runner.memory.memory': lambda: {},
             'runner.video.export.save_video': lambda pixels, _config, _job, metadata: metadata,
             'runner.preview.send': lambda *_: None,
         }

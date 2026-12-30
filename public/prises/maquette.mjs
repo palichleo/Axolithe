@@ -1,9 +1,10 @@
 /**
  * Une maquette dans la vue des prises (media-window.mjs) : la même scène, la même barre, le même fil, où les voisines sont les
  * autres versions du même fichier. Ce module tient ce qui lui est propre : elle vit au milieu, son écran se choisit, son
- * fichier peut revenir à cette version, son code se lit, et Infos dit ce qui n'y va pas.
+ * fichier peut revenir à cette version, son code se lit, ses textes et ses couleurs se retouchent, et Infos dit ce qui n'y va
+ * pas.
  */
-import { etiquette, nomDit } from '../chat/apercu/mots.mjs';
+import { RETOUCHE, etiquette, nomDit } from '../chat/apercu/mots.mjs';
 import { duMemeFichier, imageDe } from '../chat/apercu/versions.mjs';
 import { cadreDeLaMaquette } from './maquette-cadre.mjs';
 import { codeDeLaMaquette } from './maquette-code.mjs';
@@ -11,6 +12,7 @@ import { boiteDeMaquette, celuiDe, ecransDe } from './maquette-ecrans.mjs';
 import { bandeDeLaMaquette } from './maquette-gestes.mjs';
 import { infosDeLaMaquette } from './maquette-infos.mjs';
 import { repriseDesMaquettes } from './maquette-reprise.mjs';
+import { retoucheDeLaMaquette } from './maquette-retouche.mjs';
 
 /** Le temps avant de prendre l'image d'une version qui n'en a pas (ms) : l'agent la fait peut-être vérifier, ou en écrit une autre. */
 const ATTENTE_DE_L_IMAGE = 1500,
@@ -32,9 +34,10 @@ export const etiquetteDeLaPrise = ({ maquette }) => etiquette(maquette.nom, maqu
 
 /**
  * `versions` (chat/apercu/versions.mjs) ; `echelle()` : celle de la scène ; `cadrer(ecran)` : la fenêtre donne au cadre la place
- * de cet écran ; `titre(texte)` : celui du panneau ; `notice(texte)` ; `reculer()` : ce que fait Échap dans la vue.
+ * de cet écran ; `titre(texte)` : celui du panneau ; `notice(texte)` ; `reculer()` : ce que fait Échap dans la vue ;
+ * `suivre(conversation)` : ses versions ont changé, la vue les suit.
  */
-export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice, reculer }) {
+export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice, reculer, suivre = () => {} }) {
   const cadre = cadreDeLaMaquette({ frame: $('media-frame'), quandChange: () => ici && (dire(), prendreLImage()), surEchap: reculer, surLien }),
     code = codeDeLaMaquette({ zone: $('media-zone'), notice }),
     infos = infosDeLaMaquette({ corps: $('media-panel-body') }),
@@ -43,12 +46,34 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
       milieu: $('media-bar-middle'),
       bout: $('media-bar-start'),
       notice,
-      gestes: { taille, revenir, code: basculerLeCode, relancer, dossier },
+      gestes: { taille, revenir, code: basculerLeCode, retoucher, relancer, dossier },
+    }),
+    retouche = retoucheDeLaMaquette({
+      zone: $('media-frame'),
+      cadre,
+      versions,
+      notice,
+      part: () => boiteDeMaquette(ici.ecran, echelle()).part,
+      ecran: () => ici.ecran,
+      quandChange: () => ici && dire(),
+      quandFinie: finie,
     });
-  let ici = null;
+  let ici = null,
+    // Axolithe répond : rien ne se retouche.
+    occupee = false;
+  // Écrire à Axolithe clôt la retouche : il la lit avec le message qui suit.
+  $('prompt')?.addEventListener('focus', () => void retouche.finir());
 
+  /** Pourquoi elle ne peut pas se retoucher, ou rien. */
+  function raison() {
+    if (retouche.ouverte()) return '';
+    if (occupee) return RETOUCHE.ecrit;
+    if (!ici.record.maquette.actuelle) return RETOUCHE.pasActuelle;
+    return cadre.arretee() ? RETOUCHE.arretee : '';
+  }
   function dire() {
-    bande.dire({ ecran: ici.ecran, actuelle: ici.record.maquette.actuelle, code: code.ouvert() });
+    const { actuelle } = ici.record.maquette;
+    bande.dire({ ecran: ici.ecran, actuelle, code: code.ouvert(), retouche: { ouverte: retouche.ouverte(), raison: raison() } });
   }
   /** Une demande au serveur ; ce qu'il refuse se dit. */
   async function demander(faire) {
@@ -62,6 +87,19 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
   function placer() {
     cadrer(ici.ecran);
     cadre.placer(ici.ecran, boiteDeMaquette(ici.ecran, echelle()).part);
+    retouche.placer();
+  }
+  function retoucher() {
+    if (retouche.ouverte()) return void retouche.finir();
+    code.fermer();
+    retouche.commencer(ici.record);
+    dire();
+  }
+  /** La retouche est close et gardée : la vue suit la version qu'elle a faite, sinon la maquette reprend sa vie. */
+  function finie({ conversationId, maquette }) {
+    if (!ici) return;
+    suivre(conversationId);
+    if (ici.record.maquette.numero === maquette.numero) cadre.reprendre();
   }
   function taille(ecran) {
     ici.ecran = ecran;
@@ -89,7 +127,8 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
       void versions.illustrer(record.conversationId, numero, ecran).catch(() => {});
     }, ATTENTE_DE_L_IMAGE);
   }
-  function relancer() {
+  async function relancer() {
+    await retouche.finir();
     code.fermer();
     cadre.relancer();
     dire();
@@ -97,7 +136,8 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
   function dossier() {
     void demander((conversation, numero) => versions.ouvrirLeDossier(conversation, numero));
   }
-  function revenir() {
+  async function revenir() {
+    await retouche.finir();
     void demander(async (conversation, numero, { nom, version }) => {
       const gardee = await versions.revenir(conversation, numero);
       notice(`${nom} est revenu à la version ${version}.${gardee ? ` Ce qu’il contenait est gardé en version ${gardee.version}.` : ''}`);
@@ -105,6 +145,7 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
   }
   async function basculerLeCode() {
     if (code.ouvert()) return fermerLeCode();
+    await retouche.finir();
     const sienne = ici;
     await demander(async (conversation, numero) => {
       const texte = await versions.code(conversation, numero);
@@ -138,6 +179,8 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
 
   return {
     montrer(record) {
+      // (Une autre version s'ouvre : la retouche de celle d'avant est gardée.)
+      if (retouche.ouverte() && retouche.record().maquette.numero !== record.maquette.numero) void retouche.finir();
       const { maquette } = record,
         ecrans = ecransDe(maquette.ecran),
         derniere = duMemeFichier(versions.toutes(record.conversationId), maquette.numero)[0]?.numero === maquette.numero,
@@ -162,6 +205,18 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
       ici.record = record;
       dire();
     },
+    /** Elle se retouche : ses nouvelles versions attendent la fin. */
+    enRetouche: () => retouche.ouverte(),
+    /** Échap, Ctrl+Z, le clavier à côté de la maquette. Vrai s'ils ont fait quelque chose. */
+    finirLaRetouche: () => retouche.ouverte() && (void retouche.finir(), true),
+    annulerLaRetouche: () => retouche.ouverte() && (retouche.annuler(), true),
+    /** Axolithe répond, ou a fini. */
+    reponse(enCours) {
+      if (occupee === enCours) return;
+      occupee = enCours;
+      if (enCours) void retouche.finir();
+      if (ici) dire();
+    },
     /** La fenêtre a changé de taille. */
     placer: () => ici && placer(),
     /** Échap ferme d'abord le code. Vrai s'il l'était. */
@@ -169,6 +224,7 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice
     /** (La main vient sur la bande.) Le fichier a pu changer depuis. */
     relire: () => ici && void versions.lire(ici.record.conversationId).catch(() => {}),
     fermer() {
+      void retouche.finir();
       if (ici) reprise.partir({ ...cadre.ou(), code: code.ouvert() ? { defile: code.defile() } : null }, $('original-dialog').open);
       code.fermer();
       cadre.fermer();

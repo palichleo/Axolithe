@@ -12,6 +12,9 @@
     ]
   },
   "tasks": ["create_video", "extend_video"],
+  "shown": ["stage", "steps", "fps", "audio", "start_strength", "end_strength", "msr_strength"],
+  "camera": { "create_video": "move" },
+  "account": true,
   "hardware": { "cuda": true },
   "memory": { "works": 5.3, "least": 2.7 },
   "styles": true,
@@ -28,9 +31,11 @@
     "av",
     "comfy_kitchen"
   ],
+  "classes": ["diffusers.LTX2Pipeline", "diffusers.LTX2ConditionPipeline", "transformers.Gemma4UnifiedTextModel"],
   "components": {
     "model": {
       "label": "Modèle",
+      "errorNames": ["LTX2.5"],
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"],
@@ -76,6 +81,7 @@
     },
     "textEncoder": {
       "label": "Encodeur de texte",
+      "errorNames": ["Gemma4"],
       "folder": "text_encoders",
       "required": true,
       "signature": [
@@ -222,6 +228,7 @@
       "help": "Images de la vidéo source reprises au début de la suite, pour la raccorder. Sans vidéo à prolonger, ce réglage n’est pas lu."
     },
     "follow_sound": {
+      "label": "Suivre le son",
       "type": "number",
       "min": 1,
       "max": 5,
@@ -229,10 +236,14 @@
       "help": "À quel point l’image suit la réplique : 1, comme une vidéo ordinaire ; 3, ce que conseille Lightricks (un peu plus long). Sans réplique, ce réglage n’est pas lu."
     },
     "msr_frames": {
+      "label": "Durée latente des sujets",
+      "studioWith": { "role": "msr_image" },
       "type": "integer",
       "choices": [25, 33]
     },
     "msr_strength": {
+      "label": "Influence des sujets",
+      "studioWith": { "role": "msr_image" },
       "type": "number",
       "min": 0,
       "max": 1
@@ -302,10 +313,12 @@
       }
     ]
   },
+  "mockup": { "lora": "Layout to Render" },
   "icLoras": [
     {
       "name": "Layout to Render",
       "file": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
+      "source": "Lightricks, Hugging Face",
       "size": 1308787439,
       "factor": 1,
       "passes": 2,

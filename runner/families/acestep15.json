@@ -10,6 +10,7 @@
     "version": "XL"
   },
   "tasks": ["create_audio"],
+  "shown": ["language", "steps", "guidance_scale", "shift"],
   "chooseFor": "music: a song with sung lyrics, or an instrumental piece",
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors"],
   "components": {

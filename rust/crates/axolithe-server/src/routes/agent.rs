@@ -14,6 +14,8 @@ use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_store::prises;
 use axolithe_store::reglages::{self, Cle};
 
+mod animation;
+
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
@@ -558,9 +560,9 @@ async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> R
         .and_then(Value::as_u64)
         .filter(|r| *r < 64)
         .unwrap_or(0) as usize;
-    if !axolithe_store::js::est_uuid(&conversation) || !axolithe_store::js::est_uuid(&id) {
+    let Some(image) = animation::image_a_animer(&demande, &conversation, &id, rang) else {
         return Err(Probleme::new(Code::PriseInvalide).into());
-    }
+    };
     if let Some(projet) = demande.get("project") {
         let projet = projet
             .as_str()
@@ -576,7 +578,7 @@ async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> R
     .animation()
     .ok_or_else(|| Probleme::new(Code::AnimerSansModele))?;
     let session = etat.session.clone();
-    let (lue_conversation, lu_id) = (conversation.clone(), id.clone());
+    let (lue_conversation, lu_id) = (image.conversation.clone(), id.clone());
     let fiche = etat
         .base
         .faire(move |connexion| prises::obtenir(connexion, &session, &lue_conversation, &lu_id, false))
@@ -587,12 +589,7 @@ async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> R
     {
         return Err(Probleme::new(Code::AnimerImageSeulement).into());
     }
-    let mut source = Map::new();
-    source.insert("output".into(), json!(id));
-    if rang > 0 {
-        source.insert("index".into(), json!(rang));
-    }
-    let source = Value::Object(source);
+    let source = image.source;
     let durees = cible.get("lengths").filter(|l| l.is_object()).map(|l| plan::Durees {
         min: l.get("min").and_then(Value::as_f64).unwrap_or(0.0),
         max: l.get("max").and_then(Value::as_f64).unwrap_or(0.0),

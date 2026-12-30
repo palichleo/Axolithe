@@ -23,7 +23,7 @@ pub const SONS_MAX: usize = 64;
 pub const NOM_MAX: usize = 80;
 pub const PLUS_COURT: f64 = 0.1;
 pub const PLUS_LONG: f64 = 600.0;
-/// Les images par seconde d'un film (`MONTAGE_RATES`) : LTX 2.5 et MiniMax H3 en dessinent 24.
+/// Les images par seconde d'un film (`MONTAGE_RATES`) : une prise d'une autre cadence y est ramenée.
 pub const CADENCES: [i64; 1] = [24];
 /// Les limites d'une prise à créer (`TODO_LIMITS`).
 pub const A_CREER_PLUS_COURT: f64 = 1.0;
@@ -257,7 +257,7 @@ fn plan_a_creer(plan: &Map<String, Value>, etiquette: &str, vus: &mut Vus) -> Re
     if a_faire.get("suite").is_some_and(|suite| !suite.is_boolean()) {
         return Err(invalide(Code::BobineSuiteInvalide, etiquette));
     }
-    // Le modèle avec lequel elle sera faite : la famille de son workflow (« ltx25 », « minimax_h3 »).
+    // Le modèle avec lequel elle sera faite : la famille de son workflow.
     if let Some(modele) = a_faire.get("model") {
         let bon = modele.as_str().is_some_and(|nom| {
             (1..=40).contains(&nom.len())

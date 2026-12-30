@@ -312,9 +312,11 @@ fn ce_que_l_etape_garde_se_relit() {
         }),
         defauts: Some(4),
         erreur: Some(String::new()),
+        gestes: Some("click Envoyer,\n type Ana in Nom ".into()),
     }
     .tenue();
-    let garde = json!({"etat": "regardee", "nom": "accueil.html", "numero": 3, "version": 2, "largeur": 1280, "hauteur": 800, "defauts": 4});
+    let garde = json!({"etat": "regardee", "nom": "accueil.html", "numero": 3, "version": 2, "largeur": 1280, "hauteur": 800, "defauts": 4,
+        "gestes": "click Envoyer, type Ana in Nom"});
     assert_eq!(vue.json(), garde);
     assert_eq!(Vue::lire(&garde), Some(vue));
     let ratee = json!({"etat": "erreur", "nom": "x.html", "erreur": "File not found: x.html"});

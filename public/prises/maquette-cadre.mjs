@@ -1,6 +1,7 @@
 /**
  * La maquette vivante dans la carte du milieu : une seule à la fois, sous son image fixe le temps de s'ouvrir, réduite pour
- * tenir (`part`), à sa vraie taille quand elle y tient. Arrêtée, elle dit pourquoi à sa place, avec « Rouvrir ».
+ * tenir (`part`), à sa vraie taille quand elle y tient. Arrêtée, elle dit pourquoi à sa place, avec « Rouvrir ». Retouchée à
+ * la main (ou plus), elle se rouvre là où l'on en était, l'ancienne restant à l'écran le temps que la nouvelle s'ouvre.
  */
 import { ARRETS } from '../chat/apercu/mots.mjs';
 import { ouvrirUneMaquette } from '../chat/apercu/cadre.mjs';
@@ -28,7 +29,28 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     ici?.hote?.remove();
     ici?.arret?.remove();
   }
+  /** Celle d'avant, restée à l'écran le temps que la nouvelle s'ouvre. */
+  function enleverAvant() {
+    ici?.avant?.();
+    if (ici) ici.avant = null;
+  }
+  /** Celle qui vient de s'ouvrir prend la place de celle d'avant. */
+  function montree() {
+    ici?.hote?.classList.add('prete');
+    enleverAvant();
+  }
+  /** La même, rouverte à retoucher (`retouche` : reçoit son cadre ouvert) ou telle quelle (null). */
+  function rouvrirComme(retouche) {
+    if (!ici) return;
+    enleverAvant();
+    const { cadre, hote } = ici;
+    Object.assign(ici, { retouche, place: cadre?.place ?? ici.place, cadre: null, hote: null, avant: null });
+    if (cadre) ici.avant = () => (cadre.fermer(), hote.remove());
+    else hote?.remove();
+    partir({ rouvrir: true });
+  }
   function dire(raison, { rouvrir = true } = {}) {
+    enleverAvant();
     ici.cadre = null;
     ici.hote.remove();
     ici.arretee = true;
@@ -59,14 +81,15 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     }
     ici.cadre = ouvrir({
       hote,
-      adresse: maquette.adresse + (page ? `&page=${page.split('#').map(encodeURIComponent).join('#')}` : ''),
+      adresse: maquette.adresse + (page ? `&page=${page.split('#').map(encodeURIComponent).join('#')}` : '') + (ici.retouche ? '&retouche=1' : ''),
       place,
       nom,
       ...ecran,
       // (Sans `title` : sa bulle passerait sur la maquette. Son nom est celui de l'hôte.)
       titre: '',
       rouvrir,
-      surPret: () => hote.classList.add('prete'),
+      // (Retouchée, elle ne se montre qu'une fois qu'elle le dit : avant, un clic la ferait réagir.)
+      surPret: () => (ici.retouche ? ici.retouche(ici.cadre) : montree()),
       // Tout ce qu'elle peut demander, et seulement quand le clavier est chez elle : elle peut avoir écrit ce message elle-même.
       surMessage: ({ quoi, vers }) => {
         if (ici !== sienne || document.activeElement !== ici.cadre?.element) return;
@@ -89,6 +112,7 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     if (cadre.element) Object.assign(cadre.element.style, { width: `${ecran.largeur}px`, height: `${ecran.hauteur}px` });
   }
   function fermer() {
+    enleverAvant();
     retirer();
     ici = null;
   }
@@ -99,7 +123,7 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
      */
     montrer(maquette, nom, ecran, part, { page = '', place = '' } = {}) {
       fermer();
-      ici = { maquette, nom, ecran, part, page, place };
+      ici = { maquette, nom, ecran, part, page, place, retouche: null };
       partir();
     },
     /** Une autre de ses pages, depuis le haut. */
@@ -109,6 +133,11 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     },
     /** Sa page et sa place, pour la version suivante. */
     ou: () => (ici ? { page: ici.page, place: ici.cadre?.place ?? ici.place } : {}),
+    retoucher: relier => rouvrirComme(relier),
+    /** Celle qu'on retouche a répondu : elle se montre. */
+    montree,
+    /** La retouche close : la maquette telle qu'elle est gardée. */
+    reprendre: () => ici?.retouche && rouvrirComme(null),
     placer: (ecran, part) => ici && placer(ecran, part),
     relancer() {
       if (!ici) return;

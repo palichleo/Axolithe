@@ -159,11 +159,7 @@ async fn boite_avec(
     } else {
         boite
     };
-    let boite = if axolithe_outils::questions::OFFERTES {
-        boite.avec(Box::new(axolithe_outils::questions::Demander::new()))
-    } else {
-        boite
-    };
+    let boite = boite.avec(Box::new(axolithe_outils::questions::Demander::new()));
     let lecteur = Arc::new(LecteurDuServeur::new(etat, conversation));
     let workspace = boite.workspace.clone();
     let boite = boite.avec(Box::new(ChaqueFichier::new(workspace, lecteur)));

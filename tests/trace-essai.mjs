@@ -55,3 +55,28 @@ test('aucune marque quand rien ne permet de dire : un texte sans rien à lancer,
   ])
     assert.equal(essaiDe(etapes), null, JSON.stringify(etapes));
 });
+
+/** Une maquette où des gestes ont été joués (`preview`, `try`) : un essai comme une commande. */
+const gestes = 'click Envoyer, type Ana in Nom';
+const essayee = (essai = true, autres = {}) => montre({ essai, apercu: { etat: 'affichee', gestes }, ...autres });
+
+test('une maquette essayée : des gestes qui ont tous répondu disent « essayé », une erreur de script « raté »', () => {
+  assert.deepEqual(essaiDe([ecrit(), essayee()]), essaye(gestes));
+  assert.deepEqual(essaiDe([ecrit(), lance('pytest', { issue: 'echec' }), essayee()]), essaye(gestes));
+  assert.deepEqual(essaiDe([ecrit(), essayee('rate')]), rate(gestes));
+  assert.deepEqual(essaiDe([ecrit(), essayee('rate'), montre()]), rate(gestes));
+  // Une commande lancée après compte à sa place.
+  assert.deepEqual(essaiDe([ecrit(), essayee('rate'), lance('pytest')]), essaye('pytest'));
+});
+
+test('une maquette essayée : un geste sans effet ou introuvable ne laisse aucune marque', () => {
+  assert.equal(essaiDe([ecrit(), essayee('doute')]), null);
+  // Même après une commande qui avait réussi : c'est le dernier essai qui parle.
+  assert.equal(essaiDe([ecrit(), lance('pytest'), essayee('doute')]), null);
+});
+
+test('une maquette essayée puis un fichier changé : « changé depuis l’essai »', () => {
+  for (const essai of [true, 'rate', 'doute']) assert.deepEqual(essaiDe([essayee(essai), ecrit()]), change, String(essai));
+  // Rouverte sans geste après le changement, elle se voit : aucune marque.
+  assert.equal(essaiDe([essayee(), ecrit(), montre()]), null);
+});

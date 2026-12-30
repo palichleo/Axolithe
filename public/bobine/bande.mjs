@@ -138,10 +138,8 @@ export function setupBande(b) {
         const kind = b.carried ? trackOf(b.carried) : '';
         return id === 'plans' ? kind === 'video' || kind === 'image' : kind === 'music' || kind === 'effects';
       };
-      // (0.6.517) A file of the computer brought over the track « Audio »: taken there (importSound), nowhere else; let
-      // go while the bobine works, it is refused by a sentence that says why.
-      const fromComputer = event =>
-        !b.carried && id !== 'plans' && [...(event.dataTransfer?.types ?? [])].includes('Files');
+      // Un fichier de l'ordinateur sur une piste : reçu là, à cette heure (bobine/arrivees.mjs).
+      const fromComputer = event => !b.carried && [...(event.dataTransfer?.types ?? [])].includes('Files');
       lane.ondragover = event => {
         if (fromComputer(event)) {
           event.preventDefault();
@@ -177,10 +175,12 @@ export function setupBande(b) {
       }
       lane.ondrop = event => {
         if (!b.carried) {
-          if (id === 'plans' || !event.dataTransfer?.files?.length) return;
+          if (!event.dataTransfer?.files?.length) return;
           event.preventDefault();
-          return void b.importSound([...event.dataTransfer.files], timeAt(event, lane));
+          return void b.recevoir([...event.dataTransfer.files], timeAt(event, lane), id);
         }
+        // Une prise d'un autre genre que la piste : la page la pose sur la sienne.
+        if (!fits()) return;
         event.preventDefault();
         // (Laid where it was shown: the others are already where they go.)
         b.landing = '';
@@ -327,11 +327,15 @@ export function setupBande(b) {
           b.live.under.push({ piece, from: at, to: at + (item.to - item.from) });
         }
         // (Not over a take being made: nothing can be changed in it.)
-        if (b.chosen === item.id && !b.held && b.making?.id !== item.id) {
+        const menu = b.chosen === item.id && !b.held && b.making?.id !== item.id;
+        // Son menu ouvert, sa bulle se tait (help-tips.mjs) : elle se posait dessus. Ce qu'elle disait est dans le menu.
+        if (menu) piece.setAttribute('aria-haspopup', 'true');
+        else piece.removeAttribute('aria-haspopup');
+        piece.setAttribute('aria-expanded', String(menu));
+        if (menu) {
           const bar = b.popOf(item, b.recordOf(item.source));
-          // (0.6.155) Centred above it, kept inside the track; over its photos, it goes into the take (fitBar).
-          bar.style.left = `clamp(var(--half), ${b.percent(at + (item.to - item.from) / 2)}, calc(100% - var(--half)))`;
-          b.live.pop = { bar, id: item.id };
+          // Sa place se compte une fois la bande sur la page (placerLeMenu).
+          b.live.pop = { bar, id: item.id, lane, from: at / whole, to: (at + item.to - item.from) / whole };
           bars.push(bar);
         }
       });

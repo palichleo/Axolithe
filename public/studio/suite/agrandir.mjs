@@ -157,12 +157,21 @@ export function agrandir(studio) {
   /**
    * (0.6.261) The size a factor gives the take of the page, as its engine makes it: held by the largest side the
    * model makes (Real-ESRGAN for a clip: 3840; SeedVR2: 8192), each side then reduced as the engine rounds it
-   * (Python: a half to the even): an even one for Real-ESRGAN, at least 16. Null when the size of the take is
-   * not known.
+   * (Python: a half to the even): an even one for Real-ESRGAN, at least 16. A model set on several passes (`repeats`
+   * in its sheet) enlarges at each, and makes none that would enlarge nothing more (runner/pipelines/seedvr2.py, _sizes). Null when the size of
+   * the take is not known.
    */
   function finishSize(spec, record, value) {
-    const source = sizeOfRecord(record);
-    if (!source || !value) return null;
+    let size = sizeOfRecord(record);
+    if (!size || !value) return null;
+    for (let pass = 0; pass < (spec.passes ?? 1); pass++) {
+      const next = enlarged(spec, size, value);
+      if (pass && value > 1 && Math.max(next.width, next.height) <= Math.max(size.width, size.height)) break;
+      size = next;
+    }
+    return size;
+  }
+  function enlarged(spec, source, value) {
     const wide = source.width * value,
       high = source.height * value,
       largest = Math.max(wide, high);
@@ -182,11 +191,27 @@ export function agrandir(studio) {
     if (!made || made.width * made.height <= spec.maxPixels) return '';
     return `× ${value} donnerait ${made.width} × ${made.height} : c’est trop pour la mémoire de la carte graphique de cet ordinateur.`;
   }
+  /**
+   * Ce que la page donnera, sous son bouton : « 640 × 366 → 1280 × 732 », ou les images par seconde « 24 → 48 » ; son
+   * facteur seul quand la taille de la prise n'est pas connue, '' sans facteur ni quand la carte ne le peut pas.
+   */
+  function finishSaid(workflow, finish) {
+    const spec = workflow?.finish ?? {},
+      factor = spec.key ? finishFactor(workflow) : spec.factor;
+    if (!factor || finishHeld(workflow)) return '';
+    if (finish.verb === 'upscale') {
+      const source = sizeOfRecord(finish.record),
+        made = finishSize(spec, finish.record, factor);
+      return made ? `${source.width} × ${source.height} → ${made.width} × ${made.height}` : `× ${factor}`;
+    }
+    const fps = Number(finish.record.parameters?.fps) || null;
+    return fps ? `${Math.round(fps)} → ${Math.round(fps * factor)} images/s` : `× ${factor}`;
+  }
   /** (0.6.450) Why the page Agrandir makes nothing here: the factor it would send is beyond the card. */
   function finishHeld(workflow) {
     const finish = finishOn(),
       spec = workflow?.finish;
     return finish && spec ? finishRefusal(workflow, finish.record, spec.key ? finishFactor(workflow) : spec.factor) : '';
   }
-  return { finishPiece, finishBlock, finishTake, finishFactor, finishHeld };
+  return { finishPiece, finishBlock, finishTake, finishFactor, finishSaid, finishHeld };
 }

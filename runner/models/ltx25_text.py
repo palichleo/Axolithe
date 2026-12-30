@@ -2,11 +2,21 @@
 
 import gc
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'ltx25 text encoder',
+    (r'^(vision_model|multi_modal_projector|audio_projector)\.', forgotten.TEXT_ALONE),
+    (r'^text_embedding_projection\.', 'read with the connectors of the model'),
+    (r'^hf_asset__', 'files that came with the encoder, not weights'),
+)
+
 
 def encode(job, headers, progress):
     import torch
     from tokenizers import Tokenizer
-    from runner.models import forgotten, precision
+    from runner.models import precision
     from runner.models.residency import open_store, prefetch, use_order
     from runner.models.ltx25 import architectures, mappings
     from runner.models.pool import WeightPool, load_streamed

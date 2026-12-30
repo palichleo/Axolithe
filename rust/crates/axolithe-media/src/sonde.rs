@@ -13,6 +13,8 @@ use crate::ffmpeg::{self, Echec, Ffmpeg, Lancement, args, fichier};
 /// Le flux vidéo d'un fichier.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Video {
+    /// Sa largeur et sa hauteur telles qu'on la voit : un téléphone tenu debout la garde couchée, avec une note qui dit
+    /// de la tourner (les lecteurs et FFmpeg la tournent).
     pub largeur: u32,
     pub hauteur: u32,
     /// Sa durée déclarée, en secondes.
@@ -56,9 +58,18 @@ pub fn lire(texte: &[u8]) -> Option<Sonde> {
             .find(|un| un.get("codec_type").and_then(Value::as_str) == Some(genre))
     };
     let video = de_genre("video").and_then(|un| {
+        let mut largeur = u32::try_from(un.get("width")?.as_u64()?).ok()?;
+        let mut hauteur = u32::try_from(un.get("height")?.as_u64()?).ok()?;
+        let tournee = un
+            .get("side_data_list")
+            .and_then(Value::as_array)
+            .and_then(|notes| notes.iter().find_map(|note| nombre(note.get("rotation"))));
+        if tournee.is_some_and(|degres| (degres.abs() % 180.0 - 90.0).abs() < 1.0) {
+            std::mem::swap(&mut largeur, &mut hauteur);
+        }
         Some(Video {
-            largeur: u32::try_from(un.get("width")?.as_u64()?).ok()?,
-            hauteur: u32::try_from(un.get("height")?.as_u64()?).ok()?,
+            largeur,
+            hauteur,
             duree: nombre(un.get("duration")),
             debut: nombre(un.get("start_time")).unwrap_or(0.0),
             couleurs_dites: un
@@ -122,6 +133,19 @@ pub async fn sonder(ffmpeg: &Ffmpeg, chemin: &Path, annulation: &Annulation) -> 
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_video_filmee_debout_a_les_cotes_qu_on_voit() {
+        let cotes = |note: &str| {
+            let texte =
+                format!(r#"{{"streams":[{{"codec_type":"video","width":1920,"height":1080{note}}}],"format":{{}}}}"#);
+            let video = lire(texte.as_bytes()).unwrap().video.unwrap();
+            (video.largeur, video.hauteur)
+        };
+        assert_eq!(cotes(""), (1920, 1080));
+        assert_eq!(cotes(r#","side_data_list":[{"rotation":-90}]"#), (1080, 1920));
+        assert_eq!(cotes(r#","side_data_list":[{"rotation":180}]"#), (1920, 1080));
+    }
 
     #[test]
     fn ce_que_ffprobe_dit_d_une_video_et_d_un_son() {

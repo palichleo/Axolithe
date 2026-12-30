@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,14 @@ from unittest import mock
 from runner.models import forgotten
 
 RUNNER = Path(__file__).parents[1]
+LOADERS = (*RUNNER.glob('models/*.py'), *RUNNER.glob('pipelines/*.py'))
+
+
+def setUpModule():
+    # The table is made of what each loader says as it is imported.
+    for path in LOADERS:
+        if 'forgotten.leaves(' in path.read_text(encoding='utf-8'):
+            importlib.import_module(f'runner.{path.parent.name}.{path.stem}')
 
 
 def file(folder, names, title='model.safetensors'):
@@ -114,11 +123,11 @@ class ForgottenTests(unittest.TestCase):
                 re.compile(pattern)
                 self.assertGreater(len(reason), 15, pattern)
 
-    def test_every_kind_is_said_by_a_loader_and_every_loader_says_one_that_is_listed(self):
-        said = set()
-        for path in (*RUNNER.glob('models/*.py'), *RUNNER.glob('pipelines/*.py')):
-            said.update(re.findall(r"forgotten\.built\(\s*'([^']+)'", path.read_text(encoding='utf-8')))
-        self.assertEqual(said, set(forgotten.LEFT))
+    def test_every_loader_says_what_it_leaves_of_each_kind_of_file_it_makes_a_model_of(self):
+        for path in LOADERS:
+            text = path.read_text(encoding='utf-8')
+            made = set(re.findall(r"forgotten\.built\(\s*'([^']+)'", text))
+            self.assertEqual(set(re.findall(r"forgotten\.leaves\(\s*'([^']+)'", text)), made, path.name)
         with self.assertRaises(KeyError):
             forgotten.built('another model', 'a file')
 

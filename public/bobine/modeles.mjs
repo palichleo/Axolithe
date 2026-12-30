@@ -4,10 +4,16 @@
  */
 import { creationOf, isTodo, orList, partsOf, subjectsTaken, takesPhoto, withItemChanged } from '../montage-model.mjs';
 
-// (0.6.461, Bobine Pro, B04) The model of a take to create that has none of its own (« Oui, LTX 2.5 », 20/11), and where
-// this browser keeps the one last chosen in a card.
-export const DEFAULT_MODEL = 'ltx25';
+// Where this browser keeps the model last chosen in a card.
 const MODEL_KEY = 'axolithe.bobine.model';
+// What a take to create says once the model chosen for it is gone (the server's words, `plan-modele-disparu`).
+export const MODEL_GONE = 'Son modèle n’est plus là : choisissez-en un autre pour cette prise.';
+/**
+ * (0.6.461, « Oui, LTX 2.5 », 20/11) The model of a take to create that has none of its own: the first in the order of
+ * the sheets of the models (`order`, of the list videoModels), as the server takes it; '' without a list.
+ */
+export const usualFamily = listed =>
+  [...(listed ?? [])].sort((a, b) => (a.order ?? Number.MAX_VALUE) - (b.order ?? Number.MAX_VALUE))[0]?.family ?? '';
 
 export function setupModeles(b) {
   // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
@@ -26,14 +32,11 @@ export function setupModeles(b) {
   };
   /**
    * (0.6.461, Bobine Pro, B04) The family of the model a take to create is made with: its own, else the one a take has by
-   * default (defaultFamily). (0.6.464, relecture des lots 5 et 6, n° 8) Its own only when the server lists it: one this
-   * version does not know (a file written by hand or by a newer version, a family whose workflows are gone) left the card
-   * without its list, and the take went to the model the server chose. It stays in the file.
+   * default (defaultFamily). Its own even once the server no longer lists it: a choice is never changed unsaid (gone).
    */
-  const familyOf = (plan, within = b.montage) => {
-    const own = isTodo(plan) && plan.todo.model;
-    return own && (!(b.videoModels() ?? []).length || videoOf(own)) ? own : defaultFamily(plan, within);
-  };
+  const familyOf = (plan, within = b.montage) => (isTodo(plan) && plan.todo.model) || defaultFamily(plan, within);
+  /** Whether the model chosen for a take to create is gone: the list is read, and it is not in it. */
+  const gone = plan => Boolean(isTodo(plan) && plan.todo.model && (b.videoModels() ?? []).length && !videoOf(plan.todo.model));
   // (0.6.464) The model each take to create has by default, by take, as last read (defaultFamily).
   const defaults = new WeakMap();
   /** That model as the server lists it (videoModels); null when it is not listed. */
@@ -46,6 +49,7 @@ export function setupModeles(b) {
    * the models that make suites. Null when the server does not list it: nothing is refused nor left out then.
    */
   const abilities = plan => {
+    if (gone(plan)) return { name: 'Son modèle', gone: MODEL_GONE, takes: {}, extenders: extenders() };
     const model = videoOf(familyOf(plan));
     return model
       ? {
@@ -57,23 +61,25 @@ export function setupModeles(b) {
       : null;
   };
   /** (0.6.461) The name of the model of a take to create, as its card says it: its family's (« MiniMax H3 »), else the server's answer. */
-  const modelName = plan => videoOf(familyOf(plan))?.name ?? modelOf(plan.id)?.name ?? '';
+  const modelName = plan => (gone(plan) ? 'Son modèle' : (videoOf(familyOf(plan))?.name ?? modelOf(plan.id)?.name ?? ''));
   /**
-   * (0.6.464, relecture des lots 5 et 6, n° 1) The model of a take to create that has none of its own: LTX 2.5 when it
-   * is ready here (« Oui, LTX 2.5 », 20/11); else the first model ready that makes it as it is (fits); else LTX 2.5,
-   * its download offered (the only one that would). LTX 2.5 lacking its files, a take nobody had chosen a model for
-   * offered its download while MiniMax H3, ready, made it: never a download while a model ready makes the same thing
-   * without being named. Kept by take and by bobine (familyOf is asked at every turn).
+   * (0.6.464, relecture des lots 5 et 6, n° 1) The model of a take to create that has none of its own: the usual one
+   * (usualFamily) when it is ready here; else the first model ready that makes it as it is (fits); else the usual one,
+   * its download offered. The usual one lacking its files, a take nobody had chosen a model for offered its download
+   * while another, ready, made it: never a download while a model ready makes the same thing without being named. Kept
+   * by take and by bobine (familyOf is asked at every turn).
    */
   function defaultFamily(plan, within = b.montage) {
-    const listed = b.videoModels() ?? [];
-    if (!isTodo(plan) || !listed.length) return DEFAULT_MODEL;
+    const listed = b.videoModels() ?? [],
+      usual = usualFamily(listed);
+    if (!isTodo(plan) || !listed.length) return usual;
     const verb = verbOf(plan),
-      ready = model => Boolean(model[verb]) && !model[verb].missing && !model[verb].unavailable;
-    if (listed.some(model => model.family === DEFAULT_MODEL && ready(model))) return DEFAULT_MODEL;
+      ready = model => Boolean(model[verb]) && !model[verb].missing && !model[verb].unavailable,
+      starts = model => Boolean(plan.photos?.start) || !model[verb]?.roles?.start_image?.required;
+    if (listed.some(model => model.family === usual && ready(model) && starts(model))) return usual;
     const known = defaults.get(plan);
     if (known?.within === within && known.listed === listed) return known.family;
-    const family = listed.find(model => model.family !== DEFAULT_MODEL && ready(model) && fits(plan, model.family, within))?.family ?? DEFAULT_MODEL;
+    const family = listed.find(model => model.family !== usual && ready(model) && fits(plan, model.family, within))?.family ?? usual;
     defaults.set(plan, { within, listed, family });
     return family;
   }
@@ -93,8 +99,8 @@ export function setupModeles(b) {
     return !own || own === creationOf(probe, plan.id, b.lengthOf).reason;
   }
   /**
-   * (0.6.461) The model last chosen in a card, as this browser keeps it. (0.6.464) Null when none was: LTX 2.5 named
-   * for every take laid, though it was not here.
+   * (0.6.461) The model last chosen in a card, as this browser keeps it. (0.6.464) Null when none was: the usual model
+   * named for every take laid, though it was not here.
    */
   function rememberedModel() {
     try {
@@ -106,7 +112,7 @@ export function setupModeles(b) {
   }
   /**
    * (0.6.461, Bobine Pro, B04) `next` with its new takes to create (laid by a gesture, by Axolithe, absent from `from`)
-   * made with the model last chosen; not LTX 2.5 while a take has it by default (it has no model of its own then).
+   * made with the model last chosen; not the usual one while a take has it by default (it has no model of its own then).
    * (0.6.464, relecture des lots 5 et 6, n° 2) Only to a take it makes as it is (fits): MiniMax H3 was given an image laid
    * as « une nouvelle prise, qui part de cette image », and left that image out; Wan 2.2 a take laid with a click, without
    * an image, and refused it. That take has the model it has by default.
@@ -117,7 +123,8 @@ export function setupModeles(b) {
     let touched = false;
     const plans = next.plans.map(plan => {
       if (!isTodo(plan) || plan.todo.model || known.has(plan.id)) return plan;
-      if ((lastModel === DEFAULT_MODEL && defaultFamily(plan, next) === DEFAULT_MODEL) || !fits(plan, lastModel, next)) return plan;
+      const usual = usualFamily(b.videoModels());
+      if ((lastModel === usual && defaultFamily(plan, next) === usual) || !fits(plan, lastModel, next)) return plan;
       touched = true;
       return { ...plan, todo: { ...plan.todo, model: lastModel } };
     });
@@ -175,7 +182,7 @@ export function setupModeles(b) {
    */
   function notTaken(plan, side) {
     const able = abilities(plan);
-    if (!able || takesPhoto(plan, side, able, partsOf(plan, limits(plan)).count)) return '';
+    if (!able || able.gone || takesPhoto(plan, side, able, partsOf(plan, limits(plan)).count)) return '';
     return `${able.name} ne prend pas d’${side === 'start' ? 'image de début' : 'image de fin'} : elle reste là, mais n’est pas envoyée.`;
   }
   /**
@@ -187,7 +194,7 @@ export function setupModeles(b) {
   function untaken(plan, side) {
     const able = abilities(plan),
       count = partsOf(plan, limits(plan)).count;
-    if (!able || takesPhoto(plan, side, able, count)) return '';
+    if (!able || able.gone || takesPhoto(plan, side, able, count)) return '';
     const role = side + '_image',
       verb = side === 'start' || !(isSuite(plan) || count > 1) ? 'create_video' : 'extend_video',
       takers = (b.videoModels() ?? []).filter(item => (item[verb]?.roles?.[role]?.count ?? 0) > 0),
@@ -221,7 +228,7 @@ export function setupModeles(b) {
   function noSubject(plan) {
     const able = abilities(plan),
       verb = verbOf(plan);
-    if (!able || subjectsTaken(able, verb) > 0) return '';
+    if (!able || able.gone || subjectsTaken(able, verb) > 0) return '';
     const others = orList((b.videoModels() ?? []).filter(item => item.family !== familyOf(plan) && subjectsOf(item, verb) > 0).map(item => item.name));
     if (able.takes?.[verb]?.reference?.lora === false) return `${able.name} : un sujet demande son LoRA, que son workflow n’a pas.${others ? ' Pour des sujets : ' + others + '.' : ''}`;
     if (verb === 'extend_video' && subjectsTaken(able, 'create_video') > 0)
@@ -237,7 +244,7 @@ export function setupModeles(b) {
     if (none) return none + ' Il reste là, mais n’est pas envoyé.';
     const able = abilities(plan),
       taken = subjectsTaken(able, verbOf(plan));
-    return at < taken ? '' : `${able.name} prend ${taken} sujet${taken > 1 ? 's' : ''} au plus : celui-ci reste là, mais n’est pas envoyé.`;
+    return able?.gone || at < taken ? '' : `${able.name} prend ${taken} sujet${taken > 1 ? 's' : ''} au plus : celui-ci reste là, mais n’est pas envoyé.`;
   }
   const modelMissing = id => Boolean(modelOf(id)?.missing);
   /**
@@ -261,18 +268,19 @@ export function setupModeles(b) {
       .catch(() => {});
   }
   /**
-   * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with LTX 2.5 by name, when the
-   * server lists it and it makes them as they are: named, a take keeps it whatever is ready here (its download is
+   * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with the usual model by name, when
+   * the server lists it and it makes them as they are: named, a take keeps it whatever is ready here (its download is
    * offered when its files are not there), where one left to its default went to the first model ready.
    */
   function chatStamped(next, from = b.montage) {
-    if (!videoOf(DEFAULT_MODEL) || !next?.plans) return next;
+    const usual = usualFamily(b.videoModels());
+    if (!videoOf(usual) || !next?.plans) return next;
     const known = new Set((from?.plans ?? []).map(plan => plan.id));
     let touched = false;
     const plans = next.plans.map(plan => {
-      if (!isTodo(plan) || plan.todo.model || known.has(plan.id) || !fits(plan, DEFAULT_MODEL, next)) return plan;
+      if (!isTodo(plan) || plan.todo.model || known.has(plan.id) || !fits(plan, usual, next)) return plan;
       touched = true;
-      return { ...plan, todo: { ...plan.todo, model: DEFAULT_MODEL } };
+      return { ...plan, todo: { ...plan.todo, model: usual } };
     });
     return touched ? { ...next, plans } : next;
   }

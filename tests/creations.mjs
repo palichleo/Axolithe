@@ -1445,18 +1445,22 @@ test('(0.6.456) pourquoi une prise a échoué, sans ce que le serveur ajoute qua
 
 test('(0.6.209) la même pièce a le même mot partout, et chaque réglage un nom, jamais sa clé', async () => {
   const { PIECE_WORDS, PIECES } = await import('../public/pieces.mjs'),
-    { settingName } = await import('../public/setting-names.mjs');
+    { settingName } = await import('../public/setting-names.mjs'),
+    { poserLesFichesLivrees } = await import('./fixtures/fiches.mjs');
+  // Les réglages propres à un modèle sont nommés par sa fiche.
+  await poserLesFichesLivrees();
   assert.deepEqual(
     ['start_image', 'end_image', 'reference', 'source', 'prolong', 'follow', 'character'].map(cle => PIECE_WORDS[cle]),
     ['Début', 'Fin', 'Sujet', 'Image à modifier', 'À prolonger', 'À suivre', 'Personnage'],
   );
   assert.equal(PIECES.character.name, 'Personnage');
   assert.deepEqual(
-    ['msr_strength', 'msr_frames', 'image_compression', 'audio', 'expandPrompt', 'fps', 'cfg', 'guidance_scale', 'start_strength', 'step_lora_strength', 'seed', 'subject', 'reference_subject'].map(settingName),
+    ['msr_strength', 'msr_frames', 'image_compression', 'audio', 'expandPrompt', 'fps', 'cfg', 'guidance_scale', 'start_strength', 'step_lora_strength', 'seed', 'subject', 'reference_subject'].map(cle => settingName(cle, 'ltx25')),
     ['Influence des sujets', 'Durée latente des sujets', 'Compression des images (CRF)', 'Son', 'Prompt enrichi', 'Images par seconde', 'Guidage', 'Guidage', 'Influence de l’image de début', 'Intensité du LoRA d’étapes', 'Seed', 'Qui remplacer', 'Qui dessiner'],
   );
-  for (const cle of ['steps', 'denoise', 'end_strength', 'overlap_frames', 'tile', 'max_side', 'multiplier', 'shift', 'sparse_keep', 'scale', 'passes', 'attention', 'mode', 'color_correction', 'negative_prompt'])
+  for (const cle of ['steps', 'denoise', 'end_strength', 'overlap_frames', 'tile', 'max_side', 'multiplier', 'shift', 'scale', 'passes', 'attention', 'mode', 'color_correction', 'negative_prompt'])
     assert.notEqual(settingName(cle), cle, cle + ' a un nom');
+  assert.equal(settingName('sparse_keep', 'minimax_h3'), 'Part gardée par l’attention creuse (%)');
 });
 
 /* ---------- le personnage, avant sa vidéo */

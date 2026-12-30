@@ -46,3 +46,23 @@ export function erreurDite({ nom = '', erreur = '' } = {}, issue = '') {
   }
   return `Maquette pas montrée${nom ? ` : ${nom}` : ''}.`;
 }
+
+/** La retouche à la main (prises/maquette-retouche.mjs) : son bouton, sa phrase, sa barre, et pourquoi le bouton est grisé. */
+export const RETOUCHE = {
+  mot: 'Retoucher',
+  dite: 'Cliquez sur un texte pour le changer, ou sur un bloc pour sa couleur.',
+  faite: 'Vous l’avez retouchée.',
+  pasActuelle: 'Revenez d’abord à cette version.',
+  ecrit: 'Axolithe écrit : attendez qu’il ait fini.',
+  arretee: 'Elle est arrêtée.',
+  annuler: 'Annuler',
+  rien: 'Rien à annuler.',
+  texte: 'Texte',
+  fond: 'Fond',
+};
+/** Pourquoi une pastille de couleur est grisée (le mot que la maquette en dit, retouche/couleurs.js). */
+export const COULEUR_IMPOSSIBLE = {
+  degrade: 'C’est un dégradé : demandez-le à Axolithe.',
+  image: 'C’est une image : demandez-le à Axolithe.',
+  script: 'C’est écrit par un script : demandez à Axolithe.',
+};

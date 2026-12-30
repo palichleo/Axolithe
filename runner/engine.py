@@ -245,8 +245,13 @@ def frames(params, config):
 
 def make_scene(params, config):
     """(0.6.536) The grey scene of a first image, for the page to film along the camera of the ball
-    (runner.scene): on the processor, no video memory."""
-    from runner.scene import make_scene as made
+    (runner.scene): on the processor, no video memory. It serves one model, and leaves with it."""
+    try:
+        from runner.scene import make_scene as made
+    except ModuleNotFoundError as error:
+        if error.name != 'runner.scene':
+            raise
+        raise ValueError('La maquette 3D n’est pas disponible ici.') from None
 
     return made(params, validate_config(config))
 

@@ -4,12 +4,26 @@ from contextlib import ExitStack, nullcontext
 import gc
 import math
 import os
-import sys
 import time
 
 from runner import hardware, preview
-from runner.models import forgotten
+from runner.memory import memory
+from runner.models import forgotten, ltx25_colours
 from runner.video import dialogue
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'ltx25 model',
+    (
+        r'(^|\.)(video|audio)_(embeddings_connector|connector|text_proj_in)\.',
+        'read when the prompt is new, not when its reading was kept',
+    ),
+)
+forgotten.leaves(
+    'ltx25 video VAE',
+    (r'^encoder\.', 'read when a video starts from a picture or goes on from another'),
+    (r'^decoder\.type_emb$', 'read by no published code (nor ComfyUI)'),
+)
 
 DISTILLED_SIGMAS = (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875)
 # The second pass of a large video: its upscaled first pass, noised again to the first of
@@ -765,7 +779,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     # middle as the model sees it finished. LTX 2.5 sent none: no screen showed a take of
                     # the Bobine, all made by it, taking shape.
                     given = current.pop('noisy', None), values['latents']
-                    preview.send(report, preview.LTX25, so_far, *given, sigmas, index, size, p['frames'])
+                    preview.send(report, ltx25_colours.LTX25, so_far, *given, sigmas, index, size, p['frames'])
                     return values
 
                 return pipe(
@@ -984,27 +998,6 @@ def so_far(noisy, moved, sigmas, index, size, frames):
     following = sigmas[index + 1] if index + 1 < len(sigmas) else 0.0
     finished = before - level * (after - before) / (following - level)
     return finished.T.reshape(-1, rows, columns)
-
-
-def memory():
-    """Free RAM, this process's own share, what the disks have read since the system started
-    and the VRAM PyTorch holds (in use or cached): tells a slow disk from a full memory, and
-    a full GPU from a slow model."""
-    result = {}
-    torch = sys.modules.get('torch')
-    if torch is not None and torch.cuda.is_initialized():
-        result['reserved_gib'] = round(torch.cuda.memory_reserved() / 1024**3, 2)
-    try:
-        import psutil
-
-        result.update(
-            disk_read_gib=round(psutil.disk_io_counters().read_bytes / 1024**3, 2),
-            ram_available_gib=round(psutil.virtual_memory().available / 1024**3, 1),
-            ram_process_gib=round(psutil.Process().memory_info().rss / 1024**3, 1),
-        )
-    except Exception:
-        pass
-    return result
 
 
 def tiling(length, largest, overlap):

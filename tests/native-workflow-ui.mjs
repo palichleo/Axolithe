@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { validateNativeWorkflow } from './fixtures/contrats.mjs';
 import { setupNativeWorkflows } from '../public/native-workflow-ui.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = 2_300_676_470;

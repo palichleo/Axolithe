@@ -41,11 +41,11 @@ export function gestesDuStudio(axolithe) {
   }
   /** « Ouvrir dans le Studio » : la prise sur son écran, avec ce qui l'a faite. */
   const prendreAuStudio = (record, index) => inStudioOf(record, () => axolithe.studioUI.show(indexed(record, index)));
-  function animateTake(record, index = record.outputIndex ?? 0) {
+  function animateTake(record, { auStudio = false } = {}) {
     if (!record.conversationId || record.resource || windowMakeHeld('animate')) return false;
     // (19/12) A failure the Studio already says under its screen (makeFromWindow, `shown`) has no banner besides: it
     // was said three times at once, with the pill of the bar.
-    void makeFromWindow('animate', record, index).catch(error => error.shown || notice(error.message));
+    void makeFromWindow('animate', record, record.outputIndex ?? 0, { auStudio }).catch(error => error.shown || notice(error.message));
     return true;
   }
   /**
@@ -61,10 +61,14 @@ export function gestesDuStudio(axolithe) {
     if (busy) return void notice(busy);
     return closeChat()
       .then(() => revealStudio())
-      .then(() => axolithe.studioUI.finish(record, action));
+      .then(() => axolithe.studioUI.act(record, action));
   }
   /** An action on a take of the Pellicule: in its conversation, opened first (as from the chat). */
   function actOnTake(record, index, action) {
+    // Ouverte par le Studio, la prise s'y agit, d'où qu'elle vienne dans le projet : la création part d'ici, sans quitter
+    // la conversation ni la prise regardée (on partait dans la sienne, sur une autre prise).
+    if (state.view === 'studio' && axolithe.assetsUI.ouverteAuStudio() && !CAST_KINDS[action])
+      return void actInStudio(indexed(record, index), action === 'turn' ? 'reangle' : action, { auStudio: true });
     // (22/12) Au-dessus du Chat, comme sous la prise dans le fil.
     if (state.view === 'chat' && shownHere(record.conversationId) && !CAST_KINDS[action]) {
       if (mediaDialog.open) mediaDialog.close();
@@ -100,10 +104,10 @@ export function gestesDuStudio(axolithe) {
    * (0.6.474) Animer or Prolonger of a take, made by the Studio as its screen makes it (studioUI.act): held, said
    * where the button was pressed, and the page stays, as for Agrandir (0.6.260).
    */
-  function actInStudio(record, action) {
+  function actInStudio(record, action, how) {
     // Animer of an image: the Studio on screen, the prompt written by Axolithe from the image, made at once in Vidéo. With
     // a chat model that does not see images, the page Vidéo with the image as its start, to write by hand.
-    if (action === 'animate' && animateTake(record)) return;
+    if (action === 'animate' && animateTake(record, how)) return;
     const busy = axolithe.studioUI.finishBlocked?.();
     if (busy) return void notice(busy);
     return closeChat()
@@ -142,7 +146,7 @@ export function gestesDuStudio(axolithe) {
    * of the character or of the place in its panel at the right; it was the Studio, the Distribution beside the Prises.
    */
   function castInWindow(record, index, kind) {
-    void Promise.resolve(axolithe.assetsUI.viewOutput(record, index)).then(() => axolithe.assetsUI.castShown(kind));
+    void Promise.resolve(axolithe.assetsUI.viewOutput(record, index, undefined, null, state.view === 'studio')).then(() => axolithe.assetsUI.castShown(kind));
   }
   /**
    * (0.6.897) The sheet of the character or of the place an image is, for the window of that image. The Distribution is

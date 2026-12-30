@@ -37,7 +37,7 @@ struct Creee {
     creation: String,
     rang: usize,
     media: String,
-    /// « PRISE 5, vidéo, LTX 2.5, 1280 × 720 ».
+    /// « PRISE 5, vidéo, <son modèle>, 1280 × 720 ».
     dite: String,
     /// « PRISE 5 », sous son image dans une planche.
     nom: String,

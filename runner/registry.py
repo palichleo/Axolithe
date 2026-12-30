@@ -8,6 +8,12 @@ A family whose manifest says ``"reach": true`` also defines ``reach(card_gib)``:
 an image a card of that memory makes with it (None when it cannot be said).
 ``"memory": {"works", "least"}`` is what a creation takes beside its model, in GiB: the largest and the
 smallest its shipped workflows make, as its module counts them (tests/test_family_memory.py). The Lab reads it.
+A family takes no code from another, so that any can be taken out (tests/test_families_apart.py), but
+from those of its own pipeline, or from the pipeline its manifest names in ``"codeFrom"``: it then goes with it.
+``"errorNames"`` of a component: what the refusals of its loader call it (runner.said).
+``"classes"`` names the classes it asks of the libraries (``"diffusers.LTX2Pipeline"``): one that is not there
+refuses its creations alone, before anything is loaded.
+A manifest that cannot be read is set aside and said in the journal; the others are unaffected.
 Adding a family therefore never requires editing this file, the protocol or the server.
 """
 
@@ -22,20 +28,31 @@ import sys
 FAMILIES = Path(__file__).with_name('families')
 NAME = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 MAX_SAFE_INTEGER = 2**53 - 1
+# What every manifest says (axolithe-models/src/familles.rs asks the same).
+ASKED = ('label', 'mediaType', 'tasks', 'components', 'parameters', 'roles')
 _cache = {}
+
+
+def _manifest(path):
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict) or manifest.get('family') != path.stem or not NAME.match(path.stem):
+        raise ValueError(f'Family manifest {path.name} must declare family "{path.stem}"')
+    lacking = [key for key in ASKED if key not in manifest]
+    if lacking:
+        raise ValueError(f'Family manifest {path.name} lacks {", ".join(lacking)}')
+    return manifest
 
 
 def families():
     """All manifests by family name, read once per process."""
     if not _cache:
-        # (0.6.368) Read whole before any of them is kept: a manifest that could not be read left those before
-        # it in the cache, and the next call answered with these alone, as if they were all there were.
+        # (0.6.368) Read whole before any of them is kept: the cache never holds half of them.
         found = {}
         for path in sorted(FAMILIES.glob('*.json')):
-            manifest = json.loads(path.read_text(encoding='utf-8'))
-            if manifest.get('family') != path.stem or not NAME.match(path.stem):
-                raise ValueError(f'Family manifest {path.name} must declare family "{path.stem}"')
-            found[path.stem] = manifest
+            try:
+                found[path.stem] = _manifest(path)
+            except (OSError, ValueError) as error:
+                print(f'Family set aside, {path.name}: {error}', file=sys.stderr)
         _cache.update(found)
     return _cache
 
@@ -87,6 +104,24 @@ def capabilities():
             if pixels is not None:
                 result[name]['maxPixels'] = pixels
     return result
+
+
+def check_classes(manifest):
+    """The classes a family asks of the libraries (`classes`) are there. Read from the names the library lists
+    (a lazy one lists them without loading their code)."""
+    missing = []
+    for wanted in manifest.get('classes', []):
+        module, _, name = wanted.rpartition('.')
+        try:
+            found = name in dir(importlib.import_module(module))
+        except ImportError:
+            found = False
+        if not found:
+            missing.append(wanted)
+    if missing:
+        raise RuntimeError(
+            f'Il manque une bibliothèque au moteur de création ({", ".join(missing)}) : redémarrez Axolithe.'
+        )
 
 
 # Generic job validation from the manifest ---------------------------------------------------
@@ -231,4 +266,5 @@ def validate_job(job):
     check = getattr(pipeline(job['pipeline']), 'check', None)
     if check:
         check(job, manifest)
+    check_classes(manifest)
     return job

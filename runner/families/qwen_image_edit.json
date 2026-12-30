@@ -12,6 +12,8 @@
     ]
   },
   "tasks": ["create_image"],
+  "shown": ["steps", "cfg"],
+  "camera": { "create_image": "turn" },
   "hardware": { "cuda": true },
   "memory": { "works": 4, "least": 4 },
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors", "PIL", "comfy_kitchen"],
@@ -168,6 +170,8 @@
       "as": "reference",
       "media": "image",
       "max": 2,
+      "word": "Image de référence",
+      "given": "Référence",
       "label": "Autre image"
     }
   },

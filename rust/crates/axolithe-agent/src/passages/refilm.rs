@@ -1,6 +1,6 @@
 //! « Changer la caméra » d'une vidéo faite (le verbe `refilm_video`), côté serveur (lib/refilm.mjs) : la caméra
 //! placée à la main dans le Studio, vérifiée avant toute proposition, et la taille à laquelle le clip est filmé de
-//! nouveau. Les règles sont celles de la famille (`refilm` de runner/families/ltx25_refilm.json), dites dans les mots
+//! nouveau. Les règles sont celles de la famille (`refilm` de sa fiche, runner/families), dites dans les mots
 //! du Studio ; le moteur tient les mêmes sur le fichier lui-même (runner/video/refilm.py).
 //!
 //! Le verbe est de la main de l'utilisateur seulement : jamais offert à Axolithe, il ne demande ni prompt (le clip
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use super::orbite::{self, Camera, Intervalle, Pose};
 
 pub const REFILM: &str = "refilm_video";
-/// Ce à quoi le modèle filme ; le clip est retimé dessus.
+/// La cadence d'un modèle qui n'en dit pas ; le clip est retimé sur la sienne (`fps.choices`).
 const CADENCE: f64 = 24.0;
 const CLES_POSE: [&str; 3] = ["azimuth", "elevation", "distance"];
 
@@ -45,6 +45,13 @@ pub struct Bornes {
     /// Le plus d'images qu'elle filme (la dernière de ses `frames` : 481, 20 s à 24 par seconde) ; l'infini sans
     /// liste.
     pub images_max: f64,
+    /// Les longueurs qu'elle filme, en images, de la plus courte à la plus longue (`frames.choices`).
+    pub images: Vec<i64>,
+    /// La cadence à laquelle elle filme (`fps.choices`).
+    pub cadence: f64,
+    /// Le multiple de ses côtés (`width.multipleOf`) et le plus petit qu'elle prenne (`width.min`).
+    pub multiple: i64,
+    pub cote_min: i64,
     /// La part dont une taille choisie peut s'écarter de la forme du clip.
     pub forme: f64,
 }
@@ -68,31 +75,45 @@ pub fn bornes(manifeste: Option<&Value>) -> Option<Bornes> {
     let propre = manifeste?
         .get("refilm")
         .filter(|propre| propre.is_object() || propre.is_array())?;
-    let cadence = propre.get("sourceFps");
+    let reglage = |cle: &str, borne: &str| manifeste?.get("parameters")?.get(cle)?.get(borne);
+    let cadence = reglage("fps", "choices")
+        .and_then(|c| c.get(0))
+        .and_then(Value::as_f64)
+        .filter(|c| *c > 0.0)
+        .unwrap_or(CADENCE);
+    // Sans cadences de clips dites, ceux à la sienne seulement.
+    let source = propre.get("sourceFps");
     let cadence_source = match (
-        orbite::reel(cadence.and_then(|c| c.get("min"))),
-        orbite::reel(cadence.and_then(|c| c.get("max"))),
+        orbite::reel(source.and_then(|c| c.get("min"))),
+        orbite::reel(source.and_then(|c| c.get("max"))),
     ) {
         (Some(min), Some(max)) if min > 0.0 && min <= max => Intervalle { min, max },
         (Some(_) | None, Some(_) | None) => Intervalle {
-            min: CADENCE,
-            max: CADENCE,
+            min: cadence,
+            max: cadence,
         },
     };
-    let images = manifeste?
-        .get("parameters")
-        .and_then(|p| p.get("frames"))
-        .and_then(|f| f.get("choices"));
-    let images_max = match images.and_then(Value::as_array) {
-        Some(liste) if !liste.is_empty() && liste.iter().all(|i| js::entier(Some(i)).is_some()) => {
-            liste.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max)
-        }
-        Some(_) | None => f64::INFINITY,
+    let mut images: Vec<i64> = reglage("frames", "choices")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|i| js::entier(Some(i)))
+        .collect();
+    images.sort_unstable();
+    let images_max = images.last().map_or(f64::INFINITY, |plus| *plus as f64);
+    let entier = |borne: &str| {
+        reglage("width", borne)
+            .and_then(|v| js::entier(Some(v)))
+            .filter(|v| *v > 0)
     };
     Some(Bornes {
         orbite: orbite::bornes(Some(propre)),
         cadence_source,
         images_max,
+        images,
+        cadence,
+        multiple: entier("multipleOf").unwrap_or(1),
+        cote_min: entier("min").unwrap_or(1),
         forme: orbite::reel(propre.get("shape"))
             .filter(|forme| *forme >= 0.0)
             .unwrap_or(0.1),
@@ -268,8 +289,8 @@ pub struct Format {
     pub images: i64,
 }
 
-/// Sa taille ramenée aux multiples de 32 en son milieu, et les images à 24 par seconde que sa longueur couvre,
-/// 8n + 1 (output_format de runner/video/refilm.py). Refusé en mots pour une cadence que le modèle ne prend pas, un
+/// Sa taille ramenée aux multiples du modèle en son milieu, et les images à sa cadence que la longueur du clip couvre,
+/// la plus longue de ses longueurs qui y tient (output_format de runner/video/refilm.py : 32, 24, 8n + 1). Refusé en mots pour une cadence que le modèle ne prend pas, un
 /// clip trop petit, trop court, ou plus long que ce que le modèle filme ; jamais pour le temps qu'il prend.
 pub fn format(clip: &Value, bornes: &Bornes) -> Result<Format, Probleme> {
     let entier = |cle: &str| js::entier(clip.get(cle)).filter(|v| *v > 0);
@@ -288,27 +309,36 @@ pub fn format(clip: &Value, bornes: &Bornes) -> Result<Format, Probleme> {
             .avec("min", decimal(source.min, 1))
             .avec("max", decimal(source.max, 1)));
     }
+    let pas = bornes.multiple;
     let taille = Taille {
-        largeur: largeur / 32 * 32,
-        hauteur: hauteur / 32 * 32,
+        largeur: largeur / pas * pas,
+        hauteur: hauteur / pas * pas,
     };
-    if taille.largeur.min(taille.hauteur) < 64 {
+    if taille.largeur.min(taille.hauteur) < bornes.cote_min {
         return Err(Probleme::new(Code::RefilmTropPetite));
     }
-    let couvertes = (((images - 1) as f64 / cadence) * CADENCE + 1e-6).floor() as i64 + 1;
-    let compte = (couvertes - 1).div_euclid(8) * 8 + 1;
-    if compte < 9 {
+    let couvertes = (((images - 1) as f64 / cadence) * bornes.cadence + 1e-6).floor() as i64 + 1;
+    // Ses longueurs vont de la plus courte par pas égaux : au-delà de la dernière, la suivante de la suite est trop longue.
+    let compte = match bornes.images.first() {
+        Some(&courte) => {
+            let ecart = bornes.images.get(1).map_or(1, |suivante| suivante - courte).max(1);
+            let base = courte % ecart;
+            (couvertes - base).div_euclid(ecart) * ecart + base
+        }
+        None => couvertes,
+    };
+    if compte < bornes.images.first().copied().unwrap_or(2) {
         return Err(Probleme::new(Code::RefilmTropCourte));
     }
     if compte as f64 > bornes.images_max {
-        return Err(trop_long((bornes.images_max - 1.0) / CADENCE));
+        return Err(trop_long((bornes.images_max - 1.0) / bornes.cadence));
     }
     Ok(Format { taille, images: compte })
 }
 
 /// La taille à laquelle un clip est filmé (`refilmSize`) : `taille` quand le Studio en a choisi une, sinon la
-/// sienne ramenée aux multiples de 32 (`fait`), toujours prise. Une taille choisie est en multiples de 32, de 64
-/// pixels au moins, au plus celle du clip, et garde sa forme à `bornes.forme` près (de `clip`, sa propre taille).
+/// sienne ramenée aux multiples du modèle (`fait`), toujours prise. Une taille choisie est en multiples du modèle, à son
+/// plus petit côté au moins, au plus celle du clip, et garde sa forme à `bornes.forme` près (de `clip`, sa propre taille).
 pub fn taille(taille: Option<&Value>, fait: Taille, clip: &Value, bornes: &Bornes) -> Result<Taille, Probleme> {
     let Some(taille) = taille.filter(|t| !t.is_null()) else {
         return Ok(fait);
@@ -317,7 +347,7 @@ pub fn taille(taille: Option<&Value>, fait: Taille, clip: &Value, bornes: &Borne
         if cles.keys().any(|cle| cle != "width" && cle != "height") {
             return None;
         }
-        let cote = |cle: &str| js::entier(cles.get(cle)).filter(|v| *v >= 64 && v % 32 == 0);
+        let cote = |cle: &str| js::entier(cles.get(cle)).filter(|v| *v >= bornes.cote_min && v % bornes.multiple == 0);
         Some(Taille {
             largeur: cote("width")?,
             hauteur: cote("height")?,

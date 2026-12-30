@@ -24,6 +24,8 @@ sha2.workspace = true
 tempfile.workspace = true
 time.workspace = true
 tokio.workspace = true
+# Les versions que `runner/pyproject.toml` épingle (python/environnement.rs).
+toml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
@@ -31,7 +33,6 @@ uuid.workspace = true
 axum.workspace = true
 axolithe-essais.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-toml.workspace = true
 
 [[test]]
 name = "moteur"

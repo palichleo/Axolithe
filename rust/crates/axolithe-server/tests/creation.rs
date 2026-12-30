@@ -90,7 +90,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
 
     let (statut, manques) = demander(&lance, "GET /api/studio/maquette", None).await;
     assert_eq!(statut, 200);
-    let lora = manques["lora"].as_str().unwrap();
+    let lora = manques["loras"]["ltx25"].as_str().unwrap();
     assert!(
         lora.starts_with("Il manque le LoRA « Layout to Render » de LTX 2.5"),
         "{lora}"
@@ -122,7 +122,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     }
     let (_, manques) = demander(&lance, "GET /api/studio/maquette", None).await;
     assert_eq!(manques["depth"], json!(""));
-    assert!(!manques["lora"].as_str().unwrap().is_empty());
+    assert!(!manques["loras"]["ltx25"].as_str().unwrap().is_empty());
 
     for (corps, attendu) in [
         (

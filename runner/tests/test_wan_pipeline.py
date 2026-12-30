@@ -374,14 +374,6 @@ class RuleTests(unittest.TestCase):
         self.assertGreater(pipeline.decode_gib(768, 1344), pipeline.decode_gib(512, 896))
         self.assertEqual(pipeline.share_gib(4, tokens, 512, 896, 1), 0.0)
 
-    def test_the_share_of_the_model_shrinks_to_none(self):
-        found, share = [], 3.5
-        while share > 0:
-            share = pipeline.smaller(share)
-            found.append(share)
-        self.assertEqual(found, [1.75, 0.875, 0.0])
-
-
 class SamplingTests(unittest.TestCase):
     def test_euler_steps_follow_the_model_down_the_noise_levels(self):
         noise = torch.randn(1, 16, 3, 4, 4)
@@ -725,7 +717,7 @@ class BenchTests(unittest.TestCase):
             # Without --mode, a person of the video is replaced, as before.
             asked = (((), 'replace'), (('--mode', 'animate'), 'animate'), (('--mode', 'replace'), 'replace'))
             for chosen, mode in asked:
-                made = bench.wan_scail2_job(self.arguments(*files, *chosen), 1)
+                made = bench.FAMILIES['wan_scail2'][1](self.arguments(*files, *chosen), 1)
                 self.assertEqual(made['parameters']['mode'], mode)
                 self.assertEqual(made['loras'], [dict(id='lora-0', path='F:/step.safetensors', strength=0.8)])
                 pipeline.check(made, None)

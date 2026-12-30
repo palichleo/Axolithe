@@ -9,6 +9,8 @@ use crate::texte::debut;
 /// Un nom de fichier, au plus ; une erreur, au plus (en unités UTF-16).
 const NOM_MAX: usize = 200;
 const ERREUR_MAX: usize = 500;
+/// Les gestes joués, au plus : la bulle n'en montre que le début.
+const GESTES_MAX: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Etat {
@@ -50,6 +52,8 @@ pub struct Vue {
     pub defauts: Option<u32>,
     /// Pourquoi elle n'est pas montrée, ou pas vérifiée.
     pub erreur: Option<String>,
+    /// Les gestes que l'agent y a joués (`try`), tels qu'il les a écrits : la bulle de sa marque les dit.
+    pub gestes: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +73,10 @@ impl Vue {
                 .erreur
                 .map(|erreur| debut(erreur.trim(), ERREUR_MAX).to_string())
                 .filter(|erreur| !erreur.is_empty()),
+            gestes: self
+                .gestes
+                .map(|gestes| debut(&espaces_reduits(&gestes), GESTES_MAX).to_string())
+                .filter(|gestes| !gestes.is_empty()),
             ..self
         }
     }
@@ -88,6 +96,9 @@ impl Vue {
         }
         if let Some(erreur) = &self.erreur {
             objet.insert("erreur".into(), json!(erreur));
+        }
+        if let Some(gestes) = &self.gestes {
+            objet.insert("gestes".into(), json!(gestes));
         }
         Value::Object(objet)
     }
@@ -119,6 +130,7 @@ impl Vue {
                 version,
                 defauts: nombre("defauts"),
                 erreur: valeur.get("erreur").and_then(Value::as_str).map(str::to_string),
+                gestes: valeur.get("gestes").and_then(Value::as_str).map(str::to_string),
             }
             .tenue(),
         )

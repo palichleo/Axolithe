@@ -13,8 +13,6 @@ use crate::outil::{Echec, Outil, Rendu, Spec};
 
 /// Son nom.
 pub const NOM: &str = "ask_user";
-/// Le modèle le reçoit-il ? Seulement une fois mesuré qu'il ne demande pas pour rien.
-pub const OFFERTES: bool = false;
 /// Ce que la page en reçoit (`kind`), à côté de `accord` et de `continuer`.
 pub const GENRE: &str = "questions";
 /// Les questions d'un appel, et les réponses de chacune.

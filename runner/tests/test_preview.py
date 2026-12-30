@@ -15,7 +15,7 @@ class PreviewTests(unittest.TestCase):
 
         latent = torch.zeros(16, 6, 10)
         latent[3] = 4  # the channel that brightens all three colours most
-        sent = preview.picture(latent, preview.KREA2)
+        sent = preview.picture(latent, preview.QWEN_IMAGE)
         self.assertEqual(sent['mime'], 'image/jpeg')
         image = Image.open(io.BytesIO(base64.b64decode(sent['data'])))
         self.assertEqual((image.format, image.size), ('JPEG', (10, 6)))
@@ -38,7 +38,7 @@ class PreviewTests(unittest.TestCase):
 
         sent = []
         with patch('sys.stderr', io.StringIO()) as errors:
-            preview.send(lambda **data: sent.append(data), preview.KREA2, torch.zeros, 24, 2, 2)
+            preview.send(lambda **data: sent.append(data), preview.QWEN_IMAGE, torch.zeros, 24, 2, 2)
         self.assertEqual(sent, [])
         self.assertIn('Preview skipped', errors.getvalue())
 
@@ -52,6 +52,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_a_video_shows_its_middle_frame_as_the_step_sees_it_finished(self):
         import torch
+        from runner.models import minimax_h3_colours
         from runner.pipelines.minimax_h3 import _patchify, middle_frame
 
         video = torch.randn(1, 24, 5, 6, 8)  # (1, C, T, H, W): a 3 x 4 grid of tokens per frame
@@ -61,7 +62,7 @@ class PreviewTests(unittest.TestCase):
         speed = torch.cat([torch.zeros(7, 96), _patchify(velocity)])[None]
         found = middle_frame(rows, speed, 0.25, (5, 3, 4))
         torch.testing.assert_close(found, video[0, :, 2] + 0.25 * velocity[0, :, 2])
-        self.assertEqual(len(preview.MINIMAX_H3[0]), found.shape[0])
+        self.assertEqual(len(minimax_h3_colours.MINIMAX_H3[0]), found.shape[0])
 
     def test_the_preview_goes_to_the_page_not_to_the_journal(self):
         from runner import engine
@@ -105,11 +106,13 @@ class Ltx25PreviewTests(unittest.TestCase):
         import torch
         from PIL import Image
 
-        factors, bias = preview.LTX25
+        from runner.models import ltx25_colours
+
+        factors, bias = ltx25_colours.LTX25
         self.assertEqual((len(factors), {len(row) for row in factors}, len(bias)), (128, {3}, 3))
         self.assertTrue(all(abs(value) < 2 for row in (*factors, bias) for value in row))
         # A latent of its shape for 768 x 448 (a thirty-second of the picture) is a picture of that size.
-        sent = preview.picture(torch.zeros(128, 14, 24), preview.LTX25)
+        sent = preview.picture(torch.zeros(128, 14, 24), ltx25_colours.LTX25)
         image = Image.open(io.BytesIO(base64.b64decode(sent['data'])))
         self.assertEqual((image.format, image.size), ('JPEG', (24, 14)))
         # Nothing in the latent: the colour of the bias alone, a grey.
@@ -120,6 +123,7 @@ class Ltx25PreviewTests(unittest.TestCase):
     def test_the_frame_in_the_middle_is_read_finished_from_what_a_step_was_given_and_what_it_left(self):
         import torch
 
+        from runner.models import ltx25_colours
         from runner.pipelines import ltx25
 
         torch.manual_seed(3)
@@ -145,9 +149,9 @@ class Ltx25PreviewTests(unittest.TestCase):
         sent = []
         tell = lambda **data: sent.append(data)  # noqa: E731
         with patch('sys.stderr', io.StringIO()) as errors:
-            preview.send(tell, preview.LTX25, ltx25.so_far, None, at(0.0), sigmas, 2, size, frames)
+            preview.send(tell, ltx25_colours.LTX25, ltx25.so_far, None, at(0.0), sigmas, 2, size, frames)
         self.assertEqual(sent, [])
         self.assertIn('Preview skipped', errors.getvalue())
-        preview.send(tell, preview.LTX25, ltx25.so_far, at(0.5), at(0.0), sigmas, 2, size, frames)
+        preview.send(tell, ltx25_colours.LTX25, ltx25.so_far, at(0.5), at(0.0), sigmas, 2, size, frames)
         self.assertEqual([list(data) for data in sent], [['preview']])
 

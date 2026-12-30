@@ -112,6 +112,9 @@ impl CatalogueServeur {
             tracing::error!("familles illisibles : {erreur}");
             Familles::default()
         }));
+        for ecartee in &familles.ecartees {
+            tracing::error!("famille écartée : {ecartee}");
+        }
         let lire = |cle| async move { reglages::lire(base, cle).await.ok().flatten() };
         let generation = lire(Cle::Generation).await;
         let modeles = Arc::new(RwLock::new(DossiersModeles {
@@ -319,6 +322,20 @@ fn livres_de(etat: &Etat) -> Option<Livres> {
     fichiers_livres(&moteur.join("workflows"), &moteur.join("downloads.json"))
 }
 
+/// Les fiches des modèles telles que la page les lit (`families`), sans leur modèle de workflow.
+pub fn fiches(etat: &Etat) -> Vec<Value> {
+    etat.catalogue
+        .familles
+        .manifestes
+        .values()
+        .map(|manifeste| {
+            let mut sans = manifeste.as_object().cloned().unwrap_or_default();
+            sans.shift_remove("template");
+            Value::Object(sans)
+        })
+        .collect()
+}
+
 /// Les modèles dont une prise de la Bobine peut être faite (`videoModels`), un par famille.
 pub async fn modeles_video(etat: &Etat) -> Vec<Value> {
     let workflows = liste_actuelle(etat).await.unwrap_or_default();
@@ -395,17 +412,7 @@ pub async fn instantane(etat: &Etat) -> Result<Value, Probleme> {
         Ok((workflows, modeles, caches, fichiers, offres, versions))
     })
     .await?;
-    let familles: Vec<Value> = etat
-        .catalogue
-        .familles
-        .manifestes
-        .values()
-        .map(|manifeste| {
-            let mut sans = manifeste.as_object().cloned().unwrap_or_default();
-            sans.shift_remove("template");
-            Value::Object(sans)
-        })
-        .collect();
+    let familles = fiches(etat);
     let dossiers = etat
         .catalogue
         .dossiers

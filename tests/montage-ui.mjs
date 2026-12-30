@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
 import { ranger } from '../public/bobine/bande.mjs';
+import { placeDuMenu } from '../public/bobine/zoom.mjs';
 import { KINDS } from '../public/prises/rangees.mjs';
 import { vues } from '../public/fenetre/vues.mjs';
 import { FORMATS } from '../public/formats.mjs';
@@ -289,6 +290,9 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
     // take its screen shows.
     ...(arguments[0]?.aimed ? { aimed: arguments[0].aimed } : {}),
     ...(arguments[0]?.playsTake ? { playsTake: arguments[0].playsTake } : {}),
+    // Un fichier de l'ordinateur gardé comme une prise, la bobine repliée ouverte le temps d'un glissé.
+    ...(arguments[0]?.importFile ? { importFile: arguments[0].importFile } : {}),
+    ...(arguments[0]?.entrouvrir ? { entrouvrir: arguments[0].entrouvrir } : {}),
     halt: () => void halted++,
     api,
     // (`canvas`: a canvas that draws, for the Flux.)
@@ -564,8 +568,9 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   // The last laid is the one chosen: its small bar above it, on its track.
   assert.equal(f.ui.state().chosen, f.ui.state().montage.sounds[0].id);
   assert.deepEqual([find(f.track('audio'), 'montage-pop').length, f.pop().attributes['aria-label'], f.popLabels(), f.said('montage-pop-figure')], [1, 'Réglages du son', ['Volume', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)'], ['60 %']]);
-  // (0.6.155) Centred above it, kept inside the track by half its width.
-  assert.deepEqual([f.pop().style.left, f.pop().style['--half']], ['clamp(var(--half), 50%, calc(100% - var(--half)))', '96px']);
+  // Centred above it (placerLeMenu), and it says which take and how long: the bubble of the piece is silent meanwhile.
+  assert.deepEqual([f.pop().style.left, find(f.pop(), 'montage-pop-name').map(part => part.textContent)], [WIDTH / 2 + 'px', ['Prise 4 · 30.00 s']]);
+  assert.equal(soundPieces(f)[0].attributes['aria-expanded'], 'true');
   assert.equal(f.saves().length, 0, 'not kept at every change');
   await f.later();
   assert.equal(f.saves().length, 1);
@@ -597,7 +602,7 @@ test('the small bar of a take chosen: its sound, its frame, opened, taken out; a
   assert.deepEqual([find(f.track('plans'), 'montage-pop').length, f.pop().attributes['aria-label']], [1, 'Réglages de la prise']);
   // (0.6.459, Bobine Pro, B03) Son, Cadre, Ouvrir, Retirer: four buttons, nothing between them.
   assert.deepEqual(f.popLabels(), ['Son de la prise', 'Remplir le cadre', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)']);
-  assert.deepEqual([f.get('montage-pop-rule').length, f.pop().children.map(button => button.children[0].className)], [0, ['icon-volume', 'icon-fit', 'icon-open', 'icon-trash']]);
+  assert.deepEqual([f.get('montage-pop-rule').length, find(f.pop(), 'montage-pop-button').map(button => button.children[0].className)], [0, ['icon-volume', 'icon-fit', 'icon-open', 'icon-trash']]);
   // Its frame in one button, from one to the other: pressed, it fills the frame; its title says what it is.
   const frame = () => f.button('Remplir le cadre');
   assert.deepEqual([frame().attributes['aria-pressed'], frame().title], ['false', 'Cadre : la prise entière, avec des bandes si son format diffère (cliquez pour remplir)']);
@@ -624,7 +629,7 @@ test('the small bar of a take chosen: its sound, its frame, opened, taken out; a
   assert.deepEqual(f.calls.at(-1), { route: 'open', body: id(1) });
   // Alt and an arrow move it, it stays the one chosen; its bar follows it.
   f.plans()[0].onkeydown({ key: 'ArrowRight', altKey: true });
-  assert.deepEqual([f.names(), f.ui.state().chosen, f.pop().style.left], [['Prise 2', 'Prise 1', 'Prise 3'], plan(1).id, 'clamp(var(--half), 27.5%, calc(100% - var(--half)))']);
+  assert.deepEqual([f.names(), f.ui.state().chosen, f.pop().style.left], [['Prise 2', 'Prise 1', 'Prise 3'], plan(1).id, Math.round(WIDTH * 0.275) + 'px']);
   // An image has a frame, no sound.
   f.plans()[2].onclick();
   assert.deepEqual(f.popLabels(), ['Remplir le cadre', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)']);
@@ -835,7 +840,7 @@ test('a sound slides along its track, and stops on a cut of the bobine when it i
   f.pointer.move(-400);
   assert.equal(sound().at, 0);
   f.pointer.up();
-  assert.deepEqual([f.ui.state().chosen, f.pop().style.left], [sound().id, 'clamp(var(--half), 50%, calc(100% - var(--half)))']);
+  assert.deepEqual([f.ui.state().chosen, f.pop().style.left], [sound().id, WIDTH / 2 + 'px']);
   // An image has one edge to pull: its length.
   f.get('montage-take')[2].ondblclick();
   assert.deepEqual(find(f.plans()[1], 'montage-grip').map(grip => grip.className), ['montage-grip is-end']);
@@ -1259,15 +1264,12 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
   const f = await setup({ width: 2000, imports }).open();
   f.get('montage-take')[0].ondblclick();
   const sounds = () => f.ui.state().montage.sounds;
-  // Taken over the track « Audio » only: over the takes, nothing new.
+  // Taken over every track: the one of the takes too.
   const over = fromComputer(0),
     elsewhere = fromComputer(0);
   f.lanes()[1].ondragover(over);
   f.lanes()[0].ondragover(elsewhere);
-  assert.deepEqual([over.prevented, over.dataTransfer.dropEffect, elsewhere.prevented], [true, 'copy', false]);
-  const onTakes = fromComputer(0, { name: 'pluie.mp3', type: 'audio/mpeg' });
-  f.lanes()[0].ondrop(onTakes);
-  assert.deepEqual([onTakes.prevented, f.calls.some(call => call.route === 'montages/import-sound')], [false, false]);
+  assert.deepEqual([over.prevented, over.dataTransfer.dropEffect, elsewhere.prevented], [true, 'copy', true]);
   // Let go on the track: sent as it is, its name said; a line of the fil says it meanwhile.
   f.lanes()[1].ondrop(fromComputer(0, { name: 'pluie d’été.mp3', type: 'audio/mpeg' }));
   await settle();
@@ -1317,13 +1319,70 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
   assert.equal(sounds().length, 0);
 });
 
+test('ce qu’on lâche sur la bande est posé ou dit pourquoi : un fichier de l’ordinateur devient une prise, une prise va sur la piste de son genre', async () => {
+  const importes = [],
+    importFile = async file => {
+      importes.push(file.name);
+      return take(8, 'video', { parameters: { width: 320, height: 180, seconds: 2 } });
+    };
+  const f = await setup({ importFile }).open(),
+    laid = () => [f.ui.state().montage.plans.length, f.ui.state().montage.sounds.length];
+  // Une vidéo sur la piste des prises : une prise, pour sa durée.
+  f.lanes()[0].ondrop(fromComputer(0, { name: 'chien.mp4', type: 'video/mp4' }));
+  assert.deepEqual([f.ui.state().status, laid()], ['Import de « chien.mp4 »…', [0, 0]]);
+  await settle();
+  await settle();
+  assert.deepEqual([importes, f.ui.state().montage.plans.map(plan => [plan.source.runId, plan.to]), f.ui.state().status], [['chien.mp4'], [[id(8), 2]], '']);
+  // Un son lâché là va sur la piste Audio.
+  f.lanes()[0].ondrop(fromComputer(0, { name: 'pluie.mp3', type: 'audio/mpeg' }));
+  await settle();
+  await settle();
+  assert.deepEqual([laid(), f.calls.filter(call => call.route === 'montages/import-sound').length], [[1, 1], 1]);
+  // Tout autre fichier : refusé avec sa raison, rien d'envoyé.
+  for (const file of [{ name: 'notes.txt', type: 'text/plain' }, { name: 'film.mov', type: 'video/quicktime' }, { name: 'photo.tiff', type: 'image/tiff' }]) {
+    f.lanes()[0].ondrop(fromComputer(0, file));
+    assert.equal(f.notices.at(-1), `« ${file.name} » n’est pas posé : la bobine prend une image (PNG, JPEG, WebP), une vidéo (MP4, WebM) ou un son (MP3, WAV, FLAC, OGG, M4A…).`);
+  }
+  assert.deepEqual([laid(), importes.length], [[1, 1], 1]);
+});
+
+test('la bobine repliée s’ouvre au passage d’une prise ou d’un fichier, se replie si on repart sans rien poser ; sa ligne de titre pose aussi', async () => {
+  const passages = [],
+    entrouvrir = () => (passages.push('ouverte'), posee => passages.push(posee ? 'gardée' : 'repliée'));
+  const f = await setup({ entrouvrir }).open();
+  // (La page factice n'a pas `closest` : donné à ce qu'on survole.)
+  const sur = element =>
+    Object.assign(element, {
+      closest: selecteur => {
+        const classes = selecteur.split(',').map(une => une.trim().slice(1));
+        for (let ici = element; ici; ici = ici.parent) if (classes.some(une => String(ici.className).split(' ').includes(une))) return ici;
+        return null;
+      },
+    });
+  const titre = () => sur(f.get('bobine-barre')[0]),
+    porte = files => ({ ...fromComputer(0, ...files), target: titre() });
+  f.root.ondragenter(porte([]));
+  f.root.ondragover(porte([]));
+  f.root.ondragleave({ ...porte([]), relatedTarget: sur(f.get('montage-take')[0]) });
+  assert.deepEqual(passages, ['ouverte', 'repliée']);
+  // Un son porté des Prises, lâché sur la ligne de titre : posé sur sa piste, elle reste ouverte.
+  const son = f.get('montage-take')[3];
+  son.ondragstart({ dataTransfer: { setData() {} } });
+  const glisse = { ...event(0), target: titre(), dataTransfer: { types: ['text/plain'], files: [] } };
+  f.root.ondragover(glisse);
+  assert.equal(glisse.prevented, true);
+  f.root.ondrop({ ...event(0), target: titre(), dataTransfer: glisse.dataTransfer });
+  son.ondragend({});
+  assert.deepEqual([passages.slice(2), f.ui.state().montage.sounds.map(item => item.source.runId)], [['ouverte', 'gardée'], [id(4)]]);
+});
+
 test('a file dropped is refused by a sentence: no sound, several, the server, the bobine busy (0.6.517)', async () => {
   const f = await setup({ fail: { 'montages/import-sound': 'Ce fichier ne contient aucun son.' } }).open();
   const drop = (...files) => f.lanes()[1].ondrop(fromComputer(0, ...files));
   drop({ name: 'photo.png', type: 'image/png' });
   assert.equal(f.notices.at(-1), 'Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.');
   drop({ name: 'a.wav' }, { name: 'b.wav' });
-  assert.equal(f.notices.at(-1), 'Déposez un seul fichier à la fois sur la piste Audio.');
+  assert.equal(f.notices.at(-1), 'Déposez un seul fichier à la fois sur la bobine.');
   assert.equal(f.calls.some(call => call.route === 'montages/import-sound'), false);
   drop({ name: 'clip.mp4', type: 'video/mp4' });
   await settle();
@@ -2840,31 +2899,16 @@ test('« Créer » counts every take to create: Axolithe writes those without te
   assert.equal(m.ui.toCreate(), 1);
 });
 
-test('the bar of a take to create never lies over its photos nor their places: centred, or in the take when it is narrow (0.6.155)', async () => {
-  // (Captures 78, 84, 89, 91: the trash lay on the place of the start photo.) Measured on the page.
-  const f = await setup({ extra: photos(), create: async () => null }).open();
-  lay(f);
-  const box = (left, width) => ({ left, right: left + width, width, top: 0, bottom: 30, height: 30 }),
-    place = (pins, bar) => {
-      // (Une image portée : sa piste est là, avec les places du plan.)
-      f.photos();
-      const pop = f.pop();
-      Object.assign(pop, { isConnected: true, getBoundingClientRect: () => bar });
-      find(f.photos(), 'montage-photo')
-        .filter(pin => pin.dataset.plan === f.ui.state().chosen)
-        .forEach((pin, at) => (pin.getBoundingClientRect = () => pins[at]));
-    };
-  // The second take chosen (5 s to 7 s): its bar centred over it, half its width kept inside the track.
-  f.ui.select(f.ui.state().montage.plans[1].id);
-  // (6 s of a timeline of 20; its trash and « Retirer l’image de fin », a rule between them.)
-  assert.deepEqual([f.pop().style.left, f.pop().style['--half']], ['clamp(var(--half), 30%, calc(100% - var(--half)))', '42px']);
-  // Wide: between its photos, as it is. Narrow: over a place of photo, it goes into the take.
-  place([box(500, 64), box(636, 64)], box(580, 40));
-  f.ui.fitBar();
-  assert.equal(f.pop().dataset.inside, 'false');
-  place([box(500, 64), box(560, 64)], box(580, 40));
-  f.ui.fitBar();
-  assert.equal(f.pop().dataset.inside, 'true');
+test('the small menu of a plan stays whole in the window: centred on what is seen of it, shifted by an edge, under it when there is no room above', () => {
+  const place = (plan, extra = {}) =>
+      placeDuMenu({ plan: { top: 600, bottom: 660, ...plan }, vue: { left: 48, right: 1280 }, menu: { width: 200, height: 32 }, fenetre: { width: 1280 }, ...extra });
+  assert.deepEqual(place({ left: 500, right: 700 }), { x: 500, y: 564 });
+  // By the edges of the window, it shifts instead of sticking out.
+  assert.deepEqual([place({ left: 48, right: 88 }).x, place({ left: 1240, right: 1280 }).x], [8, 1072]);
+  // Zoomed: on the part of the plan that is seen, and at the edge of the track when the plan is scrolled out of it.
+  assert.deepEqual([place({ left: -900, right: 648 }).x, place({ left: 1500, right: 1900 }).x, place({ left: -400, right: -100 }).x], [248, 1072, 8]);
+  // No room above the track: under it.
+  assert.deepEqual(place({ left: 500, right: 700, top: 20, bottom: 80 }), { x: 500, y: 84 });
 });
 
 test('an empty bobine: its ghost has its two places of photo while one is carried; a photo there makes it a take to create (0.6.157)', async () => {
@@ -5485,7 +5529,7 @@ const bobineModels = ({ ltx = true } = {}) => {
   ];
 };
 
-test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a model of its own has one ready here that makes it as it is (LTX 2.5 when it is); the model last chosen only goes to a take it makes as it is; one this version does not know goes back to that one; a take shorter than its model makes is said so', async () => {
+test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a model of its own has one ready here that makes it as it is (LTX 2.5 when it is); the model last chosen only goes to a take it makes as it is; one chosen and gone is said, none takes its place; a take shorter than its model makes is said so', async () => {
   const GB = 1024 ** 3,
     models = bobineModels({ ltx: false }),
     byFamily = Object.fromEntries(models.map(model => [model.family, model])),
@@ -5541,20 +5585,22 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
     click = () => laid(() => f.lanes()[0].onclick({ clientX: 990, target: f.lanes()[0] }));
   // LTX 2.5 lacks its files. The suite: MiniMax H3, the first here that makes one, which makes 4,25 s at least (said, not
   // refused, the others that make 4 s named). From an image of start, which MiniMax H3 does not take: pi H3. Of a family
-  // this version does not know: MiniMax H3, in a button with its list, its family kept in the file. Towards an image of end
+  // no longer listed: none takes its place, said on the take, its family kept in the file. Towards an image of end
   // for 25 s, which none here makes as it is: LTX 2.5, its download offered (the only one that would).
-  assert.deepEqual(f.models(), ['MiniMax H3', 'pi H3', 'MiniMax H3', 'LTX 2.5']);
+  assert.deepEqual(f.models(), ['MiniMax H3', 'pi H3', 'Son modèle', 'LTX 2.5']);
   assert.deepEqual(
     [id(1002), id(1003), id(1004), id(1005)].map(familyOf),
-    ['minimax_h3', 'pi_h3', 'minimax_h3', 'ltx25'],
+    ['minimax_h3', 'pi_h3', 'inconnu', 'ltx25'],
   );
   assert.equal(planOf(id(1004)).todo.model, 'inconnu');
   // (Asked as « Créer » counts its takes, which the panel says: once the server answered, all but the one of LTX 2.5.)
   f.ui.toCreate();
   await settle();
-  for (const asked of [['extend_video', 'minimax-h3'], ['create_video', 'pi-h3'], ['create_video', 'minimax-h3'], ['create_video', 'ltx-25']])
+  for (const asked of [['extend_video', 'minimax-h3'], ['create_video', 'pi-h3'], ['create_video', 'ltx-25']])
     assert.ok(estimated.some(item => item.join() === asked.join()), asked.join());
-  assert.equal(f.ui.toCreate(), 3);
+  // (Nothing is asked of any model for the one whose model is gone.)
+  assert.ok(!estimated.some(item => item.join() === 'create_video,minimax-h3'));
+  assert.equal(f.ui.toCreate(), 2);
   // Wan 2.2 chosen for the take of 6 s: refused in its card, in a length it may have (it makes 5,063 s at most).
   f.ui.editElement(id(1004), { model: 'wan22' });
   await f.make(2);

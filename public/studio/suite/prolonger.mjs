@@ -8,6 +8,7 @@ import { flightStart, fly } from '../glisser.mjs';
 import { BUSY_HERE, PROPOSE, ROLES } from '../mots.mjs';
 import { mediaOf } from '../valeurs.mjs';
 import { dureeDite } from '../../durees.mjs';
+import { fiche } from '../../fiches.mjs';
 
 export function prolonger(studio) {
   const {
@@ -95,8 +96,8 @@ export function prolonger(studio) {
   // Agrandie (Real-ESRGAN) or interpolée (RIFE): made from a clip too (its « source_video »), but the
   // whole clip again, not its continuation (17/11: they were said « ↳ SUITE », their length « + »).
   // (0.6.256) An image agrandie too (SeedVR2, Real-ESRGAN): made from its « source_image ».
-  const TRANSFORMED = { realesrgan_video: 'AGRANDIE', rife: 'INTERPOLÉE', seedvr2: 'AGRANDIE', realesrgan_image: 'AGRANDIE' };
-  const transformOf = record => TRANSFORMED[record.parameters?.pipeline] ?? null;
+  const TRANSFORMED = { upscale: 'AGRANDIE', interpolate: 'INTERPOLÉE' };
+  const transformOf = record => fiche(record.parameters?.pipeline).tasks?.map(task => TRANSFORMED[task]).find(Boolean) ?? null;
   /** The clip a continuation goes on from; none for anything else. */
   const sourceOf = record =>
     transformOf(record) ? undefined : record.parameters?.references?.find(ref => ref.role === 'source_video')?.output_id;

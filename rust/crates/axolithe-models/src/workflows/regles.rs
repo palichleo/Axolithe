@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::{CALCULES, Workflow, cles, egal_js, identifiant, liste_de, objet_de, refus, texte};
 use crate::familles::Familles;
-use crate::noms::{est_reglage, nom, nom_du_choix};
+use crate::noms::{est_reglage, nom_dans, nom_du_choix};
 
 /// Un réglage tel qu'une famille ou un workflow le décrit (`spec`, `policy`).
 pub type Spec = Map<String, Value>;
@@ -97,7 +97,7 @@ pub fn bornes_dites(spec: &Spec, nom_du_reglage: &str) -> Probleme {
 
 /// Refuse une valeur qu'un réglage ne peut pas prendre (`valueMatches`), dans les mots de l'utilisateur.
 pub fn convient(valeur: Option<&Value>, spec: &Spec, etiquette: &str) -> Result<(), Probleme> {
-    let nom = nom(etiquette);
+    let nom = nom_dans(Some(spec), etiquette);
     let dit = |code| Err(Probleme::new(code).avec("nom", nom));
     match spec.get("type").and_then(Value::as_str) {
         Some("string") => {
@@ -187,7 +187,7 @@ pub fn effectif(politique: &Spec, spec: &Spec) -> Spec {
         }
     }
     // Un minimum que la famille exclut (un débruitage au-dessus de 0) l'est à ce minimum seulement : celui qu'un
-    // workflow relève (0,6 pour Krea 2) est une valeur comme une autre.
+    // workflow relève (un débruitage d'au moins 0,6) est une valeur comme une autre.
     if vrai(spec.get("exclusiveMin")) {
         let exclu = match donne(politique, "min") {
             None => true,

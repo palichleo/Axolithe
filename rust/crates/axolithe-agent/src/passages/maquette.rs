@@ -1,14 +1,14 @@
-//! La maquette grise d'une vidéo de LTX 2.5 (lib/maquette.mjs) : le Studio filme la scène de son image de début le
-//! long de la caméra de la boule, la montre en gris, et la prise est guidée par elle avec l'IC-LoRA « Layout to
-//! Render ».
+//! La maquette grise d'une vidéo (lib/maquette.mjs) : le Studio filme la scène de son image de début le long de la
+//! caméra de la boule, la montre en gris, et la prise est guidée par elle avec l'IC-LoRA que la fiche de son modèle
+//! nomme (`mockup.lora`, parmi ses `icLoras`). Une famille sans `mockup` n'en fait pas.
 //!
 //! - La scène d'une image : faite par le moteur (runner/scene.py, `make_scene`) d'une copie de son fichier
 //!   d'origine, avec le modèle de profondeur Depth Anything V2 Small, sur le processeur. La page lit ses profondeurs.
 //! - Le guide : les images que la page a dessinées, envoyées telles quelles (PNG), vérifiées ici (nombre, taille),
 //!   écrites en vidéo par le moteur (runner/video/guide.py), puis données à la proposition pour laquelle il a été
 //!   dessiné.
-//! - Le LoRA : trouvé par sa taille exacte (sa fiche, runner/families/ltx25.json) dans les dossiers des LoRA, sous
-//!   n'importe quel nom ; absent, le cube est grisé et sa bulle dit où le poser.
+//! - Le LoRA : trouvé par sa taille exacte (`icLoras` de la fiche) dans les dossiers des LoRA, sous n'importe quel nom ;
+//!   absent, le cube est grisé et sa bulle dit où le poser.
 //!
 //! Ce n'est pas un passage du modèle de chat, mais une pièce du Studio : le moteur et les fichiers d'origine lui
 //! sont donnés par `Moteur`, que la création implémente.
@@ -18,8 +18,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use axolithe_core::{Annulation, Code, Probleme};
+use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+
+use crate::catalogue::ou_liste;
 
 /// Le dossier du modèle de profondeur parmi ceux des fichiers « 3d », et les trois fichiers qu'il tient.
 pub const DOSSIER_PROFONDEUR: &str = "depth-anything-v2-small";
@@ -46,25 +49,39 @@ fn cle_de_scene(cle: &str) -> bool {
     cle.len() == 64 && cle.bytes().all(|o| o.is_ascii_digit() || (b'a'..=b'f').contains(&o))
 }
 
-/// La fiche de « Layout to Render » (`icLoras` de ltx25), ou rien ; refusée comme l'ancien serveur sans la
-/// famille ltx25.
-pub fn fiche_layout(manifestes: &Map<String, Value>) -> Result<Option<Value>, Probleme> {
-    let ltx = manifestes
-        .get("ltx25")
-        .ok_or_else(|| Probleme::new(Code::PipelineNonPrisEnCharge))?;
-    Ok(ltx
-        .get("icLoras")
-        .and_then(Value::as_array)
-        .and_then(|fiches| {
-            fiches
-                .iter()
-                .find(|fiche| fiche.get("name").and_then(Value::as_str) == Some("Layout to Render"))
-        })
-        .cloned())
+/// Les IC-LoRA qu'une fiche connaît (`icLoras`).
+fn ic_loras_de(manifeste: &Value) -> impl Iterator<Item = &Value> {
+    manifeste.get("icLoras").and_then(Value::as_array).into_iter().flatten()
 }
 
-/// Un IC-LoRA que LTX 2.5 connaît par sa fiche, trouvé par sa taille parmi les fichiers des dossiers des LoRA : pas
-/// un style. Grisé dans la liste du Studio, refusé s'il vient quand même (`IcloraRetenu`, `IcLoraPasUnStyle`).
+/// Les IC-LoRA que les fiches connaissent : aucun n'est un style.
+pub fn ic_loras(manifestes: &Map<String, Value>) -> Vec<Value> {
+    manifestes.values().flat_map(ic_loras_de).cloned().collect()
+}
+
+/// Le LoRA de la maquette que cette fiche fait (`mockup.lora`), tel que ses `icLoras` le décrivent ; rien sans maquette.
+pub fn lora_de_maquette(manifeste: &Value) -> Option<&Value> {
+    let nom = manifeste.get("mockup")?.get("lora")?;
+    ic_loras_de(manifeste).find(|fiche| fiche.get("name") == Some(nom))
+}
+
+/// Les modèles qui font une maquette, dans l'ordre des fiches, dits avec « ou » ; '' quand aucun n'en fait.
+pub fn qui_fait_la_maquette(manifestes: &Map<String, Value>) -> String {
+    let mut qui: Vec<(f64, String)> = manifestes
+        .values()
+        .filter(|manifeste| lora_de_maquette(manifeste).is_some())
+        .filter_map(|manifeste| {
+            let nom = manifeste.pointer("/model/name")?.as_str()?;
+            let rang = manifeste.pointer("/model/order").and_then(Value::as_f64);
+            Some((rang.unwrap_or(f64::MAX), nom.to_string()))
+        })
+        .collect();
+    qui.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    ou_liste(&qui.into_iter().map(|(_, nom)| nom).collect::<Vec<_>>())
+}
+
+/// Un IC-LoRA qu'une fiche connaît, trouvé par sa taille parmi les fichiers des dossiers des LoRA : pas un style.
+/// Grisé dans la liste du Studio, refusé s'il vient quand même (`IcloraRetenu`, `IcLoraPasUnStyle`).
 pub fn fiche_ic_de_taille(taille: u64, fiches: &[Value]) -> Option<&Value> {
     fiches
         .iter()
@@ -262,15 +279,24 @@ pub struct Guide {
 /// Ce qui manque au cube : chaque fois pourquoi, dit dans sa bulle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Etat {
-    pub lora: Option<String>,
+    /// Par famille qui fait une maquette : pourquoi son LoRA manque, rien quand il est là.
+    pub loras: IndexMap<String, Option<String>>,
     pub profondeur: Option<String>,
+}
+
+/// Le LoRA de la maquette d'une famille.
+struct Lora {
+    modele: String,
+    nom: String,
+    source: String,
+    taille: Option<u64>,
 }
 
 pub struct Maquette<M> {
     moteur: M,
     entree: PathBuf,
     scenes: PathBuf,
-    fiche: Result<Option<Value>, Probleme>,
+    loras: IndexMap<String, Lora>,
 }
 
 fn premier_ou(dossiers: &[PathBuf], defaut: &str) -> String {
@@ -286,36 +312,53 @@ fn ecriture(erreur: std::io::Error) -> Probleme {
 impl<M: Moteur> Maquette<M> {
     /// `donnees` : le dossier des données ; `manifestes` : les familles livrées.
     pub fn new(moteur: M, donnees: &Path, manifestes: &Map<String, Value>) -> Self {
+        let dit = |objet: &Value, cle: &str| objet.get(cle).and_then(Value::as_str).map(str::to_string);
+        let loras = manifestes
+            .iter()
+            .filter_map(|(famille, manifeste)| {
+                let fiche = lora_de_maquette(manifeste)?;
+                let lora = Lora {
+                    modele: manifeste
+                        .get("model")
+                        .and_then(|modele| dit(modele, "name"))
+                        .unwrap_or_else(|| famille.clone()),
+                    nom: dit(fiche, "name").unwrap_or_default(),
+                    source: dit(fiche, "source").unwrap_or_else(|| "Hugging Face".to_string()),
+                    taille: fiche.get("size").and_then(Value::as_u64),
+                };
+                Some((famille.clone(), lora))
+            })
+            .collect();
         Maquette {
             moteur,
             entree: donnees.join("runner-input").join("maquette"),
             scenes: donnees.join("generation-cache").join("scenes"),
-            fiche: fiche_layout(manifestes),
+            loras,
         }
     }
 
-    fn taille_du_lora(&self) -> Result<Option<u64>, Probleme> {
-        Ok(self
-            .fiche
-            .clone()?
-            .and_then(|fiche| fiche.get("size").and_then(Value::as_u64)))
+    async fn fichier_du_lora(&self, lora: &Lora) -> Option<PathBuf> {
+        par_taille(&self.moteur.dossiers_lora(), lora.taille?).await
     }
 
     /// Ce que le cube demande et n'a pas (`status`).
     pub async fn etat(&self) -> Result<Etat, Probleme> {
-        let taille = self.taille_du_lora()?;
-        let (loras, troisd) = (self.moteur.dossiers_lora(), self.moteur.dossiers_3d());
-        let lora = match taille {
-            Some(taille) => par_taille(&loras, taille).await,
-            None => None,
-        };
+        let (dossiers, troisd) = (self.moteur.dossiers_lora(), self.moteur.dossiers_3d());
+        let mut loras = IndexMap::new();
+        for (famille, lora) in &self.loras {
+            let manque = self.fichier_du_lora(lora).await.is_none().then(|| {
+                Probleme::new(Code::MaquetteLora)
+                    .avec("lora", &lora.nom)
+                    .avec("modele", &lora.modele)
+                    .avec("source", &lora.source)
+                    .avec("dossier", premier_ou(&dossiers, "loras"))
+                    .texte()
+            });
+            loras.insert(famille.clone(), manque);
+        }
         let profondeur = profondeur(&troisd).await;
         Ok(Etat {
-            lora: lora.is_none().then(|| {
-                Probleme::new(Code::MaquetteLora)
-                    .avec("dossier", premier_ou(&loras, "loras"))
-                    .texte()
-            }),
+            loras,
             profondeur: profondeur.is_none().then(|| {
                 Probleme::new(Code::MaquetteProfondeur)
                     .avec("dossier", premier_ou(&troisd, "3d"))
@@ -324,12 +367,9 @@ impl<M: Moteur> Maquette<M> {
         })
     }
 
-    /// Le fichier du LoRA, ou rien.
-    pub async fn lora_layout(&self) -> Result<Option<PathBuf>, Probleme> {
-        Ok(match self.taille_du_lora()? {
-            Some(taille) => par_taille(&self.moteur.dossiers_lora(), taille).await,
-            None => None,
-        })
+    /// Le fichier du LoRA de la maquette de cette famille, ou rien.
+    pub async fn lora(&self, famille: &str) -> Option<PathBuf> {
+        self.fichier_du_lora(self.loras.get(famille)?).await
     }
 
     /// La scène d'une image de début à la taille de la prise. L'image est une copie de son fichier d'origine, nommée

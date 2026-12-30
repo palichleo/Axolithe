@@ -135,7 +135,7 @@ copyFileSync(binaire('installer-axolithe'), join(etage, 'outils', 'installer-axo
 cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });
 cpSync(join(depot, 'runner'), join(etage, 'runner'), {
   recursive: true,
-  filter: source => !/[\\/](tests|__pycache__)([\\/]|$)/.test(source.slice(join(depot, 'runner').length)),
+  filter: source => !/[\\/](tests|benches|bench\.py|__pycache__)([\\/]|$)/.test(source.slice(join(depot, 'runner').length)),
 });
 // L'icône du Mac, tirée de celle d'Axolithe (l'installeur la pose dans l'application).
 const icns = join(etage, 'outils', 'axolithe.icns');

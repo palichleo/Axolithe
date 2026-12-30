@@ -116,7 +116,7 @@ impl Createur {
         }
         if arguments.get("duration").is_some_and(Value::is_number)
             && !refaite.as_ref().is_some_and(|r| r.longueur_gardee)
-            && axolithe_agent::longueur::longueur_inventee(&contexte.messages)
+            && axolithe_agent::longueur::longueur_inventee(&contexte.messages, &self.noms_des_modeles().await)
         {
             arguments.insert("duration".into(), Value::Null);
         }
@@ -200,8 +200,9 @@ impl Createur {
             distribution = phrase.to_string();
         }
         let prompt_libre = libre_au_modele(&workflow, "prompt");
+        let manifeste = familles.manifestes.get(workflow.pipeline());
         if let Some(choisie) = &camera_choisie
-            && !(camera::prend(workflow.pipeline(), &nom, &choisie.mouvement) && prompt_libre)
+            && !(camera::prend(manifeste, &nom, &choisie.mouvement) && prompt_libre)
         {
             notes.push(format!(
                 "Caméra : valeur ignorée, {} ne prend pas ce réglage.",

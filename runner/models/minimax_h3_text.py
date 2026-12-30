@@ -12,7 +12,11 @@ import torch
 import torch.nn.functional as F
 
 from runner.models import precision
+from runner.models import forgotten
 from runner.models.precision import Notes
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('minimax_h3 text encoder')
 
 EXTRA_TOKENS = {
     '<d>': 151669,
@@ -217,8 +221,6 @@ def _built(store):
     from accelerate import init_empty_weights
     from accelerate.utils import set_module_tensor_to_device
     from transformers import Qwen3VLModel
-
-    from runner.models import forgotten
 
     keys = set(store.keys())
     with init_empty_weights():

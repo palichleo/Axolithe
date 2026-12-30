@@ -1,5 +1,6 @@
 //! La page écrite et jamais montrée : Axolithe la montre à la fin de la réponse, et le modèle n'en lit rien.
 
+use axolithe_outils::apercu::actions::{Essai, Suite};
 use axolithe_outils::apercu::releve::Releve;
 use axolithe_outils::apercu::voisins::Voisin;
 use axolithe_outils::apercu::{Aveugle, Ecran, Gardee, Regard, Vitrine};
@@ -38,10 +39,29 @@ impl Vitrine for VitrineDEssai {
         async move { gardee }.boxed()
     }
 
-    fn regarder<'a>(&'a self, _: Gardee, _: Ecran, _: &'a Annulation) -> BoxFuture<'a, Result<Regard, Aveugle>> {
+    fn regarder<'a>(
+        &'a self,
+        _: Gardee,
+        _: Ecran,
+        essai: &'a Essai,
+        _: &'a Annulation,
+    ) -> BoxFuture<'a, Result<Regard, Aveugle>> {
+        // Des gestes : la maquette répond à chacun, sauf à un bouton « Mort » ; « Casse » y fait une erreur.
+        let faits: Vec<Value> = essai
+            .actions
+            .iter()
+            .map(|action| match action.cible.as_str() {
+                "Mort" => json!([{"genre": "rien"}]),
+                "Casse" => json!([{"genre": "erreur", "valeur": "x is not defined"}]),
+                cible => json!([{"genre": "vient", "texte": cible}]),
+            })
+            .collect();
+        let suite =
+            (!faits.is_empty()).then(|| Suite::lire(&json!({"fin": "finie", "faits": faits}), Err("essai".into())));
         let regard = Regard {
             releve: Releve::lire(&json!({"hauteur": 900, "defauts": []})),
             image: Err("essai".into()),
+            suite,
         };
         async move { Ok(regard) }.boxed()
     }
@@ -138,4 +158,39 @@ async fn un_morceau_de_programme_ou_une_reponse_sans_page_ne_montre_rien() {
     un_tour(&monde, "Un petit serveur.").await;
     un_tour(&monde, "Note.").await;
     assert_eq!(montrees(&monde).await, []);
+}
+
+/// L'étape garde ce que ses gestes permettent de dire et ce qui a été joué : la marque sous la réponse en vient.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_gestes_joues_se_gardent_avec_l_etape_de_la_maquette() {
+    let essaie = |gestes: &[&str]| {
+        let appel = ("preview", json!({"path": "a.html", "try": gestes}));
+        vec![appels(&[appel]), fin("tool_calls")]
+    };
+    let monde = monde_qui_montre(vec![
+        ecrit("a.html", PAGE),
+        essaie(&["click Envoyer", "click Menu"]),
+        essaie(&["click Mort"]),
+        essaie(&["click Casse"]),
+        montre("a.html"),
+        dit("Voici."),
+    ]);
+    un_tour(&monde, "Une maquette.").await;
+    let gardes = messages(&monde).await;
+    let vus: Vec<(Value, Value)> = gardes
+        .iter()
+        .filter_map(|message| message["etapes"].as_array())
+        .flatten()
+        .filter(|etape| etape["genre"] == "montre")
+        .map(|etape| (etape["essai"].clone(), etape["apercu"]["gestes"].clone()))
+        .collect();
+    assert_eq!(
+        vus,
+        [
+            (json!(true), json!("click Envoyer, click Menu")),
+            (json!("doute"), json!("click Mort")),
+            (json!("rate"), json!("click Casse")),
+            (Value::Null, Value::Null),
+        ]
+    );
 }

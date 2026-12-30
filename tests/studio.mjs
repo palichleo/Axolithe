@@ -6,6 +6,9 @@ import { setupCitedTakes } from '../public/cited-takes.mjs';
 import { node } from '../public/page/dessins.mjs';
 import { creationsALaMain } from '../public/studio/creer.mjs';
 import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = 2_300_676_470;
@@ -1633,7 +1636,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
         ['Ouvrir', 'Ouvrir : l’original, ses paramètres, Télécharger'],
         ['Mettre dans la bobine', 'Au bout de la bobine ouverte'],
         // (0.6.600, his choice 13 of 04/12) Greyed without a model that turns the view of an image here.
-        ['Changer d’angle', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
+        ['Changer d’angle', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen-Image-Edit.'],
         ['Upscale', 'Upscale : agrandir et affiner les détails'],
         ['Animer', 'Animer : une vidéo qui part de cette prise'],
         // (0.6.690, D4) La distribution du projet.
@@ -2964,9 +2967,9 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
     assert.equal(body.find('asset-empty').length, 0);
     assert.equal(body.find('studio-prompt-field').length, 1);
     assert.equal(body.find('studio-block').length, 2);
-    // The model named in amber, what it is for, then « Pas sur cet ordinateur · 17,7 Go ».
-    const [name] = body.find('studio-model-name');
-    assert.deepEqual([name.textContent, name.className], ['Krea 2', 'studio-model-name is-absent']);
+    // One model alone offers no choice: nothing of it over the prompt. What it is for, then « Pas sur cet ordinateur ·
+    // 17,7 Go ».
+    assert.deepEqual(['modele-bouton', 'studio-model-pick', 'studio-model-name'].map(nom => body.find(nom).length), [0, 0, 0]);
     const [note] = body.find('studio-absent-note');
     assert.deepEqual(
       [note.textContent, note.children.map(part => [part.className, part.textContent])],
@@ -4260,7 +4263,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     assert.deepEqual(body.find('studio-go-group')[0].find('output-action'), []);
     // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone there: each says what it
     // does in its bubble, the words of the same action in the Chat; greyed, why under them.
-    const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
+    const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen-Image-Edit.',
       edit = 'Modifier : repartir de cette image\nAucun modèle ne sait modifier une image.',
       words = [
         'Changer d’angle : la même image, vue d’un autre angle',
@@ -4405,7 +4408,8 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     body.find('studio-model-pick')[0].onchange.call(pick);
     // Left by its ×: Image as it was, its model and its prompt.
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    assert.deepEqual([body.find('studio-finish').length, goWord(), page.prompt().value, body.find('studio-model-name')[0]?.textContent ?? body.find('studio-model-pick')[0]?.value], [0, 'Créer', 'un phare au loin', 'Image']);
+    // (Its one model offers no choice, so its name is not drawn: its window of settings names it.)
+    assert.deepEqual([body.find('studio-finish').length, goWord(), page.prompt().value, body.find('studio-settings-window')[0]?.attributes['aria-label']], [0, 'Créer', 'un phare au loin', 'Réglages de Image']);
     // Left by its button pressed again, and by another page of the Studio.
     rail('upscale').onclick();
     rail('upscale').onclick();
@@ -11029,7 +11033,7 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
       lit = 'Créer (Ctrl+Entrée)';
     page.mode('video');
     // On an image, (0.6.600) the « Changer d’angle » of an image (Qwen Image Edit), greyed here without it.
-    assert.equal(cameraOf(page, 'fox').dataset.tip, 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.');
+    assert.equal(cameraOf(page, 'fox').dataset.tip, 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen-Image-Edit.');
     // Its entry in the menu of the clip, beside « Prolonger »: its name, its words under the pointer.
     assert.deepEqual(takeMenuOf(page, 'film').words().slice(2, 4), ['Prolonger', 'Changer d’angle']);
     const [button] = second(page);
@@ -11447,6 +11451,33 @@ test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the So
     await studio.act(clip, 'extend');
     await settle();
     assert.deepEqual([body.dataset.mode, body.find('studio-go-label')[0]?.textContent], ['video', 'Créer']);
+  } finally {
+    restore();
+  }
+});
+
+test('sous « Upscale », la taille que le moteur fera, à la place du format ; chaque passe de SeedVR2 comptée', async () => {
+  const image = { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 640, height: 366 }] },
+    modele = (id, plus) => ({
+      id, name: 'Upscale ' + id, verb: 'upscale', media: 'image', roles: {}, settings: [],
+      finish: { key: 'scale', choices: [2, 4], standard: 2, maxSide: 2048, ...plus },
+    }),
+    page = await studioPage(
+      { create_image: [still], upscale: [modele('sv'), modele('deux', { passes: 2 })] },
+      { 'tools/actions': () => ({ upscale: ['image'] }) },
+      { runs: [image] },
+    );
+  const { body, restore } = page,
+    dit = () => [body.find('studio-next-size')[0]?.textContent, body.find('format-bouton').length];
+  try {
+    await settle();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
+    assert.deepEqual(dit(), ['640 × 366 → 1280 × 732', 0]);
+    // Deux passes : × 2 deux fois, tenu à 2048 de côté (comme runner/pipelines/seedvr2.py, _sizes).
+    const liste = body.find('studio-model-pick')[0];
+    liste.value = 'deux';
+    liste.onchange();
+    assert.deepEqual(dit(), ['640 × 366 → 2048 × 1171', 0]);
   } finally {
     restore();
   }
@@ -13194,13 +13225,14 @@ test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversati
       return true;
     },
   };
-  let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false, retirees = 0;
+  let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false, retirees = 0, ailleurs;
   const notices = [], accueils = [], parties = [];
   const noop = () => {};
   const context = {
     state, studioUI: studio, node,
     notice: message => notices.push(message),
     shownHere: id => id === 'c1', mayBeginBeside: () => true,
+    ensureConversation: async () => 'c1',
     $: id => id === 'original-dialog' ? dialog : {}, closeChat: noop,
     revealStudio: () => { state.view = 'studio'; }, beginWork: noop, endWork: noop,
     updateControls: noop, turnActions: noop, waitForModel: async () => {
@@ -13215,7 +13247,7 @@ test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversati
     api: async (route, data) => {
       if (route === 'status') return { json: () => ({}) };
       if (route === 'tools/animate') {
-        assert.deepEqual([data.conversationId, data.id, data.index], ['c1', 'image', 2]);
+        assert.deepEqual([data.conversationId, data.id, data.index, data.conversation], ['c1', 'image', 2, ailleurs]);
         return { json: () => request };
       }
       if (route === 'tools/execute') {
@@ -13323,6 +13355,11 @@ test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversati
     await assert.rejects(make('animate', source, 2), error => error.message === 'Mémoire insuffisante' && error.shown === true);
     assert.deepEqual([made, retirees, accueils.length], [3, 1, 1]);
     assert.equal(studio.holds(), false);
+    // Depuis le Studio, l'image d'une autre conversation : la vidéo se crée dans celle qui est montrée, sans la quitter
+    // (aucune n'est ouverte : la partie n'en a pas le moyen ici), et le serveur sait où lire l'image.
+    ratee = false;
+    ailleurs = 'c2';
+    assert.equal((await make('animate', { ...source, conversationId: 'c2' }, 2, { auStudio: true })).id, lighthouse.id);
   } finally {
     page.restore();
   }
@@ -13379,6 +13416,21 @@ test('« Changer d’angle » avec un modèle qui garde la forme de l’image : 
     await page.studio.act(prise, 'reangle');
     await settle();
     assert.equal(page.body.find('studio-readout')[0]?.textContent, '9:16');
+  } finally {
+    page.restore();
+  }
+});
+
+test('Son : un modèle par sorte, les touches disent tout : le modèle ne se choisit pas une seconde fois en haut', async () => {
+  const seconds = { key: 'seconds', type: 'number', min: 1, max: 30, default: 8 },
+    sfx = { id: 'x', name: 'Bruitages (MOSS-SoundEffect v2)', roles: {}, settings: [seconds] },
+    ace = { id: 'a', name: 'Musique (ACE-Step 1.5 XL)', roles: {}, settings: [seconds] },
+    page = await studioPage({ create_audio: [sfx, ace] });
+  try {
+    page.mode('audio');
+    assert.deepEqual(['modele-sorte', 'modele-bouton', 'studio-model-pick'].map(nom => page.body.find(nom).length), [2, 0, 0]);
+    page.body.find('modele-sorte')[1].onclick();
+    assert.deepEqual(page.body.find('modele-sorte').map(une => une.attributes['aria-pressed']), ['false', 'true']);
   } finally {
     page.restore();
   }
@@ -14451,7 +14503,7 @@ test('« Revenir » rend aussi la page « Agrandir » d’avant', async () => {
     page = await queueStudio({ tools: outils, runs: prisesDeSuite() }, route => (route === 'tools/actions' ? () => ({ upscale: ['image'] }) : undefined));
   const cas = () => page.body.find('studio-finish').length;
   try {
-    page.studio.finish(page.runs.find(run => run.id === 'phare'), 'upscale');
+    await page.studio.act(page.runs.find(run => run.id === 'phare'), 'upscale');
     assert.equal(cas(), 1);
     page.studio.show(page.runs.find(run => run.id === 'film'));
     assert.equal(cas(), 0);

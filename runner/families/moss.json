@@ -10,8 +10,11 @@
     "version": "SFT"
   },
   "tasks": ["create_image"],
+  "shown": ["steps", "cfg", "shift"],
+  "camera": { "create_image": "angle" },
   "hardware": { "cuda": true },
   "layout": true,
+  "layoutNote": "comme le dit le guide de MOSS Image : dans les essais publiés, environ un objet demandé sur quatre n’apparaît pas",
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors", "PIL", "comfy_kitchen"],
   "components": {
     "model": {

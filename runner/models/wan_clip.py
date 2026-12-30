@@ -6,6 +6,15 @@ tokens of 1 280 values (github.com/zai-org/SCAIL-2, Apache-2.0, `wan/modules/cli
 `use_31_block`). The image, already cut to the shape of the video, is stretched to 224 x 224.
 """
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'wan image encoder',
+    (r'^visual_projection\.', 'what compares a picture with a text: the model reads the layers before it'),
+    (r'\.position_ids$', forgotten.COMPUTED),
+)
+
 SIDE = 224
 MEAN = (0.48145466, 0.4578275, 0.40821073)
 STD = (0.26862954, 0.26130258, 0.27577711)
@@ -25,7 +34,6 @@ CONFIG = dict(
 def load(path, config=None):
     """The image encoder on the GPU in half precision."""
     import torch
-    from runner.models import forgotten
     from runner.models.precision import read_file
     from transformers import CLIPVisionConfig, CLIPVisionModel
 

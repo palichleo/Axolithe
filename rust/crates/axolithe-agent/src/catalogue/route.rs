@@ -733,7 +733,7 @@ impl Catalogue<'_> {
                         route.insert(cle.clone(), crate::json::nombre(ramene));
                         notes.push(format!(
                             "{} : {} → {}, la limite de {nom_du_workflow}.",
-                            noms::nom(cle),
+                            noms::nom_dans(champ(parametres_famille, cle).and_then(Value::as_object), cle),
                             dit_fr(&dit(Some(valeur))),
                             dit_fr(&nombre_js(ramene)),
                         ));
@@ -748,14 +748,18 @@ impl Catalogue<'_> {
                 .iter()
                 .any(|autre| vaut(champ(champ(Some(autre), "parameters"), cle), "policy", "model"))
             {
+                // (Ce modèle ne l'a pas : nommé comme le modèle qui le lit le nomme.)
+                let le_lit = servants
+                    .iter()
+                    .find_map(|autre| champ(champ(self.famille(autre), "parameters"), cle));
                 notes.push(format!(
                     "{} : valeur ignorée, {nom_du_workflow} ne prend pas ce réglage.",
-                    noms::nom(cle)
+                    noms::nom_dans(le_lit.and_then(Value::as_object), cle)
                 ));
             } else if possede(parametres_famille, cle) {
                 notes.push(format!(
                     "{} : valeur ignorée, fixée par le workflow {nom_du_workflow}.",
-                    noms::nom(cle)
+                    noms::nom_dans(champ(parametres_famille, cle).and_then(Value::as_object), cle)
                 ));
             } else {
                 return Err(refus(Code::ArgumentRefuse).avec("nom", nom).avec("cle", cle));

@@ -11,6 +11,9 @@ import {
   takeKey,
   takesOf,
 } from '../public/media-window.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 class Element {
   constructor(tag = 'div', className = '', text = '') {
     Object.assign(this, {

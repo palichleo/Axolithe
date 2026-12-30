@@ -72,12 +72,12 @@ pub struct Releve {
     pub defauts: Vec<Defaut>,
 }
 
-/// Un texte de la maquette tenu sur une ligne, sans caractère de contrôle ni guillemet, coupé à sa place.
-fn propre(valeur: Option<&Value>) -> String {
+/// Un texte de la maquette tenu sur une ligne, sans caractère de contrôle ni guillemet, coupé à `max` caractères.
+pub(super) fn propre(valeur: Option<&Value>, max: usize) -> String {
     let texte = valeur.and_then(Value::as_str).unwrap_or_default();
     let visible: String = texte
         .chars()
-        .take(TEXTE_MAX * 4)
+        .take(max * 4)
         .map(|c| match c {
             '"' => '\'',
             c if c.is_control() => ' ',
@@ -85,15 +85,15 @@ fn propre(valeur: Option<&Value>) -> String {
         })
         .collect();
     let mot = visible.split_whitespace().collect::<Vec<_>>().join(" ");
-    if mot.chars().count() > TEXTE_MAX {
-        let coupe: String = mot.chars().take(TEXTE_MAX).collect();
+    if mot.chars().count() > max {
+        let coupe: String = mot.chars().take(max).collect();
         format!("{coupe}…")
     } else {
         mot
     }
 }
 
-fn nombre(valeur: Option<&Value>, max: u32) -> u32 {
+pub(super) fn nombre(valeur: Option<&Value>, max: u32) -> u32 {
     valeur
         .and_then(Value::as_u64)
         .map_or(0, |n| u32::try_from(n).unwrap_or(max).min(max))
@@ -104,9 +104,9 @@ impl Defaut {
         Some(Defaut {
             genre: Genre::depuis(valeur.get("genre")?.as_str()?)?,
             ligne: Some(nombre(valeur.get("ligne"), 1_000_000)).filter(|ligne| *ligne > 0),
-            quoi: propre(valeur.get("quoi")),
-            texte: propre(valeur.get("texte")),
-            valeur: propre(valeur.get("valeur")),
+            quoi: propre(valeur.get("quoi"), TEXTE_MAX),
+            texte: propre(valeur.get("texte"), TEXTE_MAX),
+            valeur: propre(valeur.get("valeur"), TEXTE_MAX),
             px: nombre(valeur.get("px"), 1_000_000),
             fois: nombre(valeur.get("fois"), 10_000).max(1),
         })
@@ -161,6 +161,15 @@ impl Releve {
         }
     }
 
+    /// Une ligne par défaut, `max` au plus, puis combien d'autres.
+    pub(super) fn lignes(&self, max: usize) -> Vec<String> {
+        let mut lignes: Vec<String> = self.defauts.iter().take(max).map(Defaut::dit).collect();
+        if self.defauts.len() > max {
+            lignes.push(format!("- and {} smaller ones", self.defauts.len() - max));
+        }
+        lignes
+    }
+
     /// Ce que le modèle en lit.
     pub fn dit(&self, ecran: Ecran) -> String {
         let hauteur = if self.hauteur > ecran.hauteur {
@@ -176,10 +185,7 @@ impl Releve {
             "{nombre} problem{} found:{hauteur}",
             if nombre > 1 { "s" } else { "" }
         )];
-        lignes.extend(self.defauts.iter().take(DITS).map(Defaut::dit));
-        if nombre > DITS {
-            lignes.push(format!("- and {} smaller ones", nombre - DITS));
-        }
+        lignes.extend(self.lignes(DITS));
         lignes.join("\n")
     }
 }

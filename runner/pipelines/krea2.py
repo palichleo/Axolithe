@@ -19,6 +19,8 @@ from runner.models import forgotten
 from runner.models.headers import header
 from runner.pipelines.sampling import applied_denoise, simple_sigmas, start_latents
 
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('krea2 model')
 
 # Video memory left beside the weights of the model, in GiB: a fixed part and what a step's own
 # tensors take, which grows with the picture. Measured on a 12 GiB card at 1024 × 1024 with
@@ -345,7 +347,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
                 .permute(0, 3, 1, 4, 2, 5)
                 .reshape(1, 16, gh * 2, gw * 2)[:, :, :height, :width]
             )
-            preview.send(progress_callback, preview.KREA2, finished, latents, prediction, sigmas[i])
+            preview.send(progress_callback, preview.QWEN_IMAGE, finished, latents, prediction, sigmas[i])
             latents = latents + prediction.float() * (sigmas[i + 1] - sigmas[i])
             if not torch.isfinite(latents).all():
                 raise RuntimeError('Non-finite latent values; refusing to save a corrupt result')

@@ -204,18 +204,18 @@ impl Monde for MondeServeur {
         })
     }
 
-    fn lora_de_la_maquette(&self) -> Futur<'_, Result<PathBuf, Probleme>> {
+    fn lora_de_la_maquette<'a>(&'a self, famille: &'a str) -> Futur<'a, Result<PathBuf, Probleme>> {
         Box::pin(async move {
             let etat = self.etat()?;
             super::maquette::de(&etat)
-                .lora_layout()
-                .await?
+                .lora(famille)
+                .await
                 .ok_or_else(|| Probleme::new(Code::MaquetteIndisponible))
         })
     }
 
-    fn etat_de_la_maquette(&self) -> Futur<'_, Option<Map<String, Value>>> {
-        Box::pin(async move { super::maquette::manques_de(&self.etat().ok()?).await.ok() })
+    fn etat_de_la_maquette<'a>(&'a self, famille: &'a str) -> Futur<'a, Option<Map<String, Value>>> {
+        Box::pin(async move { super::maquette::manques_pour(&self.etat().ok()?, famille).await.ok() })
     }
 
     fn apercu(&self, reference: &Map<String, Value>, conversation: &str, media: &str) -> Option<String> {
@@ -798,12 +798,9 @@ pub(crate) async fn taille_de_l_image_du_studio(etat: &Etat, video: &Value) -> O
             .and_then(Value::as_f64)
             .unwrap_or(1024.0)
     };
-    let liste = axolithe_core::formats::tailles_pour(
-        format,
-        limites.get("width"),
-        limites.get("height"),
-        workflow.get("family").and_then(Value::as_str),
-    );
+    let famille = workflow.get("family").and_then(Value::as_str);
+    let a_lui = famille.and_then(|famille| etat.catalogue.familles.manifestes.get(famille)?.get("sizes"));
+    let liste = axolithe_core::formats::tailles_pour(format, limites.get("width"), limites.get("height"), a_lui);
     let proche = axolithe_core::formats::taille_la_plus_proche(&liste, points("width") * points("height"))?;
     Some(json!({ "width": proche.largeur, "height": proche.hauteur }))
 }

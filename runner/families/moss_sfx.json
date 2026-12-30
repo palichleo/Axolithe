@@ -10,6 +10,7 @@
     "version": "De base"
   },
   "tasks": ["create_audio"],
+  "shown": ["steps", "guidance_scale", "shift"],
   "chooseFor": "sound effects, noises and ambiences, without music or singing",
   "requires": ["torch", "transformers", "safetensors"],
   "components": {

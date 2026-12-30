@@ -143,7 +143,11 @@ pub fn travail_du_moteur(
         .to_string();
     if axolithe_store::js::vrai(maquette.as_ref()) {
         let Some(chemin) = lora_maquette else {
-            return Err(Probleme::new(Code::LoraLayoutIntrouvable).statut(409));
+            let fiche = familles.manifestes.get(&pipeline);
+            let lora = fiche.and_then(axolithe_agent::passages::maquette::lora_de_maquette);
+            return Err(Probleme::new(Code::LoraLayoutIntrouvable)
+                .avec("lora", axolithe_agent::valeur::dit(lora.and_then(|l| l.get("name"))))
+                .statut(409));
         };
         let mut loras = travail
             .get("loras")
@@ -194,17 +198,10 @@ impl crate::Createur {
             .unwrap_or_default()
     }
 
-    /// Ceux qui ne sont pas des styles (`heldStyles`) : un IC-LoRA que LTX 2.5 connaît par sa taille (« Layout to
-    /// Render », que la maquette prend seule), grisé dans la liste du Studio, pourquoi dans sa bulle.
+    /// Ceux qui ne sont pas des styles (`heldStyles`) : un IC-LoRA qu'une fiche connaît par sa taille (celui de la
+    /// maquette, qu'elle prend seule), grisé dans la liste du Studio, pourquoi dans sa bulle.
     pub async fn styles_retenus(&self, noms: &[String]) -> serde_json::Map<String, Value> {
-        let familles = self.monde().familles();
-        let fiches: Vec<Value> = familles
-            .manifestes
-            .get("ltx25")
-            .and_then(|m| m.get("icLoras"))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let fiches = axolithe_agent::passages::maquette::ic_loras(&self.monde().familles().manifestes);
         let dossiers = self.monde().dossiers_lora();
         let noms = noms.to_vec();
         tokio::task::spawn_blocking(move || {

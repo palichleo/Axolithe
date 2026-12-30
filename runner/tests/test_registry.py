@@ -63,31 +63,37 @@ class RegistryTests(unittest.TestCase):
                 template = manifest['template']
                 self.assertTrue(set(template['parameters']) <= set(manifest['parameters']))
 
-    def test_a_manifest_that_cannot_be_read_leaves_no_half_list_of_the_families(self):
-        # (0.6.368) Those read before it stayed in the cache: asked again, the families were these alone.
+    def test_a_broken_manifest_is_set_aside_alone_and_said(self):
+        # It made every family unreadable; now it is left out, said in the journal, and the others stay.
+        from contextlib import redirect_stderr
+        import io
         import tempfile
         from unittest.mock import patch
 
         from runner import registry
 
+        def whole(name, **more):
+            return json.dumps(dict({key: {} for key in registry.ASKED}, family=name, **more))
+
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, 'alpha.json').write_text(json.dumps({'family': 'alpha'}), encoding='utf-8')
+            Path(folder, 'alpha.json').write_text(whole('alpha'), encoding='utf-8')
             Path(folder, 'beta.json').write_text('{"family": "beta",', encoding='utf-8')
-            Path(folder, 'gamma.json').write_text(json.dumps({'family': 'gamma'}), encoding='utf-8')
+            Path(folder, 'gamma.json').write_text(whole('delta'), encoding='utf-8')
+            Path(folder, 'kappa.json').write_text(json.dumps({'family': 'kappa'}), encoding='utf-8')
             with patch.object(registry, 'FAMILIES', Path(folder)), patch.object(registry, '_cache', {}):
-                for _ in range(2):
-                    with self.assertRaises(ValueError):
-                        registry.families()
-                    self.assertEqual(registry._cache, {})
-                # Mended, they are all there.
-                Path(folder, 'beta.json').write_text(json.dumps({'family': 'beta'}), encoding='utf-8')
-                self.assertEqual(sorted(registry.families()), ['alpha', 'beta', 'gamma'])
-                # A manifest that names another family than its file leaves none either.
-                registry._cache.clear()
-                Path(folder, 'gamma.json').write_text(json.dumps({'family': 'delta'}), encoding='utf-8')
-                with self.assertRaisesRegex(ValueError, 'gamma.json must declare family "gamma"'):
-                    registry.families()
-                self.assertEqual(registry._cache, {})
+                with redirect_stderr(io.StringIO()) as told:
+                    self.assertEqual(sorted(registry.families()), ['alpha'])
+                self.assertIn('beta.json', told.getvalue())
+                self.assertIn('gamma.json must declare family "gamma"', told.getvalue())
+                self.assertIn('kappa.json lacks label', told.getvalue())
+
+    def test_a_class_a_family_asks_and_the_libraries_lack_refuses_it_alone(self):
+        from runner import registry
+
+        registry.check_classes(dict(classes=['json.JSONDecoder']))
+        for wanted in ('json.NoSuchPipeline', 'no_such_library.Thing'):
+            with self.assertRaisesRegex(RuntimeError, wanted):
+                registry.check_classes(dict(classes=['json.JSONDecoder', wanted]))
 
     def test_family_modules_import_without_torch(self):
         code = (

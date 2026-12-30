@@ -1,6 +1,6 @@
 //! Les formats d'image et leurs tailles (public/formats.mjs, ce que le serveur en lit) : une liste courte et nette
 //! par format. Chaque taille est un multiple de 32 (la grille latente des modèles de vidéo) et garde son rapport à
-//! 1 % près, sauf les tailles de MiniMax (768 × 448, 1344 × 768), rangées en 16:9.
+//! 1 % près, sauf 768 × 448 et 1344 × 768 (celles de certains modèles de vidéo), rangées en 16:9.
 //!
 //! La page garde sa copie (`public/formats.mjs`) tant qu'elle n'est pas générée d'ici : les deux listes se tiennent
 //! pareilles, un essai de la page les compare (tests/formats.mjs).
@@ -109,38 +109,25 @@ pub fn format_nomme(id: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|format| format.id == id)
 }
 
-/// Les deux tailles de plus que Krea 2 fait dans chaque format paysage (`further`) ; un portrait les tourne.
-fn plus_loin(id: &str) -> Option<(&'static [Taille], bool)> {
-    const SEIZE: [Taille; 2] = [t(2240, 1248), t(2560, 1440)];
-    const UN: [Taille; 2] = [t(1792, 1792), t(2048, 2048)];
-    const QUATRE: [Taille; 2] = [t(1792, 1344), t(2048, 1536)];
-    const TROIS: [Taille; 2] = [t(1728, 1152), t(1920, 1280)];
-    const VINGT: [Taille; 2] = [t(2240, 960), t(2688, 1152)];
-    Some(match id {
-        "16:9" => (&SEIZE, false),
-        "9:16" => (&SEIZE, true),
-        "1:1" => (&UN, false),
-        "4:3" => (&QUATRE, false),
-        "3:4" => (&QUATRE, true),
-        "3:2" => (&TROIS, false),
-        "2:3" => (&TROIS, true),
-        "21:9" => (&VINGT, false),
-        _ => return None,
-    })
-}
-
-/// Les tailles d'une famille qui a ses listes à elle (`FAMILY_SIZES`) : Krea 2, un modèle d'images, laisse les deux
-/// plus petites tailles de chaque liste et va deux tailles plus loin (mesuré jusqu'à 2560 × 1440 sur une carte de
-/// 12 Go, 18/11/2026).
-pub fn tailles_de_famille(famille: &str, format: &Format) -> Option<Vec<Taille>> {
-    if famille != "krea2" {
-        return None;
-    }
-    let mut liste: Vec<Taille> = format.tailles().into_iter().skip(2).collect();
-    if let Some((plus, tournees)) = plus_loin(format.id) {
-        liste.extend(tourner(plus, tournees));
-    }
-    Some(liste)
+/// Les tailles qu'un modèle a à lui dans ce format (`sizes` de sa fiche) : la liste commune sans ses `skip` plus
+/// petites, plus celles de `further` pour ce format, en couples [largeur, hauteur]. Une liste dite pour un paysage vaut,
+/// tournée, pour son portrait.
+pub fn tailles_a_lui(format: &Format, a_lui: &Value) -> Vec<Taille> {
+    let laissees = a_lui.get("skip").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let dites = |id: &str| -> Option<Vec<Taille>> {
+        let couples = a_lui.get("further")?.get(id)?.as_array()?;
+        let lu = |couple: &Value| Some(t(couple.get(0)?.as_i64()?, couple.get(1)?.as_i64()?));
+        Some(couples.iter().filter_map(lu).collect())
+    };
+    let du_paysage = || {
+        let paysage = FORMATS
+            .iter()
+            .find(|autre| format.tournees && !autre.tournees && autre.tailles == format.tailles)?;
+        Some(tourner(&dites(paysage.id)?, true))
+    };
+    let mut liste: Vec<Taille> = format.tailles().into_iter().skip(laissees).collect();
+    liste.extend(dites(format.id).or_else(du_paysage).unwrap_or_default());
+    liste
 }
 
 /// Un côté convient-il aux bornes d'un réglage (`min`, `max`, `multipleOf` d'une famille) ?
@@ -159,16 +146,15 @@ pub fn taille_convient(taille: Taille, largeur: Option<&Value>, hauteur: Option<
     convient(taille.largeur, largeur) && convient(taille.hauteur, hauteur)
 }
 
-/// Les tailles d'un format que le modèle prend (`sizesFor`), dans les listes de sa famille quand elle en a.
+/// Les tailles d'un format que le modèle prend (`sizesFor`), dans les siennes quand sa fiche en dit (`a_lui`).
 pub fn tailles_pour(
     format: &Format,
     largeur: Option<&Value>,
     hauteur: Option<&Value>,
-    famille: Option<&str>,
+    a_lui: Option<&Value>,
 ) -> Vec<Taille> {
-    famille
-        .and_then(|famille| tailles_de_famille(famille, format))
-        .unwrap_or_else(|| format.tailles())
+    a_lui
+        .map_or_else(|| format.tailles(), |a_lui| tailles_a_lui(format, a_lui))
         .into_iter()
         .filter(|taille| taille_convient(*taille, largeur, hauteur))
         .collect()
@@ -244,15 +230,20 @@ mod essais {
         }
     }
 
+    /// Les tailles qu'une fiche dit à elle, pour un modèle que le programme ne connaît pas.
     #[test]
-    fn krea_2_a_ses_listes() {
-        let seize = format_nomme("16:9").unwrap();
-        let liste = tailles_de_famille("krea2", seize).unwrap();
-        assert_eq!(liste.first(), Some(&t(1024, 576)));
-        assert_eq!(liste.last(), Some(&t(2560, 1440)));
-        let portrait = tailles_de_famille("krea2", format_nomme("9:16").unwrap()).unwrap();
-        assert_eq!(portrait.last(), Some(&t(1440, 2560)));
-        assert!(tailles_de_famille("ltx25", seize).is_none());
+    fn une_fiche_dit_ses_tailles_a_elle() {
+        let a_lui =
+            json!({ "skip": 4, "further": { "16:9": [[2240, 1248]], "4:3": [[1600, 1200]], "3:4": [[896, 1152]] } });
+        let de = |id: &str| tailles_a_lui(format_nomme(id).unwrap(), &a_lui);
+        assert_eq!(de("16:9"), vec![t(1600, 896), t(1920, 1088), t(2240, 1248)]);
+        assert_eq!(de("9:16").last(), Some(&t(1248, 2240)));
+        // Dite pour le portrait lui-même, sa liste l'emporte sur celle du paysage tournée.
+        assert_eq!(de("3:4").last(), Some(&t(896, 1152)));
+        assert_eq!(de("1:1"), vec![t(1280, 1280), t(1536, 1536)]);
+        let carre = format_nomme("1:1").unwrap();
+        assert_eq!(tailles_pour(carre, None, None, Some(&a_lui)), de("1:1"));
+        assert_eq!(tailles_pour(carre, None, None, Some(&json!({}))), carre.tailles());
     }
 
     #[test]

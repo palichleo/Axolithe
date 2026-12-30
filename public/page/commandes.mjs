@@ -114,8 +114,9 @@ export function commandes(axolithe) {
     axolithe.engineControls({ running });
     // (22/12) La saisie est libre tant qu'Axolithe ne répond pas dans cette conversation : une création qui se fait, ici ou
     // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
-    const busy = busyHere(),
-      waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
+    const busy = busyHere();
+    axolithe.assetsUI?.reponse?.(busy);
+    const waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
       // A proposal waits in the Studio: a new message declines it.
       proposing = Boolean(state.studio?.proposing?.()) && !proposalAway();
     // Une question à la place de la saisie (chat/demandes/question.mjs) : Envoyer est au bout de ses réponses.

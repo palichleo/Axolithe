@@ -63,6 +63,36 @@ fn un_appel_mal_forme_dit_sa_raison_exacte_et_ce_qui_est_attendu() {
 }
 
 #[test]
+fn une_liste_ecrite_comme_un_texte_est_la_liste_ou_son_seul_element() {
+    let schema = |element: &str| json!({"type": "object", "properties": {"liste": {"type": "array", "items": {"type": element}}}, "required": []});
+    let repare =
+        |valeur: Value, element: &str| reparer(lire(&json!({"liste": valeur}).to_string()).unwrap(), &schema(element));
+    assert_eq!(
+        repare(json!("[\"a\", \"b\"]"), "string"),
+        Ok(json!({"liste": ["a", "b"]}))
+    );
+    assert_eq!(
+        repare(json!("click Envoyer"), "string"),
+        Ok(json!({"liste": ["click Envoyer"]}))
+    );
+    assert_eq!(
+        repare(json!("[un titre"), "string"),
+        Ok(json!({"liste": ["[un titre"]}))
+    );
+    assert_eq!(
+        repare(json!("[{\"a\": 1}]"), "object"),
+        Ok(json!({"liste": [{"a": 1}]}))
+    );
+    // Un doute : l'erreur, comme avant.
+    for (valeur, element) in [(json!("a"), "object"), (json!(""), "string")] {
+        assert_eq!(
+            repare(valeur, element).unwrap_err(),
+            "\"liste\" must be a array, got string. Expected parameters: liste?."
+        );
+    }
+}
+
+#[test]
 fn un_nom_deja_donne_n_est_pas_remplace_par_son_alias() {
     let schema = spec(
         "edit",

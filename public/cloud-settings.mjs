@@ -1,6 +1,7 @@
 import { demander as poser } from './composants/question.mjs';
 import { PROVIDER_LINES } from './remote-llm-ui.mjs';
 import { linesThatHold, listPage } from './llm-lines.mjs';
+import { nomsDesModeles } from './fiches.mjs';
 
 /**
  * (0.6.685) Paramètres › Cloud, les comptes (parametres-prompt-claude-code.md, étapes 7 et 8 ; maquette « Cloud · vos
@@ -1091,8 +1092,11 @@ export function setupCloudSettings({
         if (!extra.classList?.contains('provider-actions')) serves.push(extra);
     }
     if (account.cloud) serves.push(creationsRow(account));
-    if (account.kind === 'download')
-      serves.push(row('Télécharger les modèles qui demandent un compte', 'LTX 2.5, et les modèles à accès restreint'));
+    if (account.kind === 'download') {
+      const cites = nomsDesModeles(item => item.account),
+        lesquels = cites.length ? `${cites.join(', ')}, et les modèles à accès restreint` : 'Les modèles à accès restreint';
+      serves.push(row('Télécharger les modèles qui demandent un compte', lesquels));
+    }
     if (account.kind === 'search') serves.push(row('Axolithe', 'La recherche web, sans la limite partagée'));
     parts.push(
       section('Ce compte sert à'),

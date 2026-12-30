@@ -54,6 +54,7 @@ pub use compaction::Suivis;
 pub use ecriture::a_garder;
 pub use passages::trop_de_demandes;
 pub use registre::Boucle;
+pub use remise::Place;
 pub use repartir::Reprise as Modifier;
 pub use services::{ModeleActuel, Modeles, Nouveau, PASSAGES_MAX, Reponse, Services, Verdict};
 pub use vivant::Vivant;

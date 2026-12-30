@@ -11,7 +11,7 @@ use axolithe_core::chemins::Dossiers;
 use axolithe_core::file::Genre;
 use axolithe_essais::{AU_PLUS, attendre_au_plus, attendre_que};
 use axolithe_server::{Lance, Options, lancer};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -235,6 +235,69 @@ fn restes(lance: &Lance, id: &str) -> Vec<String> {
         .map(|entree| entree.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|nom| nom.starts_with(&format!("{CONV}.{id}.")))
         .collect()
+}
+
+#[tokio::test]
+async fn une_video_de_l_ordinateur_devient_une_prise_avec_sa_taille_et_sa_duree() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    let Some(ffmpeg) = axolithe_media::ffmpeg::Ffmpeg::trouver(&dossier.path().join("nulle-part")).await else {
+        eprintln!("pas de FFmpeg sur cette machine : l'import d'une vidéo n'est pas essayé");
+        arreter(lance).await;
+        return;
+    };
+    let clip = dossier.path().join("clip.mp4");
+    let mut arguments = axolithe_media::ffmpeg::debut();
+    arguments.extend(axolithe_media::ffmpeg::args([
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=24:duration=2",
+        "-pix_fmt",
+        "yuv420p",
+    ]));
+    arguments.push(axolithe_media::ffmpeg::fichier(&clip));
+    let jamais = axolithe_core::Annulation::new();
+    axolithe_media::ffmpeg::lancer(&ffmpeg.ffmpeg, &arguments, Default::default(), &jamais, |_| {})
+        .await
+        .unwrap();
+    let envoyer = async |octets: &[u8]| {
+        demander(
+            &lance,
+            "POST /api/distribution/import",
+            &[
+                ("Content-Type", "video/mp4"),
+                ("X-Cast-Name", "Le%20chien.mp4"),
+                ("X-Cast-Conversation", CONV),
+            ],
+            octets,
+        )
+        .await
+    };
+    let videos = lance.etat.dossiers.sorties.join("video");
+    // Des octets qui ne sont pas une vidéo : refusés avec leur raison, rien ne reste.
+    let refusee = envoyer(b"pas une video du tout").await;
+    assert_eq!(refusee.statut, 400);
+    assert_eq!(
+        refusee.json()["error"],
+        "Ce fichier n’est pas une vidéo MP4 ou WebM qui se lit."
+    );
+    assert_eq!(std::fs::read_dir(&videos).map_or(0, Iterator::count), 0);
+
+    let gardee = envoyer(&std::fs::read(&clip).unwrap()).await;
+    assert_eq!(gardee.statut, 201, "{}", String::from_utf8_lossy(&gardee.corps));
+    let fiche = gardee.json();
+    assert_eq!(
+        (&fiche["mediaType"], &fiche["prompt"], &fiche["parameters"]),
+        (
+            &json!("video"),
+            &json!("Le chien.mp4"),
+            &json!({ "width": 320, "height": 180, "seconds": 2.0 })
+        )
+    );
+    assert!(fiche["outputs"][0]["take"].is_number(), "{fiche}");
+    assert_eq!(std::fs::read_dir(&videos).unwrap().count(), 1);
+    arreter(lance).await;
 }
 
 #[tokio::test]

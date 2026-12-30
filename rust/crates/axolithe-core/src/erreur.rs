@@ -147,6 +147,11 @@ codes! {
     ApercuVersionIntrouvable => "apercu-version-introuvable", 404;
     ApercuFichierTropLourd => "apercu-fichier-trop-lourd", 413;
     ApercuNonReecrit => "apercu-non-reecrit", 409;
+    ApercuChangeEntreTemps => "apercu-change-entre-temps", 409;
+    ApercuAxolitheEcrit => "apercu-axolithe-ecrit", 409;
+    ApercuTexteDeScript => "apercu-texte-de-script", 409;
+    ApercuRetoucheImpossible => "apercu-retouche-impossible", 409;
+    ApercuPasEnUtf8 => "apercu-pas-en-utf8", 409;
     AccordConversationsTitre => "accord-conversations-titre", 403;
     AccordConversationsPourquoi => "accord-conversations-pourquoi", 403;
     AccordSkillTitre => "accord-skill-titre", 403;
@@ -248,6 +253,7 @@ codes! {
     ImagePngOuJpeg => "image-png-ou-jpeg", 400;
     ImageImporteeTropLourde => "image-importee-trop-lourde", 413;
     ImageImporteeIllisible => "image-importee-illisible", 400;
+    VideoImporteeIllisible => "video-importee-illisible", 400;
     // Les préférences (server.mjs, /api/preferences).
     PreferencesInvalides => "preferences-invalides", 400;
     CartesInvalides => "cartes-invalides", 400;
@@ -1080,7 +1086,8 @@ codes! {
     LoraLayoutIntrouvable => "lora-layout-introuvable", 409;
     MaquetteImageDeDebut => "maquette-image-de-debut", 400;
     MaquetteIndisponible => "maquette-indisponible", 409;
-    MaquetteLtxSeulement => "maquette-ltx-seulement", 400;
+    MaquetteAutreModele => "maquette-autre-modele", 400;
+    MaquetteAucunModele => "maquette-aucun-modele", 400;
     MaquetteManque => "maquette-manque", 409;
     MaquetteNeCorrespondPas => "maquette-ne-correspond-pas", 400;
     MaquetteNouvelleVideo => "maquette-nouvelle-video", 400;
@@ -1156,6 +1163,7 @@ codes! {
     PlanSuiteDetachee => "plan-suite-detachee", 409;
     PlanAvantCoupe => "plan-avant-coupe", 409;
     PlanSansSaPrise => "plan-sans-sa-prise", 409;
+    PlanModeleDisparu => "plan-modele-disparu", 409;
     PlanModeleIndisponible => "plan-modele-indisponible", 409;
     PlanModeleNeProlongePas => "plan-modele-ne-prolonge-pas", 409;
     PlanTropLong => "plan-trop-long", 409;
@@ -1317,7 +1325,7 @@ codes! {
     RefaireALaMain => "refaire-a-la-main", 400;
     RefaireModele => "refaire-modele", 400;
     PipelineNonPrisEnCharge => "pipeline-non-pris-en-charge", 400;
-    // La maquette d'une vidéo de LTX 2.5 (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
+    // La maquette d'une vidéo (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
     MaquetteLora => "maquette-lora", 409;
     MaquetteProfondeur => "maquette-profondeur", 400;
     MaquetteMoteur => "maquette-moteur", 503;

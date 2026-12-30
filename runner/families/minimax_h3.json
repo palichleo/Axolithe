@@ -14,6 +14,8 @@
     "downloads": ["minimax_h3_fl2va_pruned_int8_convrot.safetensors"]
   },
   "tasks": ["create_video", "extend_video"],
+  "shown": ["stage", "steps", "fps", "audio"],
+  "camera": { "create_video": "move" },
   "hardware": { "cuda": true },
   "memory": { "works": 8.5, "least": 4.1 },
   "requires": [
@@ -32,6 +34,7 @@
   "components": {
     "model": {
       "label": "Modèle",
+      "errorNames": ["MiniMax-H3"],
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"],
@@ -220,17 +223,20 @@
       "note": "Attention dense : comfy_kitchen calcule en INT8 (plus rapide, à peine différent), pytorch exactement."
     },
     "sparse_attention": {
+      "label": "Attention creuse",
       "type": "string",
       "choices": ["off", "vsa"],
       "note": "vsa : attention creuse par cubes de la vidéo (Video Sparse Attention), pour Omni, entraîné avec ; off : attention complète."
     },
     "sparse_keep": {
+      "label": "Part gardée par l’attention creuse (%)",
       "type": "number",
       "min": 0.5,
       "max": 95,
       "note": "Part des cubes vidéo que chaque cube regarde en entier, en % (Omni est entraîné à 10)."
     },
     "sparse_start": {
+      "label": "Début de l’attention creuse",
       "type": "number",
       "min": 0,
       "max": 1,

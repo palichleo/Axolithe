@@ -10,6 +10,16 @@ tensor names and two fused layouts differ in the single-file checkpoints:
 import json
 import re
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'minimax_h3 video VAE',
+    (r'^latents_(mean|std)$', 'read in the notes of the file'),
+    (r'^decoder\.mask_token$', 'what hid parts of a picture while it was trained'),
+)
+forgotten.leaves('minimax_h3 audio VAE', (r'^latents_(mean|std)$', 'read in the notes of the file'))
+
 
 def video_names(keys, heads=32, fused=False):
     """{diffusers name: (checkpoint key, transform)} for the video VAE. `fused` keeps the decoder
@@ -168,7 +178,6 @@ def video_vae(path, part):
     from accelerate import init_empty_weights
     from diffusers import AutoencoderKLMiniMaxH3
 
-    from runner.models import forgotten
     from runner.models.precision import Notes, beside
     from runner.models.residency import opened
 
@@ -205,7 +214,6 @@ def audio_vae(path, *, decoder_only=False):
     import torch
     from accelerate import init_empty_weights
 
-    from runner.models import forgotten
     from runner.models.residency import opened
 
     omitted = ('encoder', 'pre_block', 'mean_proj', 'logs_proj') if decoder_only else ()

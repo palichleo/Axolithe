@@ -5,6 +5,9 @@ import { ballOf, ballPlayed, gestureAmount, gestureMove } from '../public/camera
 import { cameraOf, cameraSpeedOver } from '../public/camera.mjs';
 import { capacites, tirer } from '../public/camera/geste.mjs';
 import { maquetteReason, posesOf } from '../public/maquette.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 const info = { fov: 40, distance: 4, subject: [0, 0, -4] };
 const fin = boule => posesOf(ballPlayed(boule), info, 121).at(-1);

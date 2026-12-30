@@ -45,7 +45,7 @@ pub enum Vie {
     DansLaFile,
 }
 
-/// La maquette d'une vidéo de LTX 2.5 : demandée, puis son guide donné par la page.
+/// La maquette d'une vidéo : demandée, puis son guide donné par la page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Maquette {
     Demandee,

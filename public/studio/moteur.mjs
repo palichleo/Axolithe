@@ -136,7 +136,6 @@ export function moteur(studio) {
     box.setAttribute('aria-label', 'Prompt');
     if (go) foot.append(go);
     field.append(box, foot);
-    if (workflow) line.append(node('span', 'studio-model-name', workflow.name));
     let pieces = null;
     try {
       pieces = workflow && etat.mode !== 'audio' ? inputs(workflow) : null;

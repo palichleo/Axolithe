@@ -10,7 +10,7 @@ Here, in the precision of the tokens:
 - the queries and the keys are turned in place by one kernel, from rotation matrices built once
   per forward (the pose's are averages of rotations, shorter than one: a matrix all the same);
 - the attention of the sequence over itself goes through the INT8 kernel where the GPU has it,
-  else through cuDNN's (see runner.models.ltx25_block._attention);
+  else through cuDNN's (see runner.models.attention);
 - a branch's last product adds itself to the stream, residual + gate * linear(x), and the
   feed-forward's GELU is applied inside it, a few thousand rows at a time: its intermediate,
   2.7 times as wide as the tokens, is never written out whole.
@@ -25,7 +25,8 @@ import torch
 import torch.nn.functional as F
 
 from runner.models import attention8
-from runner.models.ltx25_block import _attention, _joined
+from runner.models.attention import _attention
+from runner.models.residual import _joined
 
 # A feed-forward runs this many tokens at a time (see the module's note).
 ROWS = 8192

@@ -13,6 +13,7 @@
     ]
   },
   "tasks": ["refilm_video"],
+  "shown": ["fps", "hfov"],
   "hardware": { "cuda": true },
   "requires": [
     "torch",
@@ -27,9 +28,11 @@
     "av",
     "comfy_kitchen"
   ],
+  "classes": ["diffusers.LTX2Pipeline", "diffusers.LTX2ConditionPipeline", "transformers.Gemma4UnifiedTextModel"],
   "components": {
     "model": {
       "label": "Modèle",
+      "errorNames": ["LTX2.5"],
       "folder": "diffusion_models",
       "required": true,
       "note": "Le modèle de LTX 2.5, le même fichier que celui de LTX 2.5 : ses versions sont celles de LTX 2.5, aucune n’est à choisir ici.",
@@ -54,6 +57,7 @@
     },
     "textEncoder": {
       "label": "Encodeur de texte",
+      "errorNames": ["Gemma4"],
       "folder": "text_encoders",
       "required": true,
       "signature": [
@@ -117,6 +121,7 @@
     },
     "depth": {
       "label": "Profondeur (MoGe-2)",
+      "errorNames": ["MoGe"],
       "folder": "geometry_estimation",
       "required": true,
       "note": "MoGe-2 ViT-L (Microsoft, MIT) : la distance de chaque point de la vidéo, pour la dessiner depuis la nouvelle caméra.",
@@ -244,6 +249,7 @@
       "note": "L’angle de champ supposé de la vidéo, en degrés : 50, celui que suppose l’auteur du LoRA."
     },
     "lora_strength": {
+      "label": "Intensité du LoRA CrossView-Warp",
       "type": "number",
       "min": 0,
       "max": 2,

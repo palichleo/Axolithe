@@ -2,10 +2,12 @@
  * Le script d'Axolithe dans une maquette, avant tout le reste (copie.rs l'y met). Il tourne enfermé avec elle : ni réseau, ni
  * page parente, seulement des messages. La page d'Axolithe ne croit que les champs qu'elle attend, et le serveur les relit.
  *   { quoi: 'vie' }                     sa réponse au même message de la page : la maquette ne tourne pas sans fin
- *   { quoi: 'dessin', demande, … }      ce qui ne va pas, et son image, quand la page le demande (`dessine`)
+ *   { quoi: 'dessin', demande, … }      ce qui ne va pas, et son image, quand la page le demande (`dessine`) ; puis, avec `actions`,
+ *                                       ce que chacune a changé (actions/)
  *   { quoi: 'echap' }                   Échap, tapé dans la maquette, qui ne s'en sert pas : aucune autre touche ne sort d'ici
  *   { quoi: 'page', vers }              un lien vers une autre page de la maquette, cliqué
  *   { quoi: 'place', place }            où l'on en est, pour la version suivante : elle la reçoit dans le nom de son cadre
+ * Retouchée à la main, elle parle aussi par un port que la page lui donne (retouche/retouche.js).
  */
 (() => {
   'use strict';
@@ -19,6 +21,9 @@
     place = window.name;
   moi.remove();
   window.name = '';
+  // Dans le cadre que l'utilisateur retouche (retouche/) : avant tout le reste, pour que rien ne réagisse à ses clics.
+  const RETOUCHE = null /* retouche */;
+  RETOUCHE?.({ page, couleur: ecriture => couleur(ecriture) });
   /** Une ligne de cette copie : celle du fichier de la maquette, ou d'un de ses voisins. */
   const vraie = copie => {
     let ligne = copie - decalage,
@@ -66,7 +71,9 @@
     if (!(formulaire.noValidate || bouton?.formNoValidate || formulaire[reclamer]())) return;
     const suite = formulaire.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: bouton })),
       methode = bouton?.getAttribute('formmethod') ?? formulaire.getAttribute('method');
-    if (suite && methode?.trim().toLowerCase() === 'dialog') formulaire.closest('dialog[open]')?.close(bouton?.getAttribute('value') ?? undefined);
+    if (!suite) return;
+    if (methode?.trim().toLowerCase() === 'dialog') formulaire.closest('dialog[open]')?.close(bouton?.getAttribute('value') ?? undefined);
+    else gestes?.noter('envoi');
   };
   const envoie = el => el?.type === 'submit' || (el?.localName === 'input' && el.type === 'image');
   // (Même bloqué, un vrai envoi ferait tourner encore la maquette qui boucle, une fois fermée : mesuré. Le permettre, `allow-forms`, en
@@ -107,11 +114,15 @@
       const lien = lienDe(evenement);
       if (!lien || !/^https?:/.test(lien.protocol) || ici(lien)) return;
       evenement.preventDefault();
-      const vers = lien.getAttribute('href').trim();
-      if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(vers)) return;
+      const vers = lien.getAttribute('href').trim(),
+        duWeb = /^([a-z][a-z\d+.-]*:|\/\/)/i.test(vers);
       let sien = false;
       evenement.preventDefault = () => (sien = true);
-      setTimeout(() => sien || dire({ quoi: 'page', vers }));
+      setTimeout(() => {
+        if (sien) return;
+        gestes?.noter('lien', vers);
+        if (!duWeb) dire({ quoi: 'page', vers });
+      });
     },
     true,
   );
@@ -125,7 +136,7 @@
 
   // `alert` et `confirm` : l'enfermement les rend muets, leur fenêtre s'ouvre donc dans la maquette. Une question n'attend pas sa
   // réponse : c'est d'abord « non », et « OK » rejoue le geste qui l'a posée, avec « oui ».
-  const fenetres = new Set();
+  const fenetres = new Map();
   function fenetre(texte, boutons) {
     // (Une maquette qui en ouvre sans cesse.)
     if (fenetres.size >= 3) return;
@@ -150,7 +161,7 @@
     boite.addEventListener('keydown', evenement => evenement.key === 'Escape' && (evenement.preventDefault(), fermer()));
     hote.attachShadow({ mode: 'closed' }).append(boite);
     (document.body ?? document.documentElement).append(hote);
-    fenetres.add(hote);
+    fenetres.set(hote, boite);
     // (Avant un clic, elle ne prend pas le curseur.)
     if (navigator.userActivation?.hasBeenActive) boite.showModal();
     else boite.setAttribute('open', '');
@@ -353,6 +364,7 @@
   /** Ce qui ne va pas, dans l'ordre du fichier ; ce qui se répète n'est dit qu'une fois, avec son nombre. */
   function defauts() {
     const trouves = new Map();
+    calques = null;
     const noter = (genre, el, plus = {}, pareil = '') => {
       const quoi = el ? el.localName + (el.classList[0] ? `.${el.classList[0]}` : '') : '',
         cle = [genre, pareil || quoi || plus.valeur].join('|'),
@@ -425,11 +437,12 @@
   }
 
   /** L'image de l'écran : une copie de la page, dessinée par le navigateur lui-même dans un SVG, puis dans un canvas. */
-  async function photo(bouges) {
+  async function photo(bouges, retoucher) {
     const [w, h] = [innerWidth, innerHeight],
       copie = racine.cloneNode(true),
       vrais = [racine, ...racine.querySelectorAll('*')],
       faux = [copie, ...copie.querySelectorAll('*')];
+    retoucher?.(vrais, faux);
     for (const [rang, vrai] of vrais.entries()) {
       const sien = faux[rang];
       if (vrai instanceof HTMLCanvasElement) {
@@ -549,7 +562,10 @@
 
   const attendre = ms => new Promise(ok => setTimeout(ok, ms)),
     deuxImages = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
-  async function dessiner(demande) {
+  // Dans le cadre caché où l'agent essaie sa maquette, ses gestes (actions/) ; copie.rs ne les met nulle part ailleurs.
+  const GESTES = null /* actions */,
+    gestes = GESTES?.({ dire, defauts, erreurs, fenetres, finir, photo, ligneDe });
+  async function dessiner({ demande, actions, image: voulue }) {
     if (document.readyState !== 'complete') await new Promise(ok => addEventListener('load', ok, { once: true }));
     await Promise.race([document.fonts.ready, attendre(2000)]);
     // Le temps que ses scripts posent ce qu'ils posent (une page cachée ne dessine pas : jamais plus).
@@ -557,7 +573,7 @@
     // Dans une page cachée, le navigateur lui donne un écran de 0 sur 0 : rien ne s'y mesure.
     if (document.hidden || !innerWidth || !innerHeight) return dire({ quoi: 'dessin', demande, releve: null, image: '', erreur: 'hidden' });
     // Un `alert` à l'ouverture ne cache pas la page qu'on regarde.
-    for (const hote of fenetres) hote.remove();
+    for (const hote of fenetres.keys()) hote.remove();
     scrollTo(0, 0);
     const bouges = finir(),
       releve = defauts();
@@ -569,6 +585,7 @@
       erreur = String(raison);
     }
     dire({ quoi: 'dessin', demande, releve, image, erreur });
+    if (actions && gestes) await gestes.essayer({ demande, actions, image: voulue }, releve.defauts).catch(raison => dire({ quoi: 'apres', demande, releve: null, image: '', erreur: String(raison) }));
   }
 
   addEventListener('message', evenement => {
@@ -577,6 +594,6 @@
     evenement.stopImmediatePropagation();
     if (data.quoi === 'vie') dire({ quoi: 'vie' });
     if (data.quoi === 'dessine')
-      dessiner(data.demande).catch(raison => dire({ quoi: 'dessin', demande: data.demande, releve: null, image: '', erreur: String(raison) }));
+      dessiner(data).catch(raison => dire({ quoi: 'dessin', demande: data.demande, releve: null, image: '', erreur: String(raison) }));
   });
 })();

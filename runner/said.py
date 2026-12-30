@@ -47,23 +47,61 @@ def about(path):
         raise
 
 
-# Which file a refusal is about when nothing named it: what its words are about -> the component of the family.
-ROLES = [
-    (r'^(?:Incompatible|Unsupported) (?:LTX2\.5 )?(model|textEncoder|vae|audioVae)\b', None),
-    (r'VAE|encoder tensor', 'vae'),
-    (r'vocoder', 'audioVae'),
-    (r'SAM 3\.1 tokenizer', 'segmenterTokenizer'),
-    (r'[Tt]okenizer (?:vocabulary|lacks)', 'tokenizer'),
-    (r'CLIP', 'clipVision'),
-    (r'UMT5|Gemma4|conditioner|[Tt]ext (?:encoder|weight|shape)', 'textEncoder'),
-    (r'latent upscaler|Real-ESRGAN', 'upscaler'),
-    (r'BiRefNet', 'cutout'),
-    (r'MoGe', 'depth'),
-    (r'RIFE', 'interpolator'),
-    (r'SAM 3', 'segmenter'),
-    (r'DINO', 'imageEncoder'),
-    (r'Wan 2\.|SCAIL-2|MiniMax-H3|transformer|Transformer|native tensor|TRELLIS|LTX2\.5', 'model'),
-]
+
+
+def _names(manifests):
+    """{component: the names of the models its refusals call it by, as a pattern}, each said by the families
+    that are there (`errorNames` of a component in their manifests)."""
+    found = {}
+    for manifest in manifests.values():
+        for role, spec in (manifest.get('components') or {}).items():
+            found.setdefault(role, set()).update(map(re.escape, spec.get('errorNames', ())))
+    return {role: '|'.join(sorted(names)) for role, names in found.items() if names}
+
+
+def _roles(names):
+    """Which file a refusal is about when nothing named it: (what its words are about, the component of the
+    family), the first that fits. No component: the one the words hold."""
+
+    def of(role, *common):
+        return '|'.join([*common, *filter(None, [names.get(role)])])
+
+    before = f'(?:(?:{names["model"]}) )?' if 'model' in names else ''
+    found = [
+        (r'^(?:Incompatible|Unsupported) ' + before + r'(model|textEncoder|vae|audioVae)\b', None),
+        (of('vae', r'VAE|encoder tensor'), 'vae'),
+        (of('audioVae', 'vocoder'), 'audioVae'),
+        (of('segmenterTokenizer'), 'segmenterTokenizer'),
+        (of('tokenizer', r'[Tt]okenizer (?:vocabulary|lacks)'), 'tokenizer'),
+        (of('clipVision', 'CLIP'), 'clipVision'),
+        (of('textEncoder', r'conditioner|[Tt]ext (?:encoder|weight|shape)'), 'textEncoder'),
+        (of('upscaler', 'latent upscaler'), 'upscaler'),
+        (of('cutout'), 'cutout'),
+        (of('depth'), 'depth'),
+        (of('interpolator'), 'interpolator'),
+        (of('segmenter'), 'segmenter'),
+        (of('imageEncoder'), 'imageEncoder'),
+        (of('model', r'transformer|Transformer|native tensor'), 'model'),
+    ]
+    # (An empty pattern would fit every refusal.)
+    return [(pattern, role) for pattern, role in found if pattern]
+
+
+def _unfit(names):
+    """A file that is not what its component takes, as the loaders word it."""
+
+    def one(*roles):
+        return '|'.join(filter(None, (names.get(role) for role in roles))) or '(?!)'
+
+    return (
+        r'^Not an? [\w.\- ()]+(?:checkpoint|model|encoder|VAE)|^Missing/incompatible'
+        rf'|^Missing (?:text|conditioner|transformer|native|{one("model")})|^Incompatible '
+        r'|^(?:Unsupported|Unexpected) (?!pipeline|worker|job|size of|reference video|\w+ reference role|\S+ mode$)'
+        r'|[Ss]hape mismatch|^Tokenizer vocabulary|tokenizer (?:folder|lacks)|must (?:contain its|hold exactly)'
+        rf'|^Invalid (?:{one("textEncoder")}|ConvRot)'
+        rf'|(?:{one("model", "imageEncoder")}) (?:weight|tensors|is written)|^Unknown (?:{one("model")})'
+    )
+
 
 DAMAGED = 'Le fichier {file} est abîmé ou n’est pas un modèle : téléchargez-le à nouveau, ou choisissez-en un autre.'
 UNFIT = 'Le fichier {file} ne convient pas à {family}{role} : choisissez-en un autre.'
@@ -160,7 +198,10 @@ RULES = [
     ),
     (r'needs one image of the object', '{family} demande une image de l’objet : ajoutez-la.'),
     (r'needs one start image', '{family} demande une image de début : ajoutez-la.'),
-    (r'^SCAIL-2 needs one', '{family} demande une image du personnage et une vidéo à suivre : ajoutez-les.'),
+    (
+        r'needs one (?:driving video|reference image)',
+        '{family} demande une image du personnage et une vidéo à suivre : ajoutez-les.',
+    ),
     (r'^Too many references', 'Trop d’images ou de vidéos données à {family} : retirez-en.'),
     (r'^No object is left', 'Aucun objet n’a été trouvé dans cette image : essayez-en une autre.'),
     # Sizes, lengths, camera.
@@ -196,23 +237,13 @@ RULES = [
         r'^Only the pruned',
         'Le modèle {file} est une version complète de {family} : choisissez une version allégée (« pruned »).',
     ),
-    (
-        r'^Not an? [\w.\- ()]+(?:checkpoint|model|encoder|VAE)|^Missing/incompatible'
-        r'|^Missing (?:text|conditioner|transformer|native|MiniMax)|^Incompatible '
-        r'|^(?:Unsupported|Unexpected) (?!pipeline|worker|job|size of|reference video|\w+ reference role|SCAIL-2 mode)'
-        r'|[Ss]hape mismatch|^Tokenizer vocabulary|tokenizer (?:folder|lacks)|must (?:contain its|hold exactly)'
-        r'|^Invalid (?:Gemma4|ConvRot)'
-        r'|(?:DINOv[23]|TRELLIS(?:\.2)?) (?:weight|tensors|is written)|^Unknown TRELLIS',
-        UNFIT,
-    ),
 ]
 RULES = [(re.compile(pattern), told) for pattern, told in RULES]
-ROLES = [(re.compile(pattern), role) for pattern, role in ROLES]
 
 MADE = dict(image='une image', video='une vidéo', audio='un son')
 
 
-def _named(text, given, manifest, params):
+def _named(text, given, manifest, params, roles):
     """(the path a refusal is about or None, the component it is or None, whether it is a LoRA)."""
     components = params.get('components') if isinstance(params.get('components'), dict) else {}
     loras = [item for item in params.get('loras') or () if isinstance(item, dict) and item.get('path')]
@@ -228,8 +259,8 @@ def _named(text, given, manifest, params):
         if role is None or 'LoRA' in text:
             return given, None, 'LoRA' in text or any(str(item['path']) == given for item in loras)
         return given, role, False
-    for pattern, role in ROLES:
-        found = pattern.search(text)
+    for pattern, role in roles:
+        found = re.search(pattern, text)
         if found:
             role = role or found.group(1)
             path = components.get(role)
@@ -237,8 +268,8 @@ def _named(text, given, manifest, params):
     return None, None, False
 
 
-def _filled(told, found, text, given, manifest, params):
-    path, role, lora = _named(text, given, manifest, params)
+def _filled(told, found, text, given, manifest, params, roles):
+    path, role, lora = _named(text, given, manifest, params, roles)
     if lora and told == UNFIT:
         told = OTHER_LORA
     label = (manifest.get('components') or {}).get(role, {}).get('label') if role else None
@@ -299,13 +330,15 @@ def said(error, method='generate', params=None):
     try:
         from runner.registry import families
 
-        manifest = families().get(params.get('pipeline')) or {}
+        manifests = families()
     except Exception:  # noqa: BLE001 - what failed is told all the same
-        manifest = {}
-    for pattern, told in RULES:
+        manifests = {}
+    manifest = manifests.get(params.get('pipeline')) or {}
+    names = _names(manifests)
+    for pattern, told in (*RULES, (re.compile(_unfit(names)), UNFIT)):
         found = pattern.search(text)
         if found:
-            return _filled(told, found, text, getattr(error, 'about', None), manifest, params)
+            return _filled(told, found, text, getattr(error, 'about', None), manifest, params, _roles(names))
     # (The path of a file, or what a message quotes, may hold a French word: neither makes it a French one.)
     if FRENCH.search(QUOTED.sub('', text)) and getattr(error, 'errno', None) is None:
         return text

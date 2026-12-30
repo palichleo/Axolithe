@@ -2,6 +2,7 @@
  * Les mots et les listes du Studio : ses quatre sortes de création, leurs rôles, ce que chaque page attend.
  */
 import { OBJECT_KIND } from '../objects.mjs';
+import { nomsDesModeles, orList } from '../fiches.mjs';
 
 export const MODES = [
   // (0.6.600, Studio et Bobine réunis) Vidéo first: Vidéo · Image · Son · 3D, at the top of the panel of creation.
@@ -142,7 +143,10 @@ export const KEPT = {
   dialogue: 'la réplique',
 };
 // (0.6.600) « Changer la caméra » of an image without a model that turns the view of an image here.
-export const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
+export const reangleNone = () => {
+  const qui = orList(nomsDesModeles(item => item.camera?.create_image === 'turn'));
+  return `Aucun modèle ne sait changer l’angle d’une image ici${qui ? ` : il faut ${qui}` : ''}.`;
+};
 export const EDIT_NONE = 'Aucun modèle ne sait modifier une image.';
 export const PROPOSE = 'Axolithe est en train de proposer';
 // The box the format frame fits in before its stage is laid out.

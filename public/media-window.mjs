@@ -37,6 +37,7 @@ import { dessinerLesFormules } from './composants/formule.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, paintLight } from './media-light.mjs';
 import { avancee, graineDe } from './vivant/avancee.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
+import { fiche } from './fiches.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
@@ -127,14 +128,17 @@ const ROLE_WORDS = {
   driving_video: 'Vidéo suivie',
   refilm_source: 'Vidéo refilmée',
 };
+/** Whether the model `pipeline` makes this task (`tasks` of its sheet). */
+const makes = (pipeline, task) => Boolean(fiche(pipeline).tasks?.includes(task));
 /** The words of a piece by its role, in a take of `media` made by `pipeline`. */
 export function roleWord(role, media, pipeline = '') {
   if (media === 'object' && role === 'source_image') return 'Image de départ';
-  // (0.6.612) The other images of Qwen-Image-Edit, and the character SCAIL-2 puts in a clip.
-  if (role === 'reference_image' && pipeline === 'qwen_image_edit') return 'Image de référence';
-  if (role === 'reference_image' && pipeline === 'wan_scail2') return 'Personnage';
+  // (0.6.612) What its sheet calls a piece of this role (`word`): the other images of Qwen-Image-Edit, the character
+  // SCAIL-2 puts in a clip.
+  const own = fiche(pipeline).roles?.[role]?.word;
+  if (own) return own;
   // What an interpolation or the upscale of a clip was made from: the clip itself.
-  if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
+  if (role === 'source_video' && (makes(pipeline, 'interpolate') || makes(pipeline, 'upscale'))) return 'Vidéo de départ';
   return ROLE_WORDS[role] ?? 'Entrée';
 }
 const mediaOf = record => (['video', 'audio', 'object', 'maquette', 'feuille'].includes(record?.mediaType) ? record.mediaType : 'image');
@@ -152,12 +156,11 @@ export function givenWord(role, child) {
   if (role === 'start_image') return media === 'video' ? 'Animée' : 'Faite avec';
   if (role === 'end_image') return 'Vidéo';
   if (role === 'img2img' || role === 'edit_image') return 'Modifiée';
-  if (role === 'reference_image' && pipeline === 'wan_scail2') return 'Personnage';
-  if (role === 'reference_image' && pipeline === 'qwen_image_edit') return 'Référence';
+  if (role === 'reference_image' && fiche(pipeline).roles?.[role]?.given) return fiche(pipeline).roles[role].given;
   if (role === 'msr_image' || role === 'reference_image') return 'Sujet';
   if (role === 'source_image') return media === 'object' ? 'Objet 3D' : 'Upscale';
   if (role === 'source_video')
-    return pipeline === 'rife' ? 'Interpolée' : pipeline === 'realesrgan_video' ? 'Upscale' : 'Suite';
+    return makes(pipeline, 'interpolate') ? 'Interpolée' : makes(pipeline, 'upscale') ? 'Upscale' : 'Suite';
   if (role === 'driving_video') return 'Personnage remplacé';
   if (role === 'refilm_source') return 'Angle changé';
   return 'Faite avec';
@@ -952,7 +955,7 @@ export function setupMediaWindow({
   /** Échap : l'image à 100 % redevient entière, le code d'une maquette se ferme, puis le panneau, puis la vue. */
   function reculer() {
     if (zoom) unzoom();
-    else if (!maquettes?.fermerLeCode()) {
+    else if (!maquettes?.finirLaRetouche() && !maquettes?.fermerLeCode()) {
       if (panelOpen) togglePanel(false);
       else dialog.close();
     }
@@ -966,6 +969,9 @@ export function setupMediaWindow({
       if (/^(INPUT|TEXTAREA)$/.test(event.target?.tagName ?? '')) return void dialog.focus?.({ preventScroll: true });
       return reculer();
     }
+    // Ctrl+Z, une maquette retouchée : la dernière retouche se défait.
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && maquettes?.annulerLaRetouche())
+      return void event.preventDefault();
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
@@ -1493,6 +1499,7 @@ export function setupMediaWindow({
         versions,
         notice,
         reculer,
+        suivre: conversation => maquettesChangees(conversation),
         echelle: () => placed?.scale ?? 1,
         cadrer: ({ largeur, hauteur }) => void frameAt(largeur, hauteur, 'maquette'),
         titre: (nom, entier) => {
@@ -1559,7 +1566,8 @@ export function setupMediaWindow({
   }
   /** Les versions de la conversation `id` ont changé : le fil et la bande suivent, la vue aussi quand il le faut (maquette-suite.mjs). */
   function maquettesChangees(id) {
-    if (!dialog.open || shown?.media !== 'maquette' || shown.record.conversationId !== id) return;
+    // (Retouchée, elle ne bouge pas : la vue suit à la fin.)
+    if (!dialog.open || shown?.media !== 'maquette' || shown.record.conversationId !== id || maquettes.enRetouche()) return;
     const next = givenThread(),
       at = next?.entries.findIndex(entry => entry.key === shown.key) ?? -1;
     if (at < 0) return;
@@ -2593,6 +2601,8 @@ export function setupMediaWindow({
     shown: () => (dialog.open && !montree(shown?.media) ? shown : null),
     maquettesChangees,
     feuillesChangees,
+    /** Axolithe répond dans la conversation à l'écran, ou a fini. */
+    reponse: enCours => maquettes?.reponse(enCours),
     /** La maquette qu'elle montre, comme un message dit ce qui est à l'écran (`screen`) : son numéro ; le serveur en lit le reste. */
     maquetteALEcran: () => (dialog.open && shown?.media === 'maquette' ? { screen: { maquette: shown.record.maquette.numero } } : null),
     /** Un mot de la page, redit dans la vue quand elle la couvre. */

@@ -154,6 +154,24 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
     poser();
     garder();
   }
+  /**
+   * Le temps d'un glissé au-dessus d'elle : la bobine repliée s'ouvre. Rend de quoi finir : quelque chose posé, elle le
+   * reste ; sinon elle se replie. Rend null quand elle était ouverte, ou quand la fenêtre est trop petite pour l'ouvrir.
+   */
+  function entrouvrir() {
+    if (vue.bobine !== BOBINE.pliee || choisi.bobine !== BOBINE.pliee) return null;
+    choisi.bobine = choisi.avant;
+    poser();
+    if (vue.bobine === BOBINE.pliee) {
+      choisi.bobine = BOBINE.pliee;
+      return null;
+    }
+    return posee => {
+      if (posee) return garder();
+      choisi.bobine = BOBINE.pliee;
+      poser();
+    };
+  }
   /** Ce qu'on crée : une vidéo (ou un plan de la bobine), ou autre chose. Chacun retrouve sa hauteur. */
   function pour(filme) {
     if (filme === video) return;
@@ -167,5 +185,5 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
   bobine.append(bas);
   poser();
   if (typeof ResizeObserver === 'function') new ResizeObserver(poser).observe(racine);
-  return { poser, plier, pour, pliee: () => vue.bobine === BOBINE.pliee, vue: () => ({ ...vue }) };
+  return { poser, plier, entrouvrir, pour, pliee: () => vue.bobine === BOBINE.pliee, vue: () => ({ ...vue }) };
 }

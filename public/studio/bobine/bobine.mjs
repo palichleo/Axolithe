@@ -3,6 +3,7 @@
  */
 import { setupDistribution } from '../../distribution.mjs';
 import { setupMontage } from '../../montage.mjs';
+import { usualFamily } from '../../bobine/modeles.mjs';
 import { dragGhost } from '../glisser.mjs';
 import { mediaOf } from '../valeurs.mjs';
 
@@ -14,12 +15,32 @@ export function laBobine(studio) {
   } = studio;
   // (0.6.148) The Bobine (ex-Montage, public/montage.mjs): a page of its own beside the Studio, which
   // holds it here because it creates its takes as takes of the Studio. The page shows it (`bobine()`).
-  // (0.6.151) The model the takes of the Bobine are asked to: LTX 2.5, when it is ready here.
+  // (0.6.151) The model the takes of the Bobine are asked to: the usual one (bobine/modeles.mjs), when it is ready here.
   // (0.6.461, Bobine Pro, B04) The one of each take, chosen in its card among the models that make videos, one by family
   // (axolithe-agent/catalogue.rs): its workflow for a new take and for a suite, also one that lacks its files (the
   // server offers them), and the longest it makes.
   const bobineModels = () => etat.info?.video ?? [],
-    bobineModel = (verb, family = 'ltx25') => bobineModels().find(model => model.family === family)?.[verb] ?? null;
+    bobineModel = (verb, family = usualFamily(bobineModels())) => bobineModels().find(model => model.family === family)?.[verb] ?? null;
+  /**
+   * Un fichier de l'ordinateur (une image de la Distribution, une image ou une vidéo lâchée sur la bobine) : une prise
+   * de la conversation du Studio, puis les prises lues à nouveau.
+   */
+  async function importFile(file) {
+    const conversationId = await ensureConversation();
+    const made = await (
+      await api('distribution/import', file, {
+        raw: true,
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Cast-Name': encodeURIComponent(file.name ?? ''),
+          'X-Cast-Project': encodeURIComponent(project()),
+          'X-Cast-Conversation': conversationId,
+        },
+      })
+    ).json();
+    await refresh().catch(() => {});
+    return etat.runs.find(item => item.id === made.id) ?? made;
+  }
   // (0.6.690) La Distribution du projet (public/distribution.mjs) : ses personnages et ses lieux. Lue pour le projet
   // montré dès que la bobine la demande. (0.6.897) Elle se voit sur les prises et se règle dans la fenêtre d'une image.
   const distribution = setupDistribution({
@@ -48,23 +69,7 @@ export function laBobine(studio) {
     composer: () => composerTool(),
     inputOf: record => outputSource(record),
     busyWith: () => whyNot(),
-    // Une image de l'ordinateur : une prise de la conversation du Studio, puis les prises lues à nouveau.
-    importFile: async file => {
-      const conversationId = await ensureConversation();
-      const made = await (
-        await api('distribution/import', file, {
-          raw: true,
-          headers: {
-            'Content-Type': file.type || 'application/octet-stream',
-            'X-Cast-Name': encodeURIComponent(file.name ?? 'Image'),
-            'X-Cast-Project': encodeURIComponent(project()),
-            'X-Cast-Conversation': conversationId,
-          },
-        })
-      ).json();
-      await refresh().catch(() => {});
-      return etat.runs.find(item => item.id === made.id) ?? made;
-    },
+    importFile,
     plans: member => montage.castPlans(member),
     showPlan: id => montage.select(id),
     bound: () => (etat.bound && !etat.bound.sound ? etat.bound.id : null),
@@ -105,6 +110,8 @@ export function laBobine(studio) {
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     openArchives: showArchives,
     unfold: () => etat.edges?.plier(false),
+    entrouvrir: () => etat.edges?.entrouvrir() ?? null,
+    importFile,
     queueBlock,
     enCours,
     film: file && {
@@ -158,8 +165,8 @@ export function laBobine(studio) {
         ? { ...etat.working.place, fraction: etat.working.fraction, label: etat.working.label, time: etat.working.time, preview: etat.working.preview }
         : null,
     inputOf: record => outputSource(record),
-    // (0.6.151) Every take of the Bobine, new or suite, is asked to LTX 2.5 by its name when it is
-    // ready here (« Oui, LTX 2.5 », 20/11): it makes the length drawn, from a fraction of a second.
+    // (0.6.151) Every take of the Bobine, new or suite, is asked to its model by name when it is ready here (« Oui,
+    // LTX 2.5 », 20/11): it makes the length drawn, from a fraction of a second.
     // (0.6.461) None for one this computer cannot run: the Bobine says why, and asks nothing of it.
     modelFor: (verb, family) => {
       const tool = bobineModel(verb, family);

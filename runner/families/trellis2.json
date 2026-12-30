@@ -1,5 +1,6 @@
 {
   "family": "trellis2",
+  "codeFrom": "trellis",
   "label": "TRELLIS.2",
   "mediaType": "object",
   "model": {
@@ -10,11 +11,13 @@
     "version": "4B"
   },
   "tasks": ["create_object"],
+  "shown": ["quality", "texture", "steps", "cfg"],
   "hardware": { "cuda": true },
   "requires": ["torch", "PIL", "numpy", "safetensors", "accelerate"],
   "components": {
     "model": {
       "label": "TRELLIS.2-4B (dossier Hugging Face)",
+      "errorNames": ["TRELLIS", "TRELLIS.2"],
       "folder": "3d",
       "required": true,
       "format": "folder",
@@ -31,6 +34,7 @@
     },
     "imageEncoder": {
       "label": "DINOv3 ViT-L/16 (dossier Hugging Face)",
+      "errorNames": ["DINOv3"],
       "folder": "3d",
       "required": true,
       "format": "folder",
@@ -40,6 +44,7 @@
     },
     "cutout": {
       "label": "Détourage (BiRefNet)",
+      "errorNames": ["BiRefNet"],
       "folder": "3d",
       "required": true,
       "formats": ["safetensors"],

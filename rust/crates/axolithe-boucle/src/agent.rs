@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 use axolithe_core::Code;
 use axolithe_outils::anciennes;
 use axolithe_outils::apercu::Aveugle;
+use axolithe_outils::apercu::actions::Bilan;
 use axolithe_outils::{Boite, FinDeCommande, Rendu};
 use axolithe_outils::{extensions, skills};
 use axolithe_store::apercus::vue::{Etat, Gardee, Vue};
-use axolithe_store::etapes::{Genre, Issue};
+use axolithe_store::etapes::{Essai, Genre, Issue};
 use axolithe_store::web::{PageLue, Recherche, Trouve};
 
 /// La clé du message, interne au tour, qui montre au modèle l'image lue par un appel : ses pixels ne sont jamais
@@ -240,6 +241,7 @@ pub fn apercu(chemin: &str, rendu: &Rendu) -> Vue {
             nom: chemin.rsplit(['/', '\\']).next().unwrap_or(chemin).to_string(),
             version: None,
             defauts: None,
+            gestes: None,
             // Sa première ligne : la suite dit au modèle quoi faire.
             erreur: erreur
                 .strip_prefix("Error: ")
@@ -273,8 +275,18 @@ pub fn apercu(chemin: &str, rendu: &Rendu) -> Vue {
         }),
         defauts,
         erreur: pourquoi.map(|code| axolithe_core::textes::texte(code, &[])),
+        gestes: montree.joue.as_ref().map(|joue| joue.gestes.clone()),
     }
     .tenue()
+}
+
+/// Ce que les gestes joués dans une maquette ont essayé, tel que son étape le garde.
+pub fn essai_joue(bilan: Bilan) -> Essai {
+    match bilan {
+        Bilan::Reussi => Essai::Fini,
+        Bilan::Rate => Essai::Rate,
+        Bilan::Doute => Essai::Doute,
+    }
 }
 
 /// La recherche sur le web qui se fait (`websearch`) : sa requête.
@@ -420,6 +432,7 @@ mod essais {
                 },
                 defauts,
                 regardee,
+                joue: None,
             }),
         };
         let gardee = |rendu: &Rendu| apercu("site/accueil.html", rendu).json();

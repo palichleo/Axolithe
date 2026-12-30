@@ -16,12 +16,12 @@ fn points(taille: Taille) -> f64 {
     (taille.largeur * taille.hauteur) as f64
 }
 
-/// Ce qu'un modèle laisse régler d'une taille : ses bornes, et sa famille quand elle a ses listes à elle.
+/// Ce qu'un modèle laisse régler d'une taille : ses bornes, et les tailles à lui que sa fiche dit (`sizes`).
 #[derive(Debug, Clone, Copy)]
 pub struct Bornes<'a> {
     pub largeur: Option<&'a Value>,
     pub hauteur: Option<&'a Value>,
-    pub famille: &'a str,
+    pub a_lui: Option<&'a Value>,
 }
 
 /// Chaque format que le modèle prend, à la surface la plus proche de `actuelle`.
@@ -29,7 +29,7 @@ pub fn formats(actuelle: Taille, bornes: Bornes<'_>) -> Vec<(&'static str, Taill
     FORMATS
         .iter()
         .filter_map(|format| {
-            let tailles = tailles_pour(format, bornes.largeur, bornes.hauteur, Some(bornes.famille));
+            let tailles = tailles_pour(format, bornes.largeur, bornes.hauteur, bornes.a_lui);
             taille_la_plus_proche(&tailles, points(actuelle)).map(|taille| (format.id, taille))
         })
         .collect()
@@ -52,7 +52,7 @@ pub fn tailles(actuelle: Taille, bornes: Bornes<'_>) -> Vec<Taille> {
 
 fn du_format(actuelle: Taille, bornes: Bornes<'_>) -> Vec<Taille> {
     format_le_plus_proche(actuelle.largeur as f64, actuelle.hauteur as f64)
-        .map(|format| tailles_pour(format, bornes.largeur, bornes.hauteur, Some(bornes.famille)))
+        .map(|format| tailles_pour(format, bornes.largeur, bornes.hauteur, bornes.a_lui))
         .unwrap_or_default()
 }
 
@@ -126,7 +126,7 @@ mod essais {
         let bornes = Bornes {
             largeur: Some(&bornes),
             hauteur: Some(&bornes),
-            famille: "un-modele-de-demain",
+            a_lui: None,
         };
         let formats = formats(t(1344, 768), bornes);
         assert_eq!(formats.len(), 8);

@@ -49,7 +49,7 @@ pub struct ModeleFamille {
     /// Les autres versions qu'Axolithe sait télécharger (des noms de fichiers de runner/downloads.json).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloads: Vec<String>,
-    /// La section où elle est montrée quand ce n'est pas la sienne (pi H3 dans MiniMax H3).
+    /// La section où elle est montrée quand ce n'est pas la sienne (une variante dans celle de son modèle).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
     #[serde(flatten)]
@@ -111,6 +111,8 @@ pub struct Famille {
 pub struct Familles {
     pub familles: IndexMap<String, Famille>,
     pub manifestes: Map<String, Value>,
+    /// Les fiches abîmées, laissées de côté : ce qui est dit de chacune, pour le journal.
+    pub ecartees: Vec<String>,
 }
 
 impl Familles {
@@ -131,8 +133,8 @@ fn invalide(raison: String) -> Probleme {
 }
 
 /// Lit les familles de `dossier` (`runner/families`). Sans ce dossier : aucune famille, Axolithe discute quand même.
-/// Une famille marquée `hidden` (prête dans le moteur avant d'être offerte) n'est pas lue du tout. Un fichier mal
-/// formé arrête tout, comme l'ancien serveur : c'est un fichier livré avec Axolithe.
+/// Une famille marquée `hidden` (prête dans le moteur avant d'être offerte) n'est pas lue du tout. Une fiche abîmée est
+/// laissée de côté (`ecartees`) : elle n'en fait tomber aucune autre.
 pub fn lire(dossier: &Path) -> Result<Familles, Probleme> {
     let entrees = match fs::read_dir(dossier) {
         Ok(entrees) => entrees,
@@ -147,34 +149,46 @@ pub fn lire(dossier: &Path) -> Result<Familles, Probleme> {
     noms.sort();
     let mut familles = Familles::default();
     for fichier in noms {
-        let texte = fs::read_to_string(dossier.join(&fichier)).map_err(Probleme::interne)?;
-        // Les nombres comme JavaScript les tient : un `1.0` écrit dans une famille est le `1` que le moteur reçoit.
-        let manifeste: Value = serde_json::from_str(&texte)
-            .map(axolithe_core::json::normaliser)
-            .map_err(|erreur| invalide(format!("{fichier} : {erreur}")))?;
-        if manifeste.get("hidden").is_some_and(vrai_js) {
-            continue;
-        }
-        let nom = fichier.trim_end_matches(".json").to_string();
-        if manifeste.get("family").and_then(Value::as_str) != Some(nom.as_str()) || !nom_valide(&nom) {
-            return Err(invalide(format!(
-                "Family manifest {fichier} must declare family \"{nom}\""
-            )));
-        }
-        for cle in ["label", "mediaType", "tasks", "components", "parameters", "roles"] {
-            if manifeste.get(cle).is_none() {
-                return Err(invalide(format!("Family manifest {fichier} lacks {cle}")));
+        match lire_une(dossier, &fichier) {
+            Ok(Some((nom, famille, manifeste))) => {
+                familles.familles.insert(nom.clone(), famille);
+                familles.manifestes.insert(nom, manifeste);
             }
+            Ok(None) => {}
+            Err(probleme) => familles.ecartees.push(probleme.texte()),
         }
-        let famille: Famille = serde_json::from_value(manifeste.clone()).map_err(|erreur| {
-            invalide(format!(
-                "Family {nom} : {erreur} (a role needs \"as\" and an image, video or audio media)"
-            ))
-        })?;
-        familles.familles.insert(nom.clone(), famille);
-        familles.manifestes.insert(nom, manifeste);
     }
     Ok(familles)
+}
+
+/// Une fiche : son nom, la famille typée et telle qu'elle est écrite ; rien pour une famille cachée.
+fn lire_une(dossier: &Path, fichier: &str) -> Result<Option<(String, Famille, Value)>, Probleme> {
+    let texte =
+        fs::read_to_string(dossier.join(fichier)).map_err(|erreur| invalide(format!("{fichier} : {erreur}")))?;
+    // Les nombres comme JavaScript les tient : un `1.0` écrit dans une famille est le `1` que le moteur reçoit.
+    let manifeste: Value = serde_json::from_str(&texte)
+        .map(axolithe_core::json::normaliser)
+        .map_err(|erreur| invalide(format!("{fichier} : {erreur}")))?;
+    if manifeste.get("hidden").is_some_and(vrai_js) {
+        return Ok(None);
+    }
+    let nom = fichier.trim_end_matches(".json").to_string();
+    if manifeste.get("family").and_then(Value::as_str) != Some(nom.as_str()) || !nom_valide(&nom) {
+        return Err(invalide(format!(
+            "Family manifest {fichier} must declare family \"{nom}\""
+        )));
+    }
+    for cle in ["label", "mediaType", "tasks", "components", "parameters", "roles"] {
+        if manifeste.get(cle).is_none() {
+            return Err(invalide(format!("Family manifest {fichier} lacks {cle}")));
+        }
+    }
+    let famille: Famille = serde_json::from_value(manifeste.clone()).map_err(|erreur| {
+        invalide(format!(
+            "Family {nom} : {erreur} (a role needs \"as\" and an image, video or audio media)"
+        ))
+    })?;
+    Ok(Some((nom, famille, manifeste)))
 }
 
 /// Une valeur vraie pour JavaScript (`if (manifest.hidden)`).
@@ -221,6 +235,27 @@ mod essais {
         assert!(lire(&dossier.path().join("absent")).unwrap().familles.is_empty());
     }
 
+    /// Une fiche abîmée (illisible, incomplète) n'en fait tomber aucune autre : elle est écartée, et dite.
+    #[test]
+    fn une_fiche_abimee_est_ecartee_sans_les_autres() {
+        let dossier = tempfile::tempdir().unwrap();
+        let bonne = r#"{"family":"bonne","label":"B","mediaType":"image","model":{"name":"B","does":"","group":"image",
+            "order":1},"tasks":[],"components":{},"parameters":{},"roles":{}}"#;
+        fs::write(dossier.path().join("bonne.json"), bonne).unwrap();
+        fs::write(dossier.path().join("cassee.json"), "{\"family\": \"cassee\",").unwrap();
+        fs::write(dossier.path().join("vide.json"), r#"{"family":"vide"}"#).unwrap();
+        let familles = lire(dossier.path()).unwrap();
+        assert_eq!(familles.familles.keys().collect::<Vec<_>>(), ["bonne"]);
+        assert_eq!(familles.manifestes.keys().collect::<Vec<_>>(), ["bonne"]);
+        assert_eq!(familles.ecartees.len(), 2, "{:?}", familles.ecartees);
+        assert!(familles.ecartees[0].contains("cassee.json"), "{:?}", familles.ecartees);
+        assert!(
+            familles.ecartees[1].contains("vide.json lacks label"),
+            "{:?}",
+            familles.ecartees
+        );
+    }
+
     #[test]
     fn une_famille_cachee_n_est_pas_lue_et_un_nom_faux_est_refuse() {
         let dossier = tempfile::tempdir().unwrap();
@@ -231,11 +266,12 @@ mod essais {
         .unwrap();
         assert!(lire(dossier.path()).unwrap().familles.is_empty());
         fs::write(dossier.path().join("autre.json"), r#"{"family":"pas_lui"}"#).unwrap();
-        let refus = lire(dossier.path()).unwrap_err();
+        let lues = lire(dossier.path()).unwrap();
+        assert!(lues.familles.is_empty());
         assert!(
-            refus.texte().contains("must declare family \"autre\""),
-            "{}",
-            refus.texte()
+            lues.ecartees[0].contains("must declare family \"autre\""),
+            "{:?}",
+            lues.ecartees
         );
     }
 }

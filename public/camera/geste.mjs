@@ -12,9 +12,15 @@ import { BALL_BOUNDS, angleOfPose, ballOf, ballPlayed, cameraFor, effectOff, ges
 import { CAMERA_MOVES, CAMERA_SPEEDS, angleId, angleMove, cameraHasSpeed, cameraOff, cameraSpeedOver } from '../camera.mjs';
 import { ORBIT_WARNS, orbitBounds, orbitRefusal, orbitWorst } from '../camera-orbit.mjs';
 import { ease, poseAlong } from '../maquette.mjs';
+import { nomsDesModeles, orList } from '../fiches.mjs';
 
 const borne = (v, a, b) => Math.min(b, Math.max(a, v));
-const AILLEURS = 'LTX 2.5 avec une image de début, ou Wan 2.2 Caméra';
+/** Les modèles qui tournent autour du sujet : ceux d'une maquette, avec une image de début, et ceux qui lisent la caméra. */
+function ailleurs() {
+  const maquette = orList(nomsDesModeles(item => item.mockup)),
+    camera = orList(nomsDesModeles(item => item.parameters?.camera?.choices?.some(choix => choix.startsWith('orbit'))));
+  return [maquette && `${maquette} avec une image de début`, camera].filter(Boolean).join(', ou ');
+}
 
 /**
  * Ce que le modèle permet. `cas` : 'video' (le mouvement d'une vidéo), 'image' (l'angle d'une image) ou 'prise'
@@ -39,7 +45,8 @@ export function capacites({ cas = 'video', camera = true, guide = false, modele 
       note: '',
     };
   }
-  const liste = camera?.moves,
+  const ou = ailleurs(),
+    liste = camera?.moves,
     sait = move => (liste ? liste.includes(move) : !cameraOff(move)),
     tour = guide || sait('orbit_right'),
     monte = guide || sait('crane_up');
@@ -52,7 +59,7 @@ export function capacites({ cas = 'video', camera = true, guide = false, modele 
     monte,
     raisons: {
       // (`pourquoi` : LTX 2.5 a son image, et pas son relief ; lui dire de prendre LTX 2.5 serait faux.)
-      tour: tour ? '' : pourquoi ? 'Tourner autour du sujet demande le relief de l’image. ' + pourquoi : 'Pour tourner autour du sujet : ' + AILLEURS + '.',
+      tour: tour ? '' : pourquoi ? 'Tourner autour du sujet demande le relief de l’image. ' + pourquoi : ou ? 'Pour tourner autour du sujet : ' + ou + '.' : 'Aucun modèle ne tourne autour du sujet.',
       zoom: guide ? '' : effectOff(camera, 'zoom', modele),
       handheld: guide ? '' : effectOff(camera, 'handheld', modele),
       // (Essayé le 22/12 : le guide ne bouge pas, la caméra non plus.)
@@ -67,7 +74,7 @@ export function capacites({ cas = 'video', camera = true, guide = false, modele 
         ? 'Un seul mouvement à la fois. ' + pourquoi
         : liste
           ? 'Un seul mouvement à la fois avec ce modèle.'
-          : 'Un seul mouvement à la fois, pas toujours suivi.' + (tour && monte ? '' : ' Pour monter ou tourner autour du sujet : ' + AILLEURS + '.'),
+          : 'Un seul mouvement à la fois, pas toujours suivi.' + (tour && monte || !ou ? '' : ' Pour monter ou tourner autour du sujet : ' + ou + '.'),
   };
 }
 

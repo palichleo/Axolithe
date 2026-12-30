@@ -329,6 +329,7 @@ dependencies = [
  "base64 0.22.1",
  "fancy-regex",
  "hex",
+ "indexmap 2.15.0",
  "regex",
  "serde",
  "serde_json",

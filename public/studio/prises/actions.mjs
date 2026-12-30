@@ -4,7 +4,7 @@
 import { icone } from '../../composants/noeud.mjs';
 import { ACTION_TIPS, ACTIONS, outputActions } from '../../output-actions.mjs';
 import { DELETE_TIP } from '../../take-delete.mjs';
-import { BUSY_HERE, EDIT_NONE, FINISH, PROPOSE, RAIL_HELD, REANGLE_NONE } from '../mots.mjs';
+import { BUSY_HERE, EDIT_NONE, FINISH, PROPOSE, RAIL_HELD, reangleNone } from '../mots.mjs';
 import { greyable, mediaOf } from '../valeurs.mjs';
 
 export function actionsDesPrises(studio) {
@@ -108,7 +108,7 @@ export function actionsDesPrises(studio) {
     if (id === 'edit' && !editor()) return EDIT_NONE;
     if (etat.working) return RAIL_HELD;
     if (etat.proposal) return PROPOSE;
-    if (id === 'reangle') return turner() ? '' : REANGLE_NONE;
+    if (id === 'reangle') return turner() ? '' : reangleNone();
     const sans = () => ACTIONS.find(action => action.id === id).missing('video');
     if (id === 'animate') return animator() ? '' : sans();
     // No workflow continues a video here: set all the same, the Studio said « Aucun workflow prêt », nothing to come back with.

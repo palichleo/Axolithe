@@ -13,6 +13,11 @@ import gc
 import html
 import re
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('wan text encoder')
+
 TOKENS = 512
 END = 1
 CONFIG = dict(
@@ -124,7 +129,6 @@ def encode_all(path, prompts, progress=None):
     """The text conditioning of each of `prompts`, [1, 512, 4096] each: the encoder is streamed
     from its file once for all of them (Wan 2.2 reads a prompt and what to avoid)."""
     import torch
-    from runner.models import forgotten
     from runner.models.headers import header
     from runner.models.pool import WeightPool
     from runner.models.residency import open_store

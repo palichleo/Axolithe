@@ -2,6 +2,7 @@
 //! maquette.
 
 use axolithe_agent::camera::{self, Camera};
+use axolithe_agent::passages::maquette::{lora_de_maquette, qui_fait_la_maquette};
 use axolithe_core::{Code, Probleme};
 use axolithe_models::workflows::Workflow;
 use axolithe_store::js::est_uuid;
@@ -120,13 +121,21 @@ impl Createur {
         pas_nouvelle: bool,
     ) -> Result<(), Probleme> {
         if maquette.is_some() {
-            if workflow.pipeline() != "ltx25" {
-                return Err(Probleme::new(Code::MaquetteLtxSeulement).avec("nom", workflow.nom()));
+            let familles = self.monde().familles();
+            let sienne = familles.manifestes.get(workflow.pipeline());
+            if sienne.and_then(lora_de_maquette).is_none() {
+                let qui = qui_fait_la_maquette(&familles.manifestes);
+                let refus = if qui.is_empty() {
+                    Probleme::new(Code::MaquetteAucunModele)
+                } else {
+                    Probleme::new(Code::MaquetteAutreModele).avec("modele", qui)
+                };
+                return Err(refus.avec("nom", workflow.nom()));
             }
             if pas_nouvelle {
                 return Err(Probleme::new(Code::MaquetteNouvelleVideo));
             }
-            let Some(manque) = self.monde().etat_de_la_maquette().await else {
+            let Some(manque) = self.monde().etat_de_la_maquette(workflow.pipeline()).await else {
                 return Err(Probleme::new(Code::MaquetteIndisponible));
             };
             // Le guide déjà fait n'a plus besoin du modèle de profondeur.

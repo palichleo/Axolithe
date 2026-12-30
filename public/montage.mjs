@@ -18,6 +18,7 @@ import { castKind, put, sizeTile, soundOf, takeTile, tileParts, watchMarks, wave
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
 import { deleteQuestion } from './take-delete.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { wholeWhenCut } from './help-tips.mjs';
 import { withArrangement } from './montage-arrange.mjs';
 import { icone } from './composants/noeud.mjs';
 import { dessin } from './prises/dessins.mjs';
@@ -31,12 +32,14 @@ import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player
 import { projectLabel } from './project-navigation.mjs';
 import { projetsDesPrises } from './prises/projets.mjs';
 import { setupAilleurs } from './bobine/ailleurs.mjs';
+import { setupArrivees } from './bobine/arrivees.mjs';
 import { NEAR_PIXELS, setupBande } from './bobine/bande.mjs';
 import { GAP, setupFilms } from './bobine/films.mjs';
 import { setupImages } from './bobine/images.mjs';
 import { setupLecture } from './bobine/lecture.mjs';
 import { setupMenu } from './bobine/menu.mjs';
-import { DEFAULT_MODEL, setupModeles } from './bobine/modeles.mjs';
+import { setupModeles, usualFamily } from './bobine/modeles.mjs';
+import { nomsDesModeles, orList } from './fiches.mjs';
 import { setupPlan } from './bobine/plan.mjs';
 import { setupTaille } from './bobine/taille.mjs';
 import { setupZoom } from './bobine/zoom.mjs';
@@ -179,6 +182,10 @@ export function setupMontage({
   onElement = () => {},
   // (0.6.600) A take of the Prises carried (or let go: null), for the cases of the panel of creation (the Studio's).
   carryInto = null,
+  // Un fichier de l'ordinateur gardé comme une prise du projet ; la bobine repliée ouverte le temps d'un glissé au-dessus
+  // d'elle (rend de quoi la refermer).
+  importFile = null,
+  entrouvrir = () => null,
   // (0.6.169) What the hand carries from « Prises », as in the Studio: `dragImage(tile, dataTransfer,
   // media, take, { width, height })` draws the take small, tilted, under the pointer.
   dragImage = null,
@@ -295,6 +302,7 @@ export function setupMontage({
     retiree = '', // celle que cette page est en train de supprimer
     exporting = false,
     carried = null,
+    porteRefusee = '',
     media = null,
     // The four blocks as last drawn: a change draws two of them again, not the preview nor the takes.
     parts = null,
@@ -365,7 +373,6 @@ export function setupMontage({
   // sound (importedRecord): what the server said of them, from its list (soundsOf) or the answer of an import. And the
   // file being brought, { name }, while it is sent and read.
   const imported = new Map();
-  let importing = null;
   const inSeries = () => filling?.stage === 'running' || filling?.stage === 'paused';
   const busy = () => Boolean(making || writing || inSeries() || arranging);
   /** (0.6.868) The frame of the screen at the shape of `size` (the bobine's own when none is given). */
@@ -1030,7 +1037,18 @@ export function setupMontage({
     parameters: { seconds: sound.seconds },
     outputs: [{ originalUrl: sound.originalUrl, filmUrl: sound.filmUrl }],
   });
-  const knowSound = sound => imported.set(sound.file, importedRecord(sound));
+  /** Un son apporté, gardé par son fichier ; rend ce que la bande en lit. */
+  const knowSound = sound => (imported.set(sound.file, importedRecord(sound)), imported.get(sound.file));
+  /** Une ligne du fil le temps d'un travail ; rend de quoi l'effacer. */
+  function annoncer(texte) {
+    status = texte;
+    say();
+    return () => {
+      if (status === texte) status = '';
+      oublier(texte);
+      say();
+    };
+  }
   /** (0.6.517) The sounds brought from the computer the bobine open names, read once when one is not known here. */
   async function soundsOf() {
     const named = montage.sounds.map(sound => sound.source?.file).filter(Boolean);
@@ -1040,50 +1058,6 @@ export function setupMontage({
       sounds.forEach(knowSound);
     } catch {
       // Unread: its pieces say their sound is not there (`missing`), the rest of the bobine as it is.
-    }
-  }
-  // (0.6.517) What may be dropped on the track « Audio »: a sound, or a video whose sound is kept
-  // (axolithe-media/sons.rs).
-  const SOUND_FILE_NAME = /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac|mp4|webm|mov|mkv)$/i;
-  /**
-   * (0.6.517) A file of the computer dropped on the track « Audio » at `at` seconds (« Règle le souci mais intègre-le
-   * quand même, c'est obligatoire », 30/11): its sound copied beside the bobines by the server, then
-   * laid there, one step of « Annuler ». While it is sent and read, a line of the fil says it; a refusal, a sentence.
-   */
-  async function importSound(files, at) {
-    const why = importing ? `« ${importing.name} » est en cours d’import : attendez sa fin.` : refusal();
-    if (why) return void notice(why);
-    if (files.length !== 1) return void notice('Déposez un seul fichier à la fois sur la piste Audio.');
-    const file = files[0],
-      into = montage.id;
-    if (!SOUND_FILE_NAME.test(file.name ?? ''))
-      return void notice('Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.');
-    if (montage.sounds.length >= MONTAGE_LIMITS.sounds) return void notice('Cette bobine est pleine.');
-    importing = { name: file.name };
-    const said = (status = `Import de « ${file.name} »…`);
-    say();
-    try {
-      const sound = await (
-        await api('montages/import-sound', file, {
-          raw: true,
-          headers: {
-            'Content-Type': file.type || 'application/octet-stream',
-            'X-Sound-Name': encodeURIComponent(file.name),
-          },
-        })
-      ).json();
-      knowSound(sound);
-      if (status === said) status = '';
-      // (Another bobine opened meanwhile: laid in none, said.)
-      if (montage.id !== into)
-        return void notice(`« ${sound.name} » n’est posé dans aucune bobine : une autre a été ouverte entre-temps.`);
-      lay(imported.get(sound.file), { at: Math.round(at * 10) / 10 });
-    } catch (error) {
-      if (status === said) status = '';
-      notice(`« ${file.name} » n’a pas pu être importé : ${error.message}`);
-    } finally {
-      importing = null;
-      say();
     }
   }
   /** (0.6.517) The sounds brought from the computer that « Annuler » or « Rétablir » could lay again here. */
@@ -1565,7 +1539,7 @@ export function setupMontage({
       people = cast.filter(member => member.kind !== 'place').slice(0, 2);
     if (!place) return { reason: 'Aucun lieu de la distribution, avec son image, dans cette prise.' };
     const tool = composer();
-    if (!tool) return { reason: 'Il faut Qwen-Image-Edit pour composer l’image de début.' };
+    if (!tool) return { reason: `Il faut ${orList(nomsDesModeles(item => item.camera?.create_image === 'turn')) || 'un modèle de retouche'} pour composer l’image de début.` };
     if (tool.unavailable) return { reason: `${tool.name} : ${tool.unavailable}` };
     return { place, people, tool };
   }
@@ -1985,6 +1959,8 @@ export function setupMontage({
       if (opening) timers.clear(opening);
       opening = null;
       carried = refused ? null : record;
+      // (Un objet en 3D porté jusqu'à la bobine : refusé, avec sa raison.)
+      porteRefusee = refused;
       event.dataTransfer?.setData?.('text/plain', name);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
       // (0.6.169) « Aussi intuitif que dans Studio »: carried small, at the size of a take of the track,
@@ -2001,6 +1977,8 @@ export function setupMontage({
     tile.ondragend = () => {
       const was = carried;
       carried = null;
+      porteRefusee = '';
+      arrivees.finirLePassage();
       carryInto?.(null);
       tile.classList.remove('is-carried');
       if (root) delete root.dataset.carrying;
@@ -2313,7 +2291,7 @@ export function setupMontage({
 
   // Les prises à créer -------------------------------------------------------------------------------
   /** (0.6.144) The arguments a take to create is asked with (creationOf): thrown, in the user's words, when a take it needs is gone. */
-  function argsOf(wanted, family = DEFAULT_MODEL) {
+  function argsOf(wanted, family = usualFamily(videoModels())) {
     const named = (item, what) => {
       const record = recordOf(item.source);
       if (!record) throw new Error(`${what} n’est plus dans les prises.`);
@@ -2927,15 +2905,15 @@ export function setupMontage({
       out = () => change(withoutItem(montage, item.id));
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', item.track ? 'Réglages du son' : 'Réglages de la prise');
-    // (0.6.155) Half its width, what keeps it inside the track once centred: a sound has its volume, a
-    // take its buttons (thirty-two pixels each, and the rules between them).
-    const half = () => {
-      const kids = [...bar.children],
-        buttons = kids.filter(child => String(child.className).includes('montage-pop-button')).length,
-        rules = kids.filter(child => String(child.className).includes('montage-pop-rule')).length;
-      return item.track ? 96 : Math.ceil((10 + buttons * 32 + rules * 9) / 2);
-    };
     const part = () => node('span', 'montage-pop-rule');
+    const outils = node('div', 'montage-pop-tools');
+    // Quelle prise et sa longueur, au-dessus de ses boutons : la bulle du plan se tait tant que ce menu est là.
+    if (!isTodo(item)) {
+      const dit = node('span', 'montage-pop-name', (record?.imported ? record.prompt : takeLabel(item.source) || 'Son') + ' · ' + mono(item.to - item.from) + ' s');
+      wholeWhenCut(dit);
+      bar.append(dit);
+    }
+    bar.append(outils);
     if (item.track) {
       // A sound: its volume, a bar and its figure; open it; take it out.
       const volume = node('input', 'studio-bar montage-range montage-pop-volume'),
@@ -2951,12 +2929,12 @@ export function setupMontage({
         change(withItemChanged(montage, item.id, { volume: Number(volume.value) / 100 }), { still: true, group: 'volume:' + item.id });
       };
       volume.onchange = () => update();
-      bar.append(volume, figure, part());
+      outils.append(volume, figure, part());
     } else if (isTodo(item)) {
       // (0.6.190) « Retirer l’image de début », no longer « la photo »: « image » in every word of the Bobine.
-      if (item.photos?.start) bar.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'start')), 'start', 'Retirer l’image de début'));
-      if (item.photos?.end) bar.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'end')), 'end', 'Retirer l’image de fin'));
-      if (item.photos?.start || item.photos?.end) bar.append(part());
+      if (item.photos?.start) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'start')), 'start', 'Retirer l’image de début'));
+      if (item.photos?.end) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'end')), 'end', 'Retirer l’image de fin'));
+      if (item.photos?.start || item.photos?.end) outils.append(part());
     } else {
       // (0.6.459, Bobine Pro, B03) Son, Cadre, Ouvrir, Retirer: four buttons, nothing between them. Its sound by the
       // speaker of the screen, cut or not; its frame in one button, that goes from one to the other.
@@ -2967,24 +2945,23 @@ export function setupMontage({
           sound = button('montage-pop-button', '', () => set({ volume: heard ? 0 : 1 }), heard ? 'volume' : 'volume-off', 'Son de la prise');
         sound.setAttribute('aria-pressed', String(heard));
         sound.title = heard ? 'Son : entendu dans la lecture (cliquez pour le couper)' : 'Son : coupé (cliquez pour le remettre)';
-        bar.append(sound);
+        outils.append(sound);
       }
       const filled = item.frame === 'fill',
         frame = button('montage-pop-button', '', () => set({ frame: filled ? 'fit' : 'fill' }), filled ? 'fill' : 'fit', 'Remplir le cadre');
       frame.setAttribute('aria-pressed', String(filled));
       frame.title = filled ? 'Cadre : plein cadre, ce qui dépasse est coupé (cliquez pour ajuster)' : 'Cadre : la prise entière, avec des bandes si son format diffère (cliquez pour remplir)';
-      bar.append(frame);
+      outils.append(frame);
     }
     // (0.6.517) A sound brought from the computer is no take: nothing to open, greyed with why.
     if (record?.imported) {
       const why = 'Son venu de l’ordinateur : ce n’est pas une prise, il n’y a rien à ouvrir.',
         open = button('montage-pop-button', '', () => notice(why), 'open', why);
       open.setAttribute('aria-disabled', 'true');
-      bar.append(open);
+      outils.append(open);
     } else if (record && !isTodo(item))
-      bar.append(button('montage-pop-button', '', () => showTake(record), 'open', 'Ouvrir la prise'));
-    bar.append(button('montage-pop-button', '', out, 'trash', item.replaces ? 'Retirer, et rendre sa fin à la vidéo' : 'Retirer de la bobine (Suppr)'));
-    bar.style.setProperty?.('--half', half() + 'px');
+      outils.append(button('montage-pop-button', '', () => showTake(record), 'open', 'Ouvrir la prise'));
+    outils.append(button('montage-pop-button', '', out, 'trash', item.replaces ? 'Retirer, et rendre sa fin à la vidéo' : 'Retirer de la bobine (Suppr)'));
     bar.onpointerdown = event => event.stopPropagation?.();
     return bar;
   }
@@ -3301,7 +3278,7 @@ export function setupMontage({
     placeMenu();
     // (0.6.459) Its ruler and the pictures of its takes, for the width it has there.
     paintFilms();
-    fitBar();
+    placerLeMenu();
     // (What has the keys in the preview kept has them still: its list of formats, its own name changed meanwhile.)
     if (inside && !(kept && parts.screen.contains?.(focused))) refocus(focused, root);
     show(kept ? { sync: false } : {});
@@ -3344,7 +3321,7 @@ export function setupMontage({
     // (0.6.519) Its size fixed by the first video laid, free again once the last is taken away: said in its lists.
     if (live.format) sayFormat(live.format);
     show({ sync: false });
-    fitBar();
+    placerLeMenu();
     tellElement();
     // (0.6.690) « Ses prises », dans la fiche ouverte d'un personnage ou d'un lieu, suit la bobine.
     castPanel?.redraw?.();
@@ -3674,7 +3651,8 @@ export function setupMontage({
   const b = {
     ...{ node, icon, button, page, api, live, busy, change, itemOf, lengthOf, recordOf, outputOf, pictureOf, span, total },
     // (Pour la bande, ses plans, leurs images, son zoom et la lecture.)
-    ...{ addPlan, aiLit, aimed, alike, beingMade, block, carry, create, drawable, enCours, follow, gesteSur, glide, hint, holdFocus, importSound, lay },
+    ...{ addPlan, aiLit, aimed, alike, beingMade, block, carry, create, drawable, enCours, follow, gesteSur, glide, hint, holdFocus, lay },
+    ...{ annoncer, entrouvrir, importFile, knowSound, refusal },
     ...{ lightFrom, lightScreen, linked, newId, notice, now, percent, popOf, refused, say, sayActs, sayBar, sayPlan, showTake, stateOf, takeLabel, timers },
     ...{ titleBar, trackName, travel, uncarry, update },
     ...{ longestFor, videoModels, workflowOf, modelFor, estimate, relist, argsOf, filmSize, tellElement, frameTo, takeFilm },
@@ -3694,6 +3672,7 @@ export function setupMontage({
     strode: [() => strode, value => (strode = value)],
     gesture: [() => gesture],
     held: [() => held],
+    porteRefusee: [() => porteRefusee],
     hovered: [() => hovered],
     lastSound: [() => lastSound],
     list: [() => list],
@@ -3712,9 +3691,11 @@ export function setupMontage({
     { openMenu, closeMenu, placeMenu, paintMenu, menuOuvert, nomEnMain } = setupMenu(b),
     // Ceux-ci se servent les uns des autres : chacun rend ses fonctions à `b`.
     { stop, untie, show, seLit, play, seek, toCut, toggleLoop, toggleQuiet, fullOf, toggleFull, sayTools, sayTime } = rendre(setupLecture(b)),
-    { paintFilms, onResize, oublierLaTaille, remettreLeDefilement, auZoom, zoomTo, fitBar, placesNow, slide } = rendre(setupZoom(b)),
+    { paintFilms, onResize, oublierLaTaille, remettreLeDefilement, auZoom, zoomTo, placerLeMenu, placesNow, slide } = rendre(setupZoom(b)),
     { timeline, timeAt } = rendre(setupBande(b));
   rendre({ limits, modelName, subjectLeft, notTaken, untaken, unsentPhoto, filmKey, paintPiece, ...setupPlan(b), ...setupImages(b) });
+  const arrivees = setupArrivees(b);
+  b.recevoir = arrivees.recevoir;
   return {
     /** La bobine ouverte, repliée ou tirée (studio/bords.mjs) : ses images refaites à sa taille. */
     mesurer: paintFilms,
@@ -3724,6 +3705,7 @@ export function setupMontage({
       page?.removeEventListener?.('keydown', pageKeys);
       page?.addEventListener?.('keydown', pageKeys);
       root.addEventListener?.('pointerdown', onHand, true);
+      arrivees.brancher(root);
       // (0.6.459) The window resized, the timeline is measured again; the films not read last time are asked again.
       page?.removeEventListener?.('resize', onResize);
       page?.addEventListener?.('resize', onResize);
@@ -4127,6 +4109,6 @@ export function setupMontage({
     seek,
     keep,
     exportFilm,
-    fitBar,
+    placerLeMenu,
   };
 }

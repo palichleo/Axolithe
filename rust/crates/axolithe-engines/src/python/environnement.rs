@@ -9,7 +9,7 @@
 //! dans son cache chaque bibliothèque qu'il a reçue.
 //!
 //! Un environnement contient des chemins absolus (`pyvenv.cfg`, les scripts) : il sert là où il a été fait. Celui
-//! d'une ancienne version d'Axolithe est pris tel quel, à sa place, s'il a été vérifié pour les mêmes bibliothèques
+//! d'une ancienne version d'Axolithe est pris tel quel, à sa place, s'il a été vérifié et tient les mêmes bibliothèques
 //! (`environnement_verifie`) : jamais déplacé ni lié.
 
 use std::ffi::OsString;
@@ -32,8 +32,10 @@ use super::chrono::Chrono;
 pub const VERSION_UV: &str = "0.13.7";
 pub const VERSION_PYTHON: &str = "3.13.14";
 /// Ce qu'un démarrage vérifie en important tout dans un processus à part : les bibliothèques sont là et
-/// s'ouvrent, PyTorch est celui de CUDA, et les importer ne prend rien à la carte.
-pub const VERIFICATION: &str = "import torch,torchvision,diffusers,transformers,accelerate,safetensors,PIL,numpy,triton,comfy_kitchen,av,imageio,imageio_ffmpeg,spandrel;from transformers import Gemma4UnifiedTextModel;from diffusers import LTX2Pipeline,LTX2ConditionPipeline;assert torch.version.cuda;assert not torch.cuda.is_initialized()";
+/// s'ouvrent, PyTorch est celui de CUDA, et les importer ne prend rien à la carte. Les classes qu'un modèle demande en
+/// plus sont dites par sa fiche (`classes`) et vérifiées avant sa création (runner/engine.py) : une qui manque n'arrête
+/// que lui.
+pub const VERIFICATION: &str = "import torch,torchvision,diffusers,transformers,accelerate,safetensors,PIL,numpy,triton,comfy_kitchen,av,imageio,imageio_ffmpeg,spandrel;assert torch.version.cuda;assert not torch.cuda.is_initialized()";
 /// La vérification passée, gardée à côté de l'environnement : ce sur quoi elle a passé.
 const VERIFIEE: &str = "verified.json";
 /// Le temps donné à toute une préparation.
@@ -276,8 +278,9 @@ fn verifiee(dossier: &Path) -> Option<String> {
     valeur.get("fingerprint")?.as_str().map(str::to_owned)
 }
 
-/// Le premier de `dossiers` qui tient un environnement préparé et vérifié pour les bibliothèques de `projet`
-/// (son empreinte est la bonne) : il sert tel quel, à sa place. Rien n'y est écrit.
+/// Le premier de `dossiers` qui tient un environnement préparé et vérifié pour les bibliothèques de `projet` : son
+/// empreinte est la bonne, ou il tient les versions que `projet` épingle (une vérification changée par une mise à jour ne
+/// fait rien retélécharger). Il sert tel quel, à sa place. Rien n'y est écrit.
 pub fn environnement_verifie(dossiers: &[PathBuf], projet: &Path, os: Os) -> Option<PathBuf> {
     dossiers
         .iter()
@@ -285,9 +288,64 @@ pub fn environnement_verifie(dossiers: &[PathBuf], projet: &Path, os: Os) -> Opt
             let python = interprete(dossier, os);
             python.is_file()
                 && fichier_sur(&dossier.join("venv").join("pyvenv.cfg"), 16384).is_ok()
-                && verifiee(dossier).is_some_and(|gardee| Some(gardee) == empreinte(projet, &python))
+                && verifiee(dossier).is_some_and(|gardee| {
+                    Some(gardee) == empreinte(projet, &python) || bibliotheques_posees(dossier, projet, os)
+                })
         })
         .cloned()
+}
+
+/// Les bibliothèques que `pyproject.toml` épingle (`nom==version`) pour ce système sont-elles toutes posées, à leur
+/// version, dans cet environnement ? Faux quand il n'en épingle aucune.
+fn bibliotheques_posees(dossier: &Path, projet: &Path, os: Os) -> bool {
+    let Ok(texte) = std::fs::read_to_string(projet.join("pyproject.toml")) else {
+        return false;
+    };
+    let lu: Option<toml::Table> = texte.parse().ok();
+    let epinglees: Vec<(String, String)> = lu
+        .as_ref()
+        .and_then(|t| t.get("project")?.get("dependencies")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter_map(|demande| {
+            let (bibliotheque, marque) = demande.split_once(';').unwrap_or((demande, ""));
+            let ailleurs = marque.contains("sys_platform")
+                && !marque.contains(if os == Os::Windows { "'win32'" } else { "'linux'" });
+            let (nom, version) = bibliotheque.trim().split_once("==")?;
+            (!ailleurs).then(|| {
+                (
+                    nom.to_ascii_lowercase().replace(['-', '.'], "_"),
+                    version.trim().to_string(),
+                )
+            })
+        })
+        .collect();
+    let venv = dossier.join("venv");
+    let paquets = match os {
+        Os::Windows => venv.join("Lib").join("site-packages"),
+        Os::Linux | Os::Mac | Os::Autre => {
+            let mineure = VERSION_PYTHON
+                .rsplit_once('.')
+                .map_or(VERSION_PYTHON, |(avant, _)| avant);
+            venv.join("lib").join(format!("python{mineure}")).join("site-packages")
+        }
+    };
+    let Ok(lus) = std::fs::read_dir(paquets) else {
+        return false;
+    };
+    let posees: Vec<String> = lus
+        .filter_map(Result::ok)
+        .map(|entree| entree.file_name().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    !epinglees.is_empty()
+        && epinglees.iter().all(|(nom, version)| {
+            // (Une version locale, « +cu130 », est la même demandée.)
+            let (entier, locale) = (format!("{nom}-{version}.dist-info"), format!("{nom}-{version}+"));
+            posees
+                .iter()
+                .any(|posee| *posee == entier || (posee.starts_with(&locale) && posee.ends_with(".dist-info")))
+        })
 }
 
 /// Ce qu'uv dit quand il a trouvé toutes les bibliothèques comme le verrou le dit, sans rien installer ni retirer :

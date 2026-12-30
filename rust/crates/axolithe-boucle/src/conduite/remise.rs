@@ -26,8 +26,8 @@ fn en_route() -> MutexGuard<'static, BTreeSet<PathBuf>> {
     EN_ROUTE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// La place d'une remise dans sa conversation, rendue quand elle finit.
-struct Place(PathBuf);
+/// La place d'une remise ou d'une retouche dans sa conversation, rendue quand elle finit : aucune réponse ne commence pendant.
+pub struct Place(PathBuf);
 
 impl Drop for Place {
     fn drop(&mut self) {
@@ -82,7 +82,7 @@ impl Boucle {
     }
 
     /// La place d'une remise dans `conversation`, une autre finie d'abord ; rien quand une réponse y travaille ou y attend.
-    async fn place(&self, conversation: &str) -> Option<Place> {
+    pub async fn place(&self, conversation: &str) -> Option<Place> {
         loop {
             // Sous le verrou : rien ne commence entre la question et la place prise.
             let vivants = self.vivants.lock().await;
@@ -159,8 +159,26 @@ impl Boucle {
     /// L'utilisateur vient de remettre une maquette à l'une de ses versions : le modèle le lira avec le message suivant. Pendant
     /// une réponse, rien n'est ajouté ; s'il y touche, ses outils l'arrêtent.
     pub async fn maquette_revenue(&self, conversation: &str, nom: &str, version: u32, historique: bool) {
+        self.noter_hors_reponse(conversation, note::maquette(nom, version), historique)
+            .await;
+    }
+
+    /// L'utilisateur vient de retoucher une maquette à la main (`retouches`, en peu de mots) : de même.
+    pub async fn maquette_retouchee(
+        &self,
+        conversation: &str,
+        nom: &str,
+        version: u32,
+        retouches: &str,
+        historique: bool,
+    ) {
+        let message = note::retouche(nom, version, retouches);
+        self.noter_hors_reponse(conversation, message, historique).await;
+    }
+
+    async fn noter_hors_reponse(&self, conversation: &str, message: Value, historique: bool) {
         if let Some(_place) = self.place(conversation).await {
-            self.dire(conversation, &note::maquette(nom, version), historique).await;
+            self.dire(conversation, &message, historique).await;
         }
     }
 

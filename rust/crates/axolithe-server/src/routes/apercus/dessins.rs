@@ -3,6 +3,9 @@
 //! la maquette est gardée et montrée, mais pas vérifiée.
 //!
 //! Une demande n'est prise qu'une fois : une page qu'elle gèle ne la retrouve pas en se rechargeant.
+//!
+//! Le modèle peut aussi l'essayer (`axolithe_outils::apercu::actions`) : ses gestes partent avec la demande, la page les joue dans ce
+//! même cadre, où le script d'Axolithe a de quoi les faire (`actions/`).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,6 +14,7 @@ use std::time::Duration;
 
 use axolithe_core::evenements::Genre;
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_outils::apercu::actions::{Action, DePassage, Essai, Suite};
 use axolithe_outils::apercu::releve::Releve;
 use axolithe_outils::apercu::voisins::Voisin;
 use axolithe_outils::apercu::{Aveugle, Ecran, Gardee, Regard, Vitrine};
@@ -23,6 +27,10 @@ use crate::etat::{Etat, Interieur};
 
 /// Le temps qu'une page a pour la prendre, l'ouvrir et répondre.
 const DELAI: Duration = Duration::from_secs(15);
+/// De même quand elle y joue des gestes : dix en prennent une ou deux secondes, huit sur une très grosse page, et une boucle ne se
+/// reconnaît qu'après cinq. La page s'arrête la première (`DELAI_DE_LA_PAGE`), avec ce qui a déjà été joué.
+const DELAI_DES_GESTES: Duration = Duration::from_secs(35);
+const DELAI_DE_LA_PAGE: Duration = Duration::from_secs(32);
 
 struct EnAttente {
     prise: bool,
@@ -119,25 +127,40 @@ impl VitrineDuServeur {
         })
     }
 
-    async fn regarder_ici(&self, gardee: Gardee, ecran: Ecran, annulation: &Annulation) -> Result<Regard, Aveugle> {
+    async fn regarder_ici(
+        &self,
+        gardee: Gardee,
+        ecran: Ecran,
+        essai: &Essai,
+        annulation: &Annulation,
+    ) -> Result<Regard, Aveugle> {
         let etat = Etat::depuis(&self.etat).ok_or(Aveugle::SansReponse)?;
         if !etat.fil.est_suivi() {
             return Err(Aveugle::SansPage);
         }
         let (demandee, recu) = etat.dessins.demander();
-        etat.fil.publier(
-            Genre::Apercu,
-            json!({
-                "id": demandee.id,
-                "conversationId": self.conversation,
-                "numero": gardee.numero,
-                "largeur": ecran.largeur,
-                "hauteur": ecran.hauteur,
-                "adresse": super::adresse(&etat, &self.conversation, gardee.numero),
-            }),
-        );
+        let mut demande = json!({
+            "id": demandee.id,
+            "conversationId": self.conversation,
+            "numero": gardee.numero,
+            "largeur": ecran.largeur,
+            "hauteur": ecran.hauteur,
+            "adresse": super::adresse(&etat, &self.conversation, gardee.numero),
+        });
+        let essaye = !essai.actions.is_empty();
+        if essaye {
+            let adresse = demande["adresse"].as_str().unwrap_or_default();
+            demande["adresse"] = json!(format!("{adresse}{}", super::ESSAYEE));
+            demande["essai"] = json!({
+                "actions": essai.actions.iter().map(Action::json).collect::<Vec<_>>(),
+                "image": essai.image,
+                "delai": u64::try_from(DELAI_DE_LA_PAGE.as_millis()).unwrap_or(u64::MAX),
+            });
+        }
+        etat.fil.publier(Genre::Apercu, demande);
+        let delai = if essaye { DELAI_DES_GESTES } else { DELAI };
         let vu = tokio::select! {
-            vu = tokio::time::timeout(DELAI, recu) => vu,
+            vu = tokio::time::timeout(delai, recu) => vu,
             () = annulation.annulee() => return Err(Aveugle::SansReponse),
         };
         let Ok(Ok(vu)) = vu else {
@@ -150,9 +173,14 @@ impl VitrineDuServeur {
             Some("cachee") => return Err(Aveugle::Cachee),
             _ => return Err(Aveugle::SansReponse),
         }
+        let suite = match vu.get("suite").filter(|_| essaye) {
+            Some(suite) => Some(Suite::lire(suite, de_passage(&etat, suite).await)),
+            None => None,
+        };
         Ok(Regard {
             releve: Releve::lire(&vu["releve"]),
             image: self.garder_l_image(&etat, gardee, ecran, &vu).await,
+            suite,
         })
     }
 
@@ -165,9 +193,7 @@ impl VitrineDuServeur {
         vu: &Value,
     ) -> Result<std::path::PathBuf, String> {
         let Some(image) = vu["image"].as_str().filter(|image| !image.is_empty()) else {
-            // (L'erreur vient de la page où tourne la maquette : une ligne, et courte.)
-            let raison: String = vu["erreur"].as_str().unwrap_or("not drawn").chars().take(200).collect();
-            return Err(raison.split_whitespace().collect::<Vec<_>>().join(" "));
+            return Err(sans_image(vu));
         };
         let (id, numero, image) = (self.conversation.clone(), gardee.numero, image.to_string());
         etat.sur_les_versions(move |historique| {
@@ -176,6 +202,30 @@ impl VitrineDuServeur {
         .await
         .inspect(|_| super::dire(etat, &self.conversation))
         .map_err(|probleme| probleme.texte())
+    }
+}
+
+/// Pourquoi il n'y a pas d'image. (L'erreur vient de la page où tourne la maquette : une ligne, et courte.)
+fn sans_image(vu: &Value) -> String {
+    let raison: String = vu["erreur"].as_str().unwrap_or("not drawn").chars().take(200).collect();
+    raison.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// L'image d'après les gestes, dans un fichier qui part dès que le modèle l'a vue.
+async fn de_passage(etat: &Etat, suite: &Value) -> Result<Arc<DePassage>, String> {
+    let Some(image) = suite["image"].as_str().filter(|image| !image.is_empty()) else {
+        return Err(sans_image(suite));
+    };
+    let png = apercus::png(image).map_err(|probleme| probleme.texte())?;
+    let dossier = etat.dossiers.donnees.join("tmp");
+    let passage = Arc::new(DePassage(dossier.join(format!("essai-{}.png", uuid::Uuid::new_v4()))));
+    let ecrite = async {
+        tokio::fs::create_dir_all(&dossier).await?;
+        tokio::fs::write(&passage.0, png).await
+    };
+    match ecrite.await {
+        Ok(()) => Ok(passage),
+        Err(erreur) => Err(erreur.to_string()),
     }
 }
 
@@ -194,8 +244,9 @@ impl Vitrine for VitrineDuServeur {
         &'a self,
         gardee: Gardee,
         ecran: Ecran,
+        essai: &'a Essai,
         annulation: &'a Annulation,
     ) -> BoxFuture<'a, Result<Regard, Aveugle>> {
-        Box::pin(self.regarder_ici(gardee, ecran, annulation))
+        Box::pin(self.regarder_ici(gardee, ecran, essai, annulation))
     }
 }

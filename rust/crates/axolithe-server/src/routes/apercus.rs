@@ -1,12 +1,15 @@
 //! Les maquettes montrées dans une conversation (l'outil `preview`, `axolithe_outils::apercu`) :
 //! - `GET /apercu/{conversation}/{numero}?key=` : une version, ouverte dans un cadre de la page ; `&page=contact.html` : une autre
-//!   page de la même maquette, gardée avec elle. Elle porte sa propre politique
+//!   page de la même maquette, gardée avec elle ; `&actions=` : celle que l'agent essaie, avec de quoi y jouer ses gestes ;
+//!   `&retouche=` : celle que l'utilisateur retouche à la main. Elle porte sa propre politique
 //!   (`POLITIQUE`) : enfermée, sans réseau, sans accès à la page ni au serveur. Celle du reste d'Axolithe ne change pas.
 //! - `GET /apercu/vide` : une page vide, sous la même politique ; la page l'ouvre pour savoir si une maquette boucle.
 //! - `GET /apercu/{conversation}/{numero}/{largeur}x{hauteur}.png?key=` : son image, prise par la page.
 //! - `GET /api/apercus/{conversation}` : ses versions, avec leurs adresses ; elles ont changé : événement `maquettes` du fil.
 //! - `POST /api/apercus/{conversation}/{numero}/image` `{largeur, hauteur, image}` : celle que la page n'avait pas pu prendre à temps.
 //! - `POST /api/apercus/{conversation}/{numero}/revenir` : le fichier d'origine remis comme cette version.
+//! - `POST /api/apercus/{conversation}/{numero}/retoucher` : un texte, une couleur changés à la main depuis cette version
+//!   (`retoucher`).
 //! - `GET /api/apercus/{conversation}/{numero}/code`, `POST /api/apercus/{conversation}/{numero}/dossier` : son code à lire, et le
 //!   dossier de son fichier ouvert (`gestes`).
 //! - `POST /api/apercus/dessins/{id}/prendre`, puis `POST /api/apercus/dessins/{id}` : une page ouvre la maquette que le modèle
@@ -32,8 +35,10 @@ use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
 mod copie;
+use copie::Cadre;
 pub mod dessins;
 mod gestes;
+mod retoucher;
 
 /// Ce qu'une maquette peut faire : tourner, et rien d'autre. Ni réseau, ni fenêtre, ni formulaire, ni page parente ; elle ne
 /// s'ouvre que dans un cadre d'Axolithe.
@@ -52,6 +57,10 @@ pub fn routes() -> Router<Etat> {
         .route("/apercu/{conversation}/{numero}/{image}", route_get(image))
         .route("/api/apercus/{conversation}", route_get(lister))
         .route("/api/apercus/{conversation}/{numero}/revenir", route_post(revenir))
+        .route(
+            "/api/apercus/{conversation}/{numero}/retoucher",
+            route_post(retoucher::retoucher),
+        )
         .route("/api/apercus/{conversation}/{numero}/image", route_post(garder_l_image))
         .route("/api/apercus/{conversation}/{numero}/code", route_get(gestes::code))
         .route(
@@ -78,6 +87,10 @@ fn dire(etat: &Etat, conversation: &str) {
     etat.fil
         .publier(Genre::Maquettes, json!({ "conversationId": conversation }));
 }
+
+/// Ce que l'adresse porte en plus quand l'agent essaie la maquette, ou quand l'utilisateur la retouche.
+const ESSAYEE: &str = "&actions=1";
+const RETOUCHEE: &str = "&retouche=1";
 
 /// L'autre page que l'adresse demande (`&page=`), s'il y en a une.
 fn page_donnee(requete: Option<&str>) -> Option<String> {
@@ -131,6 +144,12 @@ async fn ouvrir(
     }
     let numero = numero_lu(&numero)?;
     let page = page_donnee(requete.as_deref());
+    let dit = |fin: &str| requete.as_deref().is_some_and(|requete| requete.ends_with(fin));
+    let cadre = match (dit(ESSAYEE), dit(RETOUCHEE)) {
+        (true, _) => Cadre::Essaye,
+        (_, true) => Cadre::Retouche,
+        _ => Cadre::Regarde,
+    };
     let prete = etat
         .sur_les_versions(move |historique| {
             let version = apercus::une(historique, &conversation, numero)?;
@@ -149,7 +168,8 @@ async fn ouvrir(
                     apercus::contenu(historique, &conversation, numero)?,
                 ),
             };
-            Ok(copie::a_ouvrir(&String::from_utf8_lossy(&contenu), &nom, &mut voisin))
+            let html = String::from_utf8_lossy(&contenu);
+            Ok(copie::a_ouvrir(&html, &nom, &mut voisin, cadre))
         })
         .await?;
     Ok(enfermee(prete))
@@ -254,8 +274,9 @@ async fn revenir(State(etat): State<Etat>, Path((conversation, numero)): Path<(S
             let versions = apercus::liste(historique, &id)?;
             let deja = apercus::actuelles(&versions).contains(&numero);
             let (voulue, gardee) = apercus::revenir(historique, &id, numero)?;
-            // Ce qu'Axolithe avait montré, le modèle l'a écrit : une retouche ne lui demande pas de tout relire.
-            let connue = !deja && voulue.origine != apercus::Origine::Remplacee;
+            // Ce qu'Axolithe avait montré, le modèle l'a écrit : une retouche ne lui demande pas de tout relire. Ce que
+            // l'utilisateur avait écrit, lui, ne l'a jamais été par le modèle.
+            let connue = !deja && matches!(voulue.origine, apercus::Origine::Montree | apercus::Origine::Ecrite);
             if connue {
                 let chemin = std::path::Path::new(&voulue.chemin);
                 empreintes.redevenu(chemin, &apercus::contenu(historique, &id, numero)?);

@@ -1,19 +1,73 @@
 //! La maquette telle qu'elle s'ouvre : la version gardée, avec trois ajouts que son fichier n'a pas. Chaque balise porte sa
 //! ligne (`data-axolithe-ligne`), pour dire au modèle où est un défaut ; ses fichiers voisins sont dans la page même
 //! (`axolithe_outils::apercu::integrer`) ; et le script d'Axolithe (`sonde.js`) passe avant tout le reste, pour répondre à la page et
-//! relever ce qui ne va pas.
+//! relever ce qui ne va pas. Celle qu'on retouche porte en plus la place de chaque balise et de chaque règle de style.
 
+use axolithe_outils::apercu::a_la_main::marques as a_retoucher;
 use axolithe_outils::apercu::balises::balises;
 use axolithe_outils::apercu::integrer::{Retouche, integrer};
 
 /// Le script ajouté à la maquette. Il tourne enfermé avec elle.
 const SONDE: &str = include_str!("sonde.js");
+/// Ses gestes, quand l'agent l'essaie : chacun prend la place de `null /* son nom */`, dans cet ordre.
+const ACTIONS: [(&str, &str); 5] = [
+    ("null /* actions */", include_str!("actions/actions.js")),
+    ("null /* temps */", include_str!("actions/temps.js")),
+    ("null /* regard */", include_str!("actions/regard.js")),
+    ("null /* chercher */", include_str!("actions/chercher.js")),
+    ("null /* mains */", include_str!("actions/mains.js")),
+];
+/// Ses retouches à la main, quand l'utilisateur la retouche : de même.
+const RETOUCHE: [(&str, &str); 2] = [
+    ("null /* retouche */", include_str!("retouche/retouche.js")),
+    ("null /* couleurs */", include_str!("retouche/couleurs.js")),
+];
 /// Sa place pour les lignes que les voisins ajoutent : `[la première, combien de plus, le fichier]`.
 const AJOUTS: &str = "[/* ajouts */]";
 
-/// La page `nom` de la maquette, prête à s'ouvrir. `voisin` : le contenu d'un fichier gardé avec elle.
-pub(super) fn a_ouvrir(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> String {
+/// Ce que la page fait de la maquette qu'elle ouvre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Cadre {
+    Regarde,
+    /// L'agent y joue des gestes, dans un cadre que personne ne voit.
+    Essaye,
+    /// L'utilisateur la retouche à la main.
+    Retouche,
+}
+
+/// Le script d'une maquette, avec ce que son cadre en fait.
+fn sonde(cadre: Cadre) -> String {
+    let pieces = match cadre {
+        Cadre::Regarde => &[][..],
+        Cadre::Essaye => &ACTIONS[..],
+        Cadre::Retouche => &RETOUCHE[..],
+    };
+    pieces.iter().fold(SONDE.to_owned(), |script, (place, piece)| {
+        script.replacen(place, piece.trim(), 1)
+    })
+}
+
+/// La page `nom` de la maquette, prête à s'ouvrir dans `cadre`. `voisin` : le contenu d'un fichier gardé avec elle.
+pub(super) fn a_ouvrir(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Option<Vec<u8>>, cadre: Cadre) -> String {
     let html = html.strip_prefix('\u{feff}').unwrap_or(html);
+    if cadre != Cadre::Retouche {
+        return preparee(html, nom, voisin, cadre);
+    }
+    // Les places à retoucher sont comptées sur les fichiers tels qu'ils sont, avant que rien ne les change.
+    let mut marque = |nom: &str| voisin(nom).map(|contenu| feuille_marquee(nom, contenu));
+    preparee(&a_retoucher::page(html, nom), nom, &mut marque, cadre)
+}
+
+/// Une feuille de style voisine, ses règles marquées ; tout autre fichier, tel quel.
+fn feuille_marquee(nom: &str, contenu: Vec<u8>) -> Vec<u8> {
+    if !nom.to_ascii_lowercase().ends_with(".css") {
+        return contenu;
+    }
+    let texte = String::from_utf8_lossy(&contenu);
+    a_retoucher::feuille(texte.strip_prefix('\u{feff}').unwrap_or(&texte), nom).into_bytes()
+}
+
+fn preparee(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Option<Vec<u8>>, cadre: Cadre) -> String {
     let entree = apres_le_doctype(html);
     let mut retouches = marques(html);
     retouches.extend(integrer(html, nom, voisin));
@@ -48,7 +102,7 @@ pub(super) fn a_ouvrir(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Op
     format!(
         "{}<script>{}</script>{prete}",
         &html[..entree],
-        SONDE.replace(AJOUTS, &ajouts)
+        sonde(cadre).replace(AJOUTS, &ajouts)
     )
 }
 
@@ -97,10 +151,11 @@ mod essais {
 
     /// La copie prête, sans le script d'Axolithe.
     fn copie(html: &str, voisins: &[(&str, &str)]) -> String {
-        let prete = a_ouvrir(html, "accueil.html", &mut |nom| {
+        let mut lire = |nom: &str| {
             let voisin = voisins.iter().find(|(sien, _)| *sien == nom);
             voisin.map(|(_, contenu)| contenu.as_bytes().to_vec())
-        });
+        };
+        let prete = a_ouvrir(html, "accueil.html", &mut lire, Cadre::Regarde);
         let (avant, reste) = prete.split_once("<script>").unwrap();
         format!("{avant}{}", reste.split_once("</script>").unwrap().1)
     }
@@ -150,14 +205,49 @@ mod essais {
 
     #[test]
     fn le_script_d_axolithe_passe_avant_tout_mais_apres_le_doctype() {
-        let a_ouvrir = |html: &str| a_ouvrir(html, "a.html", &mut |_| None);
+        let a_ouvrir = |html: &str| a_ouvrir(html, "a.html", &mut |_| None, Cadre::Regarde);
         let prete = a_ouvrir("\u{feff}<!-- a\n -->\n<!DOCTYPE html>\n<p>x</p>");
         assert!(prete.starts_with("<!-- a\n -->\n<!DOCTYPE html><script>"));
         assert!(prete.ends_with("</script>\n<p data-axolithe-ligne=\"4\">x</p>"));
         assert!(a_ouvrir("<p>x</p>").starts_with("<script>"));
         assert!(a_ouvrir("<!-- x --><p>x</p>").starts_with("<script>"));
-        // Il ne se ferme pas lui-même.
-        assert!(!SONDE.to_ascii_lowercase().contains("</script") && !SONDE.contains("<!--"));
+        // Il ne se ferme pas lui-même, avec ou sans les gestes et les retouches.
+        for script in [sonde(Cadre::Regarde), sonde(Cadre::Essaye), sonde(Cadre::Retouche)] {
+            assert!(!script.to_ascii_lowercase().contains("</script") && !script.contains("<!--"));
+        }
+    }
+
+    #[test]
+    fn ses_gestes_et_ses_retouches_ne_sont_que_dans_leur_cadre() {
+        let ouverte = |cadre| a_ouvrir("<p>x</p>", "a.html", &mut |_| None, cadre);
+        assert!(ouverte(Cadre::Regarde).contains(&SONDE.replace(AJOUTS, "[]")));
+        // Chaque pièce a trouvé sa place, une seule fois.
+        for (cadre, pieces) in [(Cadre::Essaye, &ACTIONS[..]), (Cadre::Retouche, &RETOUCHE[..])] {
+            let prete = ouverte(cadre);
+            for (place, piece) in pieces {
+                assert!(!prete.contains(place), "{place}");
+                assert_eq!(
+                    prete.matches(piece.trim()).count(),
+                    usize::from(*place != pieces[0].0),
+                    "{place}"
+                );
+            }
+        }
+        // Les places ne sont marquées que là : les feuilles voisines aussi.
+        let html = "<link rel=stylesheet href=a.css><p>x</p>";
+        let mut feuille = |_: &str| Some(b"p{}".to_vec());
+        let retouchee = a_ouvrir(html, "a.html", &mut feuille, Cadre::Retouche);
+        assert!(
+            retouchee.contains(
+                r#"<style data-axolithe-ligne="1" data-axolithe-place="0"  >p{--axolithe-regle:"a.css@1";}</style>"#
+            ),
+            "{retouchee}"
+        );
+        let regardee = a_ouvrir(html, "a.html", &mut feuille, Cadre::Regarde);
+        assert!(
+            !regardee.contains("data-axolithe-place=") && !regardee.contains("--axolithe-regle:\""),
+            "{regardee}"
+        );
     }
 
     #[test]
@@ -173,12 +263,11 @@ mod essais {
             "<!doctype html>\n<style data-axolithe-ligne=\"2\"  >a{}\nb{}\n</style>\n<script data-axolithe-ligne=\"3\" >un\ndeux\ntrois</script>\n\n<p data-axolithe-ligne=\"5\">x</p><script>quatre</script>"
         );
         // Le script d'Axolithe sait où chacun commence dans la copie, et combien de lignes il y ajoute.
-        let prete = a_ouvrir(html, "accueil.html", &mut |nom| {
-            voisins
-                .iter()
-                .find(|(sien, _)| *sien == nom)
-                .map(|(_, contenu)| contenu.as_bytes().to_vec())
-        });
+        let mut lire = |nom: &str| {
+            let voisin = voisins.iter().find(|(sien, _)| *sien == nom);
+            voisin.map(|(_, contenu)| contenu.as_bytes().to_vec())
+        };
+        let prete = a_ouvrir(html, "accueil.html", &mut lire, Cadre::Regarde);
         assert!(
             prete.contains(r#"[[2,2,"a.css"],[5,2,"app.js"],[9,0,"fin.js"]]"#),
             "{prete}"

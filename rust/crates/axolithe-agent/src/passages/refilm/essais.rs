@@ -453,6 +453,24 @@ fn les_bornes_sont_celles_du_serveur_quand_il_les_donne_entieres() {
     );
 }
 
+/// Un modèle que le programme ne connaît pas : ses multiples, ses longueurs et sa cadence viennent de sa fiche.
+#[test]
+fn le_format_d_un_clip_suit_la_fiche_d_un_modele_inconnu() {
+    let b = bornes(Some(&json!({ "refilm": {}, "parameters": {
+        "width": { "multipleOf": 16, "min": 128 }, "fps": { "choices": [30] },
+        "frames": { "choices": [5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61] } } })))
+    .unwrap();
+    let clip = |largeur: i64, images: i64| json!({ "width": largeur, "height": 720, "frames": images, "fps": 30 });
+    let fait = format(&clip(1000, 40), &b).unwrap();
+    assert_eq!((fait.taille.largeur, fait.taille.hauteur, fait.images), (992, 720, 37));
+    assert_eq!(format(&clip(100, 40), &b).unwrap_err().code, Code::RefilmTropPetite);
+    assert_eq!(format(&clip(1000, 4), &b).unwrap_err().code, Code::RefilmTropCourte);
+    assert_eq!(
+        format(&clip(1000, 90), &b).unwrap_err().texte(),
+        "Vidéo trop longue pour changer son angle : 2 s au plus."
+    );
+}
+
 #[test]
 fn un_nombre_s_ecrit_comme_une_phrase_francaise() {
     assert_eq!(decimal(5.0, 1), "5");

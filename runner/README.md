@@ -6,7 +6,7 @@ The server owns one Python worker (`python -m runner --config …`), idle on the
 
 ## What runs here
 
-A family (`runner/families/*.json`) describes a model: its components, its settings, the tasks it takes and the hardware it needs. Its pipeline is in `runner/pipelines/`, its model code in `runner/models/`, and what videos share (frames, continuation, export, sound) in `runner/video/`.
+A family (`runner/families/*.json`) describes a model: its components, its settings, the tasks it takes and the hardware it needs. Its pipeline is in `runner/pipelines/`, its model code in `runner/models/`, and what videos share (frames, continuation, export, sound) in `runner/video/`. A family takes no code from another, so that any can be taken out (`tests/test_families_apart.py`).
 
 | Family | Tasks | Needs an NVIDIA card |
 | --- | --- | --- |
@@ -106,6 +106,6 @@ python -s -m unittest discover -s runner/tests
 
 The tests need no graphics card and no model file. Code style: `ruff format --config runner/pyproject.toml` on the files you touch (lines of 120 characters at most).
 
-`python -s -m runner.bench <family> …` runs a pipeline alone, outside the application, to measure it (see the top of `bench.py`).
+`python -s -m runner.bench <family> …` runs a pipeline alone, outside the application, to measure it (see the top of `bench.py`; each family says its options in `runner/benches/`).
 
 Generation on Linux has not been tried on a real card yet.

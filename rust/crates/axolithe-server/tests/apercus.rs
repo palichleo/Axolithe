@@ -11,6 +11,7 @@ use axolithe_core::Annulation;
 use axolithe_core::chemins::Dossiers;
 use axolithe_core::evenements::{Genre, Recu};
 use axolithe_essais::AU_PLUS;
+use axolithe_outils::apercu::actions::Essai;
 use axolithe_outils::apercu::{Aveugle, Ecran, Vitrine};
 use axolithe_server::{ChoixCoffre, Lance, Options, POLITIQUE_D_UNE_MAQUETTE, VitrineDuServeur, lancer};
 use serde_json::{Value, json};
@@ -410,6 +411,95 @@ async fn revenir_a_une_version_remet_le_fichier_et_ne_perd_rien() {
 }
 
 #[tokio::test]
+async fn une_retouche_a_la_main_ecrit_le_fichier_en_garde_une_version_et_le_dit_a_l_agent() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let messages = json!([{"role": "user", "content": "Une page"}, {"role": "assistant", "content": "Voici."}]);
+    let enregistree = json!({"id": CONV, "messages": messages});
+    assert_eq!(api(&lance, "POST /api/history/save", enregistree).await.statut, 200);
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let fichier = dossier.path().join("a.html");
+    let page = "\u{feff}<style>.c{color:#000000}</style>\r\n<h1 class=c>Bienvenue</h1><script>b = 'Ouvrir';</script>";
+    montrer(&vitrine, &fichier, page).await;
+
+    // La copie à retoucher porte les places, et la maquette regardée non.
+    let adresse = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
+    let cadre = [("Sec-Fetch-Dest", "iframe")];
+    let ouvrir = async |suite: &str| {
+        demander(&lance, &format!("GET {adresse}{suite}"), &cadre, "")
+            .await
+            .corps
+    };
+    let retouchee = ouvrir("&retouche=1").await;
+    assert!(retouchee.contains("data-axolithe-place=\"") && retouchee.contains("--axolithe-regle:\"a.html@"));
+    assert!(retouchee.contains("quoi !== 'retoucher'") && !ouvrir("").await.contains("data-axolithe-place=\""));
+
+    let sans = page.trim_start_matches('\u{feff}');
+    let titre = json!({"quoi": "texte", "balise": sans.find("<h1").unwrap(), "rang": 0, "avant": "Bienvenue", "apres": "Salut"});
+    let fond = json!({"quoi": "couleur", "cible": {"fichier": "a.html", "regle": sans.find('{').unwrap()}, "propriete": "texte",
+        "avant": "#000000", "apres": "#ff0000", "alpha": 1.0, "nom": ".c"});
+    let envoyer = async |corps: Value| api(&lance, &format!("POST /api/apercus/{CONV}/1/retoucher"), corps).await;
+    let envoi = envoyer(json!({"retouches": [titre]})).await;
+    assert_eq!(envoi.statut, 200, "{}", envoi.corps);
+    assert_eq!(envoi.json()["seance"], 2);
+    let fin = envoyer(json!({"retouches": [titre, fond], "seance": 2, "fin": true})).await;
+    assert_eq!(fin.statut, 200, "{}", fin.corps);
+    let attendu = page
+        .replace("Bienvenue", "Salut")
+        .replace("color:#000000", "color:#ff0000");
+    // La version de la séance, remplacée à chaque envoi.
+    assert_eq!(fin.json()["seance"], 3);
+    assert_eq!(std::fs::read_to_string(&fichier).unwrap(), attendu);
+    let siennes = versions(&lance).await;
+    assert_eq!(siennes.len(), 2);
+    assert_eq!(
+        (&siennes[1]["origine"], &siennes[1]["version"], &siennes[1]["actuelle"]),
+        (&json!("retouchee"), &json!(2), &json!(true))
+    );
+    let notes = async || {
+        let gardee = api(&lance, &format!("GET /api/history/{CONV}"), json!({})).await.json();
+        let messages = gardee["messages"].as_array().cloned().unwrap_or_default();
+        messages
+            .iter()
+            .filter(|m| m["internal"] == true)
+            .map(|m| m["content"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        notes().await,
+        [json!(
+            "Note from Axolithe, not written by the user: the user edited a.html by hand (now version 2): text \"Bienvenue\" → \"Salut\"; color of .c: #000000 → #ff0000. Keep these edits."
+        )]
+    );
+
+    // Un texte de script qui n'y est pas, et un fichier changé ailleurs : dits, rien d'écrit.
+    let absent = json!({"quoi": "texte", "balise": null, "avant": "Fermer", "apres": "x"});
+    let refus = api(
+        &lance,
+        &format!("POST /api/apercus/{CONV}/3/retoucher"),
+        json!({"retouches": [absent]}),
+    )
+    .await;
+    assert_eq!(
+        (refus.statut, refus.json()["code"].clone()),
+        (409, json!("apercu-texte-de-script")),
+        "{}",
+        refus.corps
+    );
+    let refus = envoyer(json!({"retouches": [titre]})).await;
+    assert_eq!(refus.json()["code"], "apercu-change-entre-temps", "{}", refus.corps);
+    assert_eq!(std::fs::read_to_string(&fichier).unwrap(), attendu);
+    // Revenir à la version d'avant, puis à la sienne : ce que l'utilisateur avait écrit n'est pas « ce que vous aviez montré ».
+    for numero in [1, 3] {
+        let revenue = api(&lance, &format!("POST /api/apercus/{CONV}/{numero}/revenir"), json!({})).await;
+        assert_eq!(revenue.statut, 200, "{}", revenue.corps);
+    }
+    let dites = notes().await;
+    assert_eq!(dites.len(), 2, "{dites:?}");
+    arreter(lance).await;
+}
+
+#[tokio::test]
 async fn apres_un_retour_le_modele_le_lira_et_n_a_pas_a_relire_ce_qu_il_connait() {
     let dossier = axolithe_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;
@@ -509,7 +599,7 @@ async fn une_page_ouverte_verifie_la_maquette_et_garde_son_image() {
         while !lance.etat.fil.est_suivi() {
             tokio::task::yield_now().await;
         }
-        vitrine.regarder(gardee, ECRAN, &annulation).await
+        vitrine.regarder(gardee, ECRAN, &Essai::default(), &annulation).await
     });
     assert_eq!(demande["conversationId"], CONV);
     assert_eq!(
@@ -525,6 +615,75 @@ async fn une_page_ouverte_verifie_la_maquette_et_garde_son_image() {
     let adresse = version["images"]["1280x800"].as_str().unwrap();
     let servie = demander(&lance, &format!("GET {adresse}"), &[], "").await;
     assert_eq!((servie.statut, servie.entete("content-type")), (200, Some("image/png")));
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn ce_que_l_agent_essaie_part_avec_la_demande_et_l_image_d_apres_ne_fait_que_passer() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let gardee = montrer(&vitrine, &dossier.path().join("a.html"), "<button>Menu</button>").await;
+    let suite = json!({
+        "fin": "boucle",
+        "faits": [[{"genre": "vient", "texte": "Accueil", "ligne": 1}]],
+        "releve": {"defauts": [{"genre": "deborde", "ligne": 1, "px": 40}]},
+        "image": PNG,
+    });
+    let vu =
+        json!({"etat": "vue", "releve": {"hauteur": 900, "defauts": []}, "image": PNG, "erreur": "", "suite": suite});
+    let essai = Essai::lire(&["click Menu".into(), "click Accueil".into()], true);
+    let annulation = Annulation::new();
+    let regarder = async |essai: &Essai| {
+        while !lance.etat.fil.est_suivi() {
+            tokio::task::yield_now().await;
+        }
+        vitrine.regarder(gardee, ECRAN, essai, &annulation).await.unwrap()
+    };
+    let (demande, regard) = tokio::join!(page_ouverte(&lance, vu.clone()), regarder(&essai));
+    assert_eq!(
+        demande["essai"],
+        json!({
+            "actions": [
+                {"geste": "clic", "cible": "Menu", "texte": "", "ms": 0},
+                {"geste": "clic", "cible": "Accueil", "texte": "", "ms": 0},
+            ],
+            "image": true,
+            "delai": 32_000,
+        })
+    );
+    // De quoi jouer ces gestes n'est que dans la copie de ce cadre-là : son adresse le demande.
+    let adresse = demande["adresse"].as_str().unwrap();
+    let cadre = [("Sec-Fetch-Dest", "iframe")];
+    let ouvrir = async |adresse: &str| demander(&lance, &format!("GET {adresse}"), &cadre, "").await.corps;
+    let regardee = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
+    assert_eq!(adresse, format!("{regardee}&actions=1"));
+    let (essayee, regardee) = (ouvrir(adresse).await, ouvrir(&regardee).await);
+    assert!(regardee.contains("null /* actions */"));
+    for piece in ["actions", "temps", "regard", "chercher", "mains"] {
+        assert!(!essayee.contains(&format!("null /* {piece} */")), "{piece}");
+    }
+    assert!(essayee.len() > regardee.len() + 20_000);
+
+    let suite = regard.suite.unwrap();
+    assert_eq!((suite.faits.len(), suite.releve.defauts.len()), (1, 1));
+    // Celle de la conversation est celle de l'ouverture ; l'autre part avec ce que le modèle en lit.
+    assert!(
+        regard
+            .image
+            .unwrap()
+            .ends_with(format!("{CONV}/apercus/1-1280x800.png"))
+    );
+    let passage = suite.image.clone().unwrap().0.clone();
+    assert!(passage.is_file());
+    drop(suite);
+    assert!(!passage.exists());
+
+    // Rien à essayer : la demande d'avant, et ce que la page dirait en trop n'est pas lu.
+    let aucun = Essai::default();
+    let (demande, regard) = tokio::join!(page_ouverte(&lance, vu), regarder(&aucun));
+    assert_eq!((demande.get("essai"), regard.suite), (None, None));
+    assert!(!demande["adresse"].as_str().unwrap().contains("actions"));
     arreter(lance).await;
 }
 
@@ -545,7 +704,7 @@ async fn effacee_pour_de_bon_une_conversation_emporte_ses_versions_la_corbeille_
             while !lance.etat.fil.est_suivi() {
                 tokio::task::yield_now().await;
             }
-            vitrine.regarder(gardee, ECRAN, &annulation).await
+            vitrine.regarder(gardee, ECRAN, &Essai::default(), &annulation).await
         });
         images.push(regard.unwrap().image.unwrap());
     }
@@ -582,7 +741,7 @@ async fn sans_page_ou_devant_une_boucle_la_raison_est_exacte_et_rien_n_attend() 
     let annulation = Annulation::new();
     let debut = std::time::Instant::now();
     assert_eq!(
-        vitrine.regarder(gardee, ECRAN, &annulation).await,
+        vitrine.regarder(gardee, ECRAN, &Essai::default(), &annulation).await,
         Err(Aveugle::SansPage)
     );
     assert!(debut.elapsed().as_secs() < 5);
@@ -597,7 +756,7 @@ async fn sans_page_ou_devant_une_boucle_la_raison_est_exacte_et_rien_n_attend() 
             while !lance.etat.fil.est_suivi() {
                 tokio::task::yield_now().await;
             }
-            vitrine.regarder(gardee, ECRAN, &annulation).await
+            vitrine.regarder(gardee, ECRAN, &Essai::default(), &annulation).await
         });
         assert_eq!(regard, Err(attendu));
     }
@@ -605,7 +764,12 @@ async fn sans_page_ou_devant_une_boucle_la_raison_est_exacte_et_rien_n_attend() 
     let _suivi = lance.etat.fil.suivre(None);
     annulation.annuler();
     let debut = std::time::Instant::now();
-    assert!(vitrine.regarder(gardee, ECRAN, &annulation).await.is_err());
+    assert!(
+        vitrine
+            .regarder(gardee, ECRAN, &Essai::default(), &annulation)
+            .await
+            .is_err()
+    );
     assert!(debut.elapsed().as_secs() < 5);
     arreter(lance).await;
 }

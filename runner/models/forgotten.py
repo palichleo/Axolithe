@@ -6,7 +6,8 @@ first, then looks its weights up in the file, sees what the file lacks, never wh
 
 A model made of a file says so (`built`), what is read of the file is noted as it is read (Store, in
 runner.models.residency), and the end of the generation compares the two (`found`, in runner.engine). What
-is left on purpose is listed here with its reason, a line each (LEFT): anything else is written down.
+is left on purpose is said with its reason by the module that loads the file (`leaves`): anything else is
+written down.
 
 A loader that refuses a file with one weight too many (Wan 2.2, SCAIL-2, Qwen-Image-Edit, the VAEs, TRELLIS:
 `strict=True`, or its own words) has nothing to say here.
@@ -18,57 +19,16 @@ from pathlib import Path
 TEXT_ALONE = 'the prompt is read without a picture: the vision (or the hearing) of the text encoder is not used'
 COMPUTED = 'a table computed again from the sizes of the model'
 
-# {what the file is: ((names, reason), …)}. A name matches when the pattern is found in it.
-LEFT = {
-    'ltx25 model': (
-        (r'(^|\.)(video|audio)_(embeddings_connector|connector|text_proj_in)\.', 'read when the prompt is new, not when its reading was kept'),
-    ),
-    'ltx25 text encoder': (
-        (r'^(vision_model|multi_modal_projector|audio_projector)\.', TEXT_ALONE),
-        (r'^text_embedding_projection\.', 'read with the connectors of the model'),
-        (r'^hf_asset__', 'files that came with the encoder, not weights'),
-    ),
-    'ltx25 video VAE': (
-        (r'^encoder\.', 'read when a video starts from a picture or goes on from another'),
-        (r'^decoder\.type_emb$', 'read by no published code (nor ComfyUI)'),
-    ),
-    'ltx25 audio VAE': ((r'^audio_vae\.encoder\.', 'read when a sound is given'),),
-    'krea2 model': (),
-    'krea2 text encoder': ((r'^model\.visual\.', TEXT_ALONE),),
-    'minimax_h3 model': (
-        (r'^rope\.', COMPUTED),
-        (r'\.to_gate_compress\.', 'read by the sparse attention only'),
-    ),
-    'minimax_h3 text encoder': (),
-    'minimax_h3 video VAE': (
-        (r'^latents_(mean|std)$', 'read in the notes of the file'),
-        (r'^decoder\.mask_token$', 'what hid parts of a picture while it was trained'),
-    ),
-    'minimax_h3 audio VAE': ((r'^latents_(mean|std)$', 'read in the notes of the file'),),
-    'moss_image model': (
-        (r'(^|\.)rope\.bands$', COMPUTED),
-        (r'\.comfy_attention\.config$', 'a note of each block, the same for all: the first is read'),
-    ),
-    'moss_image text encoder': (
-        (r'^model\.visual\.', TEXT_ALONE),
-        (r'^mtp\.', 'what guesses words ahead of time when it writes: the prompt is only read'),
-        (r'^lm_head\.', 'what writes words: the prompt is only read'),
-    ),
-    'moss_sfx model': (),
-    'qwen_image text encoder': ((r'^lm_head\.', 'what writes words: the prompt is only read'),),
-    'wan text encoder': (),
-    'wan image encoder': (
-        (r'^visual_projection\.', 'what compares a picture with a text: the model reads the layers before it'),
-        (r'\.position_ids$', COMPUTED),
-    ),
-    'seedvr2 model': (
-        (r'\.rope\.freqs$', COMPUTED),
-        (r'^(positive|negative)_conditioning$', 'the fixed text is kept with Axolithe (seedvr2_positive.bf16)'),
-    ),
-}
-
+# {what the file is: ((names, reason), …)}. A name matches when the pattern is found in it. Each loader adds
+# its own as it is imported: the table holds the models that are there.
+LEFT = {}
 # The names read of each file, and the files a model was made of, since the engine started.
 _read, _built, _said = {}, {}, set()
+
+
+def leaves(kind, *left):
+    """What the loader of a `kind` of file leaves in it on purpose: (pattern, reason), … (none: it reads all)."""
+    LEFT[kind] = left
 
 
 def _file(path):

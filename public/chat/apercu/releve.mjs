@@ -1,7 +1,10 @@
 /**
  * Le relevé d'une maquette, tel que le modèle l'a lu (`axolithe_outils::apercu::releve`), dit en français : une ligne par
- * défaut, avec celle du fichier. Une ligne qui n'a pas une de ces formes reste telle quelle.
+ * défaut, avec celle du fichier, puis une par geste qu'il a essayé (essai.mjs). Une ligne qui n'a pas une de ces formes reste telle
+ * quelle.
  */
+import { essaiDit } from './essai.mjs';
+
 const DEFAUTS = [
   [/^script error: (.*)$/, quoi => `erreur de script : ${quoi}`],
   [/^not loaded: (.*) \(no network and no other file here: put it inline\)$/, quoi => `pas chargé : ${quoi}`],
@@ -41,11 +44,13 @@ export function releveDit(resultat) {
   for (const ligne of String(resultat ?? '').split('\n')) {
     const tete = TETES.find(([forme]) => forme.test(ligne))?.[1],
       reste = /^- and (\d+) smaller ones$/.exec(ligne)?.[1],
-      defaut = defautDit(ligne);
-    if (/ is shown to the user\.$/.test(ligne) || /^\d+ problems? found:/.test(ligne)) continue;
+      passes = /^Not tried: (\d+) more/.exec(ligne)?.[1];
+    if (/ is shown to the user\.$|^What you tried:$|^\d+ problems? found:/.test(ligne)) continue;
     if (tete) lignes.push(['discret', tete]);
     else if (reste) lignes.push(['discret', `${reste} de moindre importance.`]);
-    else lignes.push(['', defaut ?? ligne]);
+    else if (passes) lignes.push(['discret', passes > 1 ? `${passes} autres gestes pas essayés.` : 'Un autre geste pas essayé.']);
+    else if (/^After that, \d+ new problems?:$/.test(ligne)) lignes.push(['discret', 'Après ces gestes :']);
+    else lignes.push(['', essaiDit(ligne) ?? defautDit(ligne) ?? ligne]);
   }
   return lignes;
 }

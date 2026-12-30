@@ -230,6 +230,23 @@ impl DirecteurDuServeur {
 }
 
 impl Directeur for DirecteurDuServeur {
+    fn noms_en_ligne(&self) -> Futur<'_, Vec<String>> {
+        Box::pin(async move {
+            let Ok(etat) = self.etat() else { return Vec::new() };
+            if au_repos(&etat).await {
+                return Vec::new();
+            }
+            let lu = etat_du_directeur(&etat, Lecture::Garde).await;
+            lu.map(|(_, nuages)| {
+                nuages
+                    .iter()
+                    .filter_map(|e| e.json()["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+        })
+    }
+
     fn diriger<'a>(&'a self, demande: Dirigee<'a>) -> Futur<'a, Result<Option<Dirige>, Probleme>> {
         Box::pin(async move {
             let etat = self.etat()?;

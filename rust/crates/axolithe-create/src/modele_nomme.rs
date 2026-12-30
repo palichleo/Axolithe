@@ -11,7 +11,7 @@ use axolithe_core::json::{self, ecrire};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
-/// Lettres et chiffres seuls, sans accents ni casse : « MiniMax H3 » et « minimax-h3 » sont le même.
+/// Lettres et chiffres seuls, sans accents ni casse : « Modèle V2 » et « modele-v2 » sont le même.
 fn simple(texte: &str) -> String {
     texte
         .nfd()
@@ -51,8 +51,8 @@ fn mot_seul(texte: &str, mot: &str) -> bool {
 }
 
 /// Ce que l'utilisateur a écrit dans cette conversation nomme-t-il le modèle (`namesModel`) : un de ses noms entier,
-/// quelle que soit son écriture (« minimax h3 », « LTX-2.5 »), ou son premier mot quand c'est un nom à lui
-/// (« minimax », cinq lettres au moins ; « wan » ou « ltx » comme un mot seul).
+/// quelle que soit son écriture (espaces et tirets), ou son premier mot quand c'est un nom à lui (cinq lettres au
+/// moins ; plus court, comme un mot seul).
 pub fn nomme(messages: &Value, noms: &[&str]) -> bool {
     let dit = messages
         .as_array()

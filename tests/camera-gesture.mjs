@@ -27,6 +27,9 @@ import {
   gestureMove,
   speedOfAmount,
 } from '../public/camera-gesture.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 // (0.6.521) The ball of the camera before a take (claude_design/camera-boule-30-11): the gesture read as what the
 // model is given. Nothing of what the menu of 0.6.257 gave may change: every movement of its list, at each of its

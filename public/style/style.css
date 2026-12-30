@@ -20,6 +20,7 @@
 @import url('../composants/bouton.css') layer(composants);
 @import url('../composants/champ.css') layer(composants);
 @import url('../composants/interrupteur.css') layer(composants);
+@import url('../composants/pastille.css') layer(composants);
 @import url('../composants/jauge.css') layer(composants);
 @import url('../composants/trait.css') layer(composants);
 @import url('../composants/glissiere.css') layer(composants);

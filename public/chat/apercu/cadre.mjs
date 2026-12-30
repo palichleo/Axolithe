@@ -180,7 +180,8 @@ export function ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, titre 
     // Combien de fois elle a été ouverte sans avoir encore répondu : la première, ou rouverte après une autre.
     relances: 0,
     element: null,
-    envoyer: message => cadre.element?.contentWindow?.postMessage({ axolithe: 'apercu', ...message }, '*'),
+    /** `transfert` : ce qui passe avec, un port par exemple. */
+    envoyer: (message, transfert = []) => cadre.element?.contentWindow?.postMessage({ axolithe: 'apercu', ...message }, '*', transfert),
     fermer: () => {
       if (!ouvertes.has(cadre)) return;
       // Fermée avant d'avoir répondu : rien ne dit qu'elle boucle.

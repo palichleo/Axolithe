@@ -1,5 +1,5 @@
-//! La maquette grise d'une vidéo de LTX 2.5 (lib/maquette.mjs et ses routes de server.mjs) : ce que le cube n'a
-//! pas, la scène d'une image de début et ses profondeurs, le guide dessiné par la page pour une proposition. La
+//! La maquette grise d'une vidéo (lib/maquette.mjs et ses routes de server.mjs) : ce que le cube n'a pas, la scène
+//! d'une image de début et ses profondeurs, le guide dessiné par la page pour une proposition. La
 //! pièce elle-même est `axolithe_agent::passages::maquette` ; le serveur lui donne le moteur Python, les dossiers des
 //! fichiers et les fichiers d'origine des prises (`MoteurDeMaquette`).
 
@@ -90,18 +90,26 @@ pub fn de(etat: &Etat) -> Maquette<MoteurDeMaquette> {
     Maquette::new(MoteurDeMaquette(etat.clone()), &etat.dossiers.donnees, &manifestes)
 }
 
-/// Ce que le cube n'a pas (`status`) : `{ lora, depth }`, chacun '' quand il est là, sinon pourquoi.
-pub async fn manques_de(etat: &Etat) -> Result<Map<String, Value>, Probleme> {
-    let manque = de(etat).etat().await?;
+/// Ce que la maquette de cette famille n'a pas : `{ lora, depth }`, chacun '' quand il est là, sinon pourquoi.
+pub async fn manques_pour(etat: &Etat, famille: &str) -> Result<Map<String, Value>, Probleme> {
+    let mut manque = de(etat).etat().await?;
+    let lora = manque.loras.swap_remove(famille).flatten();
     let mut vue = Map::new();
-    vue.insert("lora".into(), json!(manque.lora.unwrap_or_default()));
+    vue.insert("lora".into(), json!(lora.unwrap_or_default()));
     vue.insert("depth".into(), json!(manque.profondeur.unwrap_or_default()));
     Ok(vue)
 }
 
-/// GET /api/studio/maquette.
+/// GET /api/studio/maquette : ce que le cube n'a pas (`status`), `{ loras: { famille: pourquoi }, depth }`.
 async fn manques(State(etat): State<Etat>) -> Resultat {
-    Ok(json(StatusCode::OK, &Value::Object(manques_de(&etat).await?)))
+    let manque = de(&etat).etat().await?;
+    let loras: Map<String, Value> = manque
+        .loras
+        .into_iter()
+        .map(|(famille, pourquoi)| (famille, json!(pourquoi.unwrap_or_default())))
+        .collect();
+    let vue = json!({ "loras": loras, "depth": manque.profondeur.unwrap_or_default() });
+    Ok(json(StatusCode::OK, &vue))
 }
 
 /// GET /api/studio/scene/{scene} : les profondeurs d'une scène (L × H float32), pour que la page la dessine.

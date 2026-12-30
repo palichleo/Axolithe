@@ -407,9 +407,8 @@ export function setupStudio({
     castClose: () => distribution.closeSheet(),
     // (0.6.907) The image is nobody's any more: (0.6.916) « Ne plus en faire un personnage » at the foot of its sheet.
     castLeave: record => distribution.leaveTake(record),
-    // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
-    finish: (record, verb) => takeAction(record, verb),
-    // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.
+    // (0.6.474) An action of a take, asked from its window or the Archives: as on the screen, the tools and the takes of
+    // the conversation read first (the page Agrandir or Interpoler was lost, its takes read after it).
     act: (record, id) => actFromAfar(record, id),
     // (0.6.260) Why that page cannot open now ('' when it can): asked there before the Chat is left.
     /**

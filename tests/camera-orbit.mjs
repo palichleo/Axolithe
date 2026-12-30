@@ -42,6 +42,9 @@ test('a pose stays within the bounds of the tool; the bounds are the server’s 
     advised: 1024 * 576,
     patience: 60,
     made: [],
+    // What the sheet of the model says of its sizes and frames.
+    multipleOf: 32,
+    fps: 24,
   });
   assert.deepEqual(orbitBounds(null), ORBIT_BOUNDS);
   // The server's bounds, each one taken whole or not at all.
@@ -53,6 +56,8 @@ test('a pose stays within the bounds of the tool; the bounds are the server’s 
     near: 8,
     advised: 400000,
     patience: 30,
+    multipleOf: 16,
+    fps: [30],
     made: [{ pixels: 344064, frames: 121, seconds: 113, size: '768 × 448' }, { pixels: 0, frames: 121, seconds: 9 }, { pixels: 10, frames: '121', seconds: 9 }, null],
   });
   assert.deepEqual(own, {
@@ -64,7 +69,12 @@ test('a pose stays within the bounds of the tool; the bounds are the server’s 
     advised: 400000,
     patience: 30,
     made: [{ pixels: 344064, frames: 121, seconds: 113 }],
+    multipleOf: 16,
+    fps: 30,
   });
+  // The sizes offered are multiples of the model's sides, down to its own.
+  assert.deepEqual(refilmSizes({ width: 1010, height: 578 }, own).at(-1), { width: 1008, height: 576 });
+  assert.deepEqual(refilmSizes({ width: 1010, height: 578 }).at(-1), { width: 992, height: 576 });
   assert.deepEqual(orbitPose({ azimuth: 120, elevation: -10, distance: 1 }, own), { azimuth: 60, elevation: 0, distance: 1 });
   for (const none of [{ azimuth: { min: 90, max: -90 } }, { azimuth: { min: '0', max: 90 } }, { near: -1 }, { near: '5' }, { advised: 0 }, { patience: '60' }, { made: 'x' }]) assert.deepEqual(orbitBounds(none), ORBIT_BOUNDS, JSON.stringify(none));
   // A distance the model does not hold: one value alone, and why; every pose keeps it.

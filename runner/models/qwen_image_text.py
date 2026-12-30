@@ -17,6 +17,11 @@ import gc
 import re
 import time
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('qwen_image text encoder', (r'^lm_head\.', 'what writes words: the prompt is only read'))
+
 TEMPLATE = (
     '<|im_start|>system\nDescribe the key features of the input image (color, shape, size, texture, objects, '
     "background), then explain how the user's text instruction should alter or modify the image. Generate a new "
@@ -202,7 +207,6 @@ def encode(path, tokenizer_path, images, prompts, progress=None, reserve_gib=RES
     import torch
     from transformers import AutoTokenizer
 
-    from runner.models import forgotten
     from runner.models.headers import header
     from runner.models.pool import WeightPool, load_streamed, room
     from runner.models.residency import open_store

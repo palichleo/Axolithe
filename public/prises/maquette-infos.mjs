@@ -1,4 +1,5 @@
 /** « Infos » d'une maquette, au même endroit que pour une prise : ce qu'Axolithe y a relevé, son écran, sa date, son chemin. */
+import { RETOUCHE } from '../chat/apercu/mots.mjs';
 import { noeud } from '../composants/noeud.mjs';
 import { dateWord } from '../media-details.mjs';
 import { formeDe } from './maquette-gestes.mjs';
@@ -10,7 +11,11 @@ const compte = lignes => {
 };
 /** Le relevé (`releveDit`, en lignes de journal) ; sans lui, ce que l'étape ou l'origine de la version en dit. */
 function releve({ origine, erreur }, lignes) {
-  const dites = lignes?.length ? lignes : [['discret', origine === 'remplacee' ? 'Ce que contenait le fichier avant votre retour à une autre version.' : erreur || 'Pas vérifiée.']],
+  const delle = {
+      remplacee: 'Ce que contenait le fichier avant votre retour à une autre version.',
+      retouchee: RETOUCHE.faite,
+    },
+    dites = lignes?.length ? lignes : [['discret', delle[origine] ?? (erreur || 'Pas vérifiée.')]],
     total = compte(dites);
   return noeud(
     'div',

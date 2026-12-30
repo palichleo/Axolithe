@@ -83,8 +83,18 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
             workflows: &prets,
             familles,
         };
-        // SeedVR2 sur une carte de 5 Go. Le × 4 d'une image de 1344 × 768 dépasse sa limite.
-        let capacites = json!({"seedvr2": {"ready": true, "mediaType": "image", "reason": "", "maxPixels": 7_158_272}});
+        // Une famille que la carte limite (`reach`), sur une carte de 5 Go : le × 4 d'une image de 1344 × 768 dépasse sa
+        // limite.
+        let capacites: Value = familles
+            .manifestes
+            .iter()
+            .filter(|(_, manifeste)| manifeste.get("reach") == Some(&Value::Bool(true)))
+            .map(|(famille, manifeste)| {
+                let dite = json!({"ready": true, "mediaType": manifeste.get("mediaType"), "reason": "", "maxPixels": 7_158_272});
+                (famille.clone(), dite)
+            })
+            .collect::<serde_json::Map<String, Value>>()
+            .into();
         let outils = catalogue.studio(ContexteStudio {
             capacites: capacites.as_object(),
             ..ContexteStudio::default()

@@ -38,6 +38,9 @@ export const ORBIT_BOUNDS = {
   patience: 60,
   // What this computer took for its own changes of camera, `[{ pixels, frames, seconds }]`.
   made: [],
+  // What the sheet of the model says of its sizes and its frames: the multiple of its sides, its frames a second.
+  multipleOf: 32,
+  fps: 24,
 };
 /** The bounds of a tool, each one the server's when it gives it whole, the one above otherwise. */
 export function orbitBounds(refilm) {
@@ -70,6 +73,8 @@ export function orbitBounds(refilm) {
     advised: real(refilm?.advised) && refilm.advised > 0 ? refilm.advised : ORBIT_BOUNDS.advised,
     patience: real(refilm?.patience) && refilm.patience > 0 ? refilm.patience : ORBIT_BOUNDS.patience,
     made,
+    multipleOf: real(refilm?.multipleOf) && refilm.multipleOf > 0 ? refilm.multipleOf : ORBIT_BOUNDS.multipleOf,
+    fps: real(refilm?.fps?.[0]) && refilm.fps[0] > 0 ? refilm.fps[0] : ORBIT_BOUNDS.fps,
   };
 }
 
@@ -157,18 +162,17 @@ export function orbitOf(parameters, bounds = ORBIT_BOUNDS) {
     : { mode: 'fixed', active: 'end', fixed: end, start: orbitPose(null, bounds), end };
 }
 
-// (0.6.250) The size a clip is filmed again at. The model films at 24 frames a second.
-const REFILM_FPS = 24;
+// (0.6.250) The size a clip is filmed again at.
 const pixelsOf = size => size.width * size.height;
 /**
  * The sizes a clip may be filmed again at, the smallest first: those of its format up to its own (public/formats.mjs,
  * within a tenth of its ratio: the clip covers the frame and is cut in its middle), then its own, cut down to
- * multiples of 32 (a size of the list almost as large as its own is left out: two notches for one size). None for
- * a clip too small or of an unknown size.
+ * multiples of its model's (a size of the list almost as large as its own is left out: two notches for one size).
+ * None for a clip too small or of an unknown size.
  */
-export function refilmSizes(clip) {
-  const width = Math.floor(Number(clip?.width) / 32) * 32,
-    height = Math.floor(Number(clip?.height) / 32) * 32;
+export function refilmSizes(clip, { multipleOf } = ORBIT_BOUNDS) {
+  const width = Math.floor(Number(clip?.width) / multipleOf) * multipleOf,
+    height = Math.floor(Number(clip?.height) / multipleOf) * multipleOf;
   if (!(Math.min(width, height) >= 64)) return [];
   const own = { width, height },
     format = nearestFormat(width, height),
@@ -177,7 +181,7 @@ export function refilmSizes(clip) {
   return [...(format ? sizesFor(format) : []).filter(size => pixelsOf(size) <= 0.85 * pixelsOf(own) && near(size)), own];
 }
 /** The frames a clip of that many seconds is filmed again in. */
-const framesOf = seconds => Math.max(1, Math.round(Number(seconds) * REFILM_FPS));
+const framesOf = (seconds, fps) => Math.max(1, Math.round(Number(seconds) * fps));
 /**
  * How long this computer would take to film a clip again at a size: `{ seconds, exact }`, from the nearest of
  * its own changes of camera (that size first, then the nearest in pictures to make), its time brought to what is
@@ -187,7 +191,7 @@ const framesOf = seconds => Math.max(1, Math.round(Number(seconds) * REFILM_FPS)
 export function refilmTime(size, seconds, bounds = ORBIT_BOUNDS) {
   if (!bounds.made.length || !(Number(seconds) > 0)) return null;
   const pixels = pixelsOf(size),
-    frames = framesOf(seconds),
+    frames = framesOf(seconds, bounds.fps),
     asked = pixels * frames,
     rank = row => [row.pixels === pixels ? 0 : 1, Math.abs(row.pixels * row.frames - asked)],
     best = bounds.made.reduce((kept, row) => (rank(row)[0] - rank(kept)[0] || rank(row)[1] - rank(kept)[1]) < 0 ? row : kept);

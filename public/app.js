@@ -1,4 +1,5 @@
 import { donner } from './ancien-nom.mjs';
+import { nomsDesModeles, poserLesFiches } from './fiches.mjs';
 import { refreshLight, showTakeReady } from './room.mjs';
 import { setupFond } from './vivant/fond.mjs';
 import { setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
@@ -198,6 +199,8 @@ const axolithe = {
   $, state, mediaDialog, node, icon,
   // Ce qui attend l'utilisateur, le serveur ou un modèle : les essais mettent le leur à la place.
   demander, partir, prepareImages, waitForModel, conversationGardee, reprendreLeTour, tourParLeServeur, tourVivant,
+  // La conversation montrée, neuve ou non : son identifiant, donné s'il lui manque.
+  ensureConversation: async () => (state.conversationId ||= state.createdHere = idNeuf(state)),
 };
 for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
@@ -512,7 +515,7 @@ const assetsUI = (axolithe.assetsUI = setupAssets({
       else actOnTake(record, index, id);
     },
     held: kind => windowMakeHeld(kind),
-    make: (kind, record, index, options) => makeFromWindow(kind, record, index, options),
+    make: (kind, record, index, options) => makeFromWindow(kind, record, index, { ...options, auStudio: kind === 'animate' && assetsUI.ouverteAuStudio() }),
   },
   // (0.6.897, Léo le 13/12) The Distribution in the window of an image: whose image a take is, and the sheet of that
   // character or place in the panel of the window (studio/prises/menu.mjs, castSheet).
@@ -628,7 +631,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
   },
   dictation: state.dictation,
   assets: assetsUI,
-  viewOutput: (record, index) => assetsUI.viewOutput(record, index),
+  viewOutput: (record, index) => assetsUI.viewOutput(record, index, undefined, null, true),
   // (Léo, 22/12) Les Archives sur ce seul projet : sa ligne signalée, la colonne des filtres ouverte.
   showArchives: project => goTo('library', () => showLibrary({ project, signal: true })),
   castInWindow: (record, index, kind) => castInWindow(record, index, kind),
@@ -682,7 +685,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
   // The Sortie of the Studio shows the creations of the whole project.
   project: () => state.projectId || 'inbox',
   projects: () => state.projects ?? [],
-  ensureConversation: async () => (state.conversationId ||= state.createdHere = idNeuf(state)),
+  ensureConversation: axolithe.ensureConversation,
   run: creerParLaFile,
   // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
   reveal: () =>
@@ -1579,6 +1582,10 @@ try {
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
   const initial = await response.json();
+  // Les fiches des modèles de création, et leurs noms parmi les mots qui trouvent leurs réglages.
+  poserLesFiches(initial.families);
+  const trouves = document.querySelector?.('[data-settings-section="Modèles"] [data-settings-keywords]');
+  if (trouves) trouves.dataset.settingsKeywords += ' ' + nomsDesModeles(() => true).join(' ');
   Object.assign(state, {
     token: initial.token,
     config: initial.config,

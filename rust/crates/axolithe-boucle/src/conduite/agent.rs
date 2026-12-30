@@ -761,6 +761,11 @@ impl Conduite {
                     self.vivant
                         .etape_apercu(crate::agent::apercu(&sortie.detail, &sortie.rendu));
                 }
+                if let Rendu::Apercu { montree, .. } = &sortie.rendu
+                    && let Some(joue) = &montree.joue
+                {
+                    self.vivant.etape_essai(crate::agent::essai_joue(joue.bilan));
+                }
                 if let Rendu::Feuille { montree, .. } = &sortie.rendu {
                     self.vivant.etape_feuille(montree.gardee);
                 }

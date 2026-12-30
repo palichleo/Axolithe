@@ -1,5 +1,10 @@
 """Load the audio decoder and bandwidth extension vocoder from the chosen checkpoint."""
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves('ltx25 audio VAE', (r'^audio_vae\.encoder\.', 'read when a sound is given'))
+
 
 def vocoder_layout(headers):
     from accelerate import init_empty_weights
@@ -23,7 +28,6 @@ def vocoder_layout(headers):
 
 def decode(latents, job, headers, progress):
     import torch
-    from runner.models import forgotten
     from runner.models.residency import open_store
     from runner.models.ltx25 import validate_layout
     from runner.models.pool import WeightPool, load_streamed

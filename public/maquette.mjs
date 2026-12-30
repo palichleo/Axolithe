@@ -1,11 +1,13 @@
 /**
- * (0.6.548 to 0.6.550) The grey maquette of a video of LTX 2.5 in the Studio (the mock-up A accepted on 1/12:
+ * (0.6.548 to 0.6.550) The grey maquette of a video in the Studio, for a model whose sheet makes one (`mockup`; LTX 2.5
+ * first) (the mock-up A accepted on 1/12:
  * F:\Programmation\essai-3d\plateau-3d-30-11, captures A1 to A6; the measures of essai H).
  *
  * Two icons at the right of the head of the screen, as Image · Vidéo · Son: the image | the maquette (a cube). With
- * an image of start, LTX 2.5 and the camera of the ball on, Axolithe makes the scene of that image by itself (the
+ * an image of start, such a model and the camera of the ball on, Axolithe makes the scene of that image by itself (the
  * engine, runner/scene.py) and the take is guided by it: the page films it in grey along the ball, sends the frames
- * (axolithe-agent/passages/maquette.rs checks them and writes the guide), and LTX 2.5 reads it with « Layout to Render ». After each
+ * (axolithe-agent/passages/maquette.rs checks them and writes the guide), and the model reads it with its IC-LoRA (LTX 2.5:
+ * « Layout to Render »). After each
  * gesture on the ball the screen plays the movement in grey once and stays on its end; a click on it plays it again;
  * the image icon brings the image back. Without what it needs, the cube is greyed and its bubble says why.
  *
@@ -17,9 +19,14 @@
  * judges them himself). three.js 0.170.0 (MIT), loaded the first time a scene is drawn.
  */
 
+import { fiche, nomsDesModeles, orList } from './fiches.mjs';
+
 export const MAQUETTE_SAID = {
   noStart: 'Il faut une image de début : Axolithe en tire le relief.',
-  model: name => `${name} ne suit pas le relief d’une image : LTX 2.5 le fait.`,
+  model: name => {
+    const qui = orList(nomsDesModeles(item => item.mockup));
+    return `${name} ne suit pas le relief d’une image${qui ? ` : ${qui} le fait` : ''}.`;
+  },
   other: 'Le relief est celui de l’image de début d’une nouvelle vidéo.',
   proposed: 'La vidéo proposée par Axolithe suit les mots de la caméra, pas son trajet exact.',
   preparing: 'Axolithe prépare le relief de l’image',
@@ -131,12 +138,13 @@ export const sceneSize = ({ width, height }) => ({
 
 /**
  * Why the cube is greyed, '' when the maquette guides the take: `context` is what the Studio has in hand (its model,
- * whether it is a new video, its image of start, its ball), `status` what Axolithe lacks (`{ lora, depth }`, each ''
+ * whether it is a new video, its image of start, its ball), `status` what Axolithe lacks (`{ loras, depth }`: the LoRA of
+ * each family that makes a maquette and the depth model, each ''
  * when it is there), `scene` the scene of that image (its `error`).
  */
 export function maquetteReason(context, status, scene = null) {
   const workflow = context?.workflow;
-  if (workflow?.family !== 'ltx25') return MAQUETTE_SAID.model(workflow?.name || 'Ce modèle');
+  if (!fiche(workflow?.family).mockup) return MAQUETTE_SAID.model(workflow?.name || 'Ce modèle');
   if (context.other) return MAQUETTE_SAID.other;
   // (0.6.558, relecture B6) Its video is made without a guide (approve sends none): nothing is made for it.
   if (context.proposed) return MAQUETTE_SAID.proposed;
@@ -145,7 +153,7 @@ export function maquetteReason(context, status, scene = null) {
   if (context.subjects) return MAQUETTE_SAID.subjects;
   // Nothing moves in the scene: its guide would hold the camera still while the subject leaves.
   if (context.ball?.effect === 'follow') return MAQUETTE_SAID.follow;
-  if (status?.lora) return status.lora;
+  if (status?.loras?.[workflow.family]) return status.loras[workflow.family];
   if (status?.depth) return status.depth;
   if (!context.ball) return MAQUETTE_SAID.noCamera;
   if (scene?.error) return scene.error;
@@ -427,7 +435,7 @@ export function createMaquette({ api, context, onChange = () => {}, draw = world
    */
   function relief(ctx = context()) {
     const now = state({ ...ctx, ball: {} }),
-      ours = ctx.workflow?.family === 'ltx25' && ctx.start && !ctx.other && !ctx.proposed;
+      ours = Boolean(fiche(ctx.workflow?.family).mockup) && ctx.start && !ctx.other && !ctx.proposed;
     return {
       guide: !now.reason || Boolean(now.waiting),
       preparing: now.preparing,

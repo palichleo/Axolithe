@@ -226,7 +226,7 @@ impl<'a> Lecture<'a> {
         let bornes = Bornes {
             largeur: Some(&largeur),
             hauteur: Some(&hauteur),
-            famille: self.proposition.workflow.pipeline(),
+            a_lui: tailles_a_lui(self.familles, self.proposition),
         };
         let mut formats: Vec<Possible> = tailles::formats(actuelle, bornes)
             .into_iter()
@@ -462,10 +462,15 @@ pub(crate) fn plus_petite(proposition: &Proposition, familles: &Familles) -> Opt
     let bornes = Bornes {
         largeur: Some(&largeur),
         hauteur: Some(&hauteur),
-        famille: proposition.workflow.pipeline(),
+        a_lui: tailles_a_lui(familles, proposition),
     };
     let taille = tailles::plus_petite(actuelle, tailles::points_de_depart(&lue.workflow), bornes)?;
     Some(json!({ "mot": tailles::mot(taille), "change": lue.change_de_taille(actuelle, taille) }))
+}
+
+/// Les tailles à lui que la fiche du modèle de cette proposition dit (`sizes`).
+fn tailles_a_lui<'a>(familles: &'a Familles, proposition: &Proposition) -> Option<&'a Value> {
+    familles.manifestes.get(proposition.workflow.pipeline())?.get("sizes")
 }
 
 /// Combien de fois la page demande la même création (`edits.nombre`).

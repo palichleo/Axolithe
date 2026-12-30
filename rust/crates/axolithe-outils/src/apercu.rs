@@ -3,6 +3,9 @@
 //! n'y va pas rendu au modèle, avec la ligne de son fichier (`releve`). Son image ne lui est rendue que s'il la demande, et
 //! s'il voit les images : la relire à chaque fois abîme autant qu'elle aide.
 //!
+//! Il peut aussi l'essayer : cliquer, écrire, choisir (`actions`). Tout se passe dans ce cadre, jamais dans la maquette que
+//! l'utilisateur regarde.
+//!
 //! L'outil ne garde ni ne dessine rien lui-même : `Vitrine`, donnée de l'extérieur, le fait. Il n'écrit nulle part dans le
 //! projet, et demande le même accord que `read`. Ce qu'une maquette dit d'elle-même n'est que du texte rendu au modèle.
 
@@ -13,7 +16,7 @@ use std::sync::Arc;
 use axolithe_core::{Annulation, Probleme};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::accord::Contexte;
 use crate::image::Images;
@@ -21,12 +24,15 @@ use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
 
+pub mod a_la_main;
+pub mod actions;
 pub mod balises;
 pub mod integrer;
 pub mod releve;
 pub mod seule;
 pub mod voisins;
 
+use actions::{Essai, Joue, Suite};
 use releve::Releve;
 use voisins::{Voisin, autour};
 
@@ -82,6 +88,8 @@ pub struct Regard {
     pub releve: Releve,
     /// Son image, ou pourquoi elle n'a pas pu se faire.
     pub image: Result<PathBuf, String>,
+    /// Ce que les gestes du modèle ont donné ensuite ; rien : aucun n'a été joué.
+    pub suite: Option<Suite>,
 }
 
 /// Pourquoi personne n'a pu regarder la maquette.
@@ -110,11 +118,12 @@ pub trait Vitrine: Send + Sync {
         ecran: Ecran,
     ) -> BoxFuture<'a, Result<Gardee, Probleme>>;
 
-    /// Fait ouvrir cette version par une page d'Axolithe.
+    /// Fait ouvrir cette version par une page d'Axolithe, qui y joue ensuite les gestes d'`essai`, s'il y en a.
     fn regarder<'a>(
         &'a self,
         gardee: Gardee,
         ecran: Ecran,
+        essai: &'a Essai,
         annulation: &'a Annulation,
     ) -> BoxFuture<'a, Result<Regard, Aveugle>>;
 }
@@ -129,6 +138,8 @@ pub struct Montree {
     pub defauts: Result<u32, Aveugle>,
     /// Le modèle en a reçu l'image.
     pub regardee: bool,
+    /// Les gestes qu'il y a joués, et ce qu'on peut en dire ; rien : aucun.
+    pub joue: Option<Joue>,
 }
 
 pub struct Montrer {
@@ -143,6 +154,8 @@ struct Saisie {
     path: String,
     size: Option<String>,
     look: Option<bool>,
+    #[serde(rename = "try")]
+    actions: Option<Vec<String>>,
 }
 
 impl Montrer {
@@ -159,8 +172,11 @@ impl Montrer {
         if images.is_some() {
             parametres.push(("look", "boolean", "Also get a picture of it", false));
         }
+        let mut spec = spec(NOM, DESCRIPTION.into(), &parametres);
+        spec.parametres["properties"]["try"] =
+            json!({"description": ESSAYER, "items": {"type": "string"}, "type": "array"});
         Self {
-            spec: spec(NOM, DESCRIPTION.into(), &parametres),
+            spec,
             workspace,
             images,
             vitrine,
@@ -211,7 +227,9 @@ impl Montrer {
             .garder(absolu, contenu, voisins, ecran)
             .await
             .map_err(|probleme| Echec(format!("Unable to keep the preview: {}", probleme.texte())))?;
-        let vu = self.vitrine.regarder(gardee, ecran, contexte.annulation).await;
+        let voulue = self.images.is_some() && saisie.look.unwrap_or(false);
+        let essai = Essai::lire(&saisie.actions.unwrap_or_default(), voulue);
+        let vu = self.vitrine.regarder(gardee, ecran, &essai, contexte.annulation).await;
         let dite = format!(
             "{} (version {}, {}x{})",
             // Tel qu'il l'a écrit : ni plus long, ni un autre nom que le sien.
@@ -228,9 +246,16 @@ impl Montrer {
             ecran,
             defauts: vu
                 .as_ref()
-                .map(|regard| u32::try_from(regard.releve.defauts.len()).unwrap_or(u32::MAX))
+                .map(|regard| {
+                    let apparus = regard.suite.as_ref().map_or(0, |suite| suite.releve.defauts.len());
+                    u32::try_from(regard.releve.defauts.len() + apparus).unwrap_or(u32::MAX)
+                })
                 .map_err(|aveugle| *aveugle),
             regardee: false,
+            joue: vu
+                .as_ref()
+                .ok()
+                .and_then(|regard| regard.suite.as_ref()?.joue(&essai, &regard.releve)),
         };
         let regard = match vu {
             Ok(regard) => regard,
@@ -264,14 +289,23 @@ impl Montrer {
             }
         };
         let mut texte = format!("{dite} is shown to the user.\n{}", regard.releve.dit(ecran));
+        if essai.demandees > 0 {
+            texte.push('\n');
+            texte.push_str(&Suite::dite(regard.suite.as_ref(), &essai));
+        }
         let mut image = None;
-        if let (Some(images), true) = (&self.images, saisie.look.unwrap_or(false)) {
-            let copie = match regard.image {
+        if let (Some(images), true) = (&self.images, voulue) {
+            // Après des gestes, celle de ce qu'ils ont donné.
+            let prise = match &regard.suite {
+                Some(suite) => suite.image.as_ref().map(|passage| passage.0.as_path()),
+                None => regard.image.as_deref(),
+            };
+            let copie = match prise {
                 Ok(chemin) => images
-                    .copie(&chemin, contexte.annulation)
+                    .copie(chemin, contexte.annulation)
                     .await
                     .map_err(|probleme| probleme.texte()),
-                Err(raison) => Err(raison),
+                Err(raison) => Err(raison.clone()),
             };
             match copie {
                 Ok(adresse) => {
@@ -291,6 +325,9 @@ impl Montrer {
 
 /// Courte : elle part avec chaque message.
 const DESCRIPTION: &str = "Show the user an .html mockup you already wrote, and get its layout problems by line. They see only what you show: call it after each write or edit. One self-contained file per screen: inline CSS, JS, SVG, no network.";
+
+/// Ses gestes, facultatifs. Courte aussi, avec un exemple de chaque : c'est ce qu'un petit modèle recopie sans se tromper.
+const ESSAYER: &str = "If it has buttons or fields, try them in order: [\"type Ana in Name\", \"choose Paris in City\", \"click Send\", \"press Escape\", \"wait 1\"]. You get what each changed, or \"nothing changed\": a dead button.";
 
 /// Ce que lit le modèle quand le fichier n'existe pas.
 const A_ECRIRE: &str = "preview only shows a file that already exists. Create it with write, then call preview.";

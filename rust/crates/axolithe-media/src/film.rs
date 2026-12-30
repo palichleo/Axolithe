@@ -149,6 +149,22 @@ pub async fn onde(ffmpeg: &Ffmpeg, chemin: &Path, sonde: &Sonde, annulation: &An
     Ok(onde_de(&echantillons(ffmpeg, chemin, annulation).await?))
 }
 
+/// La taille et la durée d'une vidéo venue d'ailleurs, telle qu'on la voit ; `None` : pas une vidéo qui se lit. Sa
+/// durée est celle que le fichier dit, sinon comptée sur ses images (un WebM enregistré par un navigateur n'en dit pas).
+pub async fn mesurer(ffmpeg: &Ffmpeg, chemin: &Path, annulation: &Annulation) -> Option<(u32, u32, f64)> {
+    let sonde = sonde::sonder(ffmpeg, chemin, annulation).await.ok()?;
+    let video = sonde.video?;
+    let secondes = match sonde.duree.or(video.duree) {
+        Some(secondes) => secondes,
+        None => instants(ffmpeg, chemin, annulation).await.ok()?.1,
+    };
+    (video.largeur > 0 && video.hauteur > 0 && secondes > 0.0).then_some((
+        video.largeur,
+        video.hauteur,
+        (secondes * 100.0).round() / 100.0,
+    ))
+}
+
 /// Les instants des images d'une vidéo (dans l'ordre où on les voit) et la fin de la dernière, lus de ses paquets
 /// sans rien décoder.
 async fn instants(ffmpeg: &Ffmpeg, chemin: &Path, annulation: &Annulation) -> Result<(Vec<f64>, f64), Echec> {

@@ -100,15 +100,18 @@ export function setupAssets({
   // (0.6.613) Its references by their id: « #ref3 » in « Vient de ».
   const resourceOf = id => items.find(item => item.id === id) ?? null;
   const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown, cast, versions, feuilles, demander });
+  // Par qui la fenêtre a été ouverte en dernier : ouverte par le Studio, ses gestes s'y font (studio/gestes.mjs).
+  let duStudio = false;
   sync();
   ready = true;
   return {
     refresh,
     /**
      * Opens the window of output `index` of `record`; `blob`: its original, read already; `around`: what whoever
-     * opens it shows ({ list(), at() }). Resolves once its media is in place.
+     * opens it shows ({ list(), at() }). Resolves once its media is in place. `auStudio` : c'est le Studio qui l'ouvre.
      */
-    viewOutput: (record, index, blob, around) => mediaWindow.view(record, index, blob, around),
+    viewOutput: (record, index, blob, around, auStudio = false) => ((duStudio = auStudio), mediaWindow.view(record, index, blob, around)),
+    ouverteAuStudio: () => duStudio,
     /** The take its window shows, or null. */
     shownTake: () => mediaWindow.shown(),
     /** (23/12) Un mot de la page, redit dans la vue des prises quand elle la couvre. */
@@ -116,6 +119,8 @@ export function setupAssets({
     /** (23/12) Les versions des maquettes de cette conversation ont changé : la vue les suit, si elle en montre une. */
     maquettesChangees: conversation => mediaWindow.maquettesChangees(conversation),
     feuillesChangees: conversation => mediaWindow.feuillesChangees(conversation),
+    /** Axolithe répond dans la conversation à l'écran : sa maquette ne se retouche pas pendant ce temps. */
+    reponse: enCours => mediaWindow.reponse(enCours),
     /** La maquette ouverte, à dire avec un message ; rien sans elle. */
     maquetteALEcran: () => mediaWindow.maquetteALEcran(),
     /** La conversation à l'écran est celle-ci : la maquette, la feuille d'une autre se ferme. */

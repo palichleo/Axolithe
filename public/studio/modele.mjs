@@ -34,14 +34,21 @@ export function sorteEtNom(entier = '') {
   const [, sorte, nom] = /^([^()]+?) \((.+)\)$/.exec(entier) ?? [];
   return sorte ? { sorte, nom } : { sorte: '', nom: entier };
 }
-/**
- * « Bruitages », « Musique » : une touche par sorte de modèle ; null quand il n'y en a pas deux. `modeles` : [{ id, name }] ;
- * `tenu` : pourquoi on ne peut pas changer. La touche d'une sorte prend son premier modèle présent.
- */
-export function touchesDesSortes({ modeles, choisi, change, tenu = '' }) {
+/** Les modèles rangés par sorte (`modeles` : [{ id, name }]) ; null quand il n'y en a pas deux. */
+function parSorte(modeles) {
   const sortes = Map.groupBy(modeles, ({ name }) => sorteEtNom(name).sorte);
   sortes.delete('');
-  if (sortes.size < 2) return null;
+  return sortes.size < 2 ? null : sortes;
+}
+/** Les touches des sortes disent-elles tout le choix : chaque modèle est le seul de la sienne. */
+export const toutAuxTouches = modeles => parSorte(modeles)?.size === modeles.length;
+/**
+ * « Bruitages », « Musique » : une touche par sorte de modèle ; null quand il n'y en a pas deux. `tenu` : pourquoi on ne
+ * peut pas changer. La touche d'une sorte prend son premier modèle présent.
+ */
+export function touchesDesSortes({ modeles, choisi, change, tenu = '' }) {
+  const sortes = parSorte(modeles);
+  if (!sortes) return null;
   return noeud(
     'div',
     { classe: 'modele-sortes', role: 'group', 'aria-label': 'Sorte de son' },

@@ -45,7 +45,7 @@ class KeptModelTests(unittest.TestCase):
             mock.patch.object(torch.cuda, 'memory_allocated', return_value=0),
             mock.patch('runner.models.pool.require'),
             mock.patch('runner.models.headers.header', return_value={}),
-            mock.patch('runner.pipelines.ltx25.memory', return_value={}),
+            mock.patch('runner.memory.memory', return_value={}),
             mock.patch.object(pipeline.hardware, 'free_bytes', return_value=0),
             mock.patch.object(pipeline, 'check_adapter', return_value=None),
             mock.patch.object(pipeline, 'check_steps', return_value=1),

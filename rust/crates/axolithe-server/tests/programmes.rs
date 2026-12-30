@@ -633,9 +633,9 @@ fn faux_service() -> (String, std::sync::mpsc::Receiver<Value>) {
     (base, dit)
 }
 
-/// Ce qu'un vrai serveur donne au modèle : de quoi ranger, et laisser tourner un programme là où ses demandes se reconnaissent.
+/// Ce qu'un vrai serveur donne au modèle : de quoi ranger, demander, et laisser tourner un programme là où ses demandes se reconnaissent.
 #[tokio::test(flavor = "multi_thread")]
-async fn le_modele_recoit_de_quoi_ranger_et_laisser_tourner() {
+async fn le_modele_recoit_de_quoi_ranger_demander_et_laisser_tourner() {
     let banc = Banc::new().await;
     let (base, demandes) = faux_service();
     let poster = async |chemin: &str, corps: Value| {
@@ -664,7 +664,9 @@ async fn le_modele_recoit_de_quoi_ranger_et_laisser_tourner() {
         .unwrap();
     let outils = demande["tools"].as_array().unwrap();
     let outil = |nom: &str| outils.iter().find(|un| un["function"]["name"] == nom);
-    assert!(outil("move").is_some(), "{outils:?}");
+    for nom in ["move", axolithe_outils::questions::NOM] {
+        assert!(outil(nom).is_some(), "{nom} : {outils:?}");
+    }
     let offerts = axolithe_outils::programmes::OFFERTS;
     assert_eq!(outil("stop_program").is_some(), offerts);
     let shell = outil("shell").unwrap();

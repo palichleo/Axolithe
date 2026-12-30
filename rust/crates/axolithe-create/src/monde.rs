@@ -49,12 +49,13 @@ pub trait Monde: Send + Sync + 'static {
     }
     /// La première ou la dernière image d'une vidéo, à sa taille (`extractStill`).
     fn image_de_video(&self, chemin: PathBuf, laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>>;
-    /// Le LoRA « Layout to Render » de la maquette, s'il est dans les dossiers ; ce qui manque sinon.
-    fn lora_de_la_maquette(&self) -> Futur<'_, Result<PathBuf, Probleme>> {
+    /// Le LoRA de la maquette de cette famille, s'il est dans les dossiers ; ce qui manque sinon.
+    fn lora_de_la_maquette<'a>(&'a self, _famille: &'a str) -> Futur<'a, Result<PathBuf, Probleme>> {
         Box::pin(async { Err(Probleme::new(axolithe_core::Code::MaquetteIndisponible)) })
     }
-    /// Ce que la maquette n'a pas encore (`maquette.status()` : `lora`, `depth`), rien quand elle n'existe pas ici.
-    fn etat_de_la_maquette(&self) -> Futur<'_, Option<Map<String, Value>>> {
+    /// Ce que la maquette de cette famille n'a pas encore (`maquette.status()` : `lora`, `depth`), rien quand la
+    /// maquette n'existe pas ici.
+    fn etat_de_la_maquette<'a>(&'a self, _famille: &'a str) -> Futur<'a, Option<Map<String, Value>>> {
         Box::pin(async { None })
     }
 }
@@ -201,6 +202,10 @@ pub struct Dirigee<'a> {
 /// Le directeur des modèles : le modèle par défaut d'un usage, une création cloud, le garde-fou des entrées. Rien
 /// (`Ok(None)`) quand l'utilisateur n'a rien choisi et qu'aucun compte ne crée : rien ne change.
 pub trait Directeur: Send + Sync {
+    /// Les noms des modèles en ligne qu'un compte offre.
+    fn noms_en_ligne(&self) -> Futur<'_, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
     fn diriger<'a>(&'a self, demande: Dirigee<'a>) -> Futur<'a, Result<Option<Dirige>, Probleme>>;
     /// La proposition d'une création cloud que `diriger` a choisie (`cloud.propose`) : son entrée de la table, la
     /// demande telle que l'appel la passe.

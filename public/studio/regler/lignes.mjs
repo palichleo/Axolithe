@@ -70,7 +70,7 @@ export function lignes(studio) {
     for (let step = 0; low + step * 0.01 <= high + 1e-9; step++) list.push(Math.round((low + step * 0.01) * 100) / 100);
     const reason = idleReason(workflow, setting, draft),
       idle = Boolean(reason),
-      label = settingName(setting.key),
+      label = setting.label ?? settingName(setting.key),
       said = idle ? reason : (BAR_HELP[setting.key] ?? ''),
       line = barLine(label, {
         key: 'setting-' + setting.key,
@@ -153,7 +153,7 @@ export function lignes(studio) {
       // Kept per workflow: a song's length is not a sound effect's.
       const store = (draft.settings[workflow.id] ??= {}),
         value = store[setting.key] ?? setting.default ?? '',
-        label = settingName(setting.key),
+        label = setting.label ?? settingName(setting.key),
         set = next => {
           store[setting.key] = next;
           readout();

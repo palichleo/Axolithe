@@ -159,8 +159,8 @@ fn meme_nom(nom: &str) -> String {
     json::sans_espaces_autour(nom).to_lowercase()
 }
 
-/// Ce que l'exécuteur dit qu'il manque ici pour une famille (« Krea2 demande une carte graphique NVIDIA… », par
-/// l'étiquette de sa famille), dit sous le nom du modèle listé (« Krea 2 ») ; seulement l'étiquette entière, au
+/// Ce que l'exécuteur dit qu'il manque ici pour une famille (« <étiquette> demande une carte graphique NVIDIA… », par
+/// l'étiquette de sa famille), dit sous le nom du modèle listé ; seulement l'étiquette entière, au
 /// début de la raison (`namedReason`).
 pub fn raison_nommee(raison: &str, etiquette: &str, nom: &str) -> String {
     if etiquette.is_empty() || nom.is_empty() || etiquette == nom {

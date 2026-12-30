@@ -23,6 +23,9 @@ import {
   readLayoutPrompt,
   unfinishedBoxes,
 } from '../public/layout-boxes.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 // (21/11) The boxes of a MOSS Image layout (public/layout-boxes.mjs): the numbers the model reads, checked against
 // the examples of the official guide and README, and the boxes the Studio gets back when it opens a take again.
@@ -597,6 +600,8 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     ['bobine/plan.mjs', "if (id !== 'plans' && record?.prompt)"],
     // (0.6.520) A sound brought from the computer (0.6.517): what stands for its prompt is the name of its file.
     ['bobine/bande.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
+    // Le même son importé, en tête de son menu : son nom de fichier.
+    ['montage.mjs', "record?.imported ? record.prompt : takeLabel(item.source)"],
     // « Chercher une prise »: the words of its boxes when it has some (layoutOf, the line before).
     ['montage-model.mjs', ': record?.prompt,'],
     // Opened again in the Studio: boxes.adopt, on the next line, puts the caption in the field.

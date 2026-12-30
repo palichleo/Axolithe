@@ -21,6 +21,9 @@ import { objetATourner } from '../public/chat/creations/objet.mjs';
 import { formeDe, prisesDuFil } from '../public/chat/creations/prise.mjs';
 import { gestesDesPrises } from '../public/chat/creations/gestes.mjs';
 import { poserPage } from './fixtures/page.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 const C = '33333333-3333-4333-8333-333333333333',
   id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;

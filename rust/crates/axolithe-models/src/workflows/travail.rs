@@ -19,7 +19,7 @@ use super::regles::{
 };
 use super::{Workflow, cles, egal_js, identifiant, liste_de, objet_de, refus, texte};
 use crate::familles::Familles;
-use crate::noms::nom;
+use crate::noms::nom_dans;
 
 /// Ce qu'une création demande d'un fichier au registre (`assets.resolve(id, { kind, family, file, encoder })`).
 #[derive(Debug, Clone, Copy)]
@@ -127,9 +127,9 @@ fn valeur_du_reglage(
         return Err(if cle == "prompt" {
             Probleme::new(Code::PromptFixe)
         } else if genre == Some(Politique::Hasard) {
-            Probleme::new(Code::ReglageTire).avec("nom", nom(etiquette))
+            Probleme::new(Code::ReglageTire).avec("nom", nom_dans(Some(spec), etiquette))
         } else {
-            Probleme::new(Code::ReglageFixe).avec("nom", nom(etiquette))
+            Probleme::new(Code::ReglageFixe).avec("nom", nom_dans(Some(spec), etiquette))
         });
     }
     match genre {
@@ -149,7 +149,7 @@ fn valeur_du_reglage(
                 remplacant(politique, spec, modele)
             };
             let Some(valeur) = valeur else {
-                return Err(Probleme::new(Code::ReglageSansValeur).avec("nom", nom(etiquette)));
+                return Err(Probleme::new(Code::ReglageSansValeur).avec("nom", nom_dans(Some(spec), etiquette)));
             };
             convient(Some(&valeur), &effectif(politique, spec), etiquette)?;
             Ok(valeur)
@@ -362,7 +362,7 @@ pub fn taille_dans_le_format(
     points: f64,
     largeur: Option<&Value>,
     hauteur: Option<&Value>,
-    famille: Option<&str>,
+    a_lui: Option<&Value>,
 ) -> Option<Taille> {
     let (l, h) = (aspect.largeur.unwrap_or(f64::NAN), aspect.hauteur.unwrap_or(f64::NAN));
     let format = aspect
@@ -385,7 +385,7 @@ pub fn taille_dans_le_format(
             })?;
             (distance(proche) < 1.25_f64.ln()).then_some(proche)
         })?;
-    formats::taille_la_plus_proche(&formats::tailles_pour(format, largeur, hauteur, famille), points)
+    formats::taille_la_plus_proche(&formats::tailles_pour(format, largeur, hauteur, a_lui), points)
 }
 
 const ETAPES: [&str; 3] = ["prompt", "stage", "expandPrompt"];
@@ -694,8 +694,8 @@ pub fn travail(
             fichier: politique.get("file").and_then(Value::as_str),
             encodeur: encodeur.as_deref(),
         };
-        // Un workflow livré peut nommer un fichier facultatif que cette installation n'a pas (le latent upscaler
-        // de LTX) : la famille fait alors sans.
+        // Un workflow livré peut nommer un fichier facultatif que cette installation n'a pas (un agrandisseur de
+        // latents) : la famille fait alors sans.
         let requis = spec.get("required") == Some(&Value::Bool(true));
         if !requis && absent(fichiers, &id, demande) {
             continue;
@@ -726,7 +726,7 @@ pub fn travail(
         None | Some(Value::Null) => Map::new(),
         Some(_) => cles(arguments.get("loras"), &ids_loras, "LoRA arguments")?.clone(),
     };
-    // Des entrées ne marchent qu'avec leur LoRA (les images de sujet de LTX) : en donner une l'allume, et lui
+    // Des entrées ne marchent qu'avec leur LoRA (`requiresLora`, des images de sujet) : en donner une l'allume, et lui
     // seul. L'utilisateur donne une image, pas un réglage, et le modèle non plus.
     let roles = objet_de(manifeste.get("roles"));
     let dependante = demandees
@@ -852,7 +852,7 @@ pub fn travail(
             (largeur * hauteur) as f64,
             specs.get("width"),
             specs.get("height"),
-            Some(pipeline),
+            manifeste.get("sizes"),
         )
     {
         parametres.insert("width".into(), Value::from(taille.largeur));
@@ -919,7 +919,10 @@ pub fn travail(
             let hors = fini(element.get("min")).is_some_and(|min| n < min)
                 || fini(element.get("max")).is_some_and(|max| n > max);
             if hors {
-                return Err(bornes_dites(element, nom(cle)));
+                return Err(bornes_dites(
+                    element,
+                    nom_dans(specs.get(cle).and_then(Value::as_object), cle),
+                ));
             }
         }
         convient(Some(&valeur), element, cle)?;

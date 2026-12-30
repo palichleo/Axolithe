@@ -82,6 +82,8 @@
   display: flex;
   flex: none;
   align-items: center;
+  /* Contre son bord droit, avec ou sans le modèle à sa gauche. */
+  margin-left: auto;
 }
 .colonne .studio-model-pick {
   display: none;
@@ -120,18 +122,6 @@
   flex: none;
   color: var(--gris-1);
   font-size: var(--t-mono);
-}
-.colonne .studio-model-name {
-  overflow: hidden;
-  padding: 0 9px;
-  font-size: var(--t-bouton);
-  font-weight: 500;
-  line-height: 34px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.colonne .studio-model-name:is(.is-absent, .is-unavailable) {
-  color: var(--gris-2);
 }
 /* Une icône seule de la colonne, d'où qu'elle vienne. */
 .colonne :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step) {
@@ -233,6 +223,15 @@
   justify-content: flex-end;
   width: 100%;
   margin-right: -2px;
+}
+/* Upscale, Interpoler : ce qui sera fait, à la même place que le format. */
+.colonne .studio-next-size {
+  padding: 0 9px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  line-height: 34px;
+  white-space: nowrap;
 }
 /* Une proposition d'Axolithe : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
 .colonne .is-proposal > .studio-tries {
@@ -337,6 +336,13 @@
 }
 .colonne .studio-slot-badge {
   display: none;
+}
+/* « À upscaler », « À interpoler » : de l'air sous la vignette. */
+.colonne .studio-finish > .studio-piece-word {
+  display: block;
+  padding-top: 8px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
 }
 
 /* Un cadre qui porte son nom tant qu'il est vide : Début, Fin, Image à modifier, Vidéo. */

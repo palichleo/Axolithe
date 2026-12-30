@@ -10,11 +10,13 @@
     "version": "Image Large"
   },
   "tasks": ["create_object"],
+  "shown": ["texture", "steps", "cfg"],
   "hardware": { "cuda": true },
   "requires": ["torch", "PIL", "numpy", "safetensors", "accelerate"],
   "components": {
     "model": {
       "label": "TRELLIS-image-large (dossier Hugging Face)",
+      "errorNames": ["TRELLIS"],
       "folder": "3d",
       "required": true,
       "format": "folder",
@@ -24,6 +26,7 @@
     },
     "imageEncoder": {
       "label": "DINOv2 ViT-L/14 avec registres",
+      "errorNames": ["DINOv2"],
       "folder": "3d",
       "required": true,
       "formats": ["pth"],
@@ -31,6 +34,7 @@
     },
     "cutout": {
       "label": "Détourage (BiRefNet)",
+      "errorNames": ["BiRefNet"],
       "folder": "3d",
       "required": true,
       "formats": ["safetensors"],

@@ -20,8 +20,7 @@ const HABITUELLE: f64 = 5.0;
 const PARTIE: f64 = 20.0;
 /// Les plans d'une bobine, au plus.
 const PLANS_MAX: usize = 200;
-/// La famille d'une prise qui n'en nomme pas, quand elle est là.
-const D_ORDINAIRE: &str = "ltx25";
+
 /// Les membres de la Distribution qu'une prise peut contenir.
 const MEMBRES: usize = 9;
 const PRES: f64 = 0.002;
@@ -64,6 +63,18 @@ pub struct Depart {
 
 fn nombre(objet: &Value, cle: &str) -> f64 {
     objet.get(cle).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// La famille que l'utilisateur a choisie pour ce plan.
+fn modele_choisi(plan: &Value) -> Option<&str> {
+    plan.pointer("/todo/model")
+        .and_then(Value::as_str)
+        .filter(|famille| !famille.is_empty())
+}
+
+/// La place d'un modèle dans l'ordre des fiches ; après tous les autres sans elle.
+fn rang(modele: &Value) -> f64 {
+    modele.get("order").and_then(Value::as_f64).unwrap_or(f64::MAX)
 }
 
 fn longueur(plan: &Value) -> f64 {
@@ -137,29 +148,32 @@ impl<'a> Projet<'a> {
         Ok(nommee)
     }
 
-    /// Le modèle d'un plan : le sien quand cet ordinateur le connaît ; sinon LTX 2.5 quand il est prêt, ou le premier
-    /// prêt qui le fait tel qu'il est.
+    /// Le modèle d'un plan. Le sien quand il en a un : parti, aucun ne prend sa place (`demande` le dit). Sans choix,
+    /// celui d'ordinaire (le premier dans l'ordre des fiches, `order`) s'il est prêt, sinon le premier prêt qui le fait
+    /// tel qu'il est, sinon celui d'ordinaire encore, son téléchargement offert.
     fn modele(&self, plan: &Value, verbe: &str) -> Option<&'a Value> {
-        let famille = |nom: &str| self.modeles.iter().find(|m| m.get("family") == Some(&json!(nom)));
-        if let Some(choisi) = plan.pointer("/todo/model").and_then(Value::as_str).and_then(famille) {
-            return Some(choisi);
+        if let Some(choisi) = modele_choisi(plan) {
+            return self.modeles.iter().find(|m| m.get("family") == Some(&json!(choisi)));
         }
+        let mut en_ordre: Vec<&'a Value> = self.modeles.iter().collect();
+        en_ordre.sort_by(|a, b| rang(a).total_cmp(&rang(b)));
+        let usuel = en_ordre.first().copied();
         let pret = |m: &&Value| {
             m.get(verbe)
                 .is_some_and(|v| v.is_object() && v.get("missing").is_none() && v.get("unavailable").is_none())
         };
-        let prend = |m: &&Value| {
-            let place = |role: &str| m.pointer(&format!("/{verbe}/roles/{role}"));
-            let compte = |role: &str| place(role).map_or(0.0, |r| nombre(r, "count"));
-            let a = |cote: &str| js::vrai(plan.pointer(&format!("/photos/{cote}")));
-            (!a("start") || compte("start_image") > 0.0)
-                && (!a("end") || compte("end_image") > 0.0)
-                && (a("start") || place("start_image").is_none_or(|r| !js::vrai(r.get("required"))))
+        let a = |cote: &str| js::vrai(plan.pointer(&format!("/photos/{cote}")));
+        let place = |m: &'a Value, role: &str| m.pointer(&format!("/{verbe}/roles/{role}"));
+        // Sans image de début, pas un modèle qui en demande une.
+        let part = |m: &&'a Value| a("start") || place(m, "start_image").is_none_or(|r| !js::vrai(r.get("required")));
+        let prend = |m: &&'a Value| {
+            let compte = |role: &str| place(m, role).map_or(0.0, |r| nombre(r, "count"));
+            part(m) && (!a("start") || compte("start_image") > 0.0) && (!a("end") || compte("end_image") > 0.0)
         };
-        famille(D_ORDINAIRE)
-            .filter(|m| pret(m))
-            .or_else(|| self.modeles.iter().find(|m| pret(m) && prend(m)))
-            .or_else(|| famille(D_ORDINAIRE))
+        usuel
+            .filter(|m| pret(m) && part(m))
+            .or_else(|| en_ordre.into_iter().find(|m| pret(m) && prend(m)))
+            .or(usuel)
     }
 
     /// La ligne « Toujours » des membres qu'un plan contient (`castOf`, `castArgs`) : nommés dans son texte ou posés à la
@@ -276,6 +290,10 @@ pub fn demande(bobine: &Value, id: &str, projet: Projet<'_>) -> Result<Demande, 
     };
     let verbe = if suite { "extend_video" } else { "create_video" };
     let modele = projet.modele(plan, verbe);
+    // Un choix n'est jamais changé en silence : le modèle parti, le plan le dit et en attend un autre.
+    if modele.is_none() && modele_choisi(plan).is_some() {
+        return Err(Probleme::new(Code::PlanModeleDisparu));
+    }
     let sien = modele.and_then(|m| m.get(verbe)).filter(|v| v.is_object());
     if let Some(refus) = modele.and_then(|modele| modeles::refus(plan, modele, suite)) {
         return Err(refus);

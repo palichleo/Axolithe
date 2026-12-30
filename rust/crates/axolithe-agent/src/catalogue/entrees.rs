@@ -561,7 +561,7 @@ pub fn nom_de_place(place: &Value) -> String {
 }
 
 /// Ce qu'une proposition dit des entrées que son modèle n'envoie pas, là où aucune carte ne les grise (`heldNote`) :
-/// « #ref3 et Prise 7 ne sont pas envoyées à Krea 2. » ; '' quand elle envoie tout.
+/// « #ref3 et Prise 7 ne sont pas envoyées à <le workflow>. » ; '' quand elle envoie tout.
 pub fn note_des_tenues(nom_du_workflow: &str, etiquettes: &[String]) -> String {
     if etiquettes.is_empty() {
         return String::new();

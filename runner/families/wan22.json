@@ -1,5 +1,6 @@
 {
   "family": "wan22",
+  "codeFrom": "wan_scail2",
   "label": "Wan 2.2",
   "mediaType": "video",
   "model": {
@@ -12,6 +13,8 @@
     ]
   },
   "tasks": ["create_video"],
+  "shown": ["steps", "cfg", "shift", "fps"],
+  "camera": { "create_video": "move" },
   "hardware": {
     "cuda": true
   },
@@ -31,6 +34,7 @@
   "components": {
     "model": {
       "label": "Modèle (bruit fort)",
+      "errorNames": ["Wan 2."],
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "W4A8", "W6A8", "BF16", "FP16", "FP32"],
@@ -111,6 +115,7 @@
     },
     "textEncoder": {
       "label": "Encodeur de texte",
+      "errorNames": ["UMT5"],
       "folder": "text_encoders",
       "required": true,
       "note": "UMT5-XXL, avec son vocabulaire dans le fichier (umt5_xxl_fp8_e4m3fn_scaled).",

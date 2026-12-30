@@ -10,7 +10,7 @@ import { mediaOf } from '../valeurs.mjs';
 export function barreDeLEcran(studio) {
   const {
     etat, $, node, icon, gpuBlocked, onLooked, onScreen, montage, render, kept, button, toggleTake, toScreen,
-    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu, shapeModel, shapePicker, aiTarget,
+    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu, shapeModel, shapePicker, aiTarget, finishOn,
   } = studio;
   // (0.6.602) What the user looks at: the last take clicked, or the take of the bobine set in the panel (looking()).
   let regarded = null;
@@ -202,9 +202,18 @@ export function barreDeLEcran(studio) {
     for (const list of lists) list.hidden = true;
     // (Unseen, they wear no light of Axolithe: the button does, below.)
     etat.aimed = etat.aimed.filter(([element]) => !lists.includes(element));
-    const model = shapeModel(workflow);
+    // Upscale, Interpoler : rien n'est à choisir, leur place dit ce qui sera fait (« 1:1 · Auto » ne disait rien).
+    const finish = finishOn(),
+      model = finish ? null : shapeModel(workflow);
     let picker = null;
-    if (model) {
+    if (finish) {
+      shapePicker.close();
+      const said = studio.finishSaid(workflow, finish);
+      if (said) {
+        picker = node('div', 'studio-next');
+        picker.append(node('span', 'studio-next-size', said));
+      }
+    } else if (model) {
       shapePicker.update(model);
       aiTarget(shapePicker.face, 'ratio');
       etat.aimed.push([shapePicker.face, 'size']);

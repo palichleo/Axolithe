@@ -19,6 +19,7 @@ rust/crates/axolithe-outils/src/sous_agent/*.txt text eol=lf
 /docs/LISEZMOI.txt -export-ignore
 /runner/tests export-ignore
 /runner/bench.py export-ignore
+/runner/benches export-ignore
 /scripts/check-ui.mjs export-ignore
 /scripts/check-ui-parts.mjs export-ignore
 # Ce qu'un modèle de chat lit pendant que le Lab l'étudie : les mêmes tokens partout, donc jamais de retour chariot.

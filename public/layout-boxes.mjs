@@ -12,6 +12,10 @@
  * when the prompt is built, for the size the picture will have. Nothing here throws on what a hand, a file or a
  * model sends: what cannot be used is left out, and a reader is told what was.
  */
+import { nomsDesModeles, orList } from './fiches.mjs';
+
+/** Les modèles qui lisent les boîtes (`layout` de leur fiche), par leur nom. */
+const readers = () => orList(nomsDesModeles(item => item.layout)) || 'un modèle qui les lit';
 
 /** What a box may hold: a thing, a character (a person, an animal, a creature), or words to write. */
 export const LAYOUT_LABELS = Object.freeze(['object', 'character', 'text']);
@@ -304,10 +308,13 @@ export const LAYOUT_NAMES = Object.freeze({ object: 'Objet', character: 'Personn
  * the model in hand does not read (`unread`, with its name and their count: layoutUnread).
  */
 export const LAYOUT_SAYS = Object.freeze({
+  // (Les modèles qui lisent les boîtes, `layout` de leur fiche.)
   full: 'Douze boîtes au plus : retirez-en une pour en placer une autre.',
   refused: 'Douze boîtes au plus.',
   small: 'Trop petite : glissez un peu plus loin.',
-  long: 'Boîtes trop longues pour MOSS Image : raccourcissez des descriptions',
+  get long() {
+    return `Boîtes trop longues pour ${readers()} : raccourcissez des descriptions`;
+  },
 });
 
 /** A count as the French write it, its thousands apart by a narrow space that does not break: « 8 535 ». */
@@ -366,7 +373,7 @@ export function layoutReady(prompt, boxes, size) {
 
 /** (0.6.477) What the window of the piece says of a layout too long (`length` from layoutReady), in amber. */
 export const layoutTooLong = length =>
-  `Avec le prompt, les boîtes font ${figures(length)} caractères : MOSS Image en lit ` +
+  `Avec le prompt, les boîtes font ${figures(length)} caractères : ${readers()} en lit ` +
   `${figures(LAYOUT_LIMITS.prompt)} au plus. Raccourcissez des descriptions.`;
 
 /**
@@ -375,12 +382,12 @@ export const layoutTooLong = length =>
  */
 export function layoutUnread(name, count, { window = false } = {}) {
   const head = `${name} ne lit pas les boîtes`;
-  if (!count) return window ? `${head} : choisissez MOSS Image dans Modèle pour en placer.` : `${head}.`;
+  if (!count) return window ? `${head} : choisissez ${readers()} dans Modèle pour en placer.` : `${head}.`;
   const many = count > 1,
     these = many
       ? `${window ? 'ces' : 'les'} ${figures(count)} boîtes ne partiront pas`
       : `${window ? 'cette' : 'la'} boîte ne partira pas`,
-    kept = `${many ? 'Elles restent prêtes' : 'Elle reste prête'} pour MOSS Image`;
+    kept = `${many ? 'Elles restent prêtes' : 'Elle reste prête'} pour ${readers()}`;
   return window
     ? `${head} : ${these}. ${kept} : choisissez-le dans Modèle pour ${many ? 'les envoyer' : 'l’envoyer'}.`
     : `${head} : ${these}. ${kept}.`;

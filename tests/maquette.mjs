@@ -9,6 +9,9 @@ import {
   trajectory,
   warning,
 } from '../public/maquette.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 test('(0.6.548) the path of the camera: from the ball, eased, around what the middle of the image shows', () => {
   const info = { fov: 38.3, distance: 4, subject: [0, 0, -4] },
@@ -44,7 +47,7 @@ test('(0.6.548) the path of the camera: from the ball, eased, around what the mi
 test('(0.6.548) why a video does not follow the relief of its image: the model, a new video, the start image, what Axolithe lacks, the camera', () => {
   const ltx = { name: 'LTX 2.5', family: 'ltx25' },
     ready = { workflow: ltx, start: { source: { resource: 'r' } }, ball: {} },
-    none = { lora: '', depth: '' };
+    none = { loras: { ltx25: '' }, depth: '' };
   const wan = { name: 'Wan 2.2', family: 'wan22' };
   assert.equal(maquetteReason({ ...ready, workflow: wan }, none), PAGE_SAID.model('Wan 2.2'));
   assert.equal(PAGE_SAID.model('Wan 2.2'), 'Wan 2.2 ne suit pas le relief d’une image : LTX 2.5 le fait.');
@@ -56,8 +59,8 @@ test('(0.6.548) why a video does not follow the relief of its image: the model, 
     maquetteReason({ ...ready, start: null }, none),
     'Il faut une image de début : Axolithe en tire le relief.',
   );
-  assert.equal(maquetteReason(ready, { lora: 'Il manque le LoRA.', depth: '' }), 'Il manque le LoRA.');
-  assert.equal(maquetteReason(ready, { lora: '', depth: 'Il manque la profondeur.' }), 'Il manque la profondeur.');
+  assert.equal(maquetteReason(ready, { loras: { ltx25: 'Il manque le LoRA.' }, depth: '' }), 'Il manque le LoRA.');
+  assert.equal(maquetteReason(ready, { loras: { ltx25: '' }, depth: 'Il manque la profondeur.' }), 'Il manque la profondeur.');
   assert.equal(maquetteReason({ ...ready, ball: null }, none), PAGE_SAID.noCamera);
   assert.equal(maquetteReason(ready, none, { error: 'La scène a échoué.' }), 'La scène a échoué.');
   assert.equal(maquetteReason(ready, none), '');
@@ -72,7 +75,7 @@ test('(22/12) le relief dit au plateau s’il guide la vidéo, et le guide rend 
     height = 32,
     info = { width, height, fov: 40, distance: 4, subject: [0, 0, -4] },
     demandes = [],
-    manque = { lora: '', depth: '' };
+    manque = { loras: {}, depth: '' };
   const api = async (route, corps, options) => {
     demandes.push([route, corps, options]);
     return {
@@ -119,7 +122,7 @@ test('(22/12) le relief dit au plateau s’il guide la vidéo, et le guide rend 
     assert.deepEqual([dit.guide, dit.lacking], [false, '']);
   }
   // Un fichier qui manque : dit.
-  manque.lora = 'Il manque le LoRA.';
+  manque.loras = { ltx25: 'Il manque le LoRA.' };
   const sans = createMaquette({ api, context: () => ctx, draw, canDraw: () => true });
   sans.relief();
   await tick();
@@ -144,4 +147,16 @@ test('(0.6.550) the warnings, never a limit: a path into the scene, a foreground
   const close = { ...scene, depths: new Float32Array(width * height).fill(2.6) };
   assert.equal(warning(close, posesOf(ball({ distance: 0.5 }), info, 25)), PAGE_SAID.near);
   assert.equal(warning(null, []), '');
+});
+
+test('la maquette d’un modèle que la page ne connaît pas : sa fiche seule la donne, et le nomme à ceux qui n’en font pas', async () => {
+  const { poserLesFiches } = await import('../public/fiches.mjs');
+  poserLesFiches([{ family: 'neuve', model: { name: 'Neuve 3', order: 1 }, mockup: { lora: 'Gris' } }, { family: 'muette', model: { name: 'Muette', order: 2 } }]);
+  const ready = { workflow: { name: 'Neuve 3', family: 'neuve' }, start: { source: { resource: 'r' } }, ball: {} };
+  assert.equal(maquetteReason(ready, { loras: {}, depth: '' }), '');
+  assert.equal(maquetteReason(ready, { loras: { neuve: 'Il manque Gris.' }, depth: '' }), 'Il manque Gris.');
+  assert.equal(maquetteReason({ ...ready, workflow: { name: 'Muette', family: 'muette' } }, null), 'Muette ne suit pas le relief d’une image : Neuve 3 le fait.');
+  poserLesFiches([{ family: 'muette', model: { name: 'Muette', order: 2 } }]);
+  assert.equal(maquetteReason({ ...ready, workflow: { name: 'Muette', family: 'muette' } }, null), 'Muette ne suit pas le relief d’une image.');
+  await poserLesFichesLivrees();
 });

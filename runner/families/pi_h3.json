@@ -14,6 +14,8 @@
   "tasks": [
     "create_video"
   ],
+  "shown": ["stage", "fps", "audio"],
+  "camera": { "create_video": "move" },
   "hardware": {
     "cuda": true
   },
@@ -33,6 +35,7 @@
   "components": {
     "model": {
       "label": "Modèle",
+      "errorNames": ["MiniMax-H3"],
       "folder": "diffusion_models",
       "required": true,
       "signature": [

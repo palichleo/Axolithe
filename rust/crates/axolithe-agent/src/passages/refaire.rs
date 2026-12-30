@@ -30,7 +30,7 @@ pub fn guidee(parametres: Option<&Value>) -> bool {
 }
 
 /// Le verbe avec lequel une prise a été demandée (`remakeVerb`), relu de son modèle et des rôles de ses pièces : la
-/// seule tâche de sa famille, sinon (LTX 2.5, MiniMax H3) la suite d'un clip quand une de ses pièces est le clip
+/// seule tâche de sa famille, sinon (une famille qui fait aussi des suites) la suite d'un clip quand une de ses pièces est le clip
 /// qu'elle continue. `null` quand sa famille n'en a aucune ; refusé pour une famille inconnue.
 pub fn verbe(fiche: &Value, workflow: &Value, manifestes: &Map<String, Value>) -> Result<Value, Probleme> {
     let manifeste = workflow

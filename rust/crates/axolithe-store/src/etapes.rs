@@ -118,13 +118,17 @@ impl Issue {
     }
 }
 
-/// Une commande qui essayait quelque chose, c'est-à-dire qui ne faisait pas que lire.
+/// Ce qu'une étape a essayé : une commande qui ne faisait pas que lire, ou des gestes joués dans une maquette (`preview`, `try`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Essai {
-    /// Elle a fini : son issue dit comment.
+    /// La commande a fini : son issue dit comment. La maquette a répondu à chaque geste, sans erreur.
     Fini,
-    /// Elle continuait encore quand son étape a fini : rien ne dit comment elle finira.
+    /// La commande continuait encore quand son étape a fini : rien ne dit comment elle finira.
     EnFond,
+    /// Des gestes ont fait une erreur de script dans la maquette.
+    Rate,
+    /// Un geste sans effet ou qui n'a rien trouvé : rien ne permet de dire.
+    Doute,
 }
 
 impl Essai {
@@ -132,11 +136,13 @@ impl Essai {
         match self {
             Essai::Fini => json!(true),
             Essai::EnFond => json!("fond"),
+            Essai::Rate => json!("rate"),
+            Essai::Doute => json!("doute"),
         }
     }
 
     fn lire(valeur: &Value) -> Option<Essai> {
-        [Essai::Fini, Essai::EnFond]
+        [Essai::Fini, Essai::EnFond, Essai::Rate, Essai::Doute]
             .into_iter()
             .find(|essai| essai.json() == *valeur)
     }
@@ -176,8 +182,8 @@ pub struct Etape {
     pub issue: Option<Issue>,
     /// Le code rendu par une commande en échec, quand il est connu.
     pub code: Option<i32>,
-    /// La commande essayait quelque chose (genre `commande` seulement) ; rien : elle ne faisait que lire, elle n'a pas été
-    /// lancée, ou l'étape est d'avant.
+    /// Ce qu'elle a essayé (genres `commande` et `montre`) ; rien : la commande ne faisait que lire ou n'a pas été lancée,
+    /// aucun geste n'a été joué dans la maquette, ou l'étape est d'avant.
     pub essai: Option<Essai>,
     /// L'appel d'outil dont elle est l'étape, ou dont elle attend l'accord. Une pensée, un allègement n'en ont pas.
     pub appel: Option<String>,
@@ -258,9 +264,9 @@ impl Etape {
         self
     }
 
-    /// Avec ce que la commande essayait ; laissé de côté pour une étape d'un autre genre.
+    /// Avec ce qu'elle a essayé ; laissé de côté pour une étape d'un autre genre.
     pub fn avec_essai(mut self, essai: Option<Essai>) -> Etape {
-        self.essai = essai.filter(|_| self.genre == Genre::Commande);
+        self.essai = essai.filter(|_| matches!(self.genre, Genre::Commande | Genre::Montre));
         self
     }
 
@@ -521,7 +527,7 @@ mod essais {
     }
 
     #[test]
-    fn une_commande_garde_ce_qu_elle_essayait_et_aucune_autre_etape() {
+    fn une_commande_ou_une_maquette_garde_ce_qu_elle_essayait_et_aucune_autre_etape() {
         let commande = || Etape::new(Genre::Commande, 9, "npm test");
         // Lue sans ce champ (une étape d'avant, une commande qui ne fait que lire) : elle reste sans lui.
         assert_eq!(
@@ -540,6 +546,15 @@ mod essais {
         }
         let ecriture = Etape::lire(&json!({"genre": "ecrit", "ms": 9, "resume": "a.txt", "essai": true}));
         assert!(ecriture.unwrap().json().get("essai").is_none());
+        for (essai, ecrit) in [
+            (Essai::Fini, json!(true)),
+            (Essai::Rate, json!("rate")),
+            (Essai::Doute, json!("doute")),
+        ] {
+            let gardee = Etape::new(Genre::Montre, 9, "a.html").avec_essai(Some(essai));
+            assert_eq!(gardee.json()["essai"], ecrit);
+            assert_eq!(Etape::lire(&gardee.json()), Some(gardee));
+        }
     }
 
     #[test]

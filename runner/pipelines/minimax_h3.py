@@ -13,7 +13,14 @@ import math
 import time
 
 from runner import hardware, preview
-from runner.models import forgotten
+from runner.models import forgotten, minimax_h3_colours
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'minimax_h3 model',
+    (r'^rope\.', forgotten.COMPUTED),
+    (r'\.to_gate_compress\.', 'read by the sparse attention only'),
+)
 
 # The steps a checkpoint is sampled in: the distilled ones (FastH3), and MiniMax's own (0.6.108).
 STEPS = 8
@@ -632,10 +639,10 @@ def _generate(job, config, progress, key, holder):
     from runner.see_through import shown
     from runner.models.headers import header
     from runner.models import conditioning, minimax_h3, minimax_h3_dwd, minimax_h3_text, minimax_h3_vae
+    from runner.memory import memory
     from runner.models.ladder import smaller
     from runner.models.pool import WeightPool, require
     from runner.models.residency import RESIDENCY, open_store, prefetch, use_order
-    from runner.pipelines.ltx25 import memory
     from runner.video.export import save_video
 
     if not torch.cuda.is_available():
@@ -946,7 +953,8 @@ def _generate(job, config, progress, key, holder):
                     stage='generating video', step=calls['step'], total=steps, weights=pool.summary(), **read, **mode
                 )
                 sigma = scheduler.sigmas[calls['step'] - 1]
-                preview.send(report, preview.MINIMAX_H3, middle_frame, values['hidden_states'], output[0], sigma, grid)
+                colours = minimax_h3_colours.MINIMAX_H3
+                preview.send(report, colours, middle_frame, values['hidden_states'], output[0], sigma, grid)
                 return output
 
             hooks.append(dit.register_forward_pre_hook(before, with_kwargs=True))

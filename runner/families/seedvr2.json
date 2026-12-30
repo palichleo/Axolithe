@@ -17,9 +17,11 @@
     ]
   },
   "tasks": ["upscale"],
+  "shown": ["scale", "passes", "steps", "color_correction"],
   "hardware": { "cuda": true },
   "memory": { "works": 2.6, "least": 1.6 },
   "reach": true,
+  "limitsSide": true,
   "requires": ["torch", "PIL", "safetensors"],
   "components": {
     "model": {
@@ -80,6 +82,7 @@
     "passes": {
       "type": "integer",
       "choices": [1, 2, 3],
+      "repeats": "scale",
       "note": "Passes successives ; une seule suffit en général."
     },
     "steps": {

@@ -37,7 +37,7 @@ async function studio(a, { mode = 'Vidéo', famille = 'ltx25', case_ = 'start_im
       d[y * L + x] = p; } return d; };
     globalThis.fetch = async (quoi, options) => {
       const ou = new URL(quoi.url ?? quoi, location.href).pathname;
-      if (ou === '/api/studio/maquette') return json({ lora: '', depth: '' });
+      if (ou === '/api/studio/maquette') return json({ loras: {}, depth: '' });
       if (ou === '/api/studio/scene') return json({ key: 'essai', width: L, height: H, info: { width: L, height: H, fov: 39.341, distance: 4, subject: [0, 0, -4], far: 48 } });
       if (ou === '/api/studio/scene/essai') return new Response(relief().buffer);
       return vrai(quoi, options);

@@ -904,3 +904,40 @@ async fn un_refus_passager_de_windows_est_redemande_deux_fois() {
         }
     }
 }
+
+/// Une mise à jour change ce que la vérification importe : l'environnement d'avant, qui tient les mêmes bibliothèques,
+/// sert encore, et rien ne se retélécharge.
+#[test]
+fn une_verification_changee_reprend_un_environnement_aux_memes_bibliotheques() {
+    let banc = Banc::new();
+    let runner = banc.racine.join("runner");
+    std::fs::create_dir_all(&runner).unwrap();
+    std::fs::write(runner.join("uv.lock"), "version = 1\n").unwrap();
+    let autre = if ici().os == Os::Windows { "linux" } else { "win32" };
+    std::fs::write(
+        runner.join("pyproject.toml"),
+        format!("[project]\ndependencies = [\n  \"torch==2.14.0\",\n  \"comfy-kitchen==0.2.41\",\n  \"ailleurs==1.0; sys_platform == '{autre}'\",\n]\n"),
+    )
+    .unwrap();
+    let ancien = banc.racine.join("ancien").join("data").join("runtime");
+    let python = axolithe_engines::python::environnement::interprete(&ancien, ici().os);
+    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+    std::fs::write(&python, "").unwrap();
+    let venv = ancien.join("venv");
+    std::fs::write(venv.join("pyvenv.cfg"), "home = ailleurs\n").unwrap();
+    std::fs::write(ancien.join("verified.json"), "{\"fingerprint\":\"d_avant\"}\n").unwrap();
+    let paquets = if ici().os == Os::Windows {
+        venv.join("Lib").join("site-packages")
+    } else {
+        venv.join("lib").join("python3.13").join("site-packages")
+    };
+    std::fs::create_dir_all(paquets.join("torch-2.14.0+cu130.dist-info")).unwrap();
+    let candidats = [banc.racine.join("donnees").join("runtime"), ancien.clone()];
+    assert_eq!(
+        environnement_verifie(&candidats, &runner, ici().os),
+        None,
+        "une bibliothèque manque"
+    );
+    std::fs::create_dir_all(paquets.join("comfy_kitchen-0.2.41.dist-info")).unwrap();
+    assert_eq!(environnement_verifie(&candidats, &runner, ici().os), Some(ancien));
+}

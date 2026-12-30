@@ -578,10 +578,11 @@
   z-index: 11;
   pointer-events: none;
 }
+/* Fixé à la fenêtre (bobine/zoom.mjs, placerLeMenu) : la bande coupe ce qui sort d'elle. */
 .montage-pop {
-  position: absolute;
-  bottom: calc(100% + 4px);
+  position: fixed;
   display: flex;
+  flex-direction: column;
   align-items: center;
   padding: 0 5px;
   border-radius: var(--r-bloc);
@@ -589,8 +590,20 @@
   box-shadow:
     inset 0 0 0 1px var(--bord),
     0 10px 30px rgba(0, 0, 0, 0.6);
-  transform: translateX(-50%);
   pointer-events: auto;
+}
+.montage-pop-name {
+  overflow: hidden;
+  max-width: 180px;
+  padding: 5px 5px 0;
+  color: var(--ivoire);
+  font: 400 var(--t-mono) / 14px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.montage-pop-tools {
+  display: flex;
+  align-items: center;
 }
 .montage-pop-button {
   display: grid;

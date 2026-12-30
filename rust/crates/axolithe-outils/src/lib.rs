@@ -30,8 +30,7 @@
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
-//! - `questions` (`ask_user`) : une à quatre questions du modèle, avec des réponses à cliquer ; ajouté par le serveur
-//!   (`questions::OFFERTES`).
+//! - `questions` (`ask_user`) : une à quatre questions du modèle, avec des réponses à cliquer ; ajouté par le serveur.
 //! - `apercu` (`preview`) : une maquette HTML montrée à l'utilisateur, et ce qui n'y va pas rendu au modèle ; ajouté par le
 //!   serveur, qui garde les versions et les fait ouvrir.
 //! - `feuille` (`worksheet`) : une feuille de calcul que l'utilisateur change sans le modèle (`axolithe_calcul`) ; ajoutée par le

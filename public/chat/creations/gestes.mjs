@@ -5,12 +5,13 @@
 import { bouton } from '../../composants/bouton.mjs';
 import { eteindre, eteint, noeud } from '../../composants/noeud.mjs';
 import { ACTIONS, lacksEngine } from '../../output-actions.mjs';
+import { reangleNone } from '../../studio/mots.mjs';
 
 /** Dans l'ordre. `verbe` : sous quel nom le serveur dit ce que les modèles d'ici savent faire. */
 export const GESTES = {
   image: [
     { id: 'edit', mot: 'Modifier', icone: 'ecrit', verbe: 'edit', sinon: 'Aucun modèle ne sait modifier une image.' },
-    { id: 'reangle', mot: 'Changer d’angle', icone: 'angle', verbe: 'turn', sinon: 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.' },
+    { id: 'reangle', mot: 'Changer d’angle', icone: 'angle', verbe: 'turn', get sinon() { return reangleNone(); } },
     { id: 'upscale', mot: 'Upscale', icone: 'upsc', verbe: 'upscale' },
     { id: 'animate', mot: 'Animer', icone: 'animer', verbe: 'animate' },
     { id: 'object', mot: 'En objet 3D', icone: 'objet', verbe: 'create_object' },

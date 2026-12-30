@@ -11,7 +11,7 @@ cost a step as much as the INT8 products (profiled on a 288 x 512 draft: 325 ms 
 - a feed-forward's GELU is applied inside the INT8 product that follows it, and the wide
   intermediate (four times the tokens) is never written out;
 - a branch's last product adds itself to the stream: residual + gate * linear(x);
-- the attentions over the video run through cuDNN's kernel (see _attention);
+- the attentions over the video run through cuDNN's kernel (see runner.models.attention);
 - the embedding of a timestep is kept once per different timestep, not once per token
   (see _grouped).
 
@@ -19,34 +19,22 @@ A fused kernel rounds once where the separate steps rounded each time: on real i
 result differs from diffusers' by 0.2 % (cosine 0.999998), the noise of bfloat16 itself.
 """
 
-import inspect
 from types import SimpleNamespace
 
 import comfy_kitchen
 import torch
-import torch.nn.functional as F
-from torch.nn.attention import SDPBackend, sdpa_kernel
 
-from runner.models.ladder import short
+from runner.models.attention import _attention
+from runner.models.residual import _joined
 
 # A feed-forward runs this many tokens at a time: its inner layer is four times as wide as the
 # tokens, one block of 700 MiB per layer for a large video on a GPU full of smaller pieces.
 ROWS = 8192
 
 
-# cuDNN's attention first, then PyTorch's own choice: its default on Windows, where the flash
-# kernel is not built, is the memory-efficient one.
-KERNELS = [SDPBackend.CUDNN_ATTENTION, SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
 # The rotary modules of the transformer, and the kernels a fused block needs of comfy-kitchen.
 ROPES = ('rope', 'audio_rope', 'cross_attn_rope', 'cross_attn_audio_rope')
 FUSED = ('rms_adaln', 'apply_rope_split_half', 'apply_rope_split_half1')
-PRIORITIES = 'set_priority' in inspect.signature(sdpa_kernel).parameters
-# From this many tokens on one side, cuDNN's kernel is the faster; and from this many scores, it
-# is faster again on tensors laid out head by head, their copy included.
-LONG = 1024
-HUGE = 2 * 10**8
-# The smallest piece of the queries of an attention computed in pieces (_attention_in_pieces).
-PIECE = 1024
 # The pipeline gives the video one timestep per token: the tokens an image holds have their
 # own, all the others share the step's. From this many tokens on, and for at most this many
 # different timesteps, an embedding is computed and kept once per timestep (see _grouped).
@@ -54,65 +42,6 @@ SHARED = 1024
 GROUPS = 16
 # The modules that embed the video's timesteps: the first one says which tokens share one.
 TIMES = ('time_embed', 'av_cross_attn_video_scale_shift', 'av_cross_attn_video_a2v_gate')
-
-
-def _attention(query, key, held, mask=None):
-    """scaled_dot_product_attention of [B, T, heads, dim] tensors, [B, T, heads, dim] back.
-
-    Measured on an RTX 4070 Super, 32 heads of 128, bfloat16, against PyTorch's default kernel:
-    the video over itself 1.46 ms instead of 2.24 for 2 304 tokens, 8.3 instead of 11.8 for
-    5 600, 120 instead of 179 for 22 400 (four fifths of a block at that size); over the text
-    0.64 instead of 0.87 ms. The same scores to 0.1 % (bfloat16's rounding). The few tokens of
-    the sound among themselves are faster with the default. A kernel that cannot take the call
-    (a mask) leaves it to the next.
-
-    When the video memory lacks for it (the refining pass of 10 s at 896 x 1600 on an 8 GiB
-    card, 17/11), the same attention a piece of its queries at a time: see _attention_in_pieces."""
-    try:
-        return _whole_attention(query, key, held, mask)
-    except RuntimeError as error:
-        if not short(error, torch):
-            raise
-    return _attention_in_pieces(query, key, held, mask)
-
-
-def _whole_attention(query, key, held, mask=None):
-    query, key, held = query.transpose(1, 2), key.transpose(1, 2), held.transpose(1, 2)
-    queries, keys = query.shape[2], key.shape[2]
-    if not PRIORITIES or max(queries, keys) < LONG:
-        return F.scaled_dot_product_attention(query, key, held, attn_mask=mask).transpose(1, 2)
-    if queries * keys >= HUGE:
-        query, key, held = query.contiguous(), key.contiguous(), held.contiguous()
-    with sdpa_kernel(KERNELS, set_priority=True):
-        return F.scaled_dot_product_attention(query, key, held, attn_mask=mask).transpose(1, 2)
-
-
-def _attention_in_pieces(query, key, held, mask=None):
-    """The attention of [B, T, heads, dim] tensors when the whole does not fit: the queries a
-    piece at a time, leaving the queries intact for callers that reuse them. Each query
-    reads every key on its own: the answer is the one of the whole call,
-    to the rounding of the kernel. No copy of the keys and values laid out head by head
-    (what makes the whole call faster costs their size again)."""
-    from runner.models.ladder import in_pieces
-
-    keys, values = key.transpose(1, 2), held.transpose(1, 2)
-    result = query.new_empty((*query.shape[:-1], held.shape[-1]))
-
-    def piece(start, stop):
-        rows = query[:, start:stop].transpose(1, 2)
-        allowed = mask
-        if mask is not None and mask.ndim >= 2 and mask.shape[-2] != 1:
-            allowed = mask[..., start:stop, :]
-        if PRIORITIES and keys.shape[2] >= LONG:
-            with sdpa_kernel(KERNELS, set_priority=True):
-                answer = F.scaled_dot_product_attention(rows, keys, values, attn_mask=allowed)
-        else:
-            answer = F.scaled_dot_product_attention(rows, keys, values, attn_mask=allowed)
-        result[:, start:stop] = answer.transpose(1, 2)
-
-    rows = query.shape[1]
-    in_pieces(piece, rows, torch, unit=min(PIECE, rows), first=max(PIECE, -(-rows // 2 // PIECE) * PIECE))
-    return result
 
 
 def _modulation(table, temb, batch):
@@ -195,21 +124,6 @@ def _attend(attn, value, context=None, rotation=None, key_rotation=None, mask=No
         # Twice the sigmoid: gates whose logits are zero leave the heads as they are.
         out = out * (2.0 * torch.sigmoid(gates)).unsqueeze(-1)
     return out.flatten(2, 3)
-
-
-def _joined(linear, value, residual, gate, act=None, own=True):
-    """residual + gate * linear(act(value)).
-
-    Inside the product when the layer is streamed and the gate is one value per channel (one
-    timestep for the whole sequence). A gate per token (frames held by an image have their own
-    timestep) is applied after it, in place when `own` says the stream is this block's."""
-    streamed = hasattr(linear, 'location')
-    if streamed and gate.numel() == residual.shape[-1]:
-        return linear(value, act=act, residual=residual, gate=gate.reshape(-1))
-    if act is not None and not streamed:
-        value, act = F.gelu(value, approximate='tanh'), None
-    result = linear(value, act=act) if streamed else linear(value)
-    return residual.addcmul_(result, gate) if own else torch.addcmul(residual, result, gate)
 
 
 def _feed(ff, value, residual, gate, index=None, groups=0):

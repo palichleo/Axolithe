@@ -27,6 +27,7 @@ import {
   cameraOf,
   cameraOff,
 } from './camera.mjs';
+import { nomsDesModeles, orList } from './fiches.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const number = (value, otherwise) =>
@@ -285,8 +286,11 @@ export function cameraFor(camera, value, model = '') {
     if (at.view === 'front' && at.height === 'level' && at.shot === 'medium')
       return { name, state: 'ok', why: '', choice: null };
     // (Tried on 22/12: asked for the back, Qwen-Image-Edit stops at the side.)
-    if (camera === 'turn' && at.view.startsWith('back'))
-      return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.`, choice: null };
+    if (camera === 'turn' && at.view.startsWith('back')) {
+      const [fait] = nomsDesModeles(item => item.camera?.create_image === 'angle'),
+        dos = fait ? ` ${fait} peut créer une image de dos.` : '';
+      return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle.${dos}`, choice: null };
+    }
     return { name, state: 'warn', why: `Pas toujours suivi par ${model}.`, choice: { move, speed: 'normal' } };
   }
   const made = gestureMove(ball),
@@ -299,11 +303,12 @@ export function cameraFor(camera, value, model = '') {
   }
   if (camera !== true) return { name, state: 'off', why: '', choice: null };
   if (cameraOff(made.move)) {
-    const what = made.move.startsWith('orbit') ? 'tourner autour du sujet' : 'faire monter ou descendre la caméra';
+    const what = made.move.startsWith('orbit') ? 'tourner autour du sujet' : 'faire monter ou descendre la caméra',
+      qui = orList(nomsDesModeles(item => item.parameters?.camera?.choices?.includes(made.move)));
     return {
       name,
       state: 'off',
-      why: `${model} ne sait pas ${what} : la vidéo partira sans ce mouvement. Wan 2.2 Caméra le sait.`,
+      why: `${model} ne sait pas ${what} : la vidéo partira sans ce mouvement.${qui ? ` ${qui} le sait.` : ''}`,
       choice: null,
     };
   }

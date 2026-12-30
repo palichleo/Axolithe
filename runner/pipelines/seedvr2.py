@@ -11,6 +11,13 @@ import time
 from runner import hardware
 from runner.models import forgotten
 
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'seedvr2 model',
+    (r'\.rope\.freqs$', forgotten.COMPUTED),
+    (r'^(positive|negative)_conditioning$', 'the fixed text is kept with Axolithe (seedvr2_positive.bf16)'),
+)
+
 MAX_SIDE = 8192
 T = 1000.0
 # The sides of the tiles the VAE works on, in pixels to encode and in latent cells to decode: the

@@ -27,12 +27,14 @@ import { MONTAGE_RATES, usualSize, withTodoDrawn } from '../public/montage-model
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 // (0.6.595) The words of the box once the examples of the welcome have stopped (a dictation wrote in it).
 import { HINT } from '../public/prompt-examples.mjs';
+import { MAQUETTES_A_ESSAYER } from '../tests/fixtures/maquettes-a-essayer.mjs';
 // (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
 import { fingerprint, notePassed } from './check-ui-passed.mjs';
 import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } from './check-ui-parts.mjs';
 import { fauxModele } from './faux-modele.mjs';
 import { reunies } from './feuilles.mjs';
 import { feuillesDeCalcul } from './feuilles-de-calcul.mjs';
+import { studioGestes } from './studio-gestes.mjs';
 import { GO, chat } from '../tests/fixtures/lab-serveur.mjs';
 
 // (0.6.877) `AXOLITHE_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
@@ -463,7 +465,7 @@ const STUDIO_LAYOUT = `(async () => {
         pick().value = id;
         pick().onchange();
       }
-      const name = mode + ' · ' + (pick()?.selectedOptions[0]?.textContent ?? document.querySelector('#studio-view .studio-model-name')?.textContent ?? '');
+      const name = mode + ' · ' + (pick()?.selectedOptions[0]?.textContent ?? '');
       look(name);
       for (let added = 0; added < 3; added++) click('#studio-view .studio-lora-plus');
       // (22/12, étape 8) With a model that takes the camera: its line under the images, whole in its column, which does
@@ -2062,6 +2064,228 @@ try {
       'Maquette : une autre conversation s’ouvre, elle se ferme, plus rien ne tourne',
       () => newTalk(),
       () => js(`!document.querySelector('iframe') && !document.body.dataset.take && !document.getElementById('original-dialog').open`),
+      { within: 3000 },
+    );
+  }
+  /**
+   * (26/12) L'agent essaie ses maquettes (`preview`, `try`), avec le vrai outil et le vrai serveur : ce qu'il lit de chaque geste, sur
+   * les maquettes de tests/fixtures/maquettes-a-essayer.mjs ; l'image d'après ; et le curseur de l'utilisateur, qui n'a pas bougé.
+   */
+  async function maquettesEssayees() {
+    const dossier = join(data, 'maquettes-essayees'),
+      conversationId = randomUUID(),
+      montrer = async (nom, html, plus) => {
+        await writeFile(join(dossier, nom + '.html'), html);
+        return development('essai/apercu', { conversationId, dossier, appel: { path: nom + '.html', size: '800x600', ...plus } });
+      };
+    await mkdir(dossier, { recursive: true });
+    let bonnes = true;
+    await run(
+      'Maquettes essayées : ce que chaque geste a changé, et « rien » d’un bouton mort',
+      async () => {
+        for (const { nom, html, try: gestes, lit } of MAQUETTES_A_ESSAYER) {
+          const { texte } = await montrer(nom, html, { try: gestes }),
+            [, ...dit] = texte.slice(texte.indexOf('What you tried:')).split('\n');
+          for (let rang = 0; rang < Math.max(lit.length, dit.length); rang++) {
+            const voulue = lit[rang];
+            if (voulue instanceof RegExp ? voulue.test(dit[rang]) : voulue === dit[rang]) continue;
+            bonnes = false;
+            problems.push([step, nom, 'voulu : ' + voulue + ' ; dit : ' + dit[rang]]);
+          }
+        }
+      },
+      () => bonnes,
+      { allowed: /absente/ },
+    );
+    await run('Maquette sans geste : l’agent lit ce qu’il lisait', async () => {}, async () => {
+      const { texte } = await montrer('bouton-mort', MAQUETTES_A_ESSAYER.find(({ nom }) => nom === 'bouton-mort').html);
+      return texte === 'bouton-mort.html (version 1, 800x600) is shown to the user.\nNo layout problem found.';
+    });
+    let ecrit;
+    await run(
+      'Maquette essayée pendant que l’utilisateur écrit : son curseur reste, et l’image d’après montre la fenêtre ouverte',
+      async () => {
+        const { versions } = await development('apercus/' + conversationId),
+          { adresse } = versions.find(({ nom }) => nom === 'fenetre.html'),
+          gestes = [{ geste: 'clic', cible: 'Aide' }];
+        await js(`(() => {
+          window.__champ = Object.assign(document.createElement('textarea'), { style: 'position:fixed;left:0;top:60px;z-index:9999' });
+          document.body.append(window.__champ);
+          window.__champ.focus();
+          window.__champ.addEventListener('blur', () => (window.__champ.dataset.perdu = 'oui'));
+          window.__essayee = import('/chat/apercu/dessin.mjs').then(({ regarder }) => regarder({
+            nom: 'essai', adresse: ${JSON.stringify(adresse)} + '&actions=1', largeur: 800, hauteur: 600, demande: 'd', rouvrir: true,
+            essai: { actions: ${JSON.stringify(gestes)}, image: true, delai: 32000 },
+          }));
+        })()`);
+        for (const lettre of 'bonjour') {
+          await send('Input.insertText', { text: lettre });
+          await pause(60);
+        }
+        ecrit = await js(`(async () => {
+          const { suite } = await window.__essayee,
+            image = Object.assign(new Image(), { src: suite.image });
+          await image.decode();
+          const toile = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }), c = toile.getContext('2d');
+          c.drawImage(image, 0, 0);
+          const point = (x, y) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3),
+            dit = { texte: window.__champ.value, perdu: window.__champ.dataset.perdu ?? '', fin: suite.fin, coin: point(790, 590), milieu: point(400, 292), cadres: document.querySelectorAll('iframe').length };
+          window.__champ.remove();
+          return dit;
+        })()`);
+      },
+      async () => {
+        // (Le voile assombrit la page ; la fenêtre, au milieu, reste claire.)
+        const bonne = ecrit.texte === 'bonjour' && !ecrit.perdu && ecrit.fin === 'finie' && ecrit.coin[0] < 240 && ecrit.milieu[0] > 245 && ecrit.cadres === 0;
+        if (!bonne) problems.push([step, 'état', JSON.stringify(ecrit)]);
+        return bonne;
+      },
+    );
+  }
+  /**
+   * (30/12) La maquette retouchée à la main, de vrais clics : un titre écrit sur place, la couleur d'une carte, « Annuler », une
+   * seule version de plus, et le bouton grisé sur une ancienne version. Avec AXOLITHE_CHECK_SHOTS=<dossier>, trois images.
+   */
+  async function maquettesRetouchees() {
+    const dossier = join(data, 'maquettes-retouchees'),
+      conversationId = randomUUID(),
+      TITRE = 'Une boulangerie à retoucher',
+      fichier = join(dossier, 'boulangerie.html'),
+      PAGE = `<!doctype html><html lang="fr"><title>Boulangerie</title><style>
+body{margin:0;font:18px system-ui;background:#fffaf2;color:#2b2118}
+h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
+.carte{position:absolute;top:150px;width:220px;height:140px;padding:16px;background:#f1e3cc;border-radius:12px}
+button{position:absolute;left:40px;top:340px;width:160px;height:44px}
+</style><h1>Bienvenue</h1>
+<div class="carte" style="left:40px">Pain de campagne</div><div class="carte" style="left:320px">Croissant</div>
+<button onclick="parent.postMessage({ essai: 'cliqué' }, '*')">Commander</button></html>`,
+      retouchee = PAGE.replace('Bienvenue', 'Chez Lucie').replace('Commander', 'Réserver vite'),
+      vivante = `document.querySelector('#media-frame .maquette-hote.prete > iframe')`,
+      bouton = `document.querySelector('#media-bar-middle [data-action="retoucher"]')`,
+      souris = async (x, y) => {
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+          await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+        return true;
+      },
+      cliquer = async element => {
+        const ou = await js(`(() => { const b = ${element}?.getBoundingClientRect(); return b?.width ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`);
+        return Boolean(ou) && souris(ou.x, ou.y);
+      },
+      /** Un vrai clic dans la maquette, en ses pixels à elle. */
+      dedans = async (x, y) => {
+        const place = await js(`(() => { const b = ${vivante}.getBoundingClientRect(); return { x: b.x, y: b.y, part: b.width / 800 }; })()`);
+        return souris(place.x + x * place.part, place.y + y * place.part);
+      },
+      touche = async (key, code, keyCode, plus = {}) => {
+        for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode, ...plus });
+      },
+      /** La maquette ouverte à retoucher, et prête à recevoir un clic. */
+      retouchable = () => until(() => js(`${bouton}?.getAttribute('aria-pressed') === 'true' && Boolean(${vivante}?.src.includes('retouche=1')) && document.querySelectorAll('#media-frame .maquette-hote').length === 1`), 6000),
+      lu = async () => readFile(fichier, 'utf8'),
+      jusqua = forme => until(async () => forme.test(await lu()), 4000),
+      versionsGardees = async () => (await development('apercus/' + conversationId)).versions.map(version => version.origine),
+      /** La pastille « Fond » : le choix de couleur du système ne s'ouvre pas sans fenêtre, sa valeur est posée comme il le ferait. */
+      peindre = couleur =>
+        js(`(() => { const champ = document.querySelector('.maquette-retouche-barre [aria-label="Fond"]'); champ.value = '${couleur}';
+          champ.dispatchEvent(new Event('input', { bubbles: true })); champ.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`),
+      // Tout juste ouvert, le navigateur ne donne aucun clic au cadre pendant un instant : refait jusqu'à ce que la barre suive.
+      choisir = async (x, y, fond) =>
+        until(async () => {
+          await dedans(x, y);
+          return until(() => js(`document.querySelector('.maquette-retouche-barre')?.offsetWidth > 0 && document.querySelector('.maquette-retouche-barre [aria-label="Fond"]').value === '${fond}'`), 500);
+        }, 8000),
+      photo = async nom => {
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
+        await wait(600);
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      };
+    await mkdir(dossier, { recursive: true });
+    await writeFile(fichier, PAGE);
+    const montree = await development('essai/apercu', { conversationId, dossier, appel: { path: 'boulangerie.html', size: '800x600' } });
+    await development('history/save', {
+      id: conversationId,
+      messages: [
+        { role: 'user', content: TITRE },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'call_retouche', type: 'function', function: { name: 'preview', arguments: '{"path":"boulangerie.html"}' } }], etapes: [{ genre: 'montre', resume: 'boulangerie.html', ms: 40, appel: 'call_retouche', apercu: montree.apercu }] },
+        { role: 'tool', tool_call_id: 'call_retouche', content: montree.texte },
+        { role: 'assistant', content: 'La voici.' },
+      ],
+      incomplete: false,
+    });
+    await run(
+      'Retoucher : la maquette ne réagit plus, le titre s’écrit sur place, Échap le rend, Entrée le garde',
+      async () => {
+        await send('Page.reload');
+        await wait(2000);
+        await talkInPanel(TITRE);
+        await until(() => js(`Boolean(document.querySelector('#messages .maquettes img')?.naturalWidth)`), 6000);
+        await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); localStorage.removeItem('axolithe.retouche'); true`);
+        await js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`);
+        if (!(await until(() => js(`Boolean(${vivante}) && ${bouton}?.getAttribute('aria-disabled') !== 'true'`), 8000))) return false;
+        await cliquer(bouton);
+        // Le titre, sans fond à lui ; puis le bouton de la maquette, qui ne doit rien faire ; puis le titre de nouveau.
+        if (!(await retouchable()) || !(await choisir(80, 66, '#000000')) || !(await choisir(120, 362, '#f0f0f0'))) return false;
+        await dedans(80, 66);
+        await touche('a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] });
+        await send('Input.insertText', { text: 'Rien de tout ça' });
+        await touche('Escape', 'Escape', 27);
+        await dedans(80, 66);
+        await touche('a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] });
+        await send('Input.insertText', { text: 'Chez Lucie' });
+        await photo('retouche-titre');
+        await touche('Enter', 'Enter', 13, { text: '\r' });
+        if (!(await jusqua(/<h1>Chez Lucie<\/h1>/))) return false;
+        // Le mot d'un bouton, avec une vraie barre d'espace : elle s'écrit, le bouton ne réagit pas.
+        await choisir(120, 362, '#f0f0f0');
+        await touche('a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] });
+        await send('Input.insertText', { text: 'Réserver' });
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        await send('Input.insertText', { text: 'vite' });
+        await touche('Enter', 'Enter', 13, { text: '\r' });
+        return jusqua(/>Réserver vite<\/button>/);
+      },
+      async () => {
+        const [versions, essais] = [await versionsGardees(), await js('window.__essais.join()')];
+        return (await lu()) === retouchee && essais === '' && versions.join() === 'montree,retouchee' && js(`${bouton}.getAttribute('aria-pressed') === 'true'`);
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Retoucher : la couleur d’une carte change ses pareilles, « Annuler » la reprend',
+      async () => {
+        if (!(await choisir(100, 270, '#f1e3cc'))) return false;
+        await peindre('#a9c8ff');
+        if (!(await jusqua(/\.carte\{[^}]*background:#a9c8ff/))) return false;
+        await photo('retouche-carte');
+        return cliquer(`[...document.querySelectorAll('.maquette-retouche-barre button')].find(un => un.textContent.includes('Annuler'))`) && jusqua(/background:#f1e3cc/);
+      },
+      async () => (await lu()) === retouchee && (await versionsGardees()).join() === 'montree,retouchee',
+      { within: 3000 },
+    );
+    await run(
+      'Retoucher : Échap ferme, une seule version de plus, qu’Infos dit retouchée et qu’Axolithe lira',
+      async () => {
+        if (!(await choisir(100, 270, '#f1e3cc'))) return false;
+        await peindre('#cfe8b8');
+        if (!(await jusqua(/background:#cfe8b8/))) return false;
+        await touche('Escape', 'Escape', 27);
+        return until(() => js(`${bouton}?.getAttribute('aria-pressed') === 'false' && /v2$/.test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '')`), 8000);
+      },
+      async () => {
+        const { messages } = await development('history/' + conversationId),
+          note = messages.filter(message => message.internal).map(message => message.content),
+          infos = await js(`document.querySelector('.maquette-infos')?.textContent ?? ''`),
+          attendue = 'the user edited boulangerie.html by hand (now version 2): text "Bienvenue" → "Chez Lucie"; text "Commander" → "Réserver vite"; background of .carte: #f1e3cc → #cfe8b8. Keep these edits.';
+        await photo('retouche-version');
+        return (await versionsGardees()).join() === 'montree,retouchee' && note.length === 1 && note[0].endsWith(attendue) && infos.includes('Vous l’avez retouchée.');
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Retoucher : grisé sur une version qui n’est pas celle du fichier',
+      () => cliquer(`[...document.querySelectorAll('#media-fil-takes .media-fil-take')].at(-1)`),
+      () => js(`/v1$/.test(document.querySelector('.take-card.is-here .take-card-number').textContent) && ${bouton}.getAttribute('aria-disabled') === 'true' && ${bouton}.getAttribute('aria-label').endsWith('Revenez d’abord à cette version.')`),
       { within: 3000 },
     );
   }
@@ -13762,20 +13986,18 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.filter(block => block.getClientRects().length).length >= 2 && blocks.every(block => { if (!block.getClientRects().length) return block.matches('.montage-screen'); const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 2 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'plans' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.getAttribute('aria-label') === 'Le film' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#window-bar .onglet.ouvert')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
-  // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
+  // may have no engine to read one). No take, no sound laid.
   await run('Bobine : un fichier de l’ordinateur sur la piste Audio', () =>
     js(`(() => {
       const desk = document.querySelector('#bobine-view .bobine-desk'),
-        audio = desk?.querySelector('.montage-track[data-track="audio"] .montage-lane'),
-        takes = desk?.querySelector('.montage-track[data-track="plans"] .montage-lane');
-      if (!audio || !takes) return false;
+        audio = desk?.querySelector('.montage-track[data-track="audio"] .montage-lane');
+      if (!audio) return false;
       const drop = (target, name, type) => {
         const dataTransfer = new DataTransfer(), box = target.getBoundingClientRect();
         dataTransfer.items.add(new File([new Uint8Array(64)], name, { type }));
         const at = { clientX: box.left + 10, clientY: box.top + 5 };
         target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer, ...at }));
       };
-      drop(takes, 'pluie.wav', 'audio/wav');
       drop(audio, 'photo.png', 'image/png');
       window.checkDropped = { picture: document.getElementById('notice-text').textContent };
       drop(audio, 'pluie.wav', 'audio/wav');
@@ -15857,6 +16079,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await studioRetours();
   // (0.6.874) His captures of 12/12: the way back of the bobine to an empty Studio, and the two empty screens alike.
   await emptyScreens();
+  // (30/12) Les gestes du Studio, à la main : la bobine, le petit chat, une prise ouverte en grand, le son.
+  await studioGestes({
+    ...{ js, run, until, send, wait, click, socket, app, data, putTake, takeIn, newMontage },
+    noter: quoi => problems.push([step, 'état', quoi]),
+    miseEnPage: oui => (laidOut = oui),
+  });
   }
   if (part(2)) {
   // A message written while Axolithe answers waits at the end of the thread, is taken back, withdrawn, then leaves.
@@ -15883,8 +16111,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   laidOut = false;
   // A mockup the model shows (`preview`): opened by the page out of sight, what is wrong in it, its picture, a loop stopped.
   await maquettes();
+  // (26/12) L'agent clique et écrit dans les siennes, hors de la vue.
+  await maquettesEssayees();
   // Open while Axolithe changes it: back to a version, what the view follows, a form.
   await maquettesSuivies();
+  // Its texts and colours changed by hand.
+  await maquettesRetouchees();
   // A worksheet: its card, open on one grid, its numbers dragged and typed, what Axolithe changes meanwhile.
   await feuillesDeCalcul({ js, run, until, send, wait, development, talkInPanel });
   // (0.6.800) The settings save themselves: looked at before Axolithe is left without a LLM. Each setting changed there

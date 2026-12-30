@@ -17,6 +17,16 @@ import gc
 from collections import OrderedDict
 from pathlib import Path
 
+from runner.models import forgotten
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'moss_image text encoder',
+    (r'^model\.visual\.', forgotten.TEXT_ALONE),
+    (r'^mtp\.', 'what guesses words ahead of time when it writes: the prompt is only read'),
+    (r'^lm_head\.', 'what writes words: the prompt is only read'),
+)
+
 # The conditioning of the last prompts, kept in RAM between images (the worker outlives a job):
 # the same prompt drawn again with another seed does not bring the 10 GiB encoder back.
 KEPT = OrderedDict()
@@ -160,7 +170,6 @@ def conditioning(prompts, encoder, tokenizer_path, progress, ram_reserve=None, d
     else:
         from transformers import AutoTokenizer
 
-        from runner.models import forgotten
         from runner.models.pool import WeightPool, room
         from runner.models.residency import open_store
 

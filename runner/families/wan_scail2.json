@@ -12,6 +12,7 @@
     ]
   },
   "tasks": ["replace_character"],
+  "shown": ["steps", "shift", "subject", "reference_subject", "audio"],
   "hardware": {
     "cuda": true
   },
@@ -32,6 +33,7 @@
   "components": {
     "model": {
       "label": "Modèle",
+      "errorNames": ["SCAIL-2"],
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"],
@@ -52,6 +54,7 @@
     },
     "textEncoder": {
       "label": "Encodeur de texte",
+      "errorNames": ["UMT5"],
       "folder": "text_encoders",
       "required": true,
       "note": "UMT5-XXL, avec son vocabulaire dans le fichier (umt5_xxl_fp8_e4m3fn_scaled).",
@@ -123,6 +126,7 @@
     },
     "segmenter": {
       "label": "Repérage des personnages",
+      "errorNames": ["SAM 3"],
       "folder": "checkpoints",
       "required": true,
       "note": "SAM 3.1 (sam3.1_multiplex) : trouve dans la vidéo et dans l’image qui est qui.",
@@ -139,6 +143,7 @@
     },
     "segmenterTokenizer": {
       "label": "Tokenizer du repérage",
+      "errorNames": ["SAM 3.1 tokenizer"],
       "folder": "text_encoders",
       "required": true,
       "format": "tokenizer",
@@ -226,6 +231,8 @@
       "as": "reference",
       "media": "image",
       "max": 1,
+      "word": "Personnage",
+      "given": "Personnage",
       "label": "Personnage"
     }
   },

@@ -5,35 +5,9 @@ the same request. This runs the pipeline several times in one process (the worke
 the application outlives its jobs the same way: the first run is the cold one) and prints what
 each phase cost, what stayed on the GPU and what was kept in RAM.
 
-    python -s -m runner.bench krea2 --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --tokenizer TOKENIZER_FOLDER --out FOLDER [--lora FILE:STRENGTH]
-    python -s -m runner.bench minimax_h3 --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --audio-vae A.safetensors --tokenizer TOKENIZER_FOLDER --out FOLDER \\
-        [--steps 20: MiniMax's own checkpoints] [--reference-model REF2VA --reference reference_image=FILE]
-    python -s -m runner.bench pi_h3 (MiniMax's FL2VA and the rest as minimax_h3) --step-adapter PI_H3.safetensors \
-        [--reference start_image=FILE] [--reference end_image=FILE]
-    python -s -m runner.bench ltx25 --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --audio-vae A.safetensors [--upscaler U.safetensors] --out FOLDER \\
-        [--reference start_image=FILE] [--silent] \\
-        [--lora IC_LORA:1 --reference reference_video=GUIDE --reference reference_video=VIDEO]
-    python -s -m runner.bench moss --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --tokenizer TOKENIZER_FOLDER --out FOLDER [--cfg 3] [--negative "..."]
-    python -s -m runner.bench qwen_image_edit --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --tokenizer TOKENIZER_FOLDER --step-lora LIGHTNING.safetensors \\
-        --reference edit_image=FILE [--reference reference_image=FILE] --out FOLDER \\
-        [--lora ANGLES.safetensors:1 --prompt "<sks> right side view eye-level shot medium shot"]
-    python -s -m runner.bench wan22 --model HIGH.safetensors --model-low LOW.safetensors \\
-        --text-encoder T.safetensors --vae V.safetensors --reference start_image=FILE --out FOLDER \\
-        [--step-lora HIGH_LORA --step-lora-low LOW_LORA: four steps] [--frames 81] [--size 768x448]
-    python -s -m runner.bench wan22_camera (the two files of Fun Camera, the rest as wan22) \\
-        [--camera orbit_left: a movement of runner.video.camera, each run its own when several
-         are given, « none » for no camera read] [--camera-speed 1] [--same-seed]
-    python -s -m runner.bench wan_scail2 --model M.safetensors --text-encoder T.safetensors \\
-        --clip-vision C.safetensors --vae V.safetensors --lora STEP_LORA:0.8 --lora DPO_LORA:1 \\
-        --segmenter SAM.safetensors --segmenter-tokenizer TOKENIZER_FOLDER \\
-        --reference driving_video=VIDEO --reference reference_image=IMAGE --out FOLDER \\
-        [--mode animate: the character of the image moves as the video does, in its own scene] \\
-        [--subject girl] [--reference-subject robot] [--frames 81]
+    python -s -m runner.bench <family> --model M.safetensors ... --out FOLDER
+
+The families that can be timed, each with its own options: runner/benches/<its pipeline>.py.
 
     Common: [--runs 3] [--seed 1] [--size WxH] [--steps 8] [--frames 124] [--prompt "..."]
             [--new-prompts N] [--gpu-gib N] [--ram-reserve-gib N]
@@ -43,365 +17,61 @@ then the last one again. Nothing is written to the application's data: results g
 """
 
 import argparse
+import importlib
+import importlib.util
 import json
 import sys
 import time
-import uuid
 
-PROMPT = 'A red fox sitting on a mossy rock in a misty pine forest at dawn, soft light, shallow depth of field'
-
-
-def _prompt(args, run):
-    turn = min(run, args.new_prompts) if args.new_prompts else run
-    return args.prompt if turn == 1 else f'{args.prompt}, variation {turn}'
+from runner.benches import PROMPT
+from runner.registry import families, family
 
 
-def _size(args, default):
-    return tuple(int(side) for side in (args.size or default).lower().split('x'))
+def _benches():
+    """(the bench modules of the families that are there, {family: (its pipeline, how its job is written)})."""
+    parts, found = {}, {}
+    for name, manifest in families().items():
+        module = manifest.get('module', name)
+        if importlib.util.find_spec('runner.benches.' + module):
+            parts[module] = part = importlib.import_module('runner.benches.' + module)
+            if name in part.JOBS:
+                found[name] = ('runner.pipelines.' + module, part.JOBS[name])
+    return list(parts.values()), found
 
 
-def _need(args, *names):
-    missing = [name for name in names if not getattr(args, name)]
-    if missing:
-        raise SystemExit('missing: ' + ', '.join('--' + name.replace('_', '-') for name in missing))
-
-
-def _loras(args):
-    """--lora FILE:STRENGTH, as many times as there are LoRAs."""
-    return [
-        dict(id=f'lora-{index}', path=path, strength=float(strength))
-        for index, (path, _, strength) in enumerate(item.rpartition(':') for item in args.lora)
-    ]
-
-
-def krea2_job(args, run):
-    _need(args, 'model', 'text_encoder', 'vae', 'tokenizer')
-    width, height = _size(args, '1024x1024')
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='krea2',
-        mediaType='image',
-        parameters=dict(
-            prompt=_prompt(args, run),
-            seed=args.seed + run - 1,
-            width=width,
-            height=height,
-            steps=args.steps or 8,
-            cfg=1,
-            denoise=1,
-            expandPrompt=False,
-        ),
-        components=dict(model=args.model, textEncoder=args.text_encoder, vae=args.vae, tokenizer=args.tokenizer),
-        loras=_loras(args),
-        references=[],
-    )
-
-
-def moss_job(args, run):
-    _need(args, 'model', 'text_encoder', 'vae', 'tokenizer')
-    width, height = _size(args, '1024x1024')
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='moss',
-        mediaType='image',
-        parameters=dict(
-            prompt=_prompt(args, run),
-            negative_prompt=args.negative,
-            seed=args.seed + run - 1,
-            width=width,
-            height=height,
-            steps=args.steps or 50,
-            cfg=args.cfg,
-        ),
-        components=dict(model=args.model, textEncoder=args.text_encoder, vae=args.vae, tokenizer=args.tokenizer),
-        loras=[],
-        references=[],
-    )
-
-
-def minimax_h3_job(args, run):
-    _need(args, 'model', 'text_encoder', 'vae', 'audio_vae', 'tokenizer')
-    width, height = _size(args, '768x448')
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='minimax_h3',
-        mediaType='video',
-        parameters=dict(
-            prompt=_prompt(args, run),
-            seed=args.seed + run - 1,
-            width=width,
-            height=height,
-            steps=args.steps or 8,
-            stage='draft',
-            frames=args.frames,
-            fps=24,
-            audio=True,
-            overlap_frames=22,
-            attention='comfy_kitchen',
-            sparse_attention='vsa' if args.sparse_keep else 'off',
-            sparse_keep=args.sparse_keep or 10,
-            sparse_start=args.sparse_start,
-        ),
-        components=dict(
-            model=args.model,
-            textEncoder=args.text_encoder,
-            tokenizer=args.tokenizer,
-            vae=args.vae,
-            audioVae=args.audio_vae,
-            # MiniMax's own checkpoints: the file that reads reference images (Ref2VA).
-            **({'referenceModel': args.reference_model} if args.reference_model else {}),
-        ),
-        loras=[],
-        references=[
-            dict(input=role, role=role, path=path) for role, _, path in (item.partition('=') for item in args.reference)
-        ],
-    )
-
-
-def pi_h3_job(args, run):
-    """pi H3: the job of MiniMax H3 with its step adapter. Its steps are the adapter's, and it is computed
-    dense: neither is asked."""
-    _need(args, 'step_adapter')
-    job = minimax_h3_job(args, run)
-    job['pipeline'] = 'pi_h3'
-    for name in ('steps', 'sparse_attention', 'sparse_keep', 'sparse_start', 'overlap_frames'):
-        del job['parameters'][name]
-    job['components']['stepAdapter'] = args.step_adapter
-    return job
-
-
-def ltx25_job(args, run):
-    _need(args, 'model', 'text_encoder', 'vae', 'audio_vae')
-    width, height = _size(args, '288x512')
-    components = dict(model=args.model, textEncoder=args.text_encoder, vae=args.vae, audioVae=args.audio_vae)
-    # With the latent upscaler, a large video is sampled in two passes, as the workflow does.
-    if args.upscaler:
-        components['upscaler'] = args.upscaler
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='ltx25',
-        mediaType='video',
-        parameters=dict(
-            prompt=_prompt(args, run),
-            seed=args.seed + run - 1,
-            width=width,
-            height=height,
-            steps=args.steps or 8,
-            stage='draft',
-            frames=args.frames,
-            fps=24,
-            audio=not args.silent,
-            start_strength=0.7,
-            end_strength=0.7,
-            image_compression=18,
-            msr_strength=1,
-            msr_frames=33,
-            overlap_frames=9,
-        ),
-        components=components,
-        loras=_loras(args),
-        # An image to start or end on, or the reference videos of an IC-LoRA, in its order.
-        references=[
-            dict(input=f'{role}-{index}', role=role, path=path)
-            for index, (role, _, path) in enumerate(item.partition('=') for item in args.reference)
-        ],
-    )
-
-
-def wan_scail2_job(args, run):
-    _need(args, 'model', 'text_encoder', 'vae', 'clip_vision')
-    from runner.video.stream import probe
-
-    references = [
-        dict(input=role, role=role, path=path) for role, _, path in (item.partition('=') for item in args.reference)
-    ]
-    driving = next((ref['path'] for ref in references if ref['role'] == 'driving_video'), None)
-    if not driving:
-        raise SystemExit('missing: --reference driving_video=FILE')
-    width, height = _size(args, '896x512')
-    parameters = dict(
-        prompt=_prompt(args, run),
-        seed=args.seed + run - 1,
-        width=width,
-        height=height,
-        steps=args.steps or 6,
-        shift=5,
-        frames=args.frames,
-        fps=float(probe(driving)['fps']),
-        audio=True,
-        mode=args.mode,
-    )
-    if args.segment_frames:
-        parameters['segment_frames'] = args.segment_frames
-    components = dict(model=args.model, textEncoder=args.text_encoder, clipVision=args.clip_vision, vae=args.vae)
-    # Without masks among the references, SAM 3.1 finds the subjects from these words.
-    for name in ('subject', 'reference_subject'):
-        if getattr(args, name):
-            parameters[name] = getattr(args, name)
-    if args.segmenter:
-        components.update(segmenter=args.segmenter, segmenterTokenizer=args.segmenter_tokenizer)
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='wan_scail2',
-        mediaType='video',
-        parameters=parameters,
-        components=components,
-        loras=_loras(args),
-        references=references,
-    )
-
-
-def qwen_image_edit_job(args, run):
-    """Qwen-Image-Edit-2511 as the application ships it: its step LoRA (8 steps, no guidance), the
-    image to modify, up to two others; a LoRA of the user's (the angles of fal) with --lora. Without
-    --size the picture takes the ratio of the image to modify, at a megapixel."""
-    _need(args, 'model', 'text_encoder', 'vae', 'tokenizer', 'step_lora')
-    references = [
-        dict(input=role, role=role, path=path) for role, _, path in (item.partition('=') for item in args.reference)
-    ]
-    if not any(ref['role'] == 'edit_image' for ref in references):
-        raise SystemExit('missing: --reference edit_image=FILE')
-    parameters = dict(prompt=_prompt(args, run), seed=args.seed + run - 1, steps=args.steps or 8, cfg=1)
-    if args.size:
-        parameters['width'], parameters['height'] = _size(args, args.size)
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='qwen_image_edit',
-        mediaType='image',
-        parameters=parameters,
-        components=dict(
-            model=args.model,
-            textEncoder=args.text_encoder,
-            vae=args.vae,
-            tokenizer=args.tokenizer,
-            stepLora=args.step_lora,
-        ),
-        loras=_loras(args),
-        references=references,
-    )
-
-
-def wan22_job(args, run):
-    _need(args, 'model', 'model_low', 'text_encoder', 'vae')
-    references = [
-        dict(input=role, role=role, path=path) for role, _, path in (item.partition('=') for item in args.reference)
-    ]
-    if not any(ref['role'] == 'start_image' for ref in references):
-        raise SystemExit('missing: --reference start_image=FILE')
-    width, height = _size(args, '768x448')
-    components = dict(model=args.model, modelLow=args.model_low, textEncoder=args.text_encoder, vae=args.vae)
-    # With its two step LoRAs, as the application ships the model: 4 steps and no guidance.
-    lightning = bool(args.step_lora and args.step_lora_low)
-    if lightning:
-        components.update(stepLora=args.step_lora, stepLoraLow=args.step_lora_low)
-    return dict(
-        id=str(uuid.uuid4()),
-        pipeline='wan22',
-        mediaType='video',
-        parameters=dict(
-            prompt=_prompt(args, run),
-            seed=args.seed + run - 1,
-            width=width,
-            height=height,
-            steps=args.steps or (4 if lightning else 20),
-            # (--guidance: another one than the official 3.5, for the recipe without the step LoRAs.)
-            cfg=1 if lightning else (args.guidance or 3.5),
-            shift=5,
-            # (4n + 1 frames: 81, five seconds, unless such a length is asked.)
-            frames=args.frames if args.frames % 4 == 1 else 81,
-            fps=16,
-        ),
-        components=components,
-        loras=[],
-        references=references,
-    )
-
-
-def wan22_camera_job(args, run):
-    """Wan 2.2 Fun Camera: the job of Wan 2.2 with a movement, one a run when several are named
-    (the last one again beyond them). With --same-seed every run draws from the same noise: the
-    videos then differ by the camera alone."""
-    job = wan22_job(args, run)
-    moves = args.camera or ['none']
-    job['pipeline'] = 'wan22_camera'
-    job['parameters'].update(camera=moves[min(run, len(moves)) - 1], camera_speed=args.camera_speed)
-    # With its step LoRAs, the steps the family ships (8: at Wan 2.2's 4 a subject is drawn twice).
-    if not args.steps and 'stepLora' in job['components']:
-        from runner.pipelines import wan22
-
-        job['parameters']['steps'] = wan22.CAMERA_STEPS
-    if args.same_seed:
-        job['parameters']['seed'] = args.seed
-    return job
-
-
-FAMILIES = {
-    'krea2': ('runner.pipelines.krea2', krea2_job),
-    'ltx25': ('runner.pipelines.ltx25', ltx25_job),
-    'minimax_h3': ('runner.pipelines.minimax_h3', minimax_h3_job),
-    'moss': ('runner.pipelines.moss', moss_job),
-    'pi_h3': ('runner.pipelines.minimax_h3', pi_h3_job),
-    'qwen_image_edit': ('runner.pipelines.qwen_image_edit', qwen_image_edit_job),
-    'wan22': ('runner.pipelines.wan22', wan22_job),
-    'wan22_camera': ('runner.pipelines.wan22', wan22_camera_job),
-    'wan_scail2': ('runner.pipelines.wan_scail2', wan_scail2_job),
-}
+PARTS, FAMILIES = _benches()
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('family', choices=sorted(FAMILIES))
-    names = ('model', 'reference-model', 'text-encoder', 'vae', 'audio-vae', 'tokenizer', 'upscaler', 'clip-vision')
-    # Wan 2.2: its second model (« low noise »), and the step LoRA of each.
-    names += ('model-low', 'step-lora', 'step-lora-low')
-    # pi H3: the step adapter MiniMax's FL2VA is computed with.
-    names += ('step-adapter',)
-    for name in (*names, 'segmenter'):
+    for name in ('model', 'text-encoder', 'vae', 'audio-vae', 'tokenizer', 'step-lora'):
         parser.add_argument('--' + name)
     parser.add_argument('--out', required=True)
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--size')
-    parser.add_argument('--steps', type=int, help='8 unless the family has its own (SCAIL-2: 6, MOSS Image: 50)')
+    parser.add_argument('--steps', type=int, help='8 unless the family has its own')
     parser.add_argument('--frames', type=int, default=124)
     parser.add_argument('--prompt', default=PROMPT)
     parser.add_argument('--new-prompts', type=int, default=0, help='prompts that differ; later runs repeat the last')
     parser.add_argument('--same-prompt', action='store_true', help='one prompt for every run')
     parser.add_argument('--lora', action='append', default=[], metavar='FILE:STRENGTH')
     parser.add_argument('--reference', action='append', default=[], metavar='ROLE=FILE')
-    parser.add_argument('--silent', action='store_true', help='LTX 2.5: a video without sound')
-    parser.add_argument('--segmenter-tokenizer', help='SCAIL-2: folder of the CLIP tokenizer SAM 3.1 reads')
-    parser.add_argument('--subject', help='SCAIL-2: who to follow in the video ("girl, handkerchief")')
-    parser.add_argument('--reference-subject', help='SCAIL-2: who to draw from the reference image')
-    parser.add_argument('--segment-frames', type=int, help='SCAIL-2: frames of a segment, 81 unless the card is small')
-    parser.add_argument(
-        '--mode',
-        choices=('replace', 'animate'),
-        default='replace',
-        help='SCAIL-2: replace the person of the video, or animate the character of the image',
-    )
     parser.add_argument('--keep', action='store_true', help='leave the model on the GPU between runs, as the Studio')
     parser.add_argument('--gpu-gib', type=float, help='ceiling on the weights kept on the GPU')
     parser.add_argument('--ram-reserve-gib', type=float, help='RAM the resident files must leave free')
-    parser.add_argument('--sparse-keep', type=float, help='MiniMax-H3: video sparse attention, percent of cubes kept')
-    parser.add_argument('--sparse-start', type=float, default=0.2, help='MiniMax-H3: share of the steps kept dense')
-    parser.add_argument('--camera', action='append', default=[], help='Wan 2.2 Fun Camera: a movement, one a run')
-    parser.add_argument('--camera-speed', type=float, default=1.0, help='Wan 2.2 Fun Camera: 1 is the usual speed')
-    parser.add_argument('--same-seed', action='store_true', help='every run draws from the noise of --seed')
-    parser.add_argument('--guidance', type=float, help='Wan 2.2 without its step LoRAs: guidance (3.5 unless given)')
-    parser.add_argument('--cfg', type=float, default=3.0, help='MOSS Image: guidance (1 follows the prompt alone)')
-    parser.add_argument('--negative', default='', help='MOSS Image: negative prompt')
+    for part in PARTS:
+        if hasattr(part, 'arguments'):
+            part.arguments(parser)
     args = parser.parse_args(argv)
     if args.same_prompt:
         args.new_prompts = 1
-
-    import importlib
 
     import torch
 
     from runner import engine as worker
     from runner.models import naming, residency
-    from runner.registry import family
 
     if args.ram_reserve_gib is not None:
         residency.RESERVE = int(args.ram_reserve_gib * 1024**3)

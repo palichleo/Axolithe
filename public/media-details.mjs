@@ -20,6 +20,7 @@ import { detailWord } from './objects.mjs';
 import { CHOICE_NAMES, VALUE_NAMES } from './setting-names.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { dureeDite } from './durees.mjs';
+import { fiche } from './fiches.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 /** « Bruitages » for « Bruitages (MOSS-SoundEffect v2) »: a model without what its brackets add; whole otherwise. */
@@ -52,11 +53,14 @@ export function dateWord(value, now = new Date()) {
     minute: '2-digit',
   });
 }
-// The verbs whose take has no prompt of its own: its record names what was done to which source.
-const PROMPTLESS = new Set(['realesrgan_video', 'realesrgan_image', 'seedvr2', 'rife']);
-/** Whether a take has a prompt to show: never an object in 3D, nor an upscale nor an interpolation. */
-export const hasPrompt = (record, media) =>
-  media !== 'object' && !PROMPTLESS.has(record?.parameters?.pipeline) && Boolean(String(record?.prompt ?? '').trim());
+/**
+ * Whether a take has a prompt to show: never an object in 3D, nor one of a model that takes none (an upscale, an
+ * interpolation: its record names what was done to which source).
+ */
+export function hasPrompt(record, media) {
+  const parameters = fiche(record?.parameters?.pipeline).parameters;
+  return media !== 'object' && !(parameters && !parameters.prompt) && Boolean(String(record?.prompt ?? '').trim());
+}
 
 /**
  * The essential of a take: Modèle, « Format · Résolution », Durée or Finesse, Date. `size`: its width and height as
@@ -108,30 +112,14 @@ const LANGUAGES = {
   ko: 'Coréen',
 };
 /**
- * The settings of each model that mean something to the user, in the order said, by the key of its family
- * (`parameters.pipeline`): [key, label, how its value is said]. A setting the take does not have is not said.
+ * The settings the window knows how to say, in order. The sheet of a model says which of them mean something for it
+ * (`shown`); without it (a model that says none, a take of a model no longer here), each one the take has.
  */
-const SETTINGS = {
-  krea2: ['steps', 'cfg', 'denoise', 'expandPrompt'],
-  moss: ['steps', 'cfg', 'shift'],
-  qwen_image_edit: ['steps', 'cfg'],
-  pi_h3: ['stage', 'fps', 'audio'],
-  ltx25: ['stage', 'steps', 'fps', 'audio', 'start_strength', 'end_strength', 'msr_strength'],
-  ltx25_refilm: ['fps', 'hfov'],
-  minimax_h3: ['stage', 'steps', 'fps', 'audio'],
-  wan22: ['steps', 'cfg', 'shift', 'fps'],
-  wan22_camera: ['steps', 'cfg', 'shift', 'fps'],
-  wan22_text: ['steps', 'cfg', 'shift', 'fps'],
-  wan_scail2: ['steps', 'shift', 'subject', 'reference_subject', 'audio'],
-  moss_sfx: ['steps', 'guidance_scale', 'shift'],
-  acestep15: ['language', 'steps', 'guidance_scale', 'shift'],
-  seedvr2: ['scale', 'passes', 'steps', 'color_correction'],
-  rife: ['multiplier', 'mode'],
-  trellis: ['texture', 'steps', 'cfg'],
-  trellis2: ['quality', 'texture', 'steps', 'cfg'],
-};
-// A family the page does not know yet: these, when it has them.
-const ANY = ['stage', 'steps', 'cfg', 'guidance_scale', 'shift', 'fps', 'audio'];
+const ANY = [
+  'language', 'stage', 'scale', 'passes', 'steps', 'cfg', 'guidance_scale', 'shift', 'denoise', 'expandPrompt', 'fps', 'audio',
+  'start_strength', 'end_strength', 'msr_strength', 'hfov', 'color_correction', 'multiplier', 'mode', 'quality', 'texture',
+  'subject', 'reference_subject',
+];
 const ROLE_OF = {
   start_strength: ['start_image'],
   end_strength: ['end_image'],
@@ -229,7 +217,7 @@ export function details(record, media, { file = '', place = '' } = {}) {
     });
   } else lines.push({ key: 'time', label: 'Temps de génération', value: 'Non mesuré' });
   const family = String(parameters.pipeline ?? '');
-  for (const key of SETTINGS[family] ?? ANY) {
+  for (const key of fiche(family).shown ?? ANY) {
     const said = setting(key, parameters);
     if (said?.value) lines.push({ key, ...said });
   }
@@ -262,7 +250,7 @@ export function details(record, media, { file = '', place = '' } = {}) {
     );
     lines.push({ key: 'boxes-prompt', label: 'Prompt des boîtes (lu par le modèle)', text: String(record.prompt) });
   }
-  if (family === 'acestep15' && String(parameters.lyrics ?? '').trim())
+  if (String(parameters.lyrics ?? '').trim())
     lines.push({ key: 'lyrics', label: 'Paroles', text: String(parameters.lyrics) });
   if (parameters.expanded_prompt) {
     const text = String(parameters.expanded_prompt);

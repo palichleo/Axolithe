@@ -3,6 +3,7 @@
  */
 import { sameTake } from '../../distribution-model.mjs';
 import { PIECE_WORDS as WORDS } from '../../pieces.mjs';
+import { fiche } from '../../fiches.mjs';
 import { KEPT, PICTO, ROLES } from '../mots.mjs';
 
 export function retirees(studio) {
@@ -78,7 +79,8 @@ export function retirees(studio) {
   }
   /** Le modèle d'images qui compose l'image de début d'une prise de la bobine (Qwen-Image-Edit), ou null. */
   function composerTool() {
-    const list = (etat.info?.tools?.create_image ?? []).filter(item => /qwen/i.test(item.name ?? '') && takesImages(item, 'source'));
+    // Un modèle qui montre une image autrement (`camera` de sa fiche : `turn`), d'après elle : il compose.
+    const list = (etat.info?.tools?.create_image ?? []).filter(item => fiche(item.family).camera?.create_image === 'turn' && takesImages(item, 'source'));
     const tool = list.find(item => !item.unavailable && !item.missing) ?? list[0] ?? null;
     if (!tool) return null;
     return { id: tool.id, name: tool.name, unavailable: tool.unavailable || (tool.missing ? 'ses fichiers ne sont pas sur cet ordinateur.' : '') };
@@ -101,7 +103,7 @@ export function retirees(studio) {
         void studio.montage.composeStart(etat.bound.id);
       });
     const said = asked.place
-      ? `${asked.tool.name} compose l’image de début : ${asked.place.name}${asked.people.length ? ', avec ' + asked.people.map(member => member.name).join(' et ') : ''}. ${etat.bound.element.family === 'ltx25' ? 'LTX 2.5' : 'Le modèle vidéo'} l’anime ensuite.`
+      ? `${asked.tool.name} compose l’image de début : ${asked.place.name}${asked.people.length ? ', avec ' + asked.people.map(member => member.name).join(' et ') : ''}. ${fiche(etat.bound.element.family).model?.name ?? 'Le modèle vidéo'} l’anime ensuite.`
       : '';
     go.title = why || said;
     if (why) go.setAttribute('aria-disabled', 'true');

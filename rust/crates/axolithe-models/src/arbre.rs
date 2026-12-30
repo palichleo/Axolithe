@@ -29,7 +29,7 @@ pub const ARBRE: &[&str] = &[
     "upscale_models",
     "latent_upscale_models",
     "frame_interpolation",
-    // Le modèle de profondeur de « Changer la caméra » (MoGe-2, famille ltx25_refilm).
+    // Le modèle de profondeur de « Changer la caméra » (MoGe-2).
     "geometry_estimation",
     "diffusers",
     "checkpoints",

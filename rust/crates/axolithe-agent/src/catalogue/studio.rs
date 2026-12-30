@@ -95,7 +95,7 @@ impl<'a> Catalogue<'a> {
             .any(|w| self.a_une_place(w, "source", "create_image", "image"));
         resultat.insert("edit".into(), json!(if modifie { vec!["image"] } else { vec![] }));
         let tourne = self.servants("create_image", &prets).iter().any(|w| {
-            genre_d_angle(Self::pipeline(w), "create_image") == "turn"
+            genre_d_angle(self.famille(w), "create_image") == "turn"
                 && vaut(champ(champ(Some(w), "parameters"), "prompt"), "policy", "model")
                 && self.a_une_place(w, "source", "create_image", "image")
         });
@@ -318,6 +318,7 @@ impl<'a> Catalogue<'a> {
                 let preference = defini(manifeste, "preference").and_then(Value::as_f64).unwrap_or(0.0);
                 let modele = json!({
                     "family": famille,
+                    "order": champ(champ(manifeste, "model"), "order"),
                     "name": nom,
                     "sound": vrai(champ(champ(manifeste, "parameters"), "audio")),
                     "create_video": choisi(famille, "create_video"),
@@ -643,10 +644,10 @@ impl<'a> Catalogue<'a> {
         let id = texte(Some(workflow), "id").unwrap_or_default();
         let pipeline = Self::pipeline(workflow);
         let camera_propre = camera_du_modele(manifeste, p, nom);
-        let camera_phrase = if prend_la_camera(pipeline, nom) {
+        let camera_phrase = if prend_la_camera(manifeste, nom) {
             json!(true)
         } else {
-            let angle = genre_d_angle(pipeline, nom);
+            let angle = genre_d_angle(manifeste, nom);
             if angle.is_empty() { Value::Null } else { json!(angle) }
         };
         let borne = |cle: &str| -> Value {
@@ -859,6 +860,10 @@ impl<'a> Catalogue<'a> {
                 .cloned()
                 .unwrap_or_else(|| json!([]));
             copie.insert("made".into(), faits);
+            // La page en tire les tailles offertes (public/camera-orbit.mjs).
+            if let Some(multiple) = champ(champ(champ(manifeste, "parameters"), "width"), "multipleOf") {
+                copie.insert("multipleOf".into(), multiple.clone());
+            }
             entree.insert("refilm".into(), Value::Object(copie));
         }
         if finition {
@@ -888,7 +893,7 @@ impl<'a> Catalogue<'a> {
                     } else {
                         politique_faite(self.familles, workflow, cle)
                     };
-                    let seulement = reglage_seulement_avec(workflow, cle, &Value::Object(spec.clone()));
+                    let seulement = reglage_seulement_avec(workflow, &Value::Object(spec.clone()));
                     let mut decrit = Map::new();
                     decrit.insert("key".into(), json!(cle));
                     decrit.insert("type".into(), spec.get("type").cloned().unwrap_or(Value::Null));
@@ -900,7 +905,7 @@ impl<'a> Catalogue<'a> {
                     if let Some(choix) = spec.get("choices").filter(|c| vrai(Some(c))) {
                         decrit.insert("choices".into(), choix.clone());
                     }
-                    for cle_spec in ["maxLength", "multipleOf"] {
+                    for cle_spec in ["label", "maxLength", "multipleOf"] {
                         if let Some(v) = spec.get(cle_spec).filter(|v| vrai(Some(v))) {
                             decrit.insert(cle_spec.into(), v.clone());
                         }
@@ -934,7 +939,7 @@ impl<'a> Catalogue<'a> {
         if vrai(champ(Some(spec), "unused")) {
             return false;
         }
-        if let Some(seulement) = reglage_seulement_avec(workflow, cle, spec) {
+        if let Some(seulement) = reglage_seulement_avec(workflow, spec) {
             let pris: Vec<String> = champ(taches().get(nom), "roles")
                 .and_then(Value::as_object)
                 .into_iter()
@@ -976,8 +981,8 @@ impl<'a> Catalogue<'a> {
         let p = champ(Some(workflow), "parameters");
         let valeur = |cle: &str| defini(champ(p, cle), "value").or_else(|| defini(champ(p, cle), "default"));
         let plus_grand = valeur("max_side").and_then(Value::as_f64).unwrap_or(f64::NAN);
-        let pipeline = Self::pipeline(workflow);
-        let plafond = if pipeline == "seedvr2" {
+        // Une fiche qui le dit (`limitsSide`) : le plus grand côté qu'elle prend est le plus grand qu'elle fait.
+        let plafond = if vrai(champ(manifeste, "limitsSide")) {
             fini(champ(champ(champ(manifeste, "parameters"), "max_side"), "max")).unwrap_or(0.0)
         } else {
             0.0
@@ -993,8 +998,19 @@ impl<'a> Catalogue<'a> {
         if tenu > 0.0 {
             cotes.insert("maxSide".into(), crate::json::nombre(tenu));
         }
-        if pipeline.starts_with("realesrgan_") {
+        if vrai(champ(manifeste, "evenSides")) {
             cotes.insert("even".into(), json!(true));
+        }
+        // Un réglage qui refait l'agrandissement (`repeats` dans sa fiche) l'applique à chaque passe : la page annonce la taille d'après.
+        let reglages = champ(manifeste, "parameters").and_then(Value::as_object);
+        if let Some(passes) = reglages
+            .into_iter()
+            .flatten()
+            .find(|(_, spec)| spec.get("repeats").is_some())
+            .and_then(|(cle, _)| valeur(cle)?.as_u64())
+            .filter(|passes| *passes > 1)
+        {
+            cotes.insert("passes".into(), json!(passes));
         }
         if let Some(pixels) = fini(champ(capacite, "maxPixels")).filter(|x| *x >= 0.0) {
             cotes.insert("maxPixels".into(), crate::json::nombre(pixels));
@@ -1117,19 +1133,18 @@ fn etapes_de(workflow: &Value, manifeste: Option<&Value>) -> Vec<String> {
         .unwrap_or_else(|| profils.keys().cloned().collect())
 }
 
-/// L'entrée avec laquelle seule un réglage est lu (`settingInput`) : celle de sa famille, ou une référence de sujet.
-fn reglage_seulement_avec(workflow: &Value, cle: &str, spec: &Value) -> Option<Value> {
+/// L'entrée avec laquelle seule un réglage est lu (`settingInput`) : celle que sa famille dit (`onlyWith`), ou celle qu'elle
+/// dit pour le Studio (`studioWith`) quand le workflow en a la place.
+fn reglage_seulement_avec(workflow: &Value, spec: &Value) -> Option<Value> {
     if let Some(seulement) = champ(Some(spec), "onlyWith").filter(|s| vrai(Some(s))) {
         return Some(seulement.clone());
     }
-    if cle.starts_with("msr_")
-        && liste(Some(workflow), "references")
-            .iter()
-            .any(|place| vaut(Some(place), "role", "msr_image"))
-    {
-        return Some(json!({ "role": "msr_image" }));
-    }
-    None
+    let au_studio = champ(Some(spec), "studioWith")?;
+    let role = au_studio.get("role").and_then(Value::as_str)?;
+    liste(Some(workflow), "references")
+        .iter()
+        .any(|place| vaut(Some(place), "role", role))
+        .then(|| au_studio.clone())
 }
 
 /// La caméra qu'un modèle lit lui-même (`cameraSettings`) : ses mouvements et s'il a une vitesse.

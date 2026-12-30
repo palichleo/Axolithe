@@ -8,7 +8,7 @@
 //! fichier parti, la livrée revient. Le choix est gardé à côté des workflows, jamais écrit dans un : un workflow livré
 //! reste celui livré. Un workflow que l'utilisateur a modifié est laissé comme il l'a écrit, son fichier compris.
 //!
-//! Certains modèles se calculent de deux façons (MiniMax H3 : distillé en 8 étapes, celui de MiniMax en 20). La
+//! Certains modèles se calculent de deux façons (distillé en 8 étapes, celui de son éditeur en 20). La
 //! famille dit comment un fichier dit laquelle (`recipes`) et ce que chacune règle ; une recette peut venir en deux
 //! fichiers (FL2VA, et Ref2VA pour les images de référence) : le second est son `companion`.
 //!
@@ -579,7 +579,7 @@ impl VersionsDesModeles {
             }
             dit.insert("bytes".into(), json!(octets));
             if let Some(entier) = entier.filter(|entier| entier.fichiers.len() > 1) {
-                // (« Krea-2-Turbo · transformer » : le nom de son dossier, celui de ses fichiers ne dit rien.)
+                // (« <Modèle> · transformer » : le nom de son dossier, celui de ses fichiers ne dit rien.)
                 let nom = nom_de_version(&entier.nom.replace(" · ", " "), Some(modele.manifeste));
                 dit.insert("name".into(), json!(nom));
                 dit.insert("pieces".into(), json!(entier.fichiers.len()));

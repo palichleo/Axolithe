@@ -444,7 +444,7 @@ fn entete<'a>(entetes: &'a HeaderMap, nom: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-fn trop_gros() -> Probleme {
+pub(super) fn trop_gros() -> Probleme {
     Probleme::new(Code::FichierTropVolumineux).avec("mo", LIMITE / (1024 * 1024))
 }
 
@@ -508,7 +508,7 @@ fn uuid_court() -> String {
 }
 
 /// Le corps de la demande écrit dans `vers`, `LIMITE` octets au plus : sa taille.
-async fn recevoir(corps: Body, vers: &std::path::Path) -> Result<u64, Probleme> {
+pub(super) async fn recevoir(corps: Body, vers: &std::path::Path) -> Result<u64, Probleme> {
     let mut fichier = std::fs::File::options()
         .write(true)
         .create_new(true)

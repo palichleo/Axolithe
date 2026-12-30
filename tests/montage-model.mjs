@@ -687,3 +687,21 @@ test('les prises qu’une bobine montre : ses plans, leurs photos, ce qu’ils r
   );
   assert.deepEqual(sourcesOf({}), []);
 });
+
+test('le modèle d’une prise à créer : le premier dans l’ordre des fiches ; un modèle choisi et parti est dit, aucun autre ne prend sa place', async () => {
+  const { MODEL_GONE, setupModeles, usualFamily } = await import('../public/bobine/modeles.mjs');
+  const roles = { start_image: { count: 1 } },
+    listed = [
+      { family: 'second', name: 'Second', order: 2, create_video: { roles }, extend_video: null },
+      { family: 'premier', name: 'Premier', order: 1, create_video: { roles }, extend_video: null },
+    ],
+    plan = (id, todo) => ({ id, at: 0, from: 0, to: 5, kind: 'video', todo: { prompt: 'Une barque', ...todo } }),
+    montage = { plans: [plan('a', {}), plan('b', { model: 'disparu' })], sounds: [] },
+    modeles = setupModeles({ montage, videoModels: () => listed, lengthOf: () => null, longestFor: () => null, page: null });
+  assert.equal(usualFamily(listed), 'premier');
+  assert.equal(modeles.familyOf(montage.plans[0]), 'premier');
+  assert.equal(modeles.familyOf(montage.plans[1]), 'disparu');
+  assert.equal(modeles.modelName(montage.plans[1]), 'Son modèle');
+  assert.equal(creationOf(montage, 'b', () => null, { limits: modeles.limits, abilities: modeles.abilities }).reason, MODEL_GONE);
+  assert.equal(creationOf(montage, 'a', () => null, { limits: modeles.limits, abilities: modeles.abilities }).reason ?? '', '');
+});

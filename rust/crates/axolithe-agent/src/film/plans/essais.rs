@@ -277,3 +277,62 @@ fn un_plan_ecrit_se_pose_au_bout() {
         json!({ "id": "f", "prompt": "Une vague", "secondes": 5 })
     );
 }
+
+/// Des modèles que le programme ne connaît pas : leur place dans l'ordre des fiches, et ce qu'ils demandent.
+fn inconnu(famille: &str, ordre: f64, pret: bool, image_obligatoire: bool) -> Value {
+    let mut modele = json!({ "family": famille, "name": famille, "order": ordre,
+        "create_video": { "id": format!("{famille}-creer"), "longest": 20,
+            "roles": { "start_image": { "count": 1, "required": image_obligatoire } } },
+        "extend_video": null });
+    if !pret {
+        modele["create_video"]["missing"] = json!(true);
+    }
+    modele
+}
+
+fn choisi(modeles: &[Value], plan: &Value) -> Option<String> {
+    let projet = Projet { modeles, ..rien() };
+    Some(projet.modele_du_plan(plan)?["family"].as_str()?.to_string())
+}
+
+#[test]
+fn un_plan_sans_modele_prend_le_premier_dans_l_ordre_des_fiches() {
+    let plan = a_creer_ici("p1", 0.0, 5.0, "Une barque");
+    let pose = |famille: &str, pret: bool, image: bool| {
+        let ordre = if famille == "premier" { 1.0 } else { 2.0 };
+        inconnu(famille, ordre, pret, image)
+    };
+    // Prêt, il passe devant un autre prêt, où qu'il soit dans la liste.
+    let deux = [pose("second", true, false), pose("premier", true, false)];
+    assert_eq!(choisi(&deux, &plan).as_deref(), Some("premier"));
+    // Pas prêt, ou demandant une image que le plan n'a pas : le premier prêt qui le fait.
+    for premier in [pose("premier", false, false), pose("premier", true, true)] {
+        let deux = [premier, pose("second", true, false)];
+        assert_eq!(choisi(&deux, &plan).as_deref(), Some("second"));
+    }
+    // Aucun de prêt : le premier, son téléchargement offert.
+    let deux = [pose("second", false, false), pose("premier", false, false)];
+    assert_eq!(choisi(&deux, &plan).as_deref(), Some("premier"));
+}
+
+#[test]
+fn un_modele_choisi_et_parti_est_dit_aucun_autre_ne_prend_sa_place() {
+    let mut film = bobine(json!([a_creer_ici("p1", 0.0, 5.0, "Une barque")]));
+    film["plans"][0]["todo"]["model"] = json!("disparu");
+    let modeles = [inconnu("present", 1.0, true, false)];
+    assert_eq!(choisi(&modeles, &film["plans"][0]), None);
+    let projet = Projet {
+        modeles: &modeles,
+        ..rien()
+    };
+    let refus = demande(&film, "p1", projet).expect_err("refusé");
+    assert_eq!(refus.code, Code::PlanModeleDisparu);
+    assert_eq!(
+        refus.texte(),
+        "Son modèle n’est plus là : choisissez-en un autre pour cette prise."
+    );
+    // Un autre choisi : le plan se demande.
+    film["plans"][0]["todo"]["model"] = json!("present");
+    let dite = demande(&film, "p1", projet).expect("p1");
+    assert_eq!(dite.arguments["workflow"], "present-creer");
+}

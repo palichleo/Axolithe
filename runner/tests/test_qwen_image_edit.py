@@ -465,7 +465,8 @@ class BenchTests(unittest.TestCase):
         # (What `main` does of --same-prompt once the arguments are read.)
         args.new_prompts = 1
         self.assertEqual(bench.FAMILIES['qwen_image_edit'][0], 'runner.pipelines.qwen_image_edit')
-        made = bench.qwen_image_edit_job(args, 2)
+        write = bench.FAMILIES['qwen_image_edit'][1]
+        made = write(args, 2)
         # As shipped: Lightning's eight steps, no guidance, the size of the image to modify.
         self.assertEqual(made['parameters'], dict(prompt=prompt, seed=4, steps=8, cfg=1))
         self.assertEqual(made['components']['stepLora'], str(folder / 'step-lora.safetensors'))
@@ -475,7 +476,7 @@ class BenchTests(unittest.TestCase):
         )
         registry.validate_job(dict(made, schemaVersion=1, workflowId='bench', workflowDigest='d' * 64))
         args.size = '1024x768'
-        sized = bench.qwen_image_edit_job(args, 1)['parameters']
+        sized = write(args, 1)['parameters']
         self.assertEqual(qwen_image_edit.made_size(sized, (10, 10)), (1024, 768))
 
 

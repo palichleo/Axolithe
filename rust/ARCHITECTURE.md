@@ -898,8 +898,10 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`,
   `tests/descente.mjs`.
   « Essayé », « dernier essai raté », « changé depuis l’essai » (30/12, `trace/essai.mjs`) : d’après les seules étapes, jamais les
-  mots du modèle ; une commande y porte `essai` (elle ne fait pas que lire : `true` finie, `"fond"` encore en marche). Dans le
-  doute (sous-agent depuis, maquette montrée, ancienne conversation), aucune marque.
+  mots du modèle ; une commande y porte `essai` (elle ne fait pas que lire : `true` finie, `"fond"` encore en marche). Une
+  maquette essayée (`try`) le porte aussi (`apercu::actions`, `Suite::joue`) : `true` quand chaque geste a changé quelque chose sans
+  erreur de script, `"rate"` après une erreur ou une boucle, `"doute"` pour un geste sans effet, introuvable ou pas joué ; la bulle
+  dit les gestes (`apercu.gestes`). Dans le doute (sous-agent depuis, maquette montrée sans geste, ancienne conversation), aucune marque.
 
 Ce que l'étape 6 a décidé en le codant (`axolithe-boucle`, `routes/tours.rs`) :
 - L'arbre de `conduite/` (24/12) : `registre.rs` (les tours vivants, ce que les routes en demandent), `debut.rs` (ce qui commence un
@@ -1093,7 +1095,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`consignes::systeme`), et MOSS Image ne se dit plus fait pour une « mise en page » : un petit modèle y voyait celle d'un site.
 - L'outil `preview` (`axolithe_outils::apercu`, ajouté par le serveur, offert avec les autres outils d'agent) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
   par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
-  (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
+  (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus, 35 avec des gestes). Sans page, elle est montrée
   sans être vérifiée, et le modèle le lit. Il n'en reçoit l'image qu'avec `look`. Le relevé vient d'une page où tourne le script de la
   maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
 - La page écrite et pas montrée (27/12, `conduite::montrer`) : un petit modèle s'arrête souvent là (14 fois sur 24 avec un 9B). À la fin
@@ -1101,6 +1103,16 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   d'appel, et le modèle n'en lit rien. Seulement si elle s'ouvre telle quelle (`apercu::seule`) : rien ne la construit (un manifeste
   à côté ou au-dessus), rien ne la sert (un script ou une feuille de style absents, ou à la racine d'un site ; un autre fichier de la
   réponse qu'elle ne nomme pas), elle ne mène à aucune autre page et aucune ne mène à elle.
+- Le modèle essaie sa maquette avec `try` (26/12, `apercu::actions`) : dix gestes en mots simples, joués dans ce même cadre invisible, jamais
+  dans la maquette regardée. `apercus/actions/` n'est ajouté à `sonde.js` que là (`&actions=1`) : il imite les événements d'une personne sans
+  prendre le curseur, et tient le temps de la page, dont les minuteries se taisent pendant un geste (une horloge n'est pas une réponse).
+- Retoucher à la main (30/12, `apercu::a_la_main`, `routes/apercus/retoucher.rs`, `public/prises/maquette-retouche.mjs`) : la maquette se
+  rouvre avec `&retouche=1`, chaque balise et chaque règle de style y portant sa place dans son fichier, et `apercus/retouche/` ajouté à
+  `sonde.js` : elle ne réagit plus, un texte s'écrit sur place, une couleur va à la règle qui la donne (constaté en la changeant). La page
+  envoie la liste entière des retouches de la séance, comptée depuis la version ouverte ; le serveur l'applique aux fichiers de cette version
+  (un texte de script, s'il n'est qu'une fois et entre guillemets), refuse pendant une réponse ou si le disque n'est ni comme elle ni comme la
+  séance, et garde une version `retouchee`, une seule par séance, qui ne part pas avec une réponse. Close, une note le dit à l'agent ; son
+  `edit` relit le fichier, qu'on ne lui note pas comme connu. La maquette n'a jamais le port par lequel la page la commande.
 - À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
   maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
   n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive, ou
@@ -1219,7 +1231,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`reglage_agent::copies_dites`) : il n'a que les mots. S'il refuse les images de la conversation et que le dernier
   message n'en a pas, la requête repart une fois sans elles (`passage.rs`).
 - Les questions du modèle (27/12, `axolithe-outils/src/questions.rs`, `conduite/questions.rs`, `demandes/questions.mjs`) : l'outil `ask_user`,
-  une à quatre questions, deux à huit réponses chacune, donné seulement si `questions::OFFERTES`. Même chemin qu'un accord
+  une à quatre questions, deux à huit réponses chacune. Même chemin qu'un accord
   (`Accord::interroger`, `Attente::Accord` avec `kind: questions`) : un sous-agent passe par la conversation principale, et après un arrêt la
   même question se remontre. Ce que vous répondez (`POST /api/tours/{id}/reponse`, `{questions: {id, reponses: [{choix, ecrit}]}}`,
   refusé s'il en manque une) est le résultat de l'appel, et votre bulle dans le fil se redessine de lui. Rien de ce que le modèle a

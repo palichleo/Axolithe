@@ -5,6 +5,7 @@ import { CHOICE_NAMES, SETTING_HELP, SETTING_NAMES, isSetting } from './setting-
 import { setupModelsUI } from './models-ui.mjs';
 import { dossierIntrouvable } from './dossier-modeles.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
+import { nomsDesModeles } from './fiches.mjs';
 
 // Interface wording for parameters; component, role and family labels come from the family manifests.
 // (0.6.94) In their own module: the server names a setting it refuses the way this editor does.
@@ -22,15 +23,26 @@ const folderControls = {
   upscaleRoot: ['generation-upscale-root', 'upscaler'],
   latentUpscaleRoot: ['generation-latent-upscale-root', 'latentUpscaler'],
 };
+// The names of the models whose files of one folder are asked for, as examples; `keep`: which of them.
+const examples = (folder, keep = () => true) =>
+  nomsDesModeles(item => keep(item) && Object.values(item.components ?? {}).some(part => part.folder === folder));
+const inBrackets = (names, more = '') => (names.length ? ` (${names.join(', ')}${more})` : '');
 // (0.6.131) What the « ? » of each line of « Dossiers à part » says the folder holds.
 const folderHelp = {
-  modelRoot: 'Les fichiers des modèles eux-mêmes (Krea 2, LTX 2.5, MiniMax H3…).',
+  get modelRoot() {
+    // The models that create (not those that retouch), the first three.
+    return `Les fichiers des modèles eux-mêmes${inBrackets(examples('diffusion_models', item => item.model.group !== 'retouch').slice(0, 3), '…')}.`;
+  },
   vaeRoot: 'Les fichiers qui transforment le calcul d’un modèle en image, en vidéo ou en son.',
   loraRoot: 'Vos LoRA : ceux que le Studio propose, et ceux des réglages d’un modèle.',
   textEncoderRoot: 'Les fichiers qui lisent le prompt pour un modèle.',
   tokenizerRoot: 'Les dossiers qui découpent le prompt pour un encodeur de texte ; rangés avec les encodeurs de texte.',
-  upscaleRoot: 'Les modèles qui agrandissent une image ou une vidéo (Real-ESRGAN).',
-  latentUpscaleRoot: 'Les fichiers qui doublent la taille d’une vidéo pendant sa création (LTX 2.5).',
+  get upscaleRoot() {
+    return `Les modèles qui agrandissent une image ou une vidéo${inBrackets(examples('upscale_models'))}.`;
+  },
+  get latentUpscaleRoot() {
+    return `Les fichiers qui doublent la taille d’une vidéo pendant sa création${inBrackets(examples('latent_upscale_models'))}.`;
+  },
 };
 // What an optional component that is used, but left to the folders of the settings, holds in
 // place of a file: an id no file is registered under, so the server looks in the folders.
@@ -1173,7 +1185,7 @@ export function setupNativeWorkflows(options) {
   function settingLine(name, policy) {
     const spec = parameterSpec(name),
       type = typeFor(name, policy),
-      title = labels[name] || name,
+      title = familyOf(draft.pipeline)?.parameters?.[name]?.label ?? labels[name] ?? name,
       id = 'native-value-' + name,
       choices = policy.choices || spec.choices || null,
       single = spec.choices?.length === 1,
@@ -1274,7 +1286,7 @@ export function setupNativeWorkflows(options) {
           controls = ['width', 'height'].map(key =>
             valueControl({
               id: `native-profile-${stage}-${key}`,
-              title: `${labels[key]} · ${called(stage)}`,
+              title: `${familyOf(draft.pipeline)?.parameters?.[key]?.label ?? labels[key]} · ${called(stage)}`,
               type: manifest.parameters[key]?.type || 'integer',
               initial: of(draft.profiles, stage, key),
               base: of(base, stage, key),
@@ -1338,7 +1350,7 @@ export function setupNativeWorkflows(options) {
       single = spec.choices?.length === 1;
     for (const group of same ? [stages] : stages.map(stage => [stage])) {
       const stage = group[0],
-        title = (labels[name] || name) + (same ? '' : ' · ' + called(stage)),
+        title = (familyOf(draft.pipeline)?.parameters?.[name]?.label ?? labels[name] ?? name) + (same ? '' : ' · ' + called(stage)),
         id = same ? 'native-value-' + name : `native-profile-${stage}-${name}`,
         line = node('div', 'set-line set-value'),
         caption = node('label', 'set-name', title),

@@ -5,12 +5,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { estArretee, noterArretee, oublierArretee } from '../public/chat/apercu/gardes.mjs';
-import { dessinLu, verifierLesMaquettes } from '../public/chat/apercu/dessin.mjs';
+import { dessinLu, faitsLus, regarder, verifierLesMaquettes } from '../public/chat/apercu/dessin.mjs';
 import { ouvrirUneMaquette } from '../public/chat/apercu/cadre.mjs';
 import { releveDit } from '../public/chat/apercu/releve.mjs';
 import { appelsDuTour } from '../public/chat/trace/appels.mjs';
 import { contenuDit } from '../public/chat/trace/contenu.mjs';
 import { etapeLue, ligneDite } from '../public/chat/trace/etapes.mjs';
+import { MAQUETTES_A_ESSAYER } from './fixtures/maquettes-a-essayer.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
 /** Une petite mémoire de navigateur, comme `localStorage`. */
@@ -171,6 +172,68 @@ test('une maquette à vérifier : une seule page la prend, dans un cadre qui ne 
   ouverte.surArret('partie');
   await laisser();
   assert.deepEqual(demandes.at(-1), ['apercus/dessins/d3', { etat: 'partie' }]);
+});
+
+test('l’agent essaie sa maquette : ce qu’elle dit de chaque geste s’ajoute à ce qui a été vu, même arrêtée en route', async t => {
+  poserPage(t);
+  poserMemoire();
+  const png = 'data:image/png;base64,AAAA',
+    actions = [{ geste: 'clic', cible: 'Un' }, { geste: 'clic', cible: 'Deux' }],
+    vue = { quoi: 'dessin', demande: 'd', releve: { hauteur: 10, defauts: [] }, image: png },
+    action = faits => ({ quoi: 'action', demande: 'd', faits }),
+    /** Ce que `regarder` rend, quand `jouer(cadre, options)` fait ce que la maquette ferait. */
+    essayer = async jouer => {
+      let options, cadre, delai;
+      const vu = regarder({
+        nom: 'c/3', adresse: '/apercu/c/3?key=x&actions=1', largeur: 800, hauteur: 600, demande: 'd', essai: { actions, image: true, delai: 32_000 },
+        attendre: ms => ((delai = ms), new Promise(() => {})),
+        ouvrir: recues => {
+          options = recues;
+          return (cadre = { element: {}, envois: [], envoyer: message => cadre.envois.push(message), fermer() {} });
+        },
+      });
+      options.surPret();
+      jouer(options, cadre);
+      return { ...(await vu), envois: cadre.envois, delai };
+    };
+  const fini = await essayer(({ surMessage }) => {
+    // (Avant d'avoir été vue, elle n'a rien à dire d'un geste ; ni pour une autre demande.)
+    surMessage(action([{ genre: 'rien' }]));
+    surMessage(vue);
+    surMessage({ ...action([{ genre: 'rien' }]), demande: 'autre' });
+    surMessage(action([{ genre: 'vient', texte: 'Bien', ligne: 9, html: '<b>' }]));
+    surMessage(action([{ genre: 'rien' }]));
+    surMessage(action([{ genre: 'rien' }]));
+    surMessage({ quoi: 'apres', demande: 'd', releve: { hauteur: 10, defauts: [{ genre: 'deborde', px: 9 }] }, image: png, erreur: '' });
+  });
+  assert.deepEqual(fini.envois, [{ quoi: 'dessine', demande: 'd', actions, image: true }]);
+  assert.equal(fini.delai, 32_000);
+  assert.deepEqual([fini.etat, fini.image, fini.suite.fin, fini.suite.image, fini.suite.releve.defauts.length], ['vue', png, 'finie', png, 1]);
+  const vide = { genre: '', ligne: 0, plus: 0, texte: '', valeur: '', parmi: [], seul: false };
+  assert.deepEqual(fini.suite.faits, [[{ ...vide, genre: 'vient', texte: 'Bien', ligne: 9 }], [{ ...vide, genre: 'rien' }]]);
+
+  // Le second geste la fait boucler : le premier est dit, et l'utilisateur pourra l'ouvrir.
+  noterArretee('c/3');
+  const boucle = await essayer(({ surMessage, surArret }) => (surMessage(vue), surMessage(action([])), surArret('boucle')));
+  assert.deepEqual([boucle.etat, boucle.suite.fin, boucle.suite.faits, estArretee('c/3')], ['vue', 'boucle', [[]], false]);
+  // Un geste la recharge ; rouverte par la page dans un autre cadre, elle recommence tout.
+  const relancee = await essayer(({ surMessage, surPret }) => (surMessage(vue), surPret()));
+  assert.deepEqual([relancee.suite.fin, relancee.envois.length], ['relancee', 1]);
+  const rouverte = await essayer(({ surMessage, surPret }, cadre) => {
+    surMessage(vue);
+    surMessage(action([{ genre: 'rien' }]));
+    cadre.element = {};
+    surPret();
+    surMessage(vue);
+    surMessage({ quoi: 'apres', demande: 'd', releve: null, erreur: 'x' });
+  });
+  assert.deepEqual([rouverte.suite, rouverte.envois.length], [{ fin: 'impossible', faits: [], releve: { hauteur: 0, defauts: [] }, image: '', erreur: '' }, 2]);
+  // Elle n'a pas pu s'ouvrir : comme sans gestes.
+  assert.deepEqual((await essayer(({ surArret }) => surArret('boucle'))).suite, undefined);
+  // Ce qu'elle dit d'un geste : les champs attendus, dans leurs formes.
+  assert.equal(faitsLus('non').length, 0);
+  assert.equal(faitsLus(Array(90).fill({})).length, 12);
+  assert.deepEqual(faitsLus([{ genre: 4, texte: 'x'.repeat(900), ligne: -1, parmi: ['a', 7], seul: 'oui' }]), [{ ...vide, texte: 'x'.repeat(300), parmi: ['a', ''] }]);
 });
 
 test('arrivée la fenêtre réduite, son image se fait au retour', async t => {
@@ -440,4 +503,42 @@ test('la ligne d’une maquette dans la trace, et son relevé dit en français',
     { role: 'tool', tool_call_id: 'a', content: 'ok' },
   ], 0);
   assert.equal(tour[0]?.genre, 'montre');
+});
+
+test('ce que l’agent a essayé, dit en français : une ligne par geste', () => {
+  const essai = [
+    'site.html (version 2, 800x600) is shown to the user.',
+    'No layout problem found.',
+    'What you tried:',
+    '1. type Ana in Nom: the field says "Ana"',
+    '2. click Envoyer: "Merci Ana" appears (line 42); "0" becomes "1" (line 12) (+2 more)',
+    '3. click "Envoyer" (first of 3): nothing changed',
+    '5. type a@b.fr in E-mail :: the field says "a@b.fr"; "Envoyer" is now enabled',
+    '6. click Envoyer: not sent, "Nom" (line 10) is required, "E-mail" (line 11) is not a valid email',
+    '7. press Escape: nothing changed right away. Later, probably by itself: "Diapo 1" becomes "Diapo 2" (line 9)',
+    '8. click Jouer: cannot be told, <canvas#c> (line 9) moves by itself; elsewhere, nothing changed',
+    '9. wait 1.5: something new',
+    '10. drag A to B: not understood. Write click X, type TEXT in X, choose OPTION in X, press KEY, wait SECONDS.',
+    'Not tried: 2 more, 10 at most.',
+    'After that, 1 new problem:',
+    '- line 11: <nav.ouvert> goes 200 px past the right edge of the screen',
+  ];
+  assert.deepEqual(releveDit(essai.join('\n')), [
+    ['discret', 'Aucun défaut.'],
+    ['', '« Ana » écrit dans « Nom » : champ rempli, « Ana »'],
+    ['', '« Envoyer » cliqué : « Merci Ana » apparaît ; « 0 » devient « 1 » (et 2 de plus)'],
+    ['', '« Envoyer » cliqué (le premier de 3) : rien n’a changé'],
+    ['', '« a@b.fr » écrit dans « E-mail » : champ rempli, « a@b.fr » ; « Envoyer » actif'],
+    ['', '« Envoyer » cliqué : pas envoyé, « Nom » est à remplir, « E-mail » n’est pas valide'],
+    ['', 'touche Échap : rien n’a changé tout de suite. Plus tard, sans doute de lui-même : « Diapo 1 » devient « Diapo 2 »'],
+    ['', '« Jouer » cliqué : impossible à dire, canvas#c bouge tout seul ; ailleurs, rien n’a changé'],
+    ['', essai[10]],
+    ['', 'drag A to B : geste pas compris'],
+    ['discret', '2 autres gestes pas essayés.'],
+    ['discret', 'Après ces gestes :'],
+    ['', 'ligne 11, nav.ouvert : dépasse l’écran de 200 px à droite'],
+  ]);
+  // Tout ce que les maquettes d'essai font dire a son français.
+  for (const { nom, lit } of MAQUETTES_A_ESSAYER)
+    for (const ligne of lit.filter(une => typeof une === 'string')) assert.notEqual(releveDit(ligne)[0]?.[1], ligne, `${nom} : ${ligne}`);
 });

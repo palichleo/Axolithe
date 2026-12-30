@@ -8,6 +8,9 @@ import {
   allure, approcher, axeDe, basculerEffet, capacites, combienPres, faconDe, nommer, noteDe, placer, poseA, poser, refus, tirer,
 } from '../public/camera/geste.mjs';
 import { posesOf } from '../public/maquette.mjs';
+import { poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
 
 const WAN = { moves: CAMERA_MOVES.map(({ id }) => id).filter(id => !/zoom|handheld|follow/.test(id)), speed: true },
   guide = capacites({ camera: true, guide: true, modele: 'LTX 2.5' }),

@@ -59,6 +59,8 @@ impl Createur {
         voulue: Option<Taille>,
     ) -> Gardes {
         let nom = workflow.nom();
+        let familles = self.monde().familles();
+        let fiche = familles.manifestes.get(workflow.pipeline());
         let mut gardes = Gardes {
             travail,
             changes: Map::new(),
@@ -101,7 +103,7 @@ impl Createur {
             }
             gardes.notes.push(format!(
                 "{} : {} n’est pas repris, {nom} a son propre réglage.",
-                noms::nom(cle),
+                noms::nom_dans(fiche.and_then(|f| f.get("parameters")?.get(cle)?.as_object()), cle),
                 dite(valeur)
             ));
         }
@@ -143,7 +145,12 @@ impl Createur {
         if let (Some(largeur), Some(hauteur)) = (borne("width"), borne("height"))
             && let Some(format) = format_le_plus_proche(voulue.largeur as f64, voulue.hauteur as f64)
         {
-            let possibles = tailles_pour(format, Some(&largeur), Some(&hauteur), Some(workflow.pipeline()));
+            let familles = self.monde().familles();
+            let a_lui = familles
+                .manifestes
+                .get(workflow.pipeline())
+                .and_then(|m| m.get("sizes"));
+            let possibles = tailles_pour(format, Some(&largeur), Some(&hauteur), a_lui);
             if let Some(proche) = taille_la_plus_proche(&possibles, (voulue.largeur * voulue.hauteur) as f64)
                 && faite(gardes) != Some(proche)
             {

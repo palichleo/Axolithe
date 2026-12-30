@@ -101,12 +101,6 @@ def segment_frames(free_gib, height, width, most=None):
     return count
 
 
-def smaller(share_gib):
-    """The share of the model tried after one that left a step out of video memory: half of it,
-    then none (every weight passes through from RAM: slower, and all the card computes)."""
-    return share_gib / 2 if share_gib > 1 else 0.0
-
-
 def _one(job, role):
     found = [ref['path'] for ref in job['references'] if ref['role'] == role]
     return found[0] if len(found) == 1 else None
@@ -565,11 +559,11 @@ def generate(job, config, progress):
     import torch
 
     from runner import preview
+    from runner.memory import memory, smaller
     from runner.models import conditioning, wan_clip, wan_scail2, wan_text, wan_vae
     from runner.models.headers import header
     from runner.models.pool import require
     from runner.models.residency import RESIDENCY
-    from runner.pipelines.ltx25 import memory
     from runner.video import scail
     from runner.video.audio_tail import read_audio
     from runner.video.export import save_video

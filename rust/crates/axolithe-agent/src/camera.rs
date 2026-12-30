@@ -6,13 +6,19 @@
 use axolithe_core::json::espace;
 use serde_json::{Map, Value, json};
 
-/// Les familles dont le prompt dit la caméra d'une vidéo, et les verbes où elle se dit.
-pub const FAMILLES_CAMERA: [&str; 4] = ["ltx25", "wan22", "minimax_h3", "pi_h3"];
-pub const VERBES_CAMERA: [&str; 1] = ["create_video"];
+/// Ce que la fiche d'une famille fait de la caméra du Studio dans le prompt d'un verbe (`camera`) : `move`, un mouvement
+/// de vidéo ; `angle`, l'angle d'une image à faire ; `turn`, une image montrée d'un autre angle. Sans la clé : rien.
+fn de_la_camera<'a>(manifeste: Option<&'a Value>, verbe: &str) -> &'a str {
+    manifeste
+        .and_then(|m| m.get("camera"))
+        .and_then(|c| c.get(verbe))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
 
 /// Un modèle qui prend la caméra du Studio comme une phrase de son prompt (`takesCamera`).
-pub fn prend_la_camera(famille: &str, verbe: &str) -> bool {
-    FAMILLES_CAMERA.contains(&famille) && VERBES_CAMERA.contains(&verbe)
+pub fn prend_la_camera(manifeste: Option<&Value>, verbe: &str) -> bool {
+    de_la_camera(manifeste, verbe) == "move"
 }
 
 const ORBITE_RATE: &str = "Pas fiable par les mots seuls : à l’essai, la caméra est restée fixe.";
@@ -111,18 +117,13 @@ pub const VITESSES: [(&str, &str, [&str; 2]); 3] = [
     ("fast", "quickly", ["rapide", "rapide"]),
 ];
 
-/// Les familles qui prennent l'angle d'une image : en faire une (`angle`) ou en montrer une autrement (`turn`).
-const FAMILLES_ANGLE: [(&str, &str); 3] = [("krea2", "angle"), ("moss", "angle"), ("qwen_image_edit", "turn")];
+/// Les deux façons de prendre l'angle d'une image : en faire une (`angle`) ou en montrer une autrement (`turn`).
+const GENRES_D_ANGLE: [&str; 2] = ["angle", "turn"];
 
 /// Ce qu'une famille fait de l'angle d'une image pour ce verbe : `angle`, `turn`, ou rien (`angleKind`).
-pub fn genre_d_angle(famille: &str, verbe: &str) -> &'static str {
-    if verbe != "create_image" {
-        return "";
-    }
-    FAMILLES_ANGLE
-        .iter()
-        .find(|(nom, _)| *nom == famille)
-        .map_or("", |(_, genre)| genre)
+pub fn genre_d_angle(manifeste: Option<&Value>, verbe: &str) -> &'static str {
+    let dit = de_la_camera(manifeste, verbe);
+    GENRES_D_ANGLE.into_iter().find(|genre| *genre == dit).unwrap_or("")
 }
 
 const VUES: [(&str, &str, &str); 8] = [
@@ -192,7 +193,7 @@ fn angle(id: &str) -> Option<Angle> {
     let [genre, vue, hauteur, plan] = morceaux.as_slice() else {
         return None;
     };
-    let genre = ["angle", "turn"].into_iter().find(|g| g == genre)?;
+    let genre = GENRES_D_ANGLE.into_iter().find(|g| g == genre)?;
     let (_, cote, mots_cote) = VUES.iter().find(|(cle, _, _)| cle == vue)?;
     let (_, monte, mots_monte) = HAUTEURS.iter().find(|(cle, _, _)| cle == hauteur)?;
     let (_, pres, mots_pres) = PLANS.iter().find(|(cle, _, _)| cle == plan)?;
@@ -212,11 +213,11 @@ fn angle(id: &str) -> Option<Angle> {
 
 /// Si ce modèle prend cette caméra pour ce verbe (`cameraTakes`) : l'angle d'une image à une famille qui le prend,
 /// un mouvement à une vidéo.
-pub fn prend(famille: &str, verbe: &str, mouvement: &str) -> bool {
+pub fn prend(manifeste: Option<&Value>, verbe: &str, mouvement: &str) -> bool {
     if let Some(angle) = angle(mouvement) {
-        return genre_d_angle(famille, verbe) == angle.genre;
+        return genre_d_angle(manifeste, verbe) == angle.genre;
     }
-    prend_la_camera(famille, verbe) && MOUVEMENTS.iter().any(|m| m.id == mouvement)
+    prend_la_camera(manifeste, verbe) && MOUVEMENTS.iter().any(|m| m.id == mouvement)
 }
 
 fn mouvement_de(id: &str) -> Option<&'static Mouvement> {
@@ -435,11 +436,30 @@ mod essais {
             phrase(&camera("turn:front:high:medium", "normal")),
             "Show the same scene from another camera angle: front view, high-angle shot, medium shot. Keep everything else unchanged."
         );
-        assert!(prend("qwen_image_edit", "create_image", "turn:back:high:wide"));
-        assert!(!prend("krea2", "create_image", "turn:back:high:wide"));
-        assert!(prend("krea2", "create_image", "angle:front:level:medium"));
-        assert!(prend("ltx25", "create_video", "dolly_in"));
-        assert!(!prend("ltx25", "extend_video", "dolly_in"));
+        let de = |nom: &str| crate::passages::essais_communs::manifestes().get(nom);
+        assert!(prend(de("qwen_image_edit"), "create_image", "turn:back:high:wide"));
+        assert!(!prend(de("krea2"), "create_image", "turn:back:high:wide"));
+        assert!(prend(de("krea2"), "create_image", "angle:front:level:medium"));
+        assert!(prend(de("ltx25"), "create_video", "dolly_in"));
+        assert!(!prend(de("ltx25"), "extend_video", "dolly_in"));
         assert_eq!(faite(Some(&json!({ "move": "angle:front:level" }))), None);
+    }
+
+    /// Un modèle que le programme ne connaît pas : sa fiche seule dit ce qu'il fait de la caméra.
+    #[test]
+    fn une_famille_inconnue_prend_la_camera_que_sa_fiche_dit() {
+        let inconnue = |camera: Value| json!({ "family": "inconnue", "camera": camera });
+        let video = inconnue(json!({ "create_video": "move" }));
+        assert!(prend(Some(&video), "create_video", "pan_left"));
+        assert!(!prend(Some(&video), "extend_video", "pan_left"));
+        assert!(!prend(Some(&video), "create_video", "angle:front:level:medium"));
+        let image = inconnue(json!({ "create_image": "turn" }));
+        assert_eq!(genre_d_angle(Some(&image), "create_image"), "turn");
+        assert!(prend(Some(&image), "create_image", "turn:right:level:medium"));
+        assert!(!prend(Some(&image), "create_image", "angle:right:level:medium"));
+        for muette in [inconnue(json!({})), json!({ "family": "inconnue" })] {
+            assert!(!prend_la_camera(Some(&muette), "create_video"));
+            assert_eq!(genre_d_angle(Some(&muette), "create_image"), "");
+        }
     }
 }

@@ -2,13 +2,18 @@
  * Une maquette que le modèle fait vérifier (l'outil `preview`) : le serveur n'a pas de navigateur, alors la page l'ouvre dans
  * un cadre invisible, lui demande ce qui ne va pas et son image, et les rend (`routes/apercus.rs`). L'utilisateur n'en voit
  * rien. Plusieurs pages ouvertes : une seule la prend, de préférence celle qui est à l'écran.
+ *
+ * Il peut aussi l'essayer (`actions`) : cliquer, écrire. Tout se passe dans ce même cadre, après son image d'ouverture ; la
+ * maquette dit ce que chaque geste a changé (`routes/apercus/actions/`), puis les défauts qui n'y étaient pas avant.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { ouvrirUneMaquette } from './cadre.mjs';
+import { oublierArretee } from './gardes.mjs';
 
-/** Moins que le délai du serveur (15 s), pour qu'il ait la raison. */
+/** Moins que le délai du serveur (15 s), pour qu'il ait la raison. Avec des gestes, c'est lui qui le dit (`delai`). */
 const DELAI = 12_000,
   DEFAUTS_MAX = 60,
+  FAITS_MAX = 12,
   TEXTE_MAX = 300,
   IMAGE_MAX = 16 * 1024 * 1024,
   PNG = 'data:image/png;base64,';
@@ -41,6 +46,17 @@ export function dessinLu(message) {
     erreur: mot(message.erreur),
   };
 }
+/** Ce qu'elle dit d'un geste, de même. */
+export const faitsLus = faits =>
+  (Array.isArray(faits) ? faits : []).slice(0, FAITS_MAX).map(fait => ({
+    genre: mot(fait?.genre, 20),
+    ligne: nombre(fait?.ligne),
+    plus: nombre(fait?.plus),
+    texte: mot(fait?.texte),
+    valeur: mot(fait?.valeur),
+    parmi: (Array.isArray(fait?.parmi) ? fait.parmi : []).slice(0, FAITS_MAX).map(un => mot(un)),
+    seul: fait?.seul === true,
+  }));
 
 /** Un endroit de la page où rien ne se voit ni ne se touche, mais où le navigateur dessine quand même. */
 function coulisse(largeur, hauteur) {
@@ -54,19 +70,47 @@ function coulisse(largeur, hauteur) {
 }
 
 const dormir = ms => new Promise(ok => setTimeout(ok, ms));
-/** Ouvre une version dans la coulisse et rend ce qu'elle a vu ; `rouvrir` : même si elle s'était arrêtée. */
-export async function regarder({ nom, adresse, largeur, hauteur, demande, rouvrir = false, ouvrir = ouvrirUneMaquette, attendre = dormir }) {
+/**
+ * Ouvre une version dans la coulisse et rend ce qu'elle a vu ; `rouvrir` : même si elle s'était arrêtée. `essai` (`{actions, image,
+ * delai}`) : ce que l'agent y essaie ensuite. Il s'ajoute à ce qui a été vu (`suite`), même arrêté en route : `fin` dit pourquoi.
+ */
+export async function regarder({ nom, adresse, largeur, hauteur, demande, essai = null, rouvrir = false, ouvrir = ouvrirUneMaquette, attendre = dormir }) {
   const hote = coulisse(largeur, hauteur);
-  let cadre;
+  let cadre,
+    element,
+    ouverte = null,
+    faits = [];
   const vu = await new Promise(ok => {
+    function finir(fin, message) {
+      const { releve = { hauteur: 0, defauts: [] }, image = '', erreur = '' } = dessinLu(message);
+      ok({ ...ouverte, suite: { fin, faits, releve, image, erreur } });
+    }
     cadre = ouvrir({
       hote, adresse, largeur, hauteur, nom, rouvrir,
-      surPret: () => cadre.envoyer({ quoi: 'dessine', demande }),
-      surMessage: message => message.quoi === 'dessin' && message.demande === demande && ok(dessinLu(message)),
-      surArret: raison => ok({ etat: { boucle: 'arretee', partie: 'partie' }[raison] ?? 'impossible' }),
+      surPret: () => {
+        // Un geste l'a fait repartir de zéro. (Rouverte par la page, dans un autre cadre, elle recommence.)
+        if (ouverte && cadre.element === element) return finir('relancee');
+        [element, ouverte, faits] = [cadre.element, null, []];
+        cadre.envoyer({ quoi: 'dessine', demande, ...(essai && { actions: essai.actions, image: essai.image }) });
+      },
+      surMessage: message => {
+        if (message.demande !== demande) return;
+        if (message.quoi === 'dessin' && !ouverte) {
+          const lue = dessinLu(message);
+          if (!essai || lue.etat !== 'vue') return ok(lue);
+          ouverte = lue;
+        } else if (ouverte && message.quoi === 'action' && faits.length < essai.actions.length) faits.push(faitsLus(message.faits));
+        else if (ouverte && message.quoi === 'apres') finir(message.releve ? 'finie' : 'impossible', message);
+      },
+      surArret: raison => {
+        if (!ouverte) return ok({ etat: { boucle: 'arretee', partie: 'partie' }[raison] ?? 'impossible' });
+        // C'est un geste de l'agent qui l'a fait boucler : l'utilisateur peut l'ouvrir.
+        oublierArretee(nom);
+        finir(raison);
+      },
     });
     if (!cadre) return ok({ etat: 'arretee' });
-    void attendre(DELAI).then(() => ok({ etat: 'impossible' }));
+    void attendre(essai?.delai ?? DELAI).then(() => (ouverte ? finir('temps') : ok({ etat: 'impossible' })));
   });
   cadre?.fermer();
   hote.remove();
@@ -93,14 +137,14 @@ export function verifierLesMaquettes({ fil, api, versions, ouvrir, attendre = do
     await api(`apercus/dessins/${demande.id}`, vu);
   }
   async function verifier(demande) {
-    const { id, conversationId, numero, largeur, hauteur, adresse } = demande;
+    const { id, conversationId, numero, largeur, hauteur, adresse, essai } = demande;
     if (typeof adresse !== 'string' || !adresse.startsWith('/apercu/')) return;
     // Une page cachée laisse passer celle qui se voit ; seule, elle le dit : le navigateur n'y dessine rien.
     if (document.hidden) await attendre(400);
     const { prise } = await (await api(`apercus/dessins/${id}/prendre`, {})).json();
     if (!prise) return;
     if (document.hidden) return dire(demande, { etat: 'cachee' });
-    const vu = await regarder({ nom: `${conversationId}/${numero}`, adresse, largeur, hauteur, demande: id, rouvrir: true, ouvrir, attendre });
+    const vu = await regarder({ nom: `${conversationId}/${numero}`, adresse, largeur, hauteur, demande: id, essai, rouvrir: true, ouvrir, attendre });
     // Cachée pendant qu'elle la vérifiait.
     await dire(demande, vu.etat === 'impossible' && document.hidden ? { etat: 'cachee' } : vu);
   }

@@ -9,7 +9,7 @@
 //! rien n'y nomme la conversation.
 //!
 //! Revenir à une version réécrit le fichier d'origine et ses voisins. Ce qu'ils contenaient, si aucune version ne l'a déjà, en
-//! devient une.
+//! devient une. Ce que l'utilisateur retouche à la main en devient une aussi (`retouche`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -30,7 +30,12 @@ use crate::versions::{self, GARDE, creer, lire_ordinaire};
 
 mod copies;
 mod ecart;
+mod retouche;
+mod retrait;
 pub mod vue;
+
+pub use retouche::{Fichiers, retoucher};
+pub(crate) use retrait::oublier;
 
 /// Le dossier des versions, dans celui de la conversation.
 pub const DOSSIER: &str = "apercus";
@@ -52,6 +57,8 @@ pub enum Origine {
     Ecrite,
     /// Le fichier avait changé hors des versions, et revenir à l'une d'elles allait le remplacer.
     Remplacee,
+    /// L'utilisateur a changé un texte ou une couleur à la main : une version par séance de retouche.
+    Retouchee,
 }
 
 impl Origine {
@@ -60,13 +67,19 @@ impl Origine {
             Origine::Montree => "montree",
             Origine::Ecrite => "ecrite",
             Origine::Remplacee => "remplacee",
+            Origine::Retouchee => "retouchee",
         }
     }
 
     fn depuis(nom: &str) -> Option<Origine> {
-        [Origine::Montree, Origine::Ecrite, Origine::Remplacee]
-            .into_iter()
-            .find(|origine| origine.nom() == nom)
+        [
+            Origine::Montree,
+            Origine::Ecrite,
+            Origine::Remplacee,
+            Origine::Retouchee,
+        ]
+        .into_iter()
+        .find(|origine| origine.nom() == nom)
     }
 }
 
@@ -273,7 +286,9 @@ pub fn garder(
     let versions = liste(historique, conversation)?;
     let siennes: Vec<&Version> = versions.iter().filter(|v| v.est_de(&chemin_dit)).collect();
     // (Abîmée, elle ne compte pas : le fichier est gardé de nouveau.)
+    // (Une retouche a toujours la sienne : la séance la remplace ensuite, jamais une version d'avant.)
     if let Some(derniere) = siennes.last().filter(|derniere| derniere.est_pareille(&ici, &noms))
+        && origine != Origine::Retouchee
         && copies::lire(&dossier, derniere.numero, &ici).is_ok_and(|gardee| gardee == octets)
     {
         return Ok((*derniere).clone());
@@ -316,55 +331,21 @@ pub fn garder(
     Ok(version)
 }
 
-/// Retire les versions gardées aux instants qui répondent à `entre` : celles d'une réponse qui n'est plus là. Ce que l'utilisateur
-/// avait lui-même fait du fichier (`Remplacee`) reste. Faux : un fichier est tenu, à reprendre plus tard.
-pub(crate) fn oublier(historique: &Path, conversation: &str, entre: &dyn Fn(&str) -> bool) -> Result<bool, Probleme> {
-    let _seul = GARDE.lock().unwrap_or_else(PoisonError::into_inner);
-    let dossier = dossier(historique, conversation)?;
-    let (partent, restent): (Vec<Version>, Vec<Version>) = liste(historique, conversation)?
-        .into_iter()
-        .partition(|version| version.origine != Origine::Remplacee && entre(&version.cree_le));
-    let Some(derniere) = partent.iter().chain(&restent).map(|version| version.numero).max() else {
-        return Ok(true);
-    };
-    if partent.is_empty() {
-        return Ok(true);
-    }
-    let numeros = partent.iter().map(|version| version.numero).collect();
-    if let Err(erreur) = copies::detacher(&dossier, &numeros, &restent) {
-        tracing::warn!("versions d'une maquette pas encore retirées : {erreur}");
-        return Ok(false);
-    }
-    versions::retenir_le_dernier(&dossier, derniere)?;
-    let images = images(historique, conversation)?;
-    let gardes: BTreeSet<&String> = restent.iter().flat_map(|version| version.voisins.values()).collect();
-    let retire = |nom: String| match fs::remove_file(dossier.join(nom)) {
-        Ok(()) => true,
-        Err(erreur) => erreur.kind() == io::ErrorKind::NotFound,
-    };
-    let mut fait = true;
-    for version in &partent {
-        let siennes = images.iter().filter(|(numero, _)| *numero == version.numero);
-        let mut noms: Vec<String> = siennes.map(|(numero, ecran)| nom_de_l_image(*numero, *ecran)).collect();
-        noms.extend(copies::noms(version.numero));
-        let seuls = version.voisins.values().filter(|voisin| !gardes.contains(voisin));
-        noms.extend(seuls.map(|voisin| nom_du_voisin(voisin)));
-        // Sa fiche en dernier : sans elle, plus rien ne dirait ce qui reste à retirer.
-        let mut sans_le_reste = true;
-        for nom in noms {
-            sans_le_reste &= retire(nom);
-        }
-        fait &= sans_le_reste && retire(format!("{}.json", version.numero));
-    }
-    Ok(fait)
-}
-
 fn nom_de_l_image(numero: u32, ecran: Ecran) -> String {
     format!("{numero}-{ecran}.png")
 }
 
+/// Une image telle que la page l'a dessinée (`data:image/png;base64,…`), en octets.
+pub fn png(adresse: &str) -> Result<Vec<u8>, Probleme> {
+    adresse
+        .strip_prefix("data:image/png;base64,")
+        .and_then(|image| base64::engine::general_purpose::STANDARD.decode(image).ok())
+        .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n") && png.len() <= IMAGE_MAX)
+        .ok_or_else(|| Probleme::new(Code::ImageJointeInvalide))
+}
+
 /// Garde l'image d'une version à cette taille d'écran, et rend son chemin. `adresse` : telle que la page l'a dessinée
-/// (`data:image/png;base64,…`). Déjà là : la première reste.
+/// (`png`). Déjà là : la première reste.
 pub fn garder_l_image(
     historique: &Path,
     conversation: &str,
@@ -373,11 +354,7 @@ pub fn garder_l_image(
     adresse: &str,
 ) -> Result<PathBuf, Probleme> {
     une(historique, conversation, numero)?;
-    let png = adresse
-        .strip_prefix("data:image/png;base64,")
-        .and_then(|image| base64::engine::general_purpose::STANDARD.decode(image).ok())
-        .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n") && png.len() <= IMAGE_MAX)
-        .ok_or_else(|| Probleme::new(Code::ImageJointeInvalide))?;
+    let png = png(adresse)?;
     let chemin = dossier(historique, conversation)?.join(nom_de_l_image(numero, ecran));
     match creer(&chemin, &png) {
         Ok(()) => Ok(chemin),

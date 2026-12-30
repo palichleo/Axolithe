@@ -159,10 +159,13 @@ export function longueur(studio) {
     });
     return block;
   }
+  /** Le réglage de durée que ce modèle de son a sous le prompt (soundLine), avec ses touches de sorte ; null sinon. */
+  const soundSetting = workflow =>
+    etat.mode === 'audio' && !lengthOf(workflow) ? (workflow.settings.find(setting => setting.key === 'seconds' && setting.type === 'number') ?? null) : null;
   /** La durée d'un son, sous le prompt : son nom, une glissière, sa valeur ; null pour un modèle qui n'en a pas. */
   function soundLine(workflow) {
-    const sound = etat.mode === 'audio' ? workflow.settings.find(setting => setting.key === 'seconds' && setting.type === 'number') : null;
-    if (!sound || lengthOf(workflow)) return null;
+    const sound = soundSetting(workflow);
+    if (!sound) return null;
     const store = (drafts[etat.mode].settings[workflow.id] ??= {}),
       low = Number(sound.min ?? 1),
       high = Number(sound.max ?? 30),
@@ -199,7 +202,7 @@ export function longueur(studio) {
       row = node('div', 'studio-bar-line studio-res-line studio-detail-line'),
       group = aiTarget(node('div', 'studio-crans'), 'setting-' + setting.key);
     group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-label', settingName(setting.key));
+    group.setAttribute('aria-label', setting.label ?? settingName(setting.key));
     for (const choice of setting.choices) {
       const chip = greyable(
         button('studio-cran', DETAILS[choice] ?? String(choice), () => {
@@ -216,7 +219,7 @@ export function longueur(studio) {
     }
     const wrap = node('div', 'studio-crans-wrap');
     wrap.append(group);
-    row.append(node('span', 'studio-bar-label', settingName(setting.key)), wrap);
+    row.append(node('span', 'studio-bar-label', setting.label ?? settingName(setting.key)), wrap);
     return row;
   }
   /** What depends on the length, kept in step while its bar moves: the line from start to end. */
@@ -236,5 +239,5 @@ export function longueur(studio) {
       workflow.settings.find(setting => setting.key === 'seconds')?.default;
     return Number(sound) > 0 ? Number(sound) : null;
   }
-  return { framesRow, lengthOf, shapeBlock, soundLine, soundSeconds };
+  return { framesRow, lengthOf, shapeBlock, soundSetting, soundLine, soundSeconds };
 }

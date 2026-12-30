@@ -11,10 +11,11 @@ axolithe-core.workspace = true
 axolithe-models.workspace = true
 axolithe-store.workspace = true
 fancy-regex.workspace = true
+indexmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 unicode-normalization.workspace = true
-# Les passages dédiés (passages/) : la maquette de LTX 2.5 range ses copies d'images par leur empreinte.
+# Les passages dédiés (passages/) : la maquette range ses copies d'images par leur empreinte.
 base64.workspace = true
 hex.workspace = true
 regex.workspace = true

@@ -19,8 +19,15 @@ import time
 
 from runner import hardware, preview
 from runner.media import save_image
-from runner.models import forgotten
+from runner.models import forgotten, moss_image_colours
 from runner.models.headers import header
+
+# What is left in the file on purpose (runner.models.forgotten).
+forgotten.leaves(
+    'moss_image model',
+    (r'(^|\.)rope\.bands$', forgotten.COMPUTED),
+    (r'\.comfy_attention\.config$', 'a note of each block, the same for all: the first is read'),
+)
 
 # Video memory left beside the weights of the model, in GiB: a fixed part and what a step's own
 # tensors take, which grows with the picture (Krea 2's figures, a model of the same width:
@@ -277,7 +284,7 @@ def _generate(job, config, progress_callback, cleanup):
         progress('denoising ready')
 
         def step(index, total, latents, velocity, sigma):
-            preview.send(progress_callback, preview.FLUX2, finished, latents, velocity, sigma)
+            preview.send(progress_callback, moss_image_colours.FLUX2, finished, latents, velocity, sigma)
             progress('denoising', step=index + 1, total=total)
 
         latents = sample(model, latents, texts, sigmas, cfg, step)

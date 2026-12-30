@@ -10,10 +10,12 @@
     "version": "4.26"
   },
   "tasks": ["interpolate"],
+  "shown": ["multiplier", "mode"],
   "requires": ["torch", "safetensors", "av", "imageio_ffmpeg"],
   "components": {
     "interpolator": {
       "label": "Modèle d’interpolation",
+      "errorNames": ["RIFE"],
       "folder": "frame_interpolation",
       "required": true,
       "note": "RIFE 4.25 ou 4.26, ordinaire ou « heavy » (pas « lite »).",

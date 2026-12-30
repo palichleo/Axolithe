@@ -6,8 +6,11 @@
  * its limits (the notes of axolithe-agent/catalogue.rs), and a setting of the Studio that has no name of its own.
  * (0.6.198) And on the card of a proposal in the Chat, which had a table of its own (« Force des
  * références », « Graine », « Cadence (i/s) »): `settingName` below. The settings of the subjects say
- * « sujets », as their cases (« … des références MSR » before); the sound is « Son » (« Audio »).
+ * « sujets », as their cases (« … des références MSR » before); the sound is « Son » (« Audio »). The settings of one
+ * model alone are named by its sheet (`label` of a parameter).
  */
+import { fiche } from './fiches.mjs';
+
 export const SETTING_NAMES = {
   prompt: 'Prompt',
   negative_prompt: 'Prompt négatif',
@@ -26,10 +29,7 @@ export const SETTING_NAMES = {
   end_strength: 'Influence de l’image de fin',
   image_compression: 'Compression des images (CRF)',
   overlap_frames: 'Images de chevauchement',
-  // (0.6.721) The reply of LTX 2.5 (runner/video/dialogue.py).
-  follow_sound: 'Suivre le son',
-  msr_frames: 'Durée latente des sujets',
-  msr_strength: 'Influence des sujets',
+
   tile: 'Taille des tuiles (px, 0 = entière)',
   max_side: 'Plus grand côté de sortie (px, 0 = libre)',
   multiplier: 'Multiplicateur d’images',
@@ -40,9 +40,7 @@ export const SETTING_NAMES = {
   guidance_scale: 'Guidage',
   shift: 'Décalage (shift)',
   attention: 'Attention',
-  sparse_attention: 'Attention creuse',
-  sparse_keep: 'Part gardée par l’attention creuse (%)',
-  sparse_start: 'Début de l’attention creuse',
+
   scale: 'Agrandissement par passe',
   passes: 'Passes',
   color_correction: 'Correction des couleurs',
@@ -52,7 +50,7 @@ export const SETTING_NAMES = {
   identity_lora_strength: 'Intensité du LoRA d’identité',
   // (0.6.242) « Changer la caméra (LTX 2.5) »: the lens the clip is taken to have been filmed with, and the IC-LoRA.
   hfov: 'Angle de champ supposé (degrés)',
-  lora_strength: 'Intensité du LoRA CrossView-Warp',
+
   // (0.6.555) The fineness of an object in 3D (TRELLIS), and its values below (« Maximale »: 0.6.575).
   detail: 'Finesse',
   // (0.6.576) The side of its texture (0: the colours on its vertices).
@@ -77,8 +75,11 @@ export const SETTING_TIPS = {
  * The server's sentences keep the long one (« Durée (secondes) : … »).
  */
 const SHORT_NAMES = { seconds: 'Durée (s)', language: 'Langue', subject: 'Qui remplacer', reference_subject: 'Qui dessiner' };
-/** A setting by its name on a screen: never by its key (« steps »). */
-export const settingName = key => SHORT_NAMES[key] ?? SETTING_NAMES[key] ?? key;
+/**
+ * A setting by its name on a screen: never by its key (« steps »). The one the sheet of the model `family` gives it
+ * (`label` of a parameter), else the common one.
+ */
+export const settingName = (key, family) => fiche(family).parameters?.[key]?.label ?? SHORT_NAMES[key] ?? SETTING_NAMES[key] ?? key;
 /**
  * (0.6.128) What is part of a request: written or chosen at each creation, by the user in the Studio
  * or by Axolithe in the chat (the prompt, the size, the length, the version, the words of a song,

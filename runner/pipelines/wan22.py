@@ -424,12 +424,12 @@ def generate(job, config, progress):
     import torch
 
     from runner import preview
+    from runner.memory import memory, smaller
     from runner.models import trial, wan22, wan_vae
     from runner.models.headers import header
     from runner.models.pool import require
     from runner.models.residency import RESIDENCY
-    from runner.pipelines.ltx25 import memory
-    from runner.pipelines.wan_scail2 import read_image, smaller
+    from runner.pipelines.wan_scail2 import read_image
     from runner.video import scail
     from runner.video.export import save_video
 

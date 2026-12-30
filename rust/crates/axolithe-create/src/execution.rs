@@ -532,18 +532,13 @@ impl Createur {
         let familles = self.monde().familles();
         let dossiers = self.monde().dossiers_lora();
         let maquette = if travail.get("maquette") == Some(&Value::Bool(true)) {
-            self.monde().lora_de_la_maquette().await.ok()
+            let pipeline = axolithe_agent::valeur::dit(travail.get("pipeline"));
+            self.monde().lora_de_la_maquette(&pipeline).await.ok()
         } else {
             None
         };
-        // Les IC-LoRA que LTX 2.5 connaît (`icLoras` de sa famille) : aucun n'est un style.
-        let tailles: Vec<Value> = familles
-            .manifestes
-            .get("ltx25")
-            .and_then(|m| m.get("icLoras"))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        // Les IC-LoRA que les fiches connaissent : aucun n'est un style.
+        let tailles = axolithe_agent::passages::maquette::ic_loras(&familles.manifestes);
         let est_ic_lora = |taille: u64| {
             axolithe_agent::passages::maquette::fiche_ic_de_taille(taille, &tailles)
                 .and_then(|f| f.get("name").and_then(Value::as_str).map(str::to_string))

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FAMILY_SIZES,
+  listOf,
   FORMATS,
   formatOf,
   formatsFor,
@@ -16,6 +16,14 @@ import {
   sizesFor,
   sizesShown,
 } from '../public/formats.mjs';
+import { lesFiches, poserLesFichesLivrees } from './fixtures/fiches.mjs';
+
+await poserLesFichesLivrees();
+// Les familles dont la fiche dit ses tailles, et la liste de chaque format pour elles.
+const AVEC_TAILLES = (await lesFiches()).filter(fiche => fiche.sizes).map(fiche => fiche.family);
+const FAMILY_SIZES = Object.fromEntries(
+  AVEC_TAILLES.map(family => [family, Object.fromEntries(FORMATS.map(format => [format.id, listOf(format, family)]))]),
+);
 
 test('every listed size is clean: a multiple of 32, in its format, never twice', () => {
   // The common lists and those of a family (Krea 2's, 0.6.92).

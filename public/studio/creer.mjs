@@ -11,6 +11,7 @@ export function creationsALaMain(axolithe) {
   const {
     $, state, node, api, notice, waitForModel, shownHere, assistantMessage, messagesOf, unsentNote, turnActions,
     loadConversation, mayBeginBeside, beginWork, updateControls, closeChat, revealStudio, syncGenerating, endWork,
+    ensureConversation,
   } = axolithe;
   // (0.6.92: no « ● Studio » in the message box of the Studio's chat any more, nor what showed it.)
 
@@ -101,16 +102,20 @@ export function creationsALaMain(axolithe) {
     if (chosen) localStorage.setItem(ANIMATE_KEY, chosen);
     return chosen;
   }
-  /** `onDemande(demande)` : celle qui part, pour que ses carrés soient les mêmes dans la vue des prises et dans le fil. */
-  async function makeFromWindow(kind, record, index, { onProgress = () => {}, onDemande = () => {} } = {}) {
+  /**
+   * `onDemande(demande)` : celle qui part, pour que ses carrés soient les mêmes dans la vue des prises et dans le fil.
+   * `auStudio` (« Animer » seul) : la prise a été ouverte par le Studio, la vidéo se crée dans la conversation montrée,
+   * sans la quitter pour celle de la prise.
+   */
+  async function makeFromWindow(kind, record, index, { onProgress = () => {}, onDemande = () => {}, auStudio = false } = {}) {
     const held = windowMakeHeld(kind);
     if (held) throw Error(held);
     // Animer: its resolution first (it was always made as a small draft), the last one chosen under the keys.
     const animate = kind === 'animate';
     const resolution = animate ? await askAnimateResolution() : '';
     if (animate && !resolution) return null;
-    const talkId = record.conversationId;
-    if (!talkId) throw Error('Cette prise n’est dans aucune conversation.');
+    if (!record.conversationId) throw Error('Cette prise n’est dans aucune conversation.');
+    const talkId = auStudio ? await ensureConversation() : record.conversationId;
     if (animate && $('original-dialog').open) $('original-dialog').close();
     // Its turn: what is under way ends first, the page stays free meanwhile.
     for (let said = false; windowMakeWaits(); said = true) {
@@ -154,7 +159,14 @@ export function creationsALaMain(axolithe) {
       let proposal = await (
         await api(
           animate ? 'tools/animate' : 'tools/remake',
-          { conversationId: talkId, project, id: record.id, ...(index ? { index } : {}) },
+          {
+            conversationId: talkId,
+            project,
+            id: record.id,
+            ...(index ? { index } : {}),
+            // La prise d'une autre conversation du projet : le serveur la lit là.
+            ...(record.conversationId !== talkId ? { conversation: record.conversationId } : {}),
+          },
           { signal },
         )
       ).json();
