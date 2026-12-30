@@ -79,13 +79,15 @@ fn place(nom: &str) -> (String, usize) {
     (morceaux.join("."), numero)
 }
 
-/// Chaque note rapprochée de celles de la même matrice dans les couches voisines : une moyenne de leurs logarithmes.
-fn lissees(notes: &BTreeMap<String, f64>) -> BTreeMap<&str, f64> {
+/// Chaque note rapprochée de celles de la même matrice dans les couches voisines : une moyenne de leurs logarithmes. Ce qui change à peine d'une
+/// couche à l'autre, c'est ce qu'elles perdent au même type : `plus_leger`, l'énergie du plus léger des siens. Une couche où quelques tokens
+/// rares en apportent dix fois plus ne perd pas davantage que ses voisines (Qwen 4, couche 26, mesuré le 29/12/2026).
+fn lissees(notes: &BTreeMap<String, f64>, plus_leger: impl Fn(&str) -> f64) -> BTreeMap<&str, f64> {
     let mut suites: BTreeMap<String, Vec<(usize, &str, f64)>> = BTreeMap::new();
     for (nom, note) in notes {
         let (matrice, couche) = place(nom);
         // (Une matrice que la réponse ne sent pas du tout : la plus petite des notes.)
-        let logarithme = note.max(f64::MIN_POSITIVE).ln();
+        let logarithme = note.max(f64::MIN_POSITIVE).ln() + plus_leger(nom).ln();
         suites.entry(matrice).or_default().push((couche, nom, logarithme));
     }
     let mut rendues = BTreeMap::new();
@@ -99,7 +101,7 @@ fn lissees(notes: &BTreeMap<String, f64>) -> BTreeMap<&str, f64> {
                 somme += compte * logarithme;
                 poids += compte;
             }
-            rendues.insert(*nom, (somme / poids).exp());
+            rendues.insert(*nom, (somme / poids - plus_leger(nom).ln()).exp());
         }
     }
     rendues
@@ -222,8 +224,17 @@ impl Trouve {
         }
         let part = |sorte: &str| parts.get(sorte).copied().unwrap_or(1.0);
         let toutes: f64 = par_sorte.keys().map(|sorte| part(sorte)).sum();
+        let plus_leger = |tenseur: &str| {
+            let siennes = self
+                .energies
+                .get(tenseur)
+                .into_iter()
+                .flatten()
+                .map(|(_, energie)| *energie);
+            siennes.reduce(f64::max).filter(|energie| *energie > 0.0).unwrap_or(1.0)
+        };
         let peser = |(nom, notes)| {
-            let (nom, notes): (&&str, _) = (nom, lissees(notes));
+            let (nom, notes): (&&str, _) = (nom, lissees(notes, plus_leger));
             let siennes = notes
                 .iter()
                 .map(|(tenseur, note)| (*tenseur, self.pertes(tenseur, nom, *note)));

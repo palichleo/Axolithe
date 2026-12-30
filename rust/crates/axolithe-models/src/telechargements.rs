@@ -1100,6 +1100,7 @@ impl Travail {
             sha256: fichier.sha256.clone(),
             entetes,
             reprendre_sans_marque,
+            silence: None,
         };
         let mut rates = 0;
         loop {

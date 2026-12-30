@@ -1,10 +1,12 @@
 /**
- * Le bas de la page : la taille, le contexte, et ce qui devine les mots suivants. Glisser ne demande rien au serveur : tout est déjà dans le
- * modèle. Le devineur, lui, prend sa place aux poids : le mettre ou l'ôter change toutes les tailles, et le serveur les redit.
+ * Le bas de la page : la taille, le contexte, et ce qui devine les mots suivants ; pendant que la version apprend, où elle s'arrête. Glisser
+ * ne demande rien au serveur : tout est déjà dans le modèle. Le devineur, lui, prend sa place aux poids : le mettre ou l'ôter change toutes
+ * les tailles, et le serveur les redit.
  */
 import { glissiere } from '../composants/glissiere.mjs';
 import { interrupteur } from '../composants/interrupteur.mjs';
 import { noeud } from '../composants/noeud.mjs';
+import { lArret } from './arret.mjs';
 import { laCourbe } from './courbe.mjs';
 import { avec, contexteDit, enGo } from './mots.mjs';
 
@@ -54,8 +56,11 @@ function leDevineur(deviner) {
   };
 }
 
-/** `regler({ taille })` ou `regler({ contexte })` ; `deviner(oui)` : le devineur a sa place, ou non. `bulles` : la bulle de la page. */
-export function lesReglages(etat, { regler, deviner }, bulles) {
+/**
+ * `regler({ taille })` ou `regler({ contexte })` ; `deviner(oui)` : le devineur a sa place, ou non ; `apprendreJusqua(pas)` : voir arret.mjs.
+ * `bulles` : la bulle de la page.
+ */
+export function lesReglages(etat, { regler, deviner, apprendreJusqua }, bulles) {
   /** Le contexte de ce rang, ou le plus long permis avant lui ; arrêté là, la raison se lit au-dessus de sa valeur. */
   function choisirLeContexte(rang) {
     const { contextes } = etat.modele,
@@ -68,11 +73,17 @@ export function lesReglages(etat, { regler, deviner }, bulles) {
     /** La taille de sa carte, sous la glissière. */
     repere = noeud('button', { classe: 'lab-cran', type: 'button', tabindex: -1, texte: 'votre carte', onclick: () => regler({ taille: etat.modele.carte }) }),
     devineur = leDevineur(deviner),
-    element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element, devineur.element);
+    arret = lArret(apprendreJusqua),
+    element = noeud('footer', { classe: 'lab-pied' }, taille.element, contexte.element, devineur.element, arret.element);
   taille.rail.append(repere);
   return {
     element,
     montrer() {
+      const { lecon } = etat;
+      element.classList.toggle('vu', etat.apprend);
+      arret.element.hidden = !lecon;
+      for (const un of [taille, contexte, devineur]) un.element.hidden = Boolean(lecon);
+      if (lecon) return arret.montrer(lecon);
       const { modele, occupe } = etat,
         places = modele.tailles(etat.contexte),
         [premiere, derniere] = [places[0].go, places.at(-1).go],

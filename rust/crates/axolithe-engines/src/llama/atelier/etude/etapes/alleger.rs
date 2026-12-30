@@ -97,6 +97,7 @@ impl Etape for Alleger {
                 ensemble: ensemble(banc.original, &plan, None),
                 importance: None,
                 entendu: None,
+                lecon: None,
                 comparaison: None,
                 liste: &banc.chantier.types(),
             };

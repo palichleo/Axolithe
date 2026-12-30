@@ -64,13 +64,14 @@ class Plainly:
 class Replayed:
     """Each matrix that was heard (runner.factory.heard) rounded with its errors carried on (runner.factory.rounding.replay);
     `others` rounds the rest. `named`: the tensors of the original; `cleaned`: see runner.factory.assembly, `Plan`. One
-    calculation at a time on a card: it makes seven bytes of each byte read (the numbers in 32 bits, what they become, the
-    levels, the bytes that come out), while two other pieces hold what they read or what they write."""
+    calculation at a time on a card: it makes ten bytes of each byte read (the numbers in 32 bits, what they become, the levels, the
+    bytes that come out, and a slice of all that when it is gone over again), while two other pieces hold what they read or what they
+    write."""
 
-    takes = 4
-    # The squares there are at a time, of as many columns as a matrix has: two while how its errors are carried on is computed, and
-    # what three pieces have read of it (each less than a third of one).
-    SQUARES = 3
+    takes = 5
+    # The squares there are at a time, of as many columns as a matrix has: three while its slices are gone over again, and what three
+    # pieces have read of it (each less than a third of one).
+    SQUARES = 4
     # Experts are computed as many at a time as this part of a card holds: the rest is for the pieces, and two matrices that hear the same
     # share all of it when they are in the same one.
     EXPERTS = 1 / 4
@@ -87,10 +88,10 @@ class Replayed:
         alone = [self.named[name].columns for name in self.group if name in self.named and self.heard.holds(f'together.{self.group[name]}')]
         return max(self._squares(max(alone, default=0)), int(self.EXPERTS * allowed) if self.recipe else 0)
 
-    def _share(self, name):
-        """How much of the mean of its diagonal is added for this matrix."""
+    def _share(self, source, tokens):
+        """How much of the mean of its diagonal is added for this matrix, of which so many tokens told."""
         every, words = self.cleaned
-        return words if name == self.heard.about.get('words') else every
+        return replay.share(words if source.name == self.heard.about.get('words') else every, source.columns, tokens)
 
     def _way(self, source, kind):
         """What this matrix is rounded with: (what the file holds of it, by name; the matrices whose experts make what it hears)."""
@@ -141,7 +142,7 @@ class Replayed:
         if not names:
             self.others(parts, aids)
         elif len(names) == 1:
-            together, share = seen[names[0]].view(-1), self._share(source.name)
+            together, share = seen[names[0]].view(-1), self._share(source, self.heard.about['tokens'])
             squares = self.heard.small(names[0].replace('together.', 'squares.', 1)).view(-1).to(card)
             carried = lambda: replay.surely(lambda: whole(together, squares)[None], share)  # noqa: E731
             self._replay(parts, slice(None), *self._carried_on(card, (names[0], share), carried))
@@ -210,7 +211,8 @@ class Replayed:
                         torch.mm(numbers.T, numbers, out=made[place]).div_(each_counts.sum())
                 return made
 
-            self._replay(parts, slice(at - first, stop - first), *replay.surely(together, self._share(source.name)))
+            shares = [[self._share(source, len(counts(expert)))] for expert in experts]
+            self._replay(parts, slice(at - first, stop - first), *replay.surely(together, torch.tensor(shares, device=card)))
             at = stop
 
     def _through(self, recipe, heard, seen, begin):

@@ -178,6 +178,39 @@ async fn arretee_elle_dit_ou_elle_en_etait_et_ne_laisse_rien() {
     assert_eq!(m.fichiers(), ["a.gguf"]);
 }
 
+/// Le pas où elle cessera d'apprendre va à qui l'écrit, reste dit à chaque pas, et ne vaut pas pour la suivante.
+#[tokio::test]
+async fn elle_apprend_jusqu_au_pas_que_l_utilisateur_veut() {
+    let m = Monde::new();
+    let conversions = m.conversions(GRAND, sans_fin());
+    let mut jusqua = conversions.jusqua();
+    let a = |step: u32| Apprentissage {
+        step,
+        most: 9,
+        ..Apprentissage::default()
+    };
+    conversions.commencer(vec![m.piece("a.gguf", 100)], 0).unwrap();
+    jusqua.mark_unchanged();
+    conversions.apprendre_jusqu_a(Some(4));
+    assert_eq!(conversions.etat().learning, None);
+    assert!(!jusqua.has_changed().unwrap(), "elle n'apprend pas encore");
+    conversions.apprend(a(1));
+    conversions.apprendre_jusqu_a(Some(4));
+    assert_eq!(*jusqua.borrow_and_update(), Some(4));
+    conversions.apprend(a(2));
+    let ou = conversions.etat().learning.unwrap();
+    assert_eq!((ou.step, ou.until), (2, Some(4)));
+    conversions.apprendre_jusqu_a(None);
+    assert_eq!(*jusqua.borrow_and_update(), None);
+    conversions.apprendre_jusqu_a(Some(0));
+    conversions.arreter();
+    conversions.attendre().await;
+    conversions.commencer(vec![m.piece("b.gguf", 100)], 0).unwrap();
+    assert_eq!((conversions.etat().learning, *jusqua.borrow()), (None, None));
+    conversions.arreter();
+    conversions.attendre().await;
+}
+
 #[tokio::test]
 async fn ratee_a_son_second_fichier_l_autre_n_est_pas_pose_et_la_raison_est_dite() {
     for (dit, attendu) in [

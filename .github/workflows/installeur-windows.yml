@@ -1,8 +1,9 @@
 # Une balise v0.7.N essaie Axolithe et fabrique l'installeur en même temps, sur deux machines, essaie l'installeur comme chez
 # quelqu'un, et publie la version : elle devient la principale.
 # Si une étape échoue, rien n'est publié. Les copies installées, elles, attendent la signature (rust/outils/CLES.md).
+# Linux et Mac sont fabriqués à côté et joints s'ils aboutissent : leur échec n'arrête pas la version Windows.
 # « Run workflow », à la main : la répétition. Tout se fabrique et s'essaie de la même façon, rien n'est publié.
-name: Publier Axolithe pour Windows
+name: Publier Axolithe
 
 on:
   push:
@@ -55,9 +56,84 @@ jobs:
             rust/target/paquet/notes.md
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-22.04 # assez ancien pour que le programme s'ouvre ailleurs
+    timeout-minutes: 90
+    env:
+      AXOLITHE_COFFRE: memoire
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Bibliothèques de la fenêtre
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
+      - name: Vérifier la version
+        env:
+          DEMANDEE: ${{ inputs.version || github.ref_name }}
+        run: |
+          [[ "$DEMANDEE" =~ ^v?(0\.7\.[0-9]+)$ ]] || { echo 'Version attendue de la forme 0.7.4'; exit 1; }
+          echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+      - run: rustup update stable --no-self-update
+      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup
+      - run: node rust/outils/fabriquer.mjs --version "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux
+          path: |
+            rust/target/paquet/Installer-Axolithe-${{ env.VERSION }}-linux-x86_64.tar.gz
+            rust/target/paquet/axolithe-${{ env.VERSION }}-linux-x86_64.zip
+          if-no-files-found: error
+
+  # Puce Apple. Jamais essayé sur un vrai Mac : les essais sans carte, et des images de la fenêtre à regarder.
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      AXOLITHE_COFFRE: memoire
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Vérifier la version
+        env:
+          DEMANDEE: ${{ inputs.version || github.ref_name }}
+        run: |
+          [[ "$DEMANDEE" =~ ^v?(0\.7\.[0-9]+)$ ]] || { echo 'Version attendue de la forme 0.7.4'; exit 1; }
+          echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+      - run: rustup update stable --no-self-update
+      # Jamais joués sur un Mac : un raté se lit ici, il ne prive pas de l'installeur, publié comme essai.
+      - run: cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup
+        continue-on-error: true
+      - name: Photographier l'installeur
+        continue-on-error: true
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked -p axolithe-setup --bin installer-axolithe
+          node rust/outils/photos-installeur.mjs rust/target/debug/installer-axolithe images-mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: images-mac
+          path: images-mac
+      - run: node rust/outils/fabriquer.mjs --version "$VERSION"
+      - name: Vérifier la signature locale
+        run: codesign --verify --deep --strict "rust/target/paquet/Installer Axolithe.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mac
+          path: |
+            rust/target/paquet/Installer-Axolithe-${{ env.VERSION }}-macos-aarch64.dmg
+            rust/target/paquet/axolithe-${{ env.VERSION }}-macos-aarch64.zip
+          if-no-files-found: error
+
   publier:
-    needs: [essais, fabriquer]
-    if: github.event_name == 'push'
+    needs: [essais, fabriquer, linux, mac]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.essais.result == 'success' && needs.fabriquer.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -65,11 +141,21 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: installeur
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.linux.result == 'success'
+        with:
+          name: linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.mac.result == 'success'
+        with:
+          name: mac
       - name: Publier la version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
+          autres=(Installer-Axolithe-*-linux-*.tar.gz Installer-Axolithe-*-macos-*.dmg axolithe-*-linux-*.zip axolithe-*-macos-*.zip)
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --latest --title "Axolithe ${GITHUB_REF_NAME#v}" --notes-file notes.md \
             "Installer-Axolithe-${GITHUB_REF_NAME#v}-windows-x86_64.exe" \
-            "axolithe-${GITHUB_REF_NAME#v}-windows-x86_64.zip"
+            "axolithe-${GITHUB_REF_NAME#v}-windows-x86_64.zip" "${autres[@]}"

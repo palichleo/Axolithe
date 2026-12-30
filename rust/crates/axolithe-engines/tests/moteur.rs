@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use axolithe_core::file::{Case, Conversation, Rang};
 use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::bureau::Bureaux;
 use axolithe_engines::llama::carte::EtatCarte;
 use axolithe_engines::llama::constats::Constats;
 use axolithe_engines::llama::occupee::Tenue;
@@ -85,6 +86,9 @@ fn main() -> ExitCode {
         ("les_mots_devines_quand_ils_sont_choisis", || {
             les_mots_devines_quand_ils_sont_choisis().boxed()
         }),
+        ("a_deux_cartes_la_tete_calcule_avec_son_modele", || {
+            a_deux_cartes_la_tete_calcule_avec_son_modele().boxed()
+        }),
         ("le_fichier_dflash_sert_de_lui_meme", || {
             le_fichier_dflash_sert_de_lui_meme().boxed()
         }),
@@ -127,6 +131,9 @@ fn main() -> ExitCode {
         }),
         ("la_conversation_attend_la_fin_d_une_creation", || {
             la_conversation_attend_la_fin_d_une_creation().boxed()
+        }),
+        ("une_creation_ne_change_pas_ce_qui_devine_les_mots", || {
+            une_creation_ne_change_pas_ce_qui_devine_les_mots().boxed()
         }),
         ("la_conversation_poussee_de_sa_place_y_revient_pour_etre_gardee", || {
             la_conversation_poussee_de_sa_place_y_revient_pour_etre_gardee().boxed()
@@ -361,6 +368,7 @@ impl Lieu {
             completer: None,
             constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
             parts: Arc::new(Parts::new(None)),
+            bureaux: Arc::new(Bureaux::new(Some(self.dossier.join("moteur-bureau.json")))),
             creation: None,
             journaux: Some(self.dossier.join("journaux")),
             reprise: Some(self.dossier.join("gardee")),
@@ -1005,7 +1013,19 @@ fn aide_mtp(genres: &str) -> String {
         "----- common params -----\n\n\
          -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
          --spec-type {genres}\n\
-         \x20                                       comma-separated list of types of speculative decoding"
+         \x20                                       comma-separated list of types of speculative decoding\n\
+         -ot,   --override-tensor <tensor name pattern>=<buffer type>,...\n\
+         \x20                                       override tensor buffer type"
+    )
+}
+
+/// Celle d'un moteur qui sait aussi garder leur mémoire en 8 bits.
+fn aide_mtp_en_huit(genres: &str) -> String {
+    format!(
+        "{}\n\
+         --spec-draft-type-k, -ctkd TYPE         KV cache data type for K for the draft model\n\
+         --spec-draft-type-v, -ctvd TYPE         KV cache data type for V for the draft model",
+        aide_mtp(genres)
     )
 }
 
@@ -1029,6 +1049,14 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
             TETE_MTP,
             Mtp::Always,
             "--spec-type draft-mtp --spec-draft-n-max 2",
+            "",
+        ),
+        (
+            "mtp-huit",
+            json!({ "aide": aide_mtp_en_huit("none,draft-mtp") }),
+            TETE_MTP,
+            Mtp::Always,
+            "--spec-draft-n-max 2 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0",
             "",
         ),
         (
@@ -1072,7 +1100,86 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
         let args = arguments_de(&lance);
         assert_eq!(args.contains("--spec-type"), !attendu.is_empty(), "{nom}");
         assert!(args.contains(attendu), "{nom} : {args}");
+        assert!(
+            !args.contains("override-tensor"),
+            "une seule carte n'enchaîne rien, {nom}"
+        );
         assert_eq!(dit, avis, "{nom}");
+        plus_rien(&lieu);
+    }
+}
+
+/// Un modèle entier sur deux cartes y enchaîne ses calculs. Avec la tête qui devine ses mots, il les fait en un seul exemplaire, et sa place est
+/// comptée ainsi : elle tient là où, enchaînés, ils ne lui laisseraient rien. Un moteur qui ne sait pas le faire : sans elle.
+async fn a_deux_cartes_la_tete_calcule_avec_son_modele() {
+    let mesure = |calcul: u32| {
+        let lignes = [format!("CUDA0 14000 200 {calcul}"), format!("CUDA1 7300 100 {calcul}")];
+        json!({ "q8_0": lignes })
+    };
+    let aide = aide_mtp_en_huit("none,draft-mtp");
+    let ancien = aide.replace("--override-tensor", "--autre");
+    let seul = "--override-tensor ^$=CPU";
+    for (choix, aide, devine) in [
+        (Mtp::Always, &aide, true),
+        (Mtp::Auto, &aide, false),
+        (Mtp::Always, &ancien, false),
+    ] {
+        // Vingt et un Gio sur trente-deux, à côté d'une tête de six : il reste de quoi calculer en un exemplaire, pas en quatre.
+        let reglage = json!({
+            "aide": aide, "version": "version: 13010 (faux)", "mesure": mesure(3000), "mesureSeule": mesure(500),
+        });
+        let lieu = Lieu::new("mtp-deux", reglage).avec_fit_params();
+        let deux = Peripheriques {
+            cards: vec![RTX4070.into(), RTX3090.into()],
+            several: true,
+            card: None,
+            env: Vec::new(),
+            ..sur_la_4070().unwrap()
+        };
+        let carte = |totale: f64, libre: f64| EtatCarte {
+            totale: totale * MIO,
+            libre: libre * MIO,
+            prise: (totale - libre) * MIO,
+        };
+        let moteur = Moteur::new(Options {
+            cartes: Some(Arc::new(move || {
+                let deux = deux.clone();
+                Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
+            })),
+            lire_carte: Arc::new(move |id: Option<String>| {
+                let grande = id.as_deref() == Some(RTX3090);
+                Box::pin(async move {
+                    Some(if grande {
+                        carte(24_576.0, 23_000.0)
+                    } else {
+                        carte(12_282.0, 11_000.0)
+                    })
+                })
+            }),
+            ..systeme()
+        });
+        let mut lancement = lieu.lancement_entier();
+        lancement.modele = qwen4_avec(&lieu.dossier, &[("blk.40.nextn.eh_proj.weight", 6 << 30)])
+            .to_string_lossy()
+            .into_owned();
+        lancement.options.mtp = choix;
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        assert!(moteur.pose().unwrap().entier, "{choix:?}");
+        moteur.arreter().await;
+        let args = arguments_de(&lieu.lancements()[0]);
+        assert_eq!(
+            (args.contains("--spec-type"), args.contains(seul)),
+            (devine, devine),
+            "{args}"
+        );
+        // Compté aussi en un seul exemplaire, quand il pourrait servir.
+        let mesures = std::fs::read_to_string(lieu.dossier.join("mesures.jsonl")).unwrap();
+        let sait = aide.contains("--override-tensor");
+        assert_eq!(
+            mesures.lines().filter(|ligne| ligne.contains("^$=CPU")).count(),
+            usize::from(sait)
+        );
         plus_rien(&lieu);
     }
 }
@@ -1552,13 +1659,15 @@ async fn un_devineur_de_leur_dossier_sert_au_modele() {
     plus_rien(&lieu);
 }
 
-/// Sur deux cartes, sa place compte aussi : pris quand elles tiennent le modèle et lui, laissé quand elles ne tiennent que
-/// le modèle.
+/// Sur deux cartes, sa place compte aussi : pris quand elles tiennent le modèle et lui, laissé quand elles ne tiennent que le modèle, ou que
+/// les tampons qu'il lui faut n'y sont plus. llama.cpp y place ce modèle : il ne reçoit aucun déplacement de ses tenseurs.
 async fn le_fichier_dflash_sur_deux_cartes() {
-    let mesure = json!({ "mesure": {
-        "q8_0": ["CUDA0 7000 400 300", "CUDA1 7000 400 300"],
-    } });
-    for (couches, pris) in [(2, true), (80, false)] {
+    for (couches, compte, pris) in [
+        (2, "7000 400 300", true),
+        (80, "7000 400 300", false),
+        (2, "6000 250 2800", false),
+    ] {
+        let mesure = json!({ "mesure": { "q8_0": [format!("CUDA0 {compte}"), format!("CUDA1 {compte}")] } });
         let lieu = lieu_dflash("dflash-deux", 180.0, couches, &mesure);
         for _ in 0..2 {
             let deux = Peripheriques {
@@ -1576,6 +1685,9 @@ async fn le_fichier_dflash_sur_deux_cartes() {
             moteur.arreter().await;
         }
         assert_eq!(lieu.devines(), [pris; 2], "{couches}");
+        let args = arguments_de(&lieu.lancements()[0]);
+        assert_eq!(args.contains("--spec-draft-override-tensor ^$=CPU"), pris, "{args}");
+        assert!(!args.contains("--override-tensor"), "{args}");
         plus_rien(&lieu);
     }
 }
@@ -1619,6 +1731,11 @@ async fn hors_contexte() {
 
 /// Un Qwen4 de l'en-tête du vrai (36 Go, sans poids) : son placement est compté par Axolithe.
 fn qwen4(dossier: &Path) -> PathBuf {
+    qwen4_avec(dossier, &[])
+}
+
+/// Le même, avec ces tenseurs de plus et leurs octets.
+fn qwen4_avec(dossier: &Path, de_plus: &[(&str, u64)]) -> PathBuf {
     fn mots(valeur: &str) -> Vec<u8> {
         let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
         octets.extend_from_slice(valeur.as_bytes());
@@ -1659,6 +1776,7 @@ fn qwen4(dossier: &Path) -> PathBuf {
         tenseurs.push((format!("blk.{couche}.ffn_gate_exps.weight"), 150_994_944));
         tenseurs.push((format!("blk.{couche}.ffn_up_exps.weight"), 150_994_944));
     }
+    tenseurs.extend(de_plus.iter().map(|(nom, octets)| ((*nom).to_string(), *octets)));
     let mut octets = b"GGUF".to_vec();
     octets.extend(3u32.to_le_bytes());
     octets.extend((tenseurs.len() as u64 + 1).to_le_bytes());
@@ -1838,6 +1956,7 @@ async fn une_carte_occupee_par_un_autre_est_dite() {
                 "RTX 4070 SUPER"
             };
             Some(Tenue {
+                carte: carte.unwrap_or_default().to_string(),
                 nom: nom.into(),
                 a_axolithe: if carte == Some(RTX3090) { a_axolithe } else { 0.0 },
             })
@@ -2129,6 +2248,59 @@ async fn la_conversation_attend_la_fin_d_une_creation() {
     // L'utilisateur l'arrête : rien n'est gardé.
     moteur.arreter().await;
     assert_eq!(gardees(&lieu).0.len(), 4);
+    plus_rien(&lieu);
+}
+
+/// Pendant que la tête MTP s'essaie un lancement sur deux, une création n'en est pas un : le modèle revient comme il était parti, et
+/// reprend sa conversation. L'essai continue à l'ouverture d'après.
+async fn une_creation_ne_change_pas_ce_qui_devine_les_mots() {
+    // (Il lit assez lentement pour que garder sa conversation vaille la peine.)
+    let lignes = json!([
+        "slot print_timing: id  0 | task 0 | prompt eval time =   10000.00 ms /  2000 tokens (    5.00 ms per token,   200.00 tokens per second)",
+        "slot print_timing: id  0 | task 0 |        eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,   100.00 tokens per second)",
+        LU,
+    ]);
+    let reglage = json!({
+        "jetons": 5_000,
+        "aide": format!("{}\n--slot-save-path PATH   path to save slot kv cache (default: disabled)", aide_mtp("none,draft-mtp")),
+        "mesure": { "q8_0": ["CUDA0 7000 1860 300"] },
+        "lignes": lignes,
+        "lignesMtp": lignes,
+    });
+    let mut lieu = Lieu::new("mtp-creation", reglage).avec_fit_params();
+    lieu.mtp_essaye = true;
+    std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
+    let moteur = lieu.moteur_avec(carte_de(24576.0));
+    let mut lancement = lieu.lancement();
+    lancement.couches_gpu = 999;
+    let ouvrir = async || {
+        moteur.demarrer(lancement.clone()).await.unwrap();
+        pret(&moteur).await;
+        attendre_vu("la vitesse de lecture lue", || {
+            if dites(&moteur, LU) == 1 {
+                Ok(())
+            } else {
+                Err(format!("{:?}", moteur.journal()))
+            }
+        })
+        .await;
+    };
+    ouvrir().await;
+    for _ in 0..2 {
+        moteur.ceder(Ok(ELLE)).await;
+        assert!(gardees(&lieu).1, "gardée : {:?}", moteur.journal());
+        ouvrir().await;
+        assert_eq!(gardees(&lieu).0.last().unwrap(), &("restore".to_string(), true));
+    }
+    moteur.arreter().await;
+    ouvrir().await;
+    moteur.arreter().await;
+    let devines: Vec<bool> = lieu
+        .lancements()
+        .iter()
+        .map(|lance| arguments_de(lance).contains("--spec-type"))
+        .collect();
+    assert_eq!(devines, [false, false, false, true]);
     plus_rien(&lieu);
 }
 
@@ -3631,12 +3803,15 @@ async fn tout_modele_a_son_contexte_en_8_bits() {
     plus_rien(&muet);
 }
 
-/// Un moteur qui refuse les 8 bits pour ce modèle : il s'ouvre quand même, sans l'option, compté sans elle ; c'est retenu pour
-/// eux deux, et redemandé quand le modèle ou le moteur change. Un autre arrêt n'y change rien.
+/// Un moteur qui refuse les 8 bits pour ce modèle : il s'ouvre quand même, sans l'option, compté sans elle, et sa tête de même ; c'est
+/// retenu pour eux deux, et redemandé quand le modèle ou le moteur change. Un autre arrêt n'y change rien.
 async fn un_moteur_qui_refuse_les_8_bits_ouvre_quand_meme() {
     let mesure = json!({ "f16": ["CUDA0 7000 3500 300"] });
-    let lieu = Lieu::new("refuse-huit", json!({ "refuseHuit": true, "mesure": mesure })).avec_fit_params();
-    let lancement = lieu.lancement_dense();
+    let reglage = json!({ "refuseHuit": true, "mesure": mesure, "aide": aide_mtp_en_huit("none,draft-mtp") });
+    let lieu = Lieu::new("refuse-huit", reglage).avec_fit_params();
+    let mut lancement = lieu.lancement_dense();
+    lancement.options.mtp = Mtp::Always;
+    std::fs::write(&lancement.modele, modele_mtp(TETE_MTP)).unwrap();
     let ouvrir = async |attendues: &[bool]| {
         let deja = lieu.lancements().len();
         let mut options = systeme();
@@ -3651,11 +3826,11 @@ async fn un_moteur_qui_refuse_les_8_bits_ouvre_quand_meme() {
         pret(&moteur).await;
         assert!(moteur.pose().unwrap().entier, "compté en 16 bits");
         moteur.arreter().await;
-        let en_huit: Vec<bool> = lieu.lancements()[deja..]
-            .iter()
-            .map(|lance| arguments_de(lance).contains("--cache-type"))
-            .collect();
-        assert_eq!(en_huit, attendues);
+        for option in ["--cache-type", "--spec-draft-type"] {
+            let lances = lieu.lancements();
+            let en_huit = lances[deja..].iter().map(|lance| arguments_de(lance).contains(option));
+            assert_eq!(en_huit.collect::<Vec<_>>(), attendues, "{option}");
+        }
     };
     ouvrir(&[true, false]).await;
     ouvrir(&[false]).await;

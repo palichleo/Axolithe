@@ -15,6 +15,7 @@ mod ajustement;
 mod arguments;
 mod arret;
 pub mod atelier;
+pub mod bureau;
 mod carnet;
 pub mod carte;
 pub mod choix;
@@ -84,7 +85,7 @@ use comptes::Comptes;
 use constats::Suivi;
 use debut::Debuts;
 use devineur::Devineur;
-pub use devineur::DossiersDevineurs;
+pub use devineur::{DossiersDevineurs, garde_d_une_tete};
 use environnement::Variables;
 use invites::Invites;
 use lecture::Facon;
@@ -208,8 +209,8 @@ struct Contexte {
     seize: bool,
     /// Son moteur sait tenir plusieurs places.
     plusieurs_places: bool,
-    /// Ce que son moteur a compté.
-    comptes: Comptes,
+    /// Ce que son moteur a compté, sans ce qui devine les mots, puis avec.
+    comptes: [Comptes; 2],
     /// De quoi deviner les mots suivants, que son moteur sait faire ; rien : toujours lancé sans.
     devineur: Option<Devineur>,
     /// Ce qui lui a été retiré pendant ce démarrage (les clés de `constats.rs`).

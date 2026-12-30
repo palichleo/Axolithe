@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::familles::Familles;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Trouve, chemin_reel};
 use crate::workflows::{Workflow, identifiant_valide};
-use crate::{fichiers, pickle, rangement, reseaux, reunis, torchao};
+use crate::{etroits, fichiers, pickle, rangement, reseaux, reunis, torchao};
 
 mod regard;
 pub use regard::d_un_regard;
@@ -1302,7 +1302,14 @@ fn entete_des(chemins: &[PathBuf]) -> Result<Map<String, Value>, EchecFichier> {
     if !dit.is_empty() {
         tous.insert("__metadata__".into(), Value::Object(dit));
     }
-    torchao::arranger(tous).map_err(|format| refuse(format_non_lu(&format)))
+    depliee(tous)
+}
+
+/// L'en-tête tel que les familles le jugent : les noms et les formes que le moteur lira.
+fn depliee(entete: Map<String, Value>) -> Result<Map<String, Value>, EchecFichier> {
+    let mut entete = torchao::arranger(entete).map_err(|format| refuse(format_non_lu(&format)))?;
+    etroits::deplier(&mut entete);
+    Ok(entete)
 }
 
 /// L'en-tête JSON d'un safetensors, sans autre vérification que sa taille (`safetensorsHeader`).
@@ -1317,7 +1324,7 @@ fn entete_brut(chemin: &Path) -> Result<Map<String, Value>, EchecFichier> {
     let mut octets = vec![0_u8; longueur as usize];
     fichier.read_exact(&mut octets).map_err(du_systeme)?;
     match json::lire(&octets).map(json::normaliser) {
-        Ok(Value::Object(objet)) => torchao::arranger(objet).map_err(|format| refuse(format_non_lu(&format))),
+        Ok(Value::Object(objet)) => depliee(objet),
         Ok(_) | Err(_) => Err(refuse(refus("Invalid safetensors header JSON"))),
     }
 }

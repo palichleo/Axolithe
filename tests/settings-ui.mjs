@@ -265,6 +265,7 @@ async function settingsUI({
     // (23/12) The welcome, the references and the errors are set up before the startup of the page, no longer after it:
     // nothing of these tests.
     setupPromptExamples: () => ({ refresh() {} }),
+    setupProposition: () => ({ oublier() {}, rafraichir() {}, demander() {} }),
     MutationObserver: class {
       observe() {}
     },

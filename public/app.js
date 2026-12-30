@@ -62,6 +62,7 @@ import { idNeuf, montree, reserver } from './conversations/neuve.mjs';
 import { fournisseursAgent, setupAutorisations } from './autorisations.mjs';
 import { ligneDuPermis } from './chat/permis.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
+import { setupProposition } from './chat/saisie/proposition.mjs';
 import { partir } from './chat/passage.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
@@ -1077,6 +1078,7 @@ state.miseAJour = setupMiseAJour({
   rendre: rendreLaSession,
   recharger: rechargerApres,
   dire: mots => ($('live-status').textContent = mots),
+  revenir: window.axolitheRevenir,
 });
 $('shutdown-app').onclick = shutdownApplication;
 $('restart-app').onclick = restartApplication;
@@ -1498,6 +1500,19 @@ const promptExamples = setupPromptExamples({
   },
 });
 state.promptExamples = promptExamples;
+// Ce que l'utilisateur écrirait ensuite, pris par Tab (chat/saisie/proposition.mjs). Après le menu des références, qui a ses
+// propres touches.
+state.proposition = setupProposition({
+  prompt: $('prompt'),
+  calque: $('prompt-suite'),
+  texte: $('prompt-suite-text'),
+  dit: $('prompt-suite-dit'),
+  api,
+  motsPrets: () => state.corner?.motsPrets() ?? null,
+  permise: () =>
+    !state.generating && !state.creating && !state.status?.toolJob && !document.hidden && !state.dictation?.busy?.('chat'),
+  marque: () => `${state.conversationId}:${state.messages?.length ?? 0}`,
+});
 const followWelcome = () => {
   promptExamples.refresh();
   projectUI.renderResume();
@@ -1640,6 +1655,8 @@ try {
   state.version = initial.version || '';
   tabLine();
   void state.miseAJour.chercher();
+  // Une fenêtre reste ouverte des jours : ce que le serveur a cherché depuis se lit de temps en temps.
+  setInterval(() => void state.miseAJour.chercher(), 600_000);
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;

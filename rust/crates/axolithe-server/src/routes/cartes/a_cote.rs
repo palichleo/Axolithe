@@ -103,7 +103,7 @@ pub async fn voir_revenir(etat: Etat, depart: std::time::Instant) {
 
 /// Ce que le modèle de chat tient de chaque carte : ce qu'elles avaient de libre quand il s'est ouvert, moins ce qu'elles en
 /// ont maintenant. Rien quand on ne l'a pas vu.
-fn tenu(pose: &Pose, carte: &str, a_l_ouverture: Option<f64>, libre: f64) -> Option<f64> {
+pub(super) fn tenu(pose: &Pose, carte: &str, a_l_ouverture: Option<f64>, libre: f64) -> Option<f64> {
     let dessus = pose
         .cartes
         .as_ref()
@@ -241,7 +241,7 @@ impl Affectation {
         self.en_cours().is_some_and(|choisie| choisie.ensemble)
     }
 
-    fn libre_a_l_ouverture(&self, carte: &str) -> Option<f64> {
+    pub(super) fn libre_a_l_ouverture(&self, carte: &str) -> Option<f64> {
         let libres = self.libres.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         libres.get(carte).copied()
     }

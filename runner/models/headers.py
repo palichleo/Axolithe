@@ -109,7 +109,10 @@ def parameters_of(path):
     """How many weights a file's layers hold (each file once, as long as it stays the same)."""
     key = str(path), *pieces.stamp(path)
     if key not in _COUNTED:
-        shapes = [entry['shape'] for name, entry in header(path).items() if name != '__metadata__']
+        from runner.models.precision import STEPS
+
+        # (The steps of a layer of 4 or 6 bits are beside its weight, which the header gives whole.)
+        shapes = [entry['shape'] for name, entry in header(path).items() if name != '__metadata__' and not name.endswith(STEPS)]
         _COUNTED[key] = sum(math.prod(shape) for shape in shapes if len(shape) > 1)
     return _COUNTED[key]
 
@@ -159,4 +162,19 @@ def _header(path):
         cursor = end
     if cursor != file_size - 8 - size:
         raise ValueError('Unexpected safetensors trailing data')
+    return _spoken(value)
+
+
+def _spoken(value):
+    """A header where a layer stored in 4 or 6 bits (precision.PACKED) says what the kernel computes with: a matrix of
+    8-bit integers, as wide as its rows are, with one scale a row. Every family checks its layers from it."""
+    from runner.models.precision import GRAIN, ROWS, STEPS
+
+    for key in [key for key in value if key.endswith(STEPS)]:
+        stem = key.removesuffix(STEPS)
+        weight, rows, steps = value.get(stem + '.weight'), value.get(stem + ROWS), value[key]
+        if not weight or not rows or len(steps['shape']) != 2 or len(weight['shape']) != 2:
+            continue
+        value[stem + '.weight'] = dict(weight, shape=[steps['shape'][0], steps['shape'][1] * GRAIN])
+        value[stem + '.weight_scale'] = dict(rows, shape=[rows['shape'][0], 1])
     return value

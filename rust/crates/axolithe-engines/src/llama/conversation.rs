@@ -73,6 +73,17 @@ impl Moteur {
         depart
     }
 
+    /// Une demande à part, que personne ne suivra (la suite proposée), peut-elle passer sans que la conversation ait à être
+    /// relue ? Oui à plusieurs places, où elle en prend une autre ; à une, seulement si le moteur a de quoi la ranger.
+    pub async fn demande_a_part_sans_perte(&self) -> bool {
+        if self.places() > 1 {
+            return true;
+        }
+        let Some(porte) = self.porte() else { return false };
+        let tenue = porte.vues().await.and_then(|vues| vues.first().map(|vue| vue.jetons));
+        tenue.is_some_and(|jetons| self.reserve.tient_rangee(jetons))
+    }
+
     /// Avant de prendre une case pour un sous-agent : il y attend que la mémoire tienne une conversation de plus, s'il n'a encore
     /// rien lu.
     pub async fn accueillir(&self, conversation: &str, arret: &Annulation) {
@@ -165,7 +176,7 @@ impl Moteur {
         self.reprise.as_ref().filter(|_| contexte.garde)?;
         let lancement = &contexte.lancement;
         let jetons = f64::from(lancement.contexte);
-        let comptee = contexte.comptes.a(1);
+        let comptee = contexte.comptes(devine).a(1);
         let mesure = comptee.or_else(|| axolithe_models::moe::estimer(contexte.compte.as_ref()?, jetons))?;
         // Le même fichier au même endroit : un modèle ou un moteur remplacé ne reprend rien.
         let fichier = |chemin: &str| {
@@ -187,16 +198,18 @@ impl Moteur {
         };
         let modele = Sha256::digest(format!("{} {devine}", distinguer(&sans_contexte)));
         Some(Ouvert {
-            cle: distinguer(lancement),
+            cle: format!("{} {devine}", distinguer(lancement)),
             modele: hex::encode(&modele[..8]),
             par_jeton: mesure.contexte / jetons,
+            devine,
         })
     }
 
     /// Ce que pèse une conversation de ce lancement, rangée en mémoire vive.
     pub(super) fn poids(&self, contexte: &Contexte) -> Poids {
-        let fixe = contexte.comptes.par_place;
-        let toute = contexte.comptes.a(1).map_or(0.0, |mesure| mesure.contexte);
+        let comptes = contexte.comptes(false);
+        let fixe = comptes.par_place;
+        let toute = comptes.a(1).map_or(0.0, |mesure| mesure.contexte);
         Poids {
             par_jeton: (toute - fixe).max(0.0) / f64::from(contexte.lancement.contexte),
             fixe,

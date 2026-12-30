@@ -82,6 +82,8 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "model-cache",
     "moteur-constats.json",
     "moteur-cartes.json",
+    // Ce que les autres programmes tiennent de chaque carte : des nombres.
+    "moteur-bureau.json",
     "moteur-reponses.json",
     "conversion.json",
     "conversion-vitesse.json",

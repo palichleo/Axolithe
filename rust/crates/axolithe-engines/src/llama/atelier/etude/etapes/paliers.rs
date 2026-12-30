@@ -21,7 +21,7 @@ pub struct Paliers;
 async fn demander(banc: &Banc<'_>, taille: u64) -> Result<Palier, Probleme> {
     let commande = banc
         .atelier
-        .viser(banc.modele, banc.chantier, taille, "estimated", None);
+        .viser((banc.modele, banc.original), banc.chantier, taille, "estimated", None);
     let sortie = banc.atelier.repondre(commande).await;
     let choisis = sortie
         .as_deref()

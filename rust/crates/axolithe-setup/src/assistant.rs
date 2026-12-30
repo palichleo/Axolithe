@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use axolithe_core::{Code, Probleme};
+use axolithe_core::{Annulation, Code, Probleme};
 use clap::Parser;
 
 use crate::canal::{self, Offre};
@@ -194,7 +194,7 @@ pub async fn provenance(options: &Options) -> Result<Provenance, Probleme> {
         return Ok(Provenance::Locale(locale));
     }
     let (adresse, signature) = options.adresses();
-    let lu = source::lire_canal(&adresse, &signature, &options.canal).await?;
+    let lu = source::lire_canal((&adresse, &signature), &options.canal, &Annulation::new(), |_| {}).await?;
     let rien = Version {
         nombres: [0, 0, 0],
         etiquette: Some("0".into()),

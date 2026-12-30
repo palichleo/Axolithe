@@ -406,7 +406,7 @@ class StreamedLinearTests(unittest.TestCase):
             stores={'model': None},
             keys=lambda source: {'layer.weight'},
             # (What the file says of its precision: a weight that is not rotated.)
-            notes=lambda source: SimpleNamespace(rotation=lambda key, value: 0),
+            notes=lambda source: SimpleNamespace(rotation=lambda key, value: 0, packed=lambda stem: False),
             adapters=(),
             adapted={},
             shifts={},

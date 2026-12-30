@@ -201,6 +201,7 @@ export function envoi(axolithe) {
     // (21/12) Son tour dans le registre, plus un travail de la page (state.work) : une autre conversation reçoit son
     // message pendant celui-ci. Son arrêt, son modèle attendu et sa fin sont les siens. Pas encore au serveur
     // (`atServer`) : la page écrit encore la conversation.
+    state.proposition?.oublier();
     const controller = new AbortController(),
       tour = beginTurn(talkId, controller);
     tour.atServer = false;
@@ -361,6 +362,7 @@ export function envoi(axolithe) {
       if (shownHere(talkId)) $('prompt').focus();
       // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
       if (complete && !restee) void nameConversation(history, answered);
+      if (complete && !restee && shownHere(answered)) void state.proposition?.demander(text, output);
       // (21/12) Interrompue alors qu'elle finissait : ils reviennent aussi dans la saisie.
       if (signal.aborted) await rendreLesMessages(answered);
       // (22/12) La réponse qu'il attend : la conversation relue, et elle suivie ici.

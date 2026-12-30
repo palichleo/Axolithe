@@ -18,8 +18,10 @@ use super::partage::{Partage, Plan};
 use super::types::Type;
 use super::{Version, en_court};
 use crate::faits::GenreDevineur;
-use crate::origine::Signature;
-use crate::placement::marge_de_carte;
+use crate::origine::{Marque, Signature};
+use crate::placement::carte::Avec;
+use crate::placement::{MIO, Memoire};
+use crate::profils::AUTRES;
 
 const GO: u64 = 1 << 30;
 /// Les tailles que la page fait choisir, en Go : les mêmes que pour une image.
@@ -31,21 +33,27 @@ const BAS_ESTIME: f64 = 0.33;
 const PAREIL: f64 = 1.0 - 1e-9;
 
 /// La place d'un contexte, comptée par le moteur, en octets : la conversation, et les tampons où la carte calcule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Compte {
     pub contexte: u32,
     pub octets: u64,
     pub calcul: u64,
     /// Ce qu'il faut de plus à sa tête pour deviner les mots suivants, quand il en a une ; ses poids n'y sont pas.
     pub tete: u64,
+    /// Le moteur ne garde pas la conversation de ce modèle en 8 bits.
+    pub seize: bool,
+    /// Compté pour une carte, comme au lancement. Sinon pour le processeur, faute d'en voir une : ses tampons ne sont pas les mêmes (Qwen 4
+    /// à 512 K : 647 Mio au lieu de 1 256).
+    pub sur_carte: bool,
 }
 
 /// Ce qu'il y a à prévoir.
 pub struct Demande<'a> {
     /// Il sert tel quel : un modèle livré en dossier, jamais.
     pub sert: bool,
-    /// La première carte ; rien : aucune connue.
-    pub carte: Option<u64>,
+    /// Ses cartes au repos : ce que les autres programmes laissent libre de chacune. La première est la sienne d'office ; vide : aucune
+    /// connue.
+    pub cartes: &'a [Memoire],
     /// La taille choisie, en Go ; rien : « Automatique ».
     pub go: Option<u64>,
     pub contexte: u32,
@@ -59,8 +67,9 @@ pub struct Demande<'a> {
     /// De quoi deviner ses mots suivants ; et si sa place se garde sur la carte.
     pub devineur: Option<&'a Devineur>,
     pub devine: bool,
-    /// Celles déjà faites de cet original.
+    /// Celles déjà faites de cet original, et celles que les cartes ont commencées.
     pub versions: &'a [Version],
+    pub commencees: &'a [Marque],
     /// Ce qu'une étude en a appris, comment la version s'arrondira, et les mélanges connus pour lui.
     pub notes: Option<&'a Notes>,
     pub arrondi: Arrondi,
@@ -119,6 +128,9 @@ pub struct Prevu {
     /// Ses tokens sûrs : prévus, ou comptés quand elle est faite.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub safe: Option<Surs>,
+    /// De combien la version faite s'est rapprochée de l'original en apprenant de lui, de 0 à 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub learnt: Option<f64>,
     /// Le temps de l'écrire, d'après la dernière fois ; et ce qui manque sur le disque (`Grille::completer`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seconds: Option<u64>,
@@ -156,9 +168,13 @@ pub struct Choisi {
     pub go: u64,
     pub context: u32,
     pub context_bytes: Option<u64>,
-    /// Ce que le moteur prend pour calculer, et ce qu'Axolithe laisse libre.
+    /// Ce que le moteur prend pour calculer, et ce qui n'est pas pour ce modèle : ce que tiennent les autres programmes, et ce qu'Axolithe
+    /// laisse libre.
     pub work_bytes: u64,
     pub keep: u64,
+    /// Ce que tiennent les autres programmes, en Mio : la version le dira d'elle-même.
+    #[serde(skip)]
+    pub autres: u64,
     #[serde(flatten)]
     pub prevu: Prevu,
     /// Les bits de chaque partie de chaque couche ; 0 : cette couche ne l'a pas.
@@ -269,7 +285,7 @@ fn en_go(octets: u64) -> u64 {
 /// Une carte et un contexte, devenus de la place pour les poids.
 struct Place {
     go: u64,
-    memoire: u64,
+    carte: Memoire,
     contexte: u32,
 }
 
@@ -296,30 +312,49 @@ impl Calcul<'_> {
         devineur.map_or(0, |devineur| devineur.prend(contexte))
     }
 
-    fn memoire(&self, go: u64) -> u64 {
-        match self.demande.carte {
-            Some(carte) if en_go(carte) == go => carte,
-            Some(_) | None => go * GO,
-        }
+    /// Une carte de cette taille : l'une des siennes, sinon une autre, dont ses programmes tiendraient autant que de sa première.
+    fn carte(&self, go: u64) -> Memoire {
+        let cartes = self.demande.cartes;
+        let siennes = cartes.iter().filter(|carte| en_go(carte.totale as u64) == go);
+        let la_plus_libre = siennes.max_by(|une, autre| une.libre.total_cmp(&autre.libre));
+        let aux_autres = cartes.first().map_or(AUTRES, |carte| carte.totale - carte.libre);
+        let totale = (go * GO) as f64;
+        la_plus_libre.copied().unwrap_or(Memoire {
+            totale,
+            libre: totale - aux_autres,
+        })
     }
 
     fn a(&self, go: u64, contexte: u32) -> Place {
-        Place {
-            go,
-            memoire: self.memoire(go),
-            contexte,
+        let mut carte = self.carte(go);
+        // Faite ou commencée, la sienne garde ce qu'elle laissait aux autres programmes : elle se montre, et se finit, telle qu'elle est.
+        let faite = self.deja_faite(go, contexte).map(|version| &version.marque);
+        let commencee = || {
+            self.demande
+                .commencees
+                .iter()
+                .find(|marque| self.sienne(marque, go, contexte))
+        };
+        if let Some(autres) = faite.or_else(commencee).and_then(|marque| marque.autres) {
+            carte.libre = carte.totale - autres as f64 * MIO;
         }
+        Place { go, carte, contexte }
     }
 
     /// Ce que cette place donne, et le partage qui le donne. Un contexte que le moteur n'a pas compté ne tient nulle part.
     fn prevoir(&self, place: &Place) -> (Prevu, Plan) {
-        let compte = self.compte(place.contexte);
-        let marge = marge_de_carte(place.memoire as f64) as u64;
-        let a_cote = self.demande.projecteur + self.devine(place.contexte) + marge;
-        let pris = compte.map(|un| un.octets + un.calcul + a_cote);
-        let libre = pris.map_or(0, |pris| place.memoire.saturating_sub(pris));
+        // Ce qu'une carte a pour les couches d'un modèle qui s'ouvre, la conversation en moins.
+        let aux_poids = self.compte(place.contexte).map_or(0.0, |compte| {
+            let avec = Avec {
+                calcul: compte.calcul as f64,
+                projecteur: self.demande.projecteur as f64,
+                devineur: self.devine(place.contexte) as f64,
+            };
+            place.carte.aux_couches(1.0, avec) - compte.octets as f64
+        });
+        let libre = aux_poids.max(0.0) as u64;
         let entier = self.entier.carte <= libre;
-        let made = self.deja_faite(place);
+        let made = self.deja_faite(place.go, place.contexte);
         // Le partage d'une si grande place serait l'original tel quel : ce qui s'écrirait est la version plus légère la plus
         // fidèle.
         let plan = if entier {
@@ -363,21 +398,26 @@ impl Calcul<'_> {
                 .map(|nom| nom.bulle)
                 .or_else(|| self.demande.outil.map(str::to_string)),
             safe: comptes.or_else(|| Surs::prevus(lecture.as_ref()?)),
+            learnt: made.and_then(|version| version.appris),
             ..Prevu::default()
         };
         (prevu, plan)
     }
 
-    /// Sa version, déjà faite pour cette taille et ce contexte. Une version sans nom ne tient pas lieu de celle qui en aurait un.
-    fn deja_faite(&self, place: &Place) -> Option<&Version> {
+    /// Cette marque est-elle celle de la version prévue pour cette taille et ce contexte ? Une version sans nom ne tient pas lieu de celle qui
+    /// en aurait un. (Avant la 0.7.379, aucune ne disait ce qu'elle laissait aux autres programmes : elle ne leur laissait rien.)
+    fn sienne(&self, marque: &Marque, go: u64, contexte: u32) -> bool {
+        (marque.go, marque.contexte, marque.etudiee) == (go, contexte, self.partage.etudiee())
+            && marque.devine == self.demande.devine
+            && marque.autres.is_some()
+            && (marque.recette.is_some() || self.demande.suivie.is_none())
+    }
+
+    /// Sa version, déjà faite pour cette taille et ce contexte.
+    fn deja_faite(&self, go: u64, contexte: u32) -> Option<&Version> {
         let suivie = self.demande.suivie;
-        let sienne = |version: &&Version| {
-            let marque = &version.marque;
-            (marque.go, marque.contexte, marque.etudiee) == (place.go, place.contexte, self.partage.etudiee())
-                && marque.devine == self.demande.devine
-                && (marque.recette.is_some() || suivie.is_none())
-        };
-        let siennes = self.demande.versions.iter().filter(sienne);
+        let versions = self.demande.versions.iter();
+        let siennes = versions.filter(|version| self.sienne(&version.marque, go, contexte));
         siennes.max_by_key(|version| {
             let recette = version.marque.recette.as_ref();
             (recette.is_some(), recette == suivie)
@@ -494,8 +534,9 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
             .collect(),
     };
     // (La sienne y est toujours : plus petite que la première, ou plus grande que la dernière.)
-    let premiere = demande.carte.map_or(*TAILLES.start(), en_go).min(*TAILLES.start());
-    let derniere = demande.carte.map_or(0, en_go).max(*TAILLES.end());
+    let carte = demande.cartes.first().map(|carte| en_go(carte.totale as u64));
+    let premiere = carte.map_or(*TAILLES.start(), |go| go.min(*TAILLES.start()));
+    let derniere = carte.map_or(*TAILLES.end(), |go| go.max(*TAILLES.end()));
     let permis = demande
         .contextes
         .iter()
@@ -541,19 +582,21 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
     for taille in grid.iter_mut().flat_map(|bloc| &mut bloc.sizes) {
         dire(&mut taille.prevu);
     }
-    let choisie = demande.go.or(demande.carte.map(en_go));
+    let choisie = demande.go.or(carte);
     let choisi = choisie.filter(|_| calcul.permis(demande.contexte)).map(|go| {
         let place = calcul.a(go, demande.contexte);
         let (mut prevu, plan) = calcul.prevoir(&place);
         dire(&mut prevu);
         let compte = calcul.compte(place.contexte);
+        let Memoire { totale, libre } = place.carte;
         let choisi = Choisi {
-            card: place.memoire,
+            card: totale as u64,
             go,
             context: place.contexte,
             context_bytes: compte.map(|un| un.octets),
             work_bytes: compte.map_or(0, |un| un.calcul),
-            keep: marge_de_carte(place.memoire as f64) as u64,
+            keep: (totale - place.carte.aux_couches(1.0, Avec::default())) as u64,
+            autres: ((totale - libre) / MIO).round() as u64,
             cells: calcul.tableau.remplir(|rang| plan.types[rang].bits),
             written: calcul.tableau.ecrits(&plan),
             advised: (!prevu.fits).then(|| calcul.conseil(&place, derniere)).flatten(),
@@ -594,3 +637,6 @@ pub fn prevoir(partage: &Partage, demande: &Demande<'_>) -> Grille {
         plan,
     }
 }
+
+#[cfg(test)]
+mod essais;

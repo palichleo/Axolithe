@@ -17,6 +17,9 @@ pub const DEPOT: &str = "palichleo/Axolithe";
 /// Un manifeste ne pèse jamais plus (il n'est lu qu'entier).
 pub const TAILLE_MAX: usize = 256 * 1024;
 
+/// La raison d'un manifeste qui ne va pas avec sa signature : faux, ou lus de part et d'autre d'une publication (`insistance`).
+pub(crate) const SIGNATURE_FAUSSE: &str = "signature fausse";
+
 /// Les clés publiques qui signent les manifestes, en hexadécimal, une par ligne (`#` : un commentaire). Plusieurs
 /// pour changer de clé sans couper les copies installées : la nouvelle est ajoutée une version avant de servir.
 const CLES: &str = include_str!("../cle-publique.txt");
@@ -27,6 +30,17 @@ pub fn adresses(canal: &str) -> (String, String) {
     let base = format!("https://raw.githubusercontent.com/{DEPOT}/canal/{canal}/canal.json");
     let signature = format!("{base}.sig");
     (base, signature)
+}
+
+/// Les conditions d'utilisation, à la racine du dépôt ; livrées aussi avec le programme (rust/outils/fabriquer.mjs).
+const CONDITIONS: &str = "TERMS.fr.md";
+
+/// La page des conditions de cette version-ci, et non des dernières écrites : l'installeur y renvoie.
+pub fn conditions() -> String {
+    format!(
+        "https://github.com/{DEPOT}/blob/v{}/{CONDITIONS}",
+        axolithe_core::VERSION
+    )
 }
 
 /// Les clés du programme ; aucune tant que l'utilisateur n'a pas créé la sienne. Un programme de travail (compilé
@@ -108,7 +122,7 @@ pub fn verifier(octets: &[u8], signature: &str, cles: &[VerifyingKey], canal: &s
         .ok_or_else(|| refus("signature illisible"))?;
     let signature = Signature::from_bytes(&signature);
     if !cles.iter().any(|cle| cle.verify(octets, &signature).is_ok()) {
-        return Err(refus("signature fausse"));
+        return Err(refus(SIGNATURE_FAUSSE));
     }
     let lu: Canal = serde_json::from_slice(octets).map_err(|erreur| refus("manifeste illisible").cause(erreur))?;
     if lu.format != 1 {
@@ -197,6 +211,13 @@ pub fn publique(privee: &[u8; 32]) -> String {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn les_conditions_ou_l_installeur_renvoie_sont_dans_le_depot() {
+        let depot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        assert!(depot.join(CONDITIONS).is_file());
+        assert!(conditions().ends_with(&format!("/v{}/{CONDITIONS}", axolithe_core::VERSION)));
+    }
 
     fn cle() -> ([u8; 32], VerifyingKey) {
         let privee: [u8; 32] = rand::random();

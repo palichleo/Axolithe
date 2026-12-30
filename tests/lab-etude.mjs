@@ -8,7 +8,7 @@ import { Etat } from '../public/lab/etat.mjs';
 import { eclairer, rangs } from '../public/lab/eclairage.mjs';
 import { lire } from '../public/lab/modele/modele.mjs';
 import { avecUnChat, lu, monter } from './fixtures/lab.mjs';
-import { CHAT, GO, chat, etude, parties, video } from './fixtures/lab-serveur.mjs';
+import { CHAT, GO, K, chat, etude, parties, video } from './fixtures/lab-serveur.mjs';
 import { attendre } from './fixtures/page.mjs';
 
 const AUTRE = 'D:\\LLMs\\Autre-9B.gguf',
@@ -196,6 +196,20 @@ test('le résultat : ses bits, et la lumière de ce qui compte ; réduit, seulem
   Object.assign(etat, { travail: { state: 'running', path: CHAT, parts: parties(10) } });
   const cours = eclairer(etat).tours;
   assert.ok(cours.slice(0, 10).every(({ bits }) => bits < 16) && cours.slice(10).every(({ bits, lumiere }) => bits === 16 && lumiere === 0.05));
+});
+
+test('pendant la leçon : le texte va, éclaire ; la correction revient, irise les tours et les fait sursauter, de moins en moins', () => {
+  const etat = { phase: 'fini', modele: lire(chat({ couches: 12 })), place: null };
+  etat.place = etat.modele.tailles(128 * K).find(une => une.go === 12);
+  const { tours: calme } = eclairer(etat),
+    { tours: va } = eclairer(etat, { lecon: { va: 6, vient: null, reste: 1 } }),
+    { tours: vient } = eclairer(etat, { lecon: { va: null, vient: 6, reste: 1 } }),
+    { tours: tard } = eclairer(etat, { lecon: { va: null, vient: 6, reste: 0.2 } }),
+    ici = etat.modele.parties.findIndex(un => un.couche === 6),
+    loin = etat.modele.parties.findIndex(un => un.couche === 12);
+  assert.deepEqual([va[ici].lumiere, va[ici].teinte, va[ici].bits], [0.95, 0, calme[ici].bits]);
+  assert.deepEqual([vient[ici].teinte, vient[loin].teinte, vient[loin].bits], [0.9, 0, calme[loin].bits]);
+  assert.ok(vient[ici].bits > tard[ici].bits && tard[ici].bits > calme[ici].bits);
 });
 
 test('trop petit, tout pâlit ; d’une vidéo, ce qui attend en mémoire vive ; jamais mesuré, une lumière égale', () => {

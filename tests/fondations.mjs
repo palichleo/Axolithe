@@ -62,15 +62,15 @@ function fausseFenetre({ webgl = true, calme = false, lente = false, hz = 60 } =
 test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand plus rien ne se voit', () => {
   const vue = fausseFenetre(),
     moteur = creerMoteur(vue),
-    toiles = ['filet', 'voix', 'eclipse', 'attente', 'lune'].map(forme => moteur.vif(forme, { p: 0.3 }));
+    toiles = ['filet', 'voix', 'attente', 'lune'].map(forme => moteur.vif(forme, { p: 0.3 }));
   assert.equal(vue.contextes, 0, 'rien à l’écran : rien ne démarre');
   assert.equal(vue.enAttente(), 0);
   for (const toile of toiles) vue.voir(toile, true);
   vue.passer(60);
   assert.equal(vue.contextes, 1);
   assert.ok(vue.dessins > 0);
-  // Deux passes par image (la commune, l'éclipse : l'attente n'en demande pas), 30 images par seconde au plus.
-  assert.ok(vue.traces >= 40 && vue.traces <= 62, String(vue.traces));
+  // Une passe par image, la même pour tous (l'attente n'en demande pas), 30 images par seconde au plus.
+  assert.ok(vue.traces >= 20 && vue.traces <= 31, String(vue.traces));
   // Hors de l'écran ou retirés de la page : tout s'arrête, et repart avec le premier qui revient.
   for (const toile of toiles) vue.voir(toile, false);
   vue.passer(2);

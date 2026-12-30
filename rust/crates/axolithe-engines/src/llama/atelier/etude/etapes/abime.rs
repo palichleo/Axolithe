@@ -50,7 +50,9 @@ impl Etape for Abime {
             let libre = axolithe_machine::direct::memoire_vive().1;
             let sienne = cadence(banc.original, libre, coeurs);
             tracing::info!("étude : {sienne:?}, {} Mio libres", libre >> 20);
-            let commande = banc.atelier.viser(banc.modele, banc.chantier, 0, note, Some(sienne));
+            let commande = banc
+                .atelier
+                .viser((banc.modele, banc.original), banc.chantier, 0, note, Some(sienne));
             banc.lancer(commande.s_interrompt(), suivi, lire).await?;
             if !self.sonde {
                 return Ok(());

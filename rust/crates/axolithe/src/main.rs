@@ -228,11 +228,15 @@ fn fenetre(lieux: Lieux) -> ExitCode {
     let pilotage = None;
     let mut dossier = axolithe_server::installation(&cible.donnees);
     dossier.truncate(32);
+    let (lanceur, retour) = axolithe_server::installation_posee();
     match axolithe_app::fenetre::ouvrir(axolithe_app::fenetre::Options {
         cible,
         dossier,
         identite,
         pilotage,
+        lanceur,
+        retour,
+        attendue: variable_texte("AXOLITHE_MAJ_EN_COURS").is_some(),
     }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(erreur) => echec(&erreur),

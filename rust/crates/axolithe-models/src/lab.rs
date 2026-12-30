@@ -96,6 +96,7 @@ fn bits_du_format(format: &str) -> Option<u32> {
         "BF16" | "FP16" | "F16" => 16,
         "INT8" | "FP8" | "MXFP8" => 8,
         "W4A8" | "NVFP4" => 4,
+        "W6A8" => 6,
         autre => {
             let chiffres = autre.trim_start_matches('I').strip_prefix('Q')?;
             chiffres.split('_').next()?.parse().ok()?
@@ -158,6 +159,12 @@ pub fn du_dossier(dossier: &Path, manifestes: &Map<String, Value>) -> Result<Vec
         return Err(Probleme::new(Code::LabDossierVide).avec("dossier", nom_de(dossier)));
     }
     Ok(siens)
+}
+
+/// Ce GGUF est la vision, l'écoute ou le devineur d'un autre modèle.
+fn piece_d_un_autre(chemin: &Path) -> bool {
+    let fiche = nature::fiche(chemin);
+    fiche.nature == Nature::Projecteur || fiche.devine_pour_un_autre()
 }
 
 /// La fiche d'un modèle réuni.
@@ -224,8 +231,8 @@ pub fn de_modele(modele: &Modele, manifestes: &Map<String, Value>, famille: Opti
             fiche.version = Some(nom_de_version(&sien, Some(manifeste)));
         }
         fiche.family = famille;
-    } else if en_blocs && nature::fiche(chemin).nature == Nature::Projecteur {
-        // La vision ou l'écoute d'un autre modèle, jamais un modèle à elle seule.
+    } else if en_blocs && piece_d_un_autre(chemin) {
+        // La vision, l'écoute ou le devineur d'un autre modèle, jamais un modèle à lui seul.
         fiche.why = Some(Pourquoi {
             title: titre(&Probleme::new(Code::GgufPiece).avec("nom", &fiche.file)),
             said: Probleme::new(Code::LabPieceSuite).texte(),
@@ -236,7 +243,7 @@ pub fn de_modele(modele: &Modele, manifestes: &Map<String, Value>, famille: Opti
         fiche.de_chat(modele);
         fiche.name = chat::tige(chemin);
         convertible = false;
-        if fiche.bits.as_deref().is_some_and(chat::original) {
+        if chat::original(&decrit) {
             fiche.method = Some(Methode::Gguf);
             fiche.context_max = Some(chat::contexte_max(chemin));
             fiche.runs = true;

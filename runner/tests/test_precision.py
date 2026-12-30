@@ -33,6 +33,15 @@ def fp8(matrix, by_row=False):
     return (matrix / (scale[:, None] if by_row else scale)).to(torch.float8_e4m3fn), scale
 
 
+def few(matrix, bits):
+    """A matrix in 4 or 6 bits a weight, as comfy-kitchen writes ComfyUI's W4A8 and W6A8."""
+    from comfy_kitchen.tensor.w4a8_int8 import quantize_w4a8_int8_weight
+
+    codes, steps, rows, _correction, levels = quantize_w4a8_int8_weight(matrix, bits=bits)
+    held = {'weight': codes, 'weight_s_rel': steps, 'weight_s_channel': rows, 'comfy_quant': note(format='asym_w4a8_int8')}
+    return held | ({} if levels is None else {'weight_codebook': levels})
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(7)
@@ -136,11 +145,45 @@ class LayerTest(Files):
         said = {'a': {'format': 'int8_tensorwise', 'convrot': True, 'convrot_groupsize': 256}}
         self.close(self.layer({'weight': integers, 'weight_scale': scale}, layers=said))
 
+    def test_4_and_6_bits_a_weight(self):
+        for bits, within in ((4, 0.09), (6, 0.03)):
+            tensors = few(self.matrix, bits)
+            self.close(self.layer(tensors), within=within)
+            # Nothing said beside: the steps and the scale of the rows say it.
+            self.close(self.layer({key: value for key, value in tensors.items() if key != 'comfy_quant'}), within=within)
+
+    def test_one_of_three_matrices_stored_together_in_4_bits(self):
+        fused = few(torch.cat([self.matrix, self.matrix * 2, self.matrix * 3]), 4)
+        self.close(self.layer(fused, part=1), self.matrix * 2, 0.09)
+
+    def test_what_a_layer_of_4_bits_adds_is_added_in_the_kernel(self):
+        # The end of a branch (residual + gate * linear) and the activation of a feed-forward, as for the integers.
+        store = self.store({'a.' + key: value for key, value in few(self.matrix, 4).items()})
+        pool = weights.WeightPool({'model': store})
+        with torch.device('meta'):
+            model = torch.nn.Sequential(torch.nn.Linear(COLUMNS, ROWS, bias=False))
+        given, left, gate = torch.randn(5, COLUMNS), torch.randn(5, ROWS), torch.rand(ROWS)
+        with processor(pool):
+            layer = weights.load_streamed(model, {'0.weight': ('model', 'a.weight', None)}, pool)[0]
+            self.assertEqual((layer.out_features, layer.in_features), (ROWS, COLUMNS))
+            got = layer(given, act='gelu_tanh', residual=left, gate=gate)
+        plain = torch.nn.functional.gelu(given, approximate='tanh') @ self.matrix.t()
+        self.assertLess(float((got - left - gate * plain).norm() / (gate * plain).norm()), 0.12)
+
+    def test_the_header_of_a_file_in_4_bits_says_the_matrices_the_kernel_computes_with(self):
+        from runner.models.headers import header
+
+        store = self.store({'a.' + key: value for key, value in few(self.matrix, 4).items()})
+        said = header(store.path)
+        self.assertEqual((said['a.weight']['dtype'], said['a.weight']['shape']), ('I8', [ROWS, COLUMNS]))
+        self.assertEqual(said['a.weight_scale']['shape'], [ROWS, 1])
+
     def test_what_is_not_read_is_refused_in_the_users_words(self):
         integers, scale = int8(self.matrix, 0)
         four = torch.zeros(ROWS, COLUMNS // 2, dtype=torch.uint8)
         cases = {
             'W4A8': {'weight': integers, 'weight_scale': scale, 'comfy_quant': note(format='asym_w4a8_int8')},
+            'W4A8 .4 bits.': few(self.matrix, 4) | {'weight_correction': torch.zeros(COLUMNS // 16, ROWS)},
             'NVFP4': {'weight': four, 'weight_scale': scale, 'comfy_quant': note(format='nvfp4')},
             'MXFP8': {'weight': integers, 'weight_scale': scale, 'comfy_quant': note(format='mxfp8')},
             'U8': {'weight': four},
@@ -166,6 +209,7 @@ class DenseTest(Files):
             integers, scale = int8(self.matrix, group)
             said = note(format='int8_tensorwise', convrot=bool(group), convrot_groupsize=group or 256)
             yield f'INT8 {group}', {'weight': integers, 'weight_scale': scale, 'comfy_quant': said}
+        yield 'W6A8', few(self.matrix, 6)
 
     def test_a_table_of_tokens_gives_the_rows_of_the_plain_one(self):
         ids = torch.tensor([[3, 0, 15]])

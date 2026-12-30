@@ -3,21 +3,25 @@
 //! convertisseur (`runner/to_gguf.py`) et la fabrique (`runner/factory`), qui étudie et écrit un modèle sur les cartes. Copié
 //! sous leur nom ; `faux.json`, posé à côté, les règle :
 //!
-//! - `comptes` : la place de chaque contexte et celle des calculs, en Mio (`{ "32768": [596, 542] }`) ; un contexte absent : il ne
-//!   sait pas le compter ;
+//! - `comptes` : la place de chaque contexte et celle des calculs, en Mio (`{ "32768": [596, 542] }`), sur la carte qu'il voit ou au
+//!   processeur ; un contexte absent : il ne sait pas le compter ;
 //! - `inconnue` : l'architecture qu'il dit ne pas connaître, quel que soit le modèle ;
 //! - `aveugle` : la vision ne se convertit pas ;
 //! - `refuse` : ce que le convertisseur répond au lieu d'écrire ;
 //! - `lenteur` : les millisecondes que prend chaque tenseur à écrire ou à essayer ; `rate` : il s'arrête au milieu ;
 //! - `manque` : la fabrique s'arrête au milieu faute de mémoire (`memory`) ou de disque (`disk`), ou sans savoir pourquoi (`rien`) ;
 //!   `manque_a` : seulement quand elle étudie (`etude`), quand elle lit des versions entières (`versions`), ou quand elle écrit (`ecriture`) ;
-//! - `tombe` : elle tombe pendant que la version qu'elle vient de finir répond ;
+//!   `manque_fois` : tant de fois, puis plus ;
+//! - `apprend` : la version qu'elle vient de finir n'arrête d'apprendre que quand on le lui demande ;
+//! - `tombe` : elle tombe pendant que cette version répond ;
 //! - `moteur_inconnu` : ce que ses structures ont de changé.
 //!
 //! Chaque appel est noté dans `appels.jsonl`.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -125,10 +129,23 @@ pub fn petit_modele() -> Vec<u8> {
     marque_ainsi(&[])
 }
 
+/// Le même, dont personne ne publie que les 8 bits.
+pub fn petit_modele_en_huit() -> Vec<u8> {
+    let siens = tenseurs().into_iter().map(|un| Tenseur {
+        genre: if un.s_arrondit() { "q8_0" } else { un.genre },
+        ..un
+    });
+    decrit_ainsi(&siens.collect::<Vec<_>>(), &[])
+}
+
 /// Le même, avec ces marques.
 fn marque_ainsi(marques: &[&str]) -> Vec<u8> {
+    decrit_ainsi(&tenseurs(), marques)
+}
+
+fn decrit_ainsi(tenseurs: &[Tenseur], marques: &[&str]) -> Vec<u8> {
     let lui = ["llama.embedding_length=int:256", "llama.block_count=int:4"];
-    fichier("llama", &tenseurs(), &[&lui, marques].concat())
+    fichier("llama", tenseurs, &[&lui, marques].concat())
 }
 
 /// Un petit modèle fait pour deviner les mots de celui-là : un fichier DFLASH.
@@ -253,7 +270,7 @@ pub fn jouer() -> u8 {
         let _ = journal.write_all(format!("{appel}\n").as_bytes());
     }
     match nom.as_str() {
-        "llama-fit-params" => compter(&arguments, &regle),
+        "llama-fit-params" => compter(&arguments, &regle, cartes != "-1"),
         "llama-imatrix" => sonder(&arguments, &regle),
         "python" => passer(&arguments, &regle),
         _ => arrondir(&arguments, &regle),
@@ -283,7 +300,7 @@ fn a_fabriquer(arguments: &[String]) -> Option<Vec<Tenseur>> {
 /// La fabrique s'arrête là, quand la règle le veut ; elle dit ce qui a manqué quand elle le sait (`runner/factory/room.py`, `telling`).
 fn manque(regle: &Value, a: &str) -> bool {
     let voulu = regle["manque_a"].as_str().is_none_or(|voulu| voulu == a);
-    let Some(quoi) = regle["manque"].as_str().filter(|_| voulu) else {
+    let Some(quoi) = regle["manque"].as_str().filter(|_| voulu && encore(regle)) else {
         return false;
     };
     if quoi != "rien" {
@@ -293,10 +310,46 @@ fn manque(regle: &Value, a: &str) -> bool {
     true
 }
 
+/// Il manque encore quelque chose : `manque_fois` n'est pas atteint (compté dans un fichier, à côté du programme).
+fn encore(regle: &Value) -> bool {
+    let Some(fois) = regle["manque_fois"].as_u64() else {
+        return true;
+    };
+    let compte = std::env::current_exe().unwrap_or_default().with_extension("manques");
+    let deja = std::fs::read(&compte).map_or(0, |ecrits| ecrits.len() as u64);
+    deja < fois && std::fs::write(&compte, vec![b'x'; deja as usize + 1]).is_ok()
+}
+
 /// Ce qu'entend chaque matrice est là, en entier (`runner/factory/heard.py`).
 fn entendu_entier(entendu: &str) -> bool {
     let lignes = std::fs::read_to_string(format!("{entendu}.lines")).unwrap_or_default();
     Path::new(entendu).is_file() && lignes.contains(r#""whole""#)
+}
+
+/// Ce que la version gagne à apprendre, si longtemps que ce soit ; et le pas où elle s'arrête d'elle-même.
+const GAGNE: f64 = 0.07;
+const PAS: u64 = 2;
+
+/// Elle apprend, un pas après l'autre, et le dit, comme `runner/factory/tuning` : jusqu'au pas que l'application veut (`runner/factory/orders.py`).
+fn apprendre(sans_fin: bool) -> f64 {
+    let bout = if sans_fin { u64::MAX } else { PAS };
+    let voulu = Arc::new(AtomicU64::new(bout));
+    let entendu = voulu.clone();
+    std::thread::spawn(move || {
+        for ligne in std::io::stdin().lines().map_while(Result::ok) {
+            if let Ok(demande) = serde_json::from_str::<Value>(&ligne) {
+                entendu.store(demande["learn_until"].as_u64().unwrap_or(bout), Ordering::SeqCst);
+            }
+        }
+    });
+    let mut pas = 0;
+    while pas < voulu.load(Ordering::SeqCst) {
+        pas += 1;
+        let ou = json!({ "step": pas, "most": 1000, "pace": 0.02, "gains": [[0, 0.0], [pas, GAGNE]], "coming": [[1000, 0.09]], "ends": 1000 });
+        println!("{}", json!({ "learnt": [ou] }));
+        std::thread::sleep(Duration::from_millis(if sans_fin { 20 } else { 0 }));
+    }
+    GAGNE
 }
 
 /// Écrit la version que dit ce plan, chaque tenseur à son tour, et le dit.
@@ -357,17 +410,24 @@ fn fabriquer(arguments: &[String], plan: &str, regle: &Value) -> Option<()> {
     }
     drop((noter, sortie));
     println!("{}", json!({ "made": [arguments.get(4)?] }));
-    // Elle répond avant que son journal ne s'efface : coupée là, elle reprendrait.
+    // Elle apprend de ce que l'étude a gardé, puis répond, avant que son journal ne s'efface : coupée là, elle reprendrait.
+    let mut bilan = serde_json::Map::new();
+    if plan["engine"].is_string() {
+        bilan.insert("learnt".into(), apprendre(regle["apprend"] == true).into());
+    }
     if plan["judged"].is_object() {
         if regle["tombe"] == true {
             // (Comme un moteur qui s'arrête net : rien ne se dit, rien ne se range.)
             std::process::exit(3);
         }
         match comparer(Path::new(arguments.get(4)?), &plan["judged"]).filter(|_| regle["muette"] != true) {
-            Some(comptes) => println!("{}", json!({ "took": { "compared": comptes } })),
+            Some(comptes) => {
+                bilan.insert("compared".into(), json!(comptes));
+            }
             None => println!("{}", json!({ "uncounted": ["elle ne répond pas"] })),
         }
     }
+    println!("{}", json!({ "took": bilan }));
     if let Some(entete) = entete {
         std::fs::remove_file(entete).ok()?;
     }
@@ -532,7 +592,7 @@ fn passer(arguments: &[String], regle: &Value) -> u8 {
     0
 }
 
-fn compter(arguments: &[String], regle: &Value) -> u8 {
+fn compter(arguments: &[String], regle: &Value, sur_carte: bool) -> u8 {
     let contexte = valeur(arguments, "-c").unwrap_or_default();
     let Some([place, calcul]) = regle["comptes"][contexte].as_array().map(Vec::as_slice) else {
         eprintln!("error: failed to fit params");
@@ -541,7 +601,7 @@ fn compter(arguments: &[String], regle: &Value) -> u8 {
     eprintln!(
         "0.00.109.000 I llama_fit_params: printing estimated memory in MiB to stdout (device, model, context, compute) ..."
     );
-    println!("Host 2 {place} {calcul} ");
+    println!("{} 2 {place} {calcul} ", if sur_carte { "CUDA0" } else { "Host" });
     0
 }
 
@@ -644,7 +704,7 @@ fn arrondir(arguments: &[String], regle: &Value) -> u8 {
         let mut libres = Vec::new();
         while let Some(un) = restent.next() {
             match un {
-                "--dry-run" => {}
+                "--dry-run" | "--allow-requantize" => {}
                 _ if un.starts_with("--") => {
                     restent.next();
                 }
@@ -690,7 +750,7 @@ fn arrondir(arguments: &[String], regle: &Value) -> u8 {
         };
         for (rang, (un, vers)) in tenseurs.iter().zip(&choisis).enumerate() {
             let taille = mio(un.octets());
-            let suite = if un.s_arrondit() {
+            let suite = if un.s_arrondit() && vers.genre != un.genre {
                 format!(
                     "size = {taille:.2} MiB -> {:.2} MiB ({})",
                     mio(vers.octets()),
@@ -724,6 +784,11 @@ fn arrondir(arguments: &[String], regle: &Value) -> u8 {
             }
         })
         .collect();
+    let encore = |(un, vers): (&Tenseur, &Tenseur)| un.genre == "q8_0" && vers.genre != un.genre;
+    if tenseurs.iter().zip(&ecrits).any(encore) && !arguments.iter().any(|un| un == "--allow-requantize") {
+        eprintln!("llama_model_quantize: failed to quantize: requantizing from type q8_0 is disabled");
+        return 1;
+    }
     let mut restent = arguments.iter();
     let mut marques: Vec<&str> = Vec::new();
     while let Some(un) = restent.next() {

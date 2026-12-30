@@ -1,10 +1,12 @@
 /**
- * Ce que chaque tour montre : ses bits et sa lumière. Une tour est d'autant plus claire que la réponse dépend d'elle, à côté des autres.
+ * Ce que chaque tour montre : ses bits, sa lumière, et ce qui passe d'irisé sur elle. Une tour est d'autant plus claire que la réponse dépend
+ * d'elle, à côté des autres.
  *
- *   eclairer(etat, { texte, onde, montree }) → { tours: [{ bits, lumiere }], essayee }
+ *   eclairer(etat, { texte, onde, lecon, montree }) → { tours: [{ bits, lumiere, teinte }], essayee }
  *
- * `texte`, `onde` : la couche que traverse un texte lu, ou la version que l'on vient de prendre ; null : rien ne passe. `montree` : la
- * tour que la visite ou le clavier montre du doigt. `essayee` : celle que l'étude vient de voir, -1 sinon.
+ * `texte`, `onde` : la couche que traverse un texte lu, ou la version que l'on vient de prendre ; null : rien ne passe. `lecon` : pendant que
+ * la version apprend, `{ va, vient, reste }` : la couche où en est le texte qui va, ou la correction qui revient, et ce qu'il reste à
+ * corriger, de 1 à 0. `montree` : la tour que la visite ou le clavier montre du doigt. `essayee` : celle que l'étude vient de voir, -1 sinon.
  */
 const ENTIER = 16,
   /** Avant l'étude, pendant qu'elle lit, et ce qu'elle n'a pas encore vu. */
@@ -19,7 +21,10 @@ const ENTIER = 16,
   EN_VIVE = 0.32,
   /** Le devant d'une onde s'étend sur quelques couches. */
   LISANT = { large: 3.5, forte: 0.75 },
-  ONDE = 4;
+  ONDE = 4,
+  /** Le texte d'une leçon, puis sa correction : les tours s'irisent, et sursautent de tant de bits, de moins en moins jusqu'à la dernière. */
+  VA = { large: 3.5, forte: 0.95 },
+  VIENT = { large: 3.5, teinte: 0.9, bits: 1.7, calme: 1.3 };
 const entre = (bas, compte) => bas + (1 - bas) * compte ** 1.7,
   devant = (couche, ici, large) => Math.max(0, 1 - Math.abs(couche - ici) / large);
 
@@ -72,12 +77,17 @@ function leResultat({ modele, place, phase, travail }) {
   };
 }
 
-export function eclairer(etat, { texte = null, onde = null, montree = null } = {}) {
+export function eclairer(etat, { texte = null, onde = null, lecon = null, montree = null } = {}) {
   const { tours, essayee } = etat.phase === 'analyse' ? pendantLEtude(etat, texte) : leResultat(etat),
-    { parties } = etat.modele;
+    { parties } = etat.modele,
+    passe = (couche, ici, large) => (ici === null ? 0 : devant(couche, ici, large)),
+    { va, vient, reste } = lecon ?? { va: null, vient: null, reste: 0 };
   tours.forEach((tour, i) => {
-    const passe = onde === null ? 0 : devant(parties[i].couche, onde, ONDE);
-    tour.lumiere = Number(Math.max(tour.lumiere, passe, i === montree ? MONTREE : 0).toFixed(2));
+    const { couche } = parties[i],
+      corrigee = passe(couche, vient, VIENT.large);
+    tour.lumiere = Number(Math.max(tour.lumiere, passe(couche, onde, ONDE), VA.forte * passe(couche, va, VA.large), i === montree ? MONTREE : 0).toFixed(2));
+    tour.teinte = Number((VIENT.teinte * corrigee).toFixed(2));
+    tour.bits += VIENT.bits * reste ** VIENT.calme * corrigee;
   });
   return { tours, essayee };
 }

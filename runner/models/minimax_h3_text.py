@@ -11,6 +11,7 @@ presentation; `prompt_embeds` replaces their conditioner call.
 import torch
 import torch.nn.functional as F
 
+from runner.models import precision
 from runner.models.precision import Notes
 
 EXTRA_TOKENS = {
@@ -151,6 +152,18 @@ class QuantLinear(torch.nn.Module):
             dense = pool.notes.plain(stem + '.weight', 'cuda', value.dtype, work=value.dtype)
             return F.linear(value, dense, None if bias is None else bias.to(value.dtype))
         weight = pool.tensor(stem + '.weight')
+        if pool.notes.packed(stem):
+            # 4 or 6 bits a weight (precision.PACKED): the same kernel as every other layer of them.
+            return pool.kernels.w4a8_int8_linear(
+                value,
+                weight,
+                pool.tensor(stem + precision.STEPS),
+                pool.tensor(stem + precision.ROWS),
+                codebook=pool.optional(stem + precision.LEVELS),
+                bias=bias,
+                convrot_groupsize=self.rotation,
+                out_dtype=value.dtype,
+            )
         if self.four_bits:
             scale = pool.tensor(stem + '.weight_scale')
             dense = pool.kernels.dequantize_nvfp4(weight, pool.tensor(stem + '.weight_scale_2'), scale, value.dtype)
@@ -218,7 +231,7 @@ def _built(store):
         if isinstance(module, torch.nn.Linear):
             model.language_model.set_submodule(name, QuantLinear(pool, 'model.' + name))
             # What the layer reads when it runs, in that order (QuantLinear.forward).
-            for suffix in ('.weight', '.weight_scale', '.scale_weight', '.bias', '.pre_quant_scale', '.weight_scale_2'):
+            for suffix in ('.weight', *precision.COMPANIONS, '.bias', '.pre_quant_scale', '.weight_scale_2'):
                 if 'model.' + name + suffix in keys:
                     order.append('model.' + name + suffix)
     model.language_model.embed_tokens = QuantEmbedding(pool.notes, 'model.embed_tokens')

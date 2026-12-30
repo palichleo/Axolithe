@@ -1,12 +1,23 @@
 /* Les pièces de l'installateur (pieces.mjs) : les boutons à leur taille, les rangs, le journal, les services. */
 
-/* ---------- les boutons. Irisé : ce qu'Axolithe propose ; ivoire : « Choisir ce modèle » ; métal noir : le reste. */
+/* ---------- les boutons. Ivoire plein : ce qu'Axolithe propose et « Choisir ce modèle » ; métal noir : le reste. */
 .bouton {
   font-size: inherit;
 }
 .bouton.oui {
   min-width: 150px;
   height: 40px;
+}
+.bouton:is(.oui, .clair) {
+  background: var(--ivoire);
+  box-shadow: none;
+  color: var(--encre);
+  text-shadow: none;
+  transition: background var(--d-couleur);
+}
+.bouton:is(.oui, .clair):hover:not([aria-disabled='true']) {
+  background: #fff;
+  color: var(--encre);
 }
 .gestes > .bouton {
   height: 40px;
@@ -65,6 +76,13 @@
 }
 .ligne > .bouton.doux::after {
   bottom: 4px;
+}
+.ligne.renvoi {
+  gap: 0;
+  min-height: 22px;
+}
+.ligne.renvoi > .bouton.doux {
+  padding: 0 4px;
 }
 .note {
   padding-top: 7px;
@@ -197,7 +215,7 @@ button.rang:hover {
   border-color: var(--ivoire);
   background: var(--ivoire);
 }
-/* ---------- la barre du disque : ce qui est pris, la part d'Axolithe en irisé */
+/* ---------- la barre du disque : ce qui est pris, la part d'Axolithe en ivoire */
 .jauge {
   display: flex;
   height: 3px;
@@ -209,20 +227,79 @@ button.rang:hover {
 }
 .jauge > b {
   min-width: 4px;
-  background: url('/assets/matiere/metal.webp') 60% 0 / 120px 100%;
+  background: var(--ivoire);
   transition: width 0.5s var(--arrive);
 }
 .jauge.pleine > i {
   background: var(--ivoire);
+}
+/* ---------- l'avancée : un filet gris, rempli en ivoire ; son nombre à droite (scene.mjs) */
+.avancee {
+  position: relative;
+  width: 300px;
+  height: 16px;
+  margin: 10px auto 0;
+}
+[data-place='petite'] .avancee {
+  margin-top: 0;
+}
+.filet {
+  position: absolute;
+  top: 7px;
+  right: 0;
+  left: 0;
+  height: 3px;
+  overflow: hidden;
+  background: rgba(238, 232, 222, 0.14);
+}
+.filet > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ivoire);
+  transition: width 0.5s var(--arrive);
+}
+/* Rien ne se mesure : un court segment glisse ; immobile au milieu sans animations. */
+.avancee.attend .filet > i {
+  left: 37.5%;
+  width: 25%;
+  animation: glisse 2.4s ease-in-out infinite alternate;
+}
+@keyframes glisse {
+  from {
+    left: 0;
+  }
+  to {
+    left: 75%;
+  }
+}
+#nombre {
+  position: absolute;
+  top: -2px;
+  left: 100%;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  color: var(--gris-2);
+  font: 400 12px/20px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#nombre:enabled {
+  color: var(--ivoire);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#nombre:disabled {
+  pointer-events: none;
 }
 /* ---------- ce qu'on attend d'ailleurs */
 .attente {
   flex: none;
   width: 13px;
   height: 13px;
+  border: 2px solid rgba(238, 232, 222, 0.18);
+  border-top-color: var(--ivoire);
   border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 12%, #3b46ff 45%, #d44cf0 74%, #f3dfff);
-  mask: radial-gradient(closest-side, transparent 66%, #000 74%);
   animation: tourne 0.9s linear infinite;
 }
 .rang > .attente {

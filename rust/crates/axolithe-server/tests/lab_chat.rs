@@ -17,8 +17,12 @@ use std::time::{Duration, Instant};
 
 use axolithe_core::chemins::Dossiers;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Place, Politique};
-use axolithe_essais::faux_atelier::{self, petit_devineur, petit_modele, petite_vision, types_de};
+use axolithe_engines::llama::carte::EtatCarte;
+use axolithe_essais::faux_atelier::{
+    self, petit_devineur, petit_modele, petit_modele_en_huit, petite_vision, types_de,
+};
 use axolithe_essais::{AU_PLUS, Dossier, jouer_les_essais};
+use axolithe_machine::cartes::CarteLue;
 use axolithe_models::conversion::place_voulue;
 use axolithe_models::lab::chat::disques::Disques;
 use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
@@ -29,8 +33,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const GO: u64 = 1 << 30;
-/// Ce qu'Axolithe laisse libre sur une petite carte, en Mio.
-const MARGE: u64 = 512;
+/// Ce qui n'est pas pour un modèle sur une petite carte où rien d'autre ne tourne, en Mio : la marge d'Axolithe, et ce que le moteur prend à
+/// côté de lui.
+const MARGE: u64 = 512 + 256;
 
 type Futur = fn() -> BoxFuture<'static, ()>;
 
@@ -44,6 +49,12 @@ fn main() -> ExitCode {
         }),
         ("ce_qui_est_montre_est_ce_qui_est_ecrit", || {
             ce_qui_est_montre_est_ce_qui_est_ecrit().boxed()
+        }),
+        ("un_original_en_8_bits_se_reduit_encore", || {
+            un_original_en_8_bits_se_reduit_encore().boxed()
+        }),
+        ("les_autres_programmes_ont_leur_place_et_la_version_la_garde", || {
+            les_autres_programmes_ont_leur_place_et_la_version_la_garde().boxed()
         }),
         ("rien_ne_reste_d_une_conversion_ratee_ou_arretee", || {
             rien_ne_reste_d_une_conversion_ratee_ou_arretee().boxed()
@@ -95,6 +106,9 @@ fn main() -> ExitCode {
         }),
         ("une_version_sans_la_recette_dit_pourquoi", || {
             une_version_sans_la_recette_dit_pourquoi().boxed()
+        }),
+        ("la_memoire_manque_une_fois_et_personne_n_a_rien_a_faire", || {
+            la_memoire_manque_une_fois_et_personne_n_a_rien_a_faire().boxed()
         }),
         ("sans_la_place_d_etudier_par_les_cartes_ce_qui_manque_se_dit", || {
             sans_la_place_d_etudier_par_les_cartes_ce_qui_manque_se_dit().boxed()
@@ -177,8 +191,8 @@ struct Essai {
     lance: Lance,
 }
 
-fn carte(octets: u64) -> axolithe_machine::cartes::CarteLue {
-    axolithe_machine::cartes::CarteLue {
+fn carte(octets: u64) -> CarteLue {
+    CarteLue {
         id: "GPU-essai".into(),
         name: "Carte d'essai".into(),
         memory: octets as f64,
@@ -186,9 +200,22 @@ fn carte(octets: u64) -> axolithe_machine::cartes::CarteLue {
     }
 }
 
+/// Cet ordinateur n'a que cette carte, et les autres programmes en tiennent tant.
+fn poser_la_carte(lance: &Lance, lue: CarteLue, autres: u64) {
+    let cartes = &lance.etat.moteurs.cartes;
+    let (totale, prise) = (lue.memory, autres as f64);
+    let memoire = EtatCarte {
+        totale,
+        libre: totale - prise,
+        prise,
+    };
+    cartes.poser_une_memoire(&lue.id, memoire);
+    cartes.poser_un_releve(vec![lue]);
+}
+
 /// Celle-ci ne sait pas étudier ni écrire un modèle elle-même.
-fn ancienne(octets: u64) -> axolithe_machine::cartes::CarteLue {
-    axolithe_machine::cartes::CarteLue {
+fn ancienne(octets: u64) -> CarteLue {
+    CarteLue {
         compute_cap: Some(6.1),
         ..carte(octets)
     }
@@ -231,8 +258,7 @@ impl Essai {
     }
 
     fn sans_la_fabrique(&self) {
-        let cartes = &self.lance.etat.moteurs.cartes;
-        cartes.poser_un_releve(vec![ancienne(8 * GO)]);
+        poser_la_carte(&self.lance, ancienne(8 * GO), 0);
     }
 
     /// Ce qui reste au disque des données et à celui des modèles.
@@ -343,7 +369,7 @@ impl Essai {
         })
         .await
         .unwrap();
-        lance.etat.moteurs.cartes.poser_un_releve(vec![carte(8 * GO)]);
+        poser_la_carte(&lance, carte(8 * GO), 0);
         lance
     }
 
@@ -511,6 +537,14 @@ fn fichiers(dossier: &Path) -> Vec<PathBuf> {
 }
 
 /// La recette que cette version dit avoir suivie.
+/// Ce que ce fichier dit de lui sous cette clé, quand c'est un texte.
+fn dit_de_lui(version: &Path, cle: &str) -> Option<String> {
+    let octets = std::fs::read(version).unwrap();
+    let place = octets.windows(cle.len()).position(|une| une == cle.as_bytes())? + cle.len() + 4;
+    let longueur = u64::from_le_bytes(octets[place..place + 8].try_into().unwrap()) as usize;
+    String::from_utf8(octets[place + 8..place + 8 + longueur].to_vec()).ok()
+}
+
 fn recette_de(version: &Path) -> Option<axolithe_models::origine::Signature> {
     axolithe_models::origine::marque(version).unwrap().recette
 }
@@ -658,6 +692,70 @@ async fn ce_qui_est_montre_est_ce_qui_est_ecrit() {
     let efface = essai.poster("/api/lab/original", json!({ "path": original })).await;
     assert_eq!(efface.corps["freed"], json!(petit_modele().len()), "{}", efface.corps);
     assert_eq!(noms(original.parent().unwrap()), [nom]);
+}
+
+/// Un modèle que son auteur ne publie qu'en 8 bits se réduit comme un autre : ce qui y est déjà arrondi s'arrondit encore, et l'outil du moteur,
+/// qui le refuse de lui-même, en reçoit la permission.
+async fn un_original_en_8_bits_se_reduit_encore() {
+    let essai = Essai::nouveau(&regle()).await;
+    let original = essai.original("Petit-Q8_0.gguf");
+    fs::write(&original, petit_modele_en_huit()).unwrap();
+    let demande = json!({ "path": original, "go": 8, "context": 131_072 });
+    let vue = essai.poster("/api/lab/preview", demande.clone()).await;
+    assert_eq!(vue.statut, 200, "{}", vue.corps);
+    assert_eq!(vue.corps["file"]["method"], json!("gguf"), "{}", vue.corps["file"]);
+    let lance = essai.poster("/api/lab/convert", demande).await;
+    assert_eq!(lance.statut, 202, "{}", lance.corps);
+    let version = essai.faite().await;
+    let nom = version.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(nom.starts_with("Petit-") && !nom.contains("Q8"), "{nom}");
+    let ecrits = types_de(&version);
+    assert_eq!(
+        ecrits.iter().filter(|(_, genre)| genre == "q4_K").count(),
+        13,
+        "{ecrits:?}"
+    );
+    let ecritures = avec_ce_mot(&essai.appels("llama-quantize"), "--tensor-type-file");
+    let permises = avec_ce_mot(&ecritures, "--allow-requantize");
+    assert_eq!((ecritures.len(), permises.len()), (1, 1), "{ecritures:?}");
+}
+
+/// Ce que les autres programmes tiennent de la carte se lit avec la prévision ; d'une carte que personne ne sait lire (AMD, Intel, un pilote sans
+/// son outil), un Gio d'office. La version qui suit garde cette lecture, quoi qu'ils fassent ensuite : elle s'écrit et se remontre telle que la
+/// page l'a dite.
+async fn les_autres_programmes_ont_leur_place_et_la_version_la_garde() {
+    let mut reglage = regle();
+    // À 128 K, à côté d'un Gio pris par eux, il reste un Mio aux poids.
+    reglage["comptes"]["131072"] = json!([7 * 1024 - MARGE - 101, 100]);
+    let essai = Essai::nouveau(&reglage).await;
+    let demande = json!({ "path": essai.original("Petit-BF16.gguf"), "go": 8, "context": 131_072 });
+    let prevoir = async |autres: u64| {
+        poser_la_carte(&essai.lance, ancienne(8 * GO), autres);
+        essai.poster("/api/lab/preview", demande.clone()).await.corps["forecast"].clone()
+    };
+    let muette = CarteLue {
+        id: "GPU-muette".into(),
+        ..ancienne(8 * GO)
+    };
+    essai.lance.etat.moteurs.cartes.poser_un_releve(vec![muette]);
+    let d_office = essai.poster("/api/lab/preview", demande.clone()).await.corps["forecast"].clone();
+    assert_eq!(d_office["keep"], json!((MARGE + 1024) << 20));
+    let (seule, prevue) = (prevoir(0).await, prevoir(GO).await);
+    assert!(prevue["bytes"].as_u64() < seule["bytes"].as_u64(), "{seule} {prevue}");
+    assert_eq!(prevue["fits"], json!(true), "{prevue}");
+    assert_eq!(prevue["keep"], json!((MARGE + 1024) << 20));
+    // Un navigateur s'ouvre avant le clic.
+    poser_la_carte(&essai.lance, ancienne(8 * GO), GO + GO / 2);
+    let lancee = essai.poster("/api/lab/convert", demande.clone()).await;
+    assert_eq!(lancee.statut, 202, "{}", lancee.corps);
+    let version = essai.faite().await;
+    assert_eq!(axolithe_models::origine::marque(&version).unwrap().autres, Some(1024));
+    let faite = prevoir(GO + GO / 2).await;
+    assert_eq!(
+        (&faite["made"], &faite["bytes"]),
+        (&json!(version), &prevue["bytes"]),
+        "{faite}"
+    );
 }
 
 async fn rien_ne_reste_d_une_conversion_ratee_ou_arretee() {
@@ -1228,12 +1326,8 @@ async fn une_etude_dit_chaque_partie_et_change_le_partage() {
 /// La carte ne le porte pas en 16 bits : une version légère lit nos textes, le moteur choisit, et rien ne prétend avoir comparé.
 async fn trop_gros_pour_sa_machine_il_s_etudie_quand_meme() {
     let essai = Essai::nouveau(&regle()).await;
-    essai
-        .lance
-        .etat
-        .moteurs
-        .cartes
-        .poser_un_releve(vec![ancienne((5 * GO + (3 << 20)) / 2)]);
+    let petite = ancienne((5 * GO + (3 << 20)) / 2);
+    poser_la_carte(&essai.lance, petite, 0);
     let original = essai.original("Petit-BF16.gguf");
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     let avant = essai.poster("/api/lab/preview", demande.clone()).await.corps;
@@ -1311,7 +1405,7 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     // À côté des réponses qu'elle compare (douze octets par mot du vocabulaire et par token : 6 Mio), il ne reste à la carte qu'un Mio et
     // demi : l'original n'y tient pas, une version légère le remplace, et tout est mesuré quand même.
     let petite = carte((5 * GO + (3 << 20)) / 2 + (6 << 20));
-    essai.lance.etat.moteurs.cartes.poser_un_releve(vec![petite]);
+    poser_la_carte(&essai.lance, petite, 0);
     let original = essai.original("Petit-BF16.gguf");
     let demande = json!({ "path": original, "go": 8, "context": 131_072 });
     let mut fil = essai.lance.etat.fil.suivre(None);
@@ -1390,11 +1484,15 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     let version = PathBuf::from(finie["target"].as_str().unwrap());
     let nom = version.file_name().unwrap().to_str().unwrap();
     let recette = axolithe_models::lab::chat::notes::recette::recette().signature();
+    let numero = recette.numero;
     assert!(nom.starts_with(&format!("Petit-{}-", recette.nom)), "{nom}");
     assert_eq!(axolithe_models::lab::chat::base(nom), Some("Petit"));
     assert_eq!(choisi["name"], json!(recette.nom), "{choisi}");
     let marque = axolithe_models::origine::marque(&version).unwrap();
     assert_eq!(marque.recette, Some(recette));
+    // Et qui l'a faite : publiée, elle le dit partout où elle va.
+    let faite = ["general.quantized_by", "axolithe.version"].map(|cle| dit_de_lui(&version, cle).unwrap());
+    assert_eq!(faite, ["Axolithe", axolithe_core::VERSION]);
     ecrit_comme_montre(&version, &cellules);
     let dites = finie["parts"].as_array().unwrap();
     assert_eq!(
@@ -1430,7 +1528,7 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     let dite = fiche().unwrap();
     assert_eq!(
         (&dite["recette"], &dite["arrondi"]),
-        (&json!(1), &json!("fin")),
+        (&json!(numero), &json!("fin")),
         "{dite}"
     );
     assert!(
@@ -1459,6 +1557,19 @@ async fn les_cartes_etudient_et_ecrivent_un_modele() {
     );
     // (Une version légère qui lit, et la version.)
     assert_eq!((plans(&essai), ecritures(&essai)), (4, 0));
+    // Une étude de la recette d'avant n'a pas essayé tous nos types : elle ne dit plus rien, le modèle est à étudier.
+    let mut ancienne = avant;
+    ancienne["recette"] = json!(numero - 1);
+    fs::write(essai.dossier_des_notes().join("notes.json"), ancienne.to_string()).unwrap();
+    let vue = essai
+        .poster(
+            "/api/lab/preview",
+            json!({ "path": original, "go": 8, "context": 131_072 }),
+        )
+        .await
+        .corps;
+    assert_ne!(vue["file"]["analysis"], json!("done"), "{vue}");
+    assert_ne!(vue["forecast"]["basis"], json!("measured"), "{vue}");
     // La fiche part avec sa version.
     fs::remove_file(&version).unwrap();
     essai.lance.etat.lab_chat.carnet().oublier_les_parties();
@@ -1495,11 +1606,34 @@ async fn livre_en_dossier_les_cartes_l_ecrivent_d_un_trait() {
     let faite = &vue["forecast"];
     assert_eq!(faite["made"], json!(version), "{faite}");
     assert_eq!(faite["safe"], json!({ "about": 992, "counted": true }), "{faite}");
+    assert_eq!(faite["learnt"], json!(0.07), "{faite}");
     let autres = vue["grid"][0]["sizes"].as_array().unwrap().iter();
     let mut autres = autres.filter(|taille| taille["made"].is_null());
     assert!(
         autres.all(|taille| taille["safe"].is_object() && taille["safe"]["counted"].is_null()),
         "{vue}"
+    );
+    // Elle apprend tant qu'on la laisse faire ; arrêtée là, elle garde ce qu'elle a appris, se compte, et elle est prête.
+    fs::remove_file(&version).unwrap();
+    let mut studieuse = regle();
+    studieuse["apprend"] = json!(true);
+    essai.regler(&studieuse);
+    essai.poster("/api/lab/convert", demande.clone()).await;
+    let etat = essai
+        .conversion(|etat| etat["learning"]["step"].as_u64() > Some(2))
+        .await;
+    assert_eq!(etat["learning"]["gains"][1][1], json!(0.07), "{etat}");
+    let route = "/api/generation/conversion/learning";
+    let plus_tard = essai.poster(route, json!({ "until": 900 })).await.corps;
+    assert_eq!(plus_tard["learning"]["until"], json!(900), "{plus_tard}");
+    essai.poster(route, json!({ "until": 0 })).await;
+    let version = essai.faite().await;
+    let vue = essai.poster("/api/lab/preview", demande.clone()).await.corps;
+    let faite = &vue["forecast"];
+    assert_eq!(
+        (&faite["learnt"], &faite["safe"]["counted"]),
+        (&json!(0.07), &json!(true)),
+        "{faite}"
     );
     // Une version qui ne sait pas répondre est faite quand même : ses tokens ne sont pas comptés, la prévision reste.
     fs::remove_file(&version).unwrap();
@@ -1551,8 +1685,10 @@ async fn une_version_coupee_avec_axolithe_reprend_ou_elle_en_etait() {
         essai.conversion(dites).await;
         essai.rouvrir_avec_la_fabrique().await
     };
-    // Axolithe se ferme au milieu : ce qui est écrit reste, la page le sait, et la même demande finit le même fichier.
+    // Axolithe se ferme au milieu : ce qui est écrit reste, la page le sait, et la même demande finit le même fichier, même quand un autre
+    // programme a pris de la place entre-temps.
     let essai = couper(essai, 4).await;
+    poser_la_carte(&essai.lance, carte(8 * GO), GO);
     let deja = fs::metadata(&commencee).unwrap().len();
     let vue = essai.poster("/api/lab/preview", demande.clone()).await.corps;
     assert_eq!(vue["forecast"]["started"], json!(deja), "{vue}");
@@ -1629,10 +1765,10 @@ async fn une_version_sans_la_recette_dit_pourquoi() {
 
     let mut ancienne = carte(8 * GO);
     ancienne.compute_cap = Some(6.1);
-    cartes.poser_un_releve(vec![ancienne]);
+    poser_la_carte(&essai.lance, ancienne, 0);
     let trop_ancienne = dit("la recette d’Axolithe demande une RTX 20 ou plus récente.");
     assert_eq!(pourquoi_sans_recette(&essai, &demande).await, trop_ancienne);
-    cartes.poser_un_releve(vec![carte(8 * GO)]);
+    poser_la_carte(&essai.lance, carte(8 * GO), 0);
 
     let mut reglages = python.reglages_actuels();
     reglages.python = None;
@@ -1708,7 +1844,7 @@ async fn un_moteur_sans_cuda_se_dit_aussi() {
 /// est la bonne, et la page dit pourquoi.
 async fn trop_gros_pour_les_cartes_l_outil_le_fait_et_la_page_le_dit() {
     let essai = Essai::avec_la_fabrique(&regle()).await;
-    essai.lance.etat.moteurs.cartes.poser_un_releve(vec![carte(5 * GO / 2)]);
+    poser_la_carte(&essai.lance, carte(5 * GO / 2), 0);
     let demande = json!({ "path": essai.original("Petit-BF16.gguf"), "go": 8, "context": 131_072 });
     let trop_gros = Some("même réduit, ce modèle ne tient pas sur la carte de cet ordinateur.".to_string());
     assert_eq!(pourquoi_sans_recette(&essai, &demande).await, trop_gros);
@@ -1718,6 +1854,21 @@ async fn trop_gros_pour_les_cartes_l_outil_le_fait_et_la_page_le_dit() {
     assert_eq!(pourquoi_sans_recette(&essai, &demande).await, trop_gros);
     essai.poster("/api/lab/convert", demande).await;
     assert_eq!(recette_de(&essai.faite().await), None);
+}
+
+/// La mémoire manque une fois, au milieu d'une étude puis d'une version : un programme neuf reprend où l'autre en était, et personne n'a rien à
+/// faire.
+async fn la_memoire_manque_une_fois_et_personne_n_a_rien_a_faire() {
+    let mut reglage = regle();
+    (reglage["manque"], reglage["manque_fois"]) = (json!("memory"), json!(2));
+    reglage["manque_a"] = json!("etude");
+    let essai = Essai::avec_la_fabrique(&reglage).await;
+    let demande = json!({ "path": essai.original("Petit-BF16.gguf"), "go": 8, "context": 131_072 });
+    essai.etudier(&demande).await;
+    (reglage["manque_a"], reglage["manque_fois"]) = (json!("ecriture"), json!(4));
+    essai.regler(&reglage);
+    essai.reduire(&demande).await;
+    essai.rien_au_processeur();
 }
 
 /// La mémoire manque, ou le disque, ou personne ne sait quoi : l'étude s'arrête et le dit. Rien ne part au processeur, et la même demande
@@ -2113,7 +2264,8 @@ async fn une_etude_arretee_ne_laisse_aucun_gros_fichier() {
 
 async fn une_etude_arretee_ou_ratee_reprend_ou_elle_en_etait() {
     let mut reglage = regle();
-    reglage["lenteur"] = json!(200);
+    // (Assez lente pour qu'une machine chargée l'arrête avant sa dernière partie.)
+    reglage["lenteur"] = json!(500);
     let essai = Essai::nouveau(&reglage).await;
     let original = essai.original("Petit-BF16.gguf");
     let demande = json!({ "path": original });

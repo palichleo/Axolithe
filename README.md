@@ -71,7 +71,7 @@ Measured on 27 December 2026 unless noted, on Windows 11, with an **RTX 3090** (
 - **Engine time only.** The engine is running, the model is not loaded, the chat is closed. The time shown in the app includes preparation, so it is longer.
 - **Krea 2.** The first image loads the model. The next ones use a new prompt (11 and 13 s) or the same prompt (9 and 11 s). No prompt enhancement, which is what Axolithe does when your prompt is already detailed.
 - **LTX 2.5.** Distilled model, 145 frames from a start image, 8 steps plus a full-size refining pass. One run.
-- **Qwen 4, shrunk.** Divergence is Kullback–Leibler against the 16-bit original, over 138 passages of 512 tokens from 23 kinds of text the study never read. The Q4_K_M was made by llama.cpp from the same notes. Ours takes 20.3 GB on the card instead of 22.0, and 42.1 GB on disk instead of 36.1. It writes 11% slower: 128 tokens/s instead of 144.
+- **Qwen 4, shrunk.** Divergence is Kullback–Leibler against the 16-bit original, over 138 passages of 512 tokens from 23 kinds of text the study never read. The Q4_K_M was made by llama.cpp from the same notes. Ours takes 20.3 GB on the card instead of 22.0, and 42.1 GB on disk instead of 36.1. It writes 11% slower: 128 tokens/s instead of 144. Since 0.7.379, a version also learns from the original once it is written, when memory allows. That time is not counted here.
 - **How quiet the machine was.** For the 0.7.362 timings the cards were reserved, but we did not check that the rest of the computer was idle. It was idle for the 0.7.370 conversion.
 
 </details>
@@ -121,7 +121,7 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 - **Hand work to agents.** They read, search, write and edit files, run commands, search the web, and split the job between sub-agents while you keep chatting. They read Word, Excel, PowerPoint and PDF, and follow `AGENTS.md` or `CLAUDE.md`. You can review every step, and one click restores your files.
 - **Plug in your tools.** **MCP** servers and **skills** (`SKILL.md`, the open format).
 - **Mock up a page or a screen.** Live HTML, right in the chat, with every version kept.
-- **Shrink a model in the Lab.** Turn a 16-bit chat model (a GGUF, or the published folder) into a version made for your card. Axolithe studies it, keeps more bits where the answers depend on them, and ranks its version among the usual ones. It leaves room for the context, the vision and the draft that guesses the next words (MTP or DFLASH), which you can switch off. Image and video models become INT8. The page tells you first whether it will fit.
+- **Shrink a model in the Lab.** Turn a 16-bit chat model (a GGUF, or the published folder), or a Q8 GGUF when that is all you find, into a version made for your card. Axolithe studies it, keeps more bits where the answers depend on them, and ranks its version among the usual ones. It leaves room for the context, the vision and the draft that guesses the next words (MTP or DFLASH), which you can switch off. Image and video models become INT8. The page tells you first whether it will fit.
 - **Remember.** Axolithe keeps the lasting things you tell it. See them, fix them, delete them, or turn memory off.
 - **Dictate.** One click installs the speech model (2.6 GB). Audio stays on your computer.
 - **Find anything** in the Archives, by prompt, model, chat or film.
@@ -130,11 +130,17 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 
 ## Install
 
+**Windows**
+
 1. Get `Installer-Axolithe-<version>-windows-x86_64.exe` from the [latest release](../../releases/latest). It is about 57 MB.
 2. Run it and pick a folder. It downloads the engines your computer needs, several GB with an NVIDIA card. If it gets interrupted, it resumes.
 3. Windows may say "Windows protected your PC", because the app has no Windows code-signing certificate. Click "More info", then "Run anyway".
 
-To check the file first, in PowerShell:
+**Linux** (x86_64, WebKitGTK 4.1): get `Installer-Axolithe-<version>-linux-x86_64.tar.gz`, extract it, then run `Installer Axolithe.sh` (right-click, "Run as a program", or from a terminal). If WebKitGTK is missing, it says what to install.
+
+**Mac** (Apple Silicon): **a trial version, never opened on a real Mac by us.** Open `Installer-Axolithe-<version>-macos-aarch64.dmg` and run the app once; macOS blocks it, because we have no Apple certificate. Then open System Settings, Privacy & Security, scroll down, click "Open Anyway", and confirm with "Open". Creating images and videos does not work on a Mac yet.
+
+To check the Windows file first, in PowerShell:
 
 ```powershell
 Get-FileHash .\Installer-Axolithe-<version>-windows-x86_64.exe -Algorithm SHA256
@@ -170,7 +176,7 @@ Install it, make a 1024 × 1024 Krea 2 image, and [open an issue](../../issues/n
 Or hasn't been tried:
 
 - **8 GB cards.** Never tried on a real one. On an RTX 4070 SUPER held to 7 GiB, an image worked. Several in a row have not been proven yet.
-- **Linux and macOS.** No installer. On Linux, creation has never run on a real card. Nothing has been tried on a real Mac.
+- **Linux.** Creation has never run on a real card. **Mac: a trial version, never opened on a real Mac by us**, without image or video creation.
 - **AMD and Intel.** No local creation. Chat has not been tried on these cards.
 - **MCP and skills.** New. Tried with local 9B and 30B models: no extension is started or called without your approval. No third-party extension has been tried yet. A small model does not always think of a skill by itself: name it.
 - **The Lab.** Chat models: three families tried end to end (Qwen 3.5, Qwen 4, SmolLM3). Its recipe, TRESSE, needs an NVIDIA RTX 20 or newer; without one, llama.cpp's own tool takes over, slower and further from the original. Image and video models stay 8-bit.
@@ -244,4 +250,6 @@ The last command builds the installer into `rust/target/paquet/`. Design decisio
 
 **The source is open to read, and free for noncommercial use.** Axolithe is licensed under [PolyForm Noncommercial 1.0.0](LICENSE): use it, change it and share it for any noncommercial purpose. Commercial use needs permission. This is not an "open source" license as the OSI defines it.
 
-Engines, libraries, fonts and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Local chat runs on [llama.cpp](https://github.com/ggml-org/llama.cpp).
+The [terms of use](TERMS.md) fit on one page: Axolithe is a tool, you choose what you do with it, and you are responsible for it. A model made with TRESSE, the recipe of the Lab, may be published freely, as long as it credits Axolithe.
+
+Engines, libraries, fonts and models keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Local chat runs on [llama.cpp](https://github.com/ggml-org/llama.cpp). TRESSE, the recipe of the Lab, braids published methods together: [GPTQ](https://arxiv.org/abs/2210.17323), [Schur Replay](https://arxiv.org/abs/2609.36654), [QuantEase](https://arxiv.org/abs/2309.01885) and, once the version is written, learning only the scales of its blocks from the answers of the original ([EfficientQAT](https://arxiv.org/abs/2407.11062), [distillation](https://arxiv.org/abs/1503.02531)).

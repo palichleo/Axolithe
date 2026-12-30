@@ -21,6 +21,7 @@
 @import url('../composants/champ.css') layer(composants);
 @import url('../composants/interrupteur.css') layer(composants);
 @import url('../composants/jauge.css') layer(composants);
+@import url('../composants/trait.css') layer(composants);
 @import url('../composants/glissiere.css') layer(composants);
 @import url('../composants/choix.css') layer(composants);
 @import url('../composants/panneau.css') layer(composants);

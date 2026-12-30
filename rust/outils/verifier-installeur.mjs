@@ -27,8 +27,8 @@ try {
   mkdirSync(racine);
   lancer();
   assert.equal(JSON.parse(readFileSync(join(maison, 'actuelle.json'), 'utf8')).version, version);
-  // La licence d'Axolithe, la liste de ses bibliothèques et leurs mentions partent avec lui.
-  for (const nom of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'BIBLIOTHEQUES.txt']) assert.ok(existsSync(join(maison, 'versions', version, nom)), `pas installé : ${nom}`);
+  // La licence d'Axolithe, ses conditions, la liste de ses bibliothèques et leurs mentions partent avec lui.
+  for (const nom of ['LICENSE', 'TERMS.md', 'TERMS.fr.md', 'THIRD_PARTY_NOTICES.md', 'BIBLIOTHEQUES.txt']) assert.ok(existsSync(join(maison, 'versions', version, nom)), `pas installé : ${nom}`);
   serveur = spawn(join(maison, 'versions', version, 'axolithe.exe'), ['serve', '--port', '0', '--data-dir', donnees], { env: { ...env, AXOLITHE_CONFIGURATION: join(racine, 'Configuration') }, stdio: 'ignore', windowsHide: true });
   for (let i = 0; !existsSync(join(donnees, 'axolithe.instance')); i++) {
     assert.ok(i < 600 && serveur.exitCode === null, 'Axolithe ne s’ouvre pas');

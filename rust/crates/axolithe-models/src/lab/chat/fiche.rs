@@ -45,6 +45,15 @@ pub struct Mesure {
 
 pub type Mesures = BTreeMap<String, Mesure>;
 
+/// Une version faite, face à son original.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Jugee {
+    /// Ses réponses comparées aux siennes, comptées pour de vrai ; vide quand elles n'ont pas pu l'être.
+    pub mesure: Mesures,
+    /// De combien elle s'en est rapprochée en apprenant de lui : la part du chemin, de 0 à 1 ; rien quand elle n'a pas appris.
+    pub appris: Option<f64>,
+}
+
 /// Combien, de mille tokens dont l'original était sûr, la version en garde ; dit comme la page l'écrit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Surs {
@@ -114,8 +123,10 @@ pub struct Fiche {
     /// Ce qu'elle devrait perdre, et ce que perdrait le mélange ordinaire (`carnet::ORDINAIRE`), pesés avec la même étude.
     pub prevu: Option<Ecarts>,
     pub ordinaire: Option<Ecarts>,
-    /// Ce qu'elle perd, comparée à l'original sur des textes que l'étude n'a pas lus.
+    /// Ce qu'elle perd, comparée à l'original sur des textes que l'étude n'a pas lus ; et ce qu'apprendre de lui y a gagné (`Jugee`).
     pub mesure: Mesures,
+    #[serde(default)]
+    pub appris: Option<f64>,
     pub parties: Vec<Partie>,
 }
 
@@ -131,8 +142,7 @@ pub struct Ecrite<'a> {
     pub notes: Option<&'a Notes>,
     pub trouve: Option<&'a Trouve>,
     pub ordinaire: &'a BTreeMap<String, String>,
-    /// Ses réponses comparées à celles de l'original.
-    pub mesure: Mesures,
+    pub jugee: Jugee,
 }
 
 impl Fiche {
@@ -175,7 +185,8 @@ impl Fiche {
             arrondi,
             prevu: prevu.map(|lecture| lecture.ecarts()),
             ordinaire: autre.map(|lecture| lecture.ecarts()),
-            mesure: ecrite.mesure.clone(),
+            mesure: ecrite.jugee.mesure.clone(),
+            appris: ecrite.jugee.appris,
             parties: types.iter().map(partie).collect(),
         }
     }

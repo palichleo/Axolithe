@@ -37,6 +37,7 @@ export function commandes(axolithe) {
     if (state.placeAsked) axolithe.goAsked();
     // (0.6.602) The pill of the conversation says what goes on now.
     state.corner?.say();
+    state.proposition?.rafraichir();
     const toolBusy = !!s.toolJob,
       occupe = leModeleRepond();
     // A generation runs (the model's answer or a take): the room stops its grain, so that the page

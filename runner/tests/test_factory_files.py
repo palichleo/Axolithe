@@ -2,8 +2,11 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
+
+from runner.to_gguf import HERE
 
 try:
     import torch
@@ -113,10 +116,16 @@ class FactoryFilesTest(unittest.TestCase):
             for at in range(0, 6, 2):
                 writer.add('heard.e', rows[at : at + 2])
             writer.end('heard.e')
+            # (Of answers, each piece ends in the middle of a sector: the next one begins on another.)
+            writer.begin('answers.rests', torch.float32, (3000,), 3)
+            for at in range(3):
+                writer.add('answers.rests', bands[0, 1000 * at : 1000 * (at + 1)])
+            writer.end('answers.rests')
             writer.begin('heard.cut', torch.bfloat16, (6, 5), 3)
             writer.add('heard.cut', rows[:2])
         again = heard.Heard(self.path)
         self.assertTrue(torch.equal(again.small('together.a'), bands))
+        self.assertTrue(torch.equal(again.small('answers.rests'), bands[0]))
         self.assertTrue(torch.equal(heard.Notes(again).of('b'), bands[:, :7]))
         self.assertIsNone(heard.Notes(again).of('c'))
         self.assertFalse(again.holds('heard.cut'))
@@ -153,6 +162,32 @@ class FactoryFilesTest(unittest.TestCase):
         self.assertEqual(heavy(errors, moves, tried), ['layer 3'])
         tried['words']['q4'] = {'fr': 0.001, 'code': 0.02}
         self.assertEqual(heavy(errors, moves, tried), [])
+
+    def test_every_type_of_big_blocks_is_studied_and_none_moves_the_middle(self):
+        from unittest import mock
+
+        from runner.factory import judging, study, weighing
+        from runner.factory.rounding import replay, types
+
+        sys.path.insert(0, str(HERE / 'gguf-py'))
+        self.addCleanup(sys.path.remove, str(HERE / 'gguf-py'))
+
+        # What is rounded is what is tried, and what the errors are carried on with: one left out would never be chosen.
+        self.assertEqual([one.name for one in judging.candidates(512)], [*types.BLOCKS, 'q8_0'])
+        self.assertEqual([one.name for one in judging.candidates(480)], [*types.NARROW])
+        self.assertTrue(all(types.rounds(name) and replay.replays(name) for name in types.BLOCKS))
+        # All the matrices are moved together as a version moves them: three light types more, and they would be moved much further.
+        errors = {'q2_k': 40.0, 'q3_k': 11.0, 'iq4_xs': 3.0, 'q4_k': 2.0, 'q5_k': 0.5, 'q6_k': 0.1, 'q8_0': 0.01}
+        self.assertEqual(weighing.middle(errors), 'q4_k')
+        self.assertEqual(weighing.middle(errors | {'iq2_s': 38.0, 'iq3_xxs': 20.0, 'iq3_s': 10.0}), 'q4_k')
+        # A study begun with other types is another work: gone on with, it would lack those of the matrices already judged.
+        with open(self.path, 'w', encoding='utf-8') as asked:
+            said = {'engine': 'e', 'model': __file__, 'length': 512, 'texts': [], 'unsettled': 16, 'cleaned': [1, 1]}
+            json.dump(said | {'heard': '', 'notes': '', 'found': ''}, asked)
+        before = study.Asked(self.path).mark
+        self.assertEqual(study.Asked(self.path).mark, before)
+        with mock.patch.object(study, 'BLOCKS', types.WIDE):
+            self.assertNotEqual(study.Asked(self.path).mark, before)
 
     def test_what_a_matrix_loses_is_found_whatever_the_pieces_it_was_read_on(self):
         from types import SimpleNamespace
@@ -225,6 +260,80 @@ class FactoryFilesTest(unittest.TestCase):
         self.assertAlmostEqual(curve['q2']['fr'] / curve['q4']['fr'], 2, 3)
         self.assertEqual(found.of('curves')['rows.weight']['n8'], found.of('curves')['rows.weight']['n5'])
 
+    def test_the_experts_of_a_few_layers_are_moved_together_and_lose_alike(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from runner.factory import weighing
+
+        # A layer where rare tokens bring ten times the energy of its neighbours: its answers lose no more than theirs.
+        errors = {f'blk.{at}.{part}.weight': {'q2': 4.0 * (10 if at == 2 else 1), 'q4': 0.5} for at in range(8) for part in ('in', 'out')}
+        errors |= {'words.weight': {'q2': 4.0, 'q4': 0.5}}
+        shapes = SimpleNamespace(knows=lambda name: name.startswith('blk.'), inner=lambda name: '.out.' in name)
+        floor, asked_for = 0.5, []
+
+        class Probing:
+            needs = staticmethod(lambda *_: 1)
+
+            def __init__(self, _model, _card, given):
+                assert given is shapes
+
+            def against(self, pieces, first):
+                self.pieces = pieces
+
+            def moved(self, sizes):
+                asked_for.append({*sizes})
+                # The last layers lose three times what the first do, whatever the energy; and next to nothing moves as much as the floor.
+                some = [name for name, size in sizes.items() if size * size > 0.01 and name != 'words.weight']
+                lost = sum(3 if weighing.layer_of(name) >= 4 else 1 for name in some) + ('words.weight' in sizes)
+                return [floor + lost] * len(self.pieces), {*sizes}
+
+        things = {}
+        found = SimpleNamespace(of=lambda sort: things.get(sort, {}), note=lambda sort, name, one: things.setdefault(sort, {}).update({name: one}))
+        pieces = {'fr': [[1] * 8 for _ in range(13)], 'code': [[1] * 8 for _ in range(13)]}
+        with mock.patch.object(weighing, 'Probing', Probing), mock.patch.object(weighing.room, 'hold', lambda _: 1 << 30):
+            asked = SimpleNamespace(unsettled=1, apart=[])
+            model = SimpleNamespace(words=1000, open=lambda *_, **__: None)
+            large = lambda name, kind: errors[name][kind] ** 0.5  # noqa: E731
+            weighing.Weighing(model, pieces, errors, large, 'card', asked, found, lambda *_: None, shapes).run()
+        self.assertEqual([len(band) for band in weighing.bands(errors, shapes)], [4, 4, 4, 4])
+        self.assertEqual(weighing.bands(errors, None), [])
+        self.assertEqual({*things['moves']}, {*errors})
+        # No matrix of experts is moved alone.
+        self.assertFalse([names for names in asked_for if len(names) == 1 and not names & {'words.weight'}])
+        lost = {name: errors[name]['q2'] * things['moves'][name]['fr'] for name in errors if name != 'words.weight'}
+        self.assertAlmostEqual(lost['blk.2.in.weight'], lost['blk.1.in.weight'])
+        self.assertAlmostEqual(lost['blk.5.out.weight'] / lost['blk.1.out.weight'], 3)
+
+    def test_a_noise_goes_where_a_rounding_leaves_its_errors(self):
+        from runner.factory import heard, shaping
+
+        # What a layer hears: one huge column that never changes, and others that go together.
+        torch.manual_seed(3)
+        tokens = torch.randn(8000, 256) @ (torch.eye(256) + 0.3 * torch.randn(256, 256) / 16)
+        tokens[:, 7] = 40 + 0.1 * tokens[:, 7]
+        file = heard.Heard(self.path)
+        with heard.Writer(file) as writer:
+            writer.say({'groups': {'blk.0.in': 'blk.0.in'}, 'recipe': {'blk.0.out': ('MATRIX', 'blk.0.in')}, 'counts': [1.0, 1.0], 'tokens': 8000})
+            writer.begin('heard.blk.0.in', torch.float32, tokens.shape, 2)
+            for part in tokens.split(4000):
+                writer.add('heard.blk.0.in', part)
+            writer.end('heard.blk.0.in')
+            writer.put('calls.blk.0.in', torch.tensor([0.25, 0.75]))
+            writer.put('squares.blk.0.out', torch.tensor([[1.0, 100.0], [4.0, 4.0]]))
+            writer.put('calls.blk.0.out', torch.tensor([0.25, 0.75]))
+        shapes = shaping.Shapes(heard.Heard(self.path), 0.01)
+        self.assertEqual([shapes.knows(name) for name in ('blk.0.in', 'blk.0.out', 'blk.0.attn')], [True, True, False])
+        self.assertEqual([shapes.inner(name) for name in ('blk.0.in', 'blk.0.out')], [False, True])
+        met = shapes.hears('blk.0.in', tokens[:, None], torch.zeros(len(tokens), 2, dtype=torch.long))[:, 0]
+        # The huge column carried nearly all: it is one among the others, and what is told of the whole is what is met.
+        self.assertGreater(float(tokens[:, 7].square().mean() / tokens.square().sum(1).mean()), 0.8)
+        self.assertLess(float(met.square().mean(0).max() / met.square().sum(1).mean()), 0.02)
+        self.assertAlmostEqual(float(met.square().sum(1).mean()) / shapes.brings('blk.0.in'), 1, 1)
+        ones = shapes.hears('blk.0.out', torch.tensor([[[1.0, 10.0], [2.0, 2.0]]]), torch.tensor([[0, 1]]))[0]
+        self.assertAlmostEqual(float(ones[1, 0]), float(ones[1, 1]))
+        self.assertLess(float(ones[0, 1] / ones[0, 0]), 2)
+
     def test_an_engine_that_is_not_known_is_told_before_anything_is_done(self):
         from types import SimpleNamespace
         from unittest import mock
@@ -233,7 +342,7 @@ class FactoryFilesTest(unittest.TestCase):
 
         asked = SimpleNamespace(tensors=None, heard=self.path, found=self.path + '.found', mark='m', judged=None, versions={}, engine='', model='', card=None, only_heard=False)
         said, unknown = [], study.Unknown('ModelParams')
-        with mock.patch.object(study, 'Engine', side_effect=unknown), self.assertRaises(study.Unknown):
+        with mock.patch.object(study.Engine, 'of', side_effect=unknown), self.assertRaises(study.Unknown):
             study.study([], asked, [], lambda *told: said.append(told))
         self.assertEqual(said, [('unknown', 'ModelParams')])
 

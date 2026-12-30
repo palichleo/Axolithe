@@ -7,8 +7,8 @@
 //! cache du système : `axolithe-engines` choisit la plus rapide des deux (`llama/lecture.rs`).
 
 use crate::besoin::Mesure;
-use crate::moe::MOTEUR;
-use crate::placement::{GIO, Memoire, Savoir, marge_de_carte};
+use crate::placement::carte::Avec;
+use crate::placement::{GIO, Memoire, Savoir};
 
 /// La mémoire vive qu'un lancement a pour le modèle : libre, moins ce qui en reste aux autres. Celle qui est réservée ne
 /// peut plus être reprise : il en reste 4 Go au moins, comme llama.cpp en laisse (`--moe-cache-fit`).
@@ -68,9 +68,13 @@ impl Ordinaire<'_> {
                 let (corps, calcul) = self.mesure.map_or((self.fichiers, 0.0), |mesure| {
                     (mesure.poids + mesure.contexte, mesure.calcul)
                 });
+                let avec = Avec {
+                    calcul,
+                    ..Avec::default()
+                };
                 let place: f64 = cartes
                     .iter()
-                    .map(|carte| (carte.libre - marge_de_carte(carte.totale) * marges - MOTEUR - calcul).max(0.0))
+                    .map(|carte| carte.aux_couches(marges, avec).max(0.0))
                     .sum();
                 place / corps
             }

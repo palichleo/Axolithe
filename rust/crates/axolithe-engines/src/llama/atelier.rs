@@ -1,18 +1,21 @@
 //! Réécrire un modèle de chat avec les outils que llama.cpp range à côté de `llama-server` : `llama-quantize` dit ce qu'il sait
 //! arrondir d'un modèle, puis l'écrit aux types choisis (`axolithe_models::lab::chat`) ; `llama-fit-params` compte la place de
-//! chaque contexte. Ceux-là ne se servent pas de la carte : elle leur est cachée, ils tournent pendant une création. `etude` apprend
-//! quels tenseurs comptent, et a besoin d'elle.
+//! chaque contexte. Le premier ne se sert pas de la carte : elle lui est cachée, il tourne pendant une création. Le second la regarde sans rien
+//! y mettre, quand elle est libre : ses tampons ne sont pas ceux du processeur. `etude` apprend quels tenseurs comptent, et a besoin d'elle.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_machine::commande;
 use axolithe_machine::processus::Commande;
-use axolithe_models::lab::chat::fiche::Mesures;
+use axolithe_models::besoin::Mesure;
+use axolithe_models::conversion::Apprentissage;
+use axolithe_models::lab::chat::fiche::Jugee;
 use axolithe_models::lab::chat::moyens::{Cadence, ecriture};
 use axolithe_models::lab::chat::notes::recette::recette;
 use axolithe_models::lab::chat::notes::textes::{self, Lot};
@@ -20,10 +23,11 @@ use axolithe_models::lab::chat::original::{ecrit, types_choisis};
 use axolithe_models::lab::chat::{Chantier, Compte, Ensemble, Original};
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use tokio::sync::watch;
 
 use super::arguments::HUIT_BITS;
 use super::environnement;
-use super::sonde::{self, Ouverture, a_cote};
+use super::sonde::{self, Aide, Ouverture, a_cote};
 use crate::outils::{Fin, suivre};
 use crate::python::fabrique::{Comparaison, Juges, Textes};
 
@@ -46,7 +50,7 @@ pub struct Atelier {
 
 /// Un modèle à écrire.
 pub struct AEcrire<'a> {
-    /// Lui, en 16 ou 32 bits, pour l'outil du moteur.
+    /// Lui, dans un GGUF, pour l'outil du moteur.
     pub original: &'a Path,
     /// Ses tenseurs : la mémoire que prendra l'outil se calcule d'après eux.
     pub tenseurs: &'a Original,
@@ -62,17 +66,28 @@ pub struct AEcrire<'a> {
     /// Ce qu'une étude par les cartes sait de plus : comment les colonnes vont ensemble. L'erreur d'un poids se rattrape alors sur les
     /// suivants.
     pub entendu: Option<&'a Path>,
+    /// Une fois écrite, de quoi apprendre des réponses gardées par l'étude (`runner.factory.tuning`).
+    pub lecon: Option<Lecon>,
     /// De quoi la comparer à son original, une fois écrite, quand il a répondu lui-même.
     pub comparaison: Option<Comparaison>,
     /// Où écrire la liste des types, que l'outil lit : dans les notes de ce modèle.
     pub liste: &'a Path,
 }
 
+/// Le dossier du moteur avec lequel une version apprend, et le pas où l'utilisateur veut qu'elle cesse, à mesure qu'il le dit.
+#[derive(Debug, Clone)]
+pub struct Lecon {
+    pub moteur: PathBuf,
+    pub jusqua: watch::Receiver<Option<u32>>,
+}
+
 /// Ce qui se dit d'une version pendant qu'elle se fait.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Avancee<'a> {
     /// Ce tenseur est écrit, à ce type.
     Ecrit(&'a str, &'a str),
+    /// Écrite, elle apprend de ce que répond son original.
+    Apprend(&'a Apprentissage),
     /// Écrite, elle répond à côté de son original.
     Comparee,
 }
@@ -88,21 +103,34 @@ pub trait Ecrivain: Send + Sync {
         demande: &'a AEcrire<'a>,
         annulation: &'a Annulation,
         dire: Dire<'a>,
-    ) -> BoxFuture<'a, Result<Mesures, Probleme>>;
+    ) -> BoxFuture<'a, Result<Jugee, Probleme>>;
 }
 
-/// La carte cachée, et le dossier du moteur devant ses bibliothèques.
-fn variables(moteur: &Path) -> Vec<(String, OsString)> {
-    let mut variables = environnement::natif(moteur, 0, &super::lire_variable);
-    environnement::sans_carte(&mut variables);
+/// Ce qui ne montre à un programme qu'une carte : les variables du module `axolithe_machine::affectation`, vides sur un ordinateur d'une carte.
+pub type Carte = Vec<(String, String)>;
+
+/// Le dossier du moteur devant ses bibliothèques, et la carte qu'il voit ; rien : elles lui sont cachées.
+fn variables(moteur: &Path, carte: Option<&Carte>) -> Vec<(String, OsString)> {
+    let mut variables = environnement::natif(moteur, i64::from(carte.is_some()), &super::lire_variable);
+    match carte {
+        Some(montree) => montree
+            .iter()
+            .for_each(|(nom, valeur)| environnement::poser(&mut variables, nom, valeur)),
+        None => environnement::sans_carte(&mut variables),
+    }
     variables
 }
 
-fn commande(programme: &Path, moteur: &Path) -> Commande {
+fn commande(programme: &Path, moteur: &Path, carte: Option<&Carte>) -> Commande {
     let depart = Commande::new(programme).priorite_basse();
-    variables(moteur)
+    variables(moteur, carte)
         .into_iter()
         .fold(depart, |commande, (nom, valeur)| commande.variable(nom, valeur))
+}
+
+/// Ce qu'il faut dire à l'outil pour qu'il arrondisse encore un original déjà en 8 bits.
+fn permission(original: &Original) -> Option<&'static str> {
+    original.en_huit().then_some("--allow-requantize")
 }
 
 /// Un motif qui ne désigne que ce tenseur. L'outil met le motif en minuscules et le compare tel quel : une majuscule devient
@@ -123,9 +151,18 @@ fn motif(nom: &str) -> String {
     motif
 }
 
-/// « Host 8023 2228 638 », en Mio : la place d'un contexte, où que ses morceaux soient.
+/// La place d'un contexte : sur la carte, comme le lancement la lira (`Mesure`) ; sinon « Host 8023 2228 638 », en Mio, au processeur.
 fn lire_compte(sortie: &str, contexte: u32) -> Option<Compte> {
     const MIO: u64 = 1 << 20;
+    if let Some(mesure) = Mesure::lire(sortie) {
+        return Some(Compte {
+            contexte,
+            octets: mesure.contexte as u64,
+            calcul: mesure.calcul as u64,
+            sur_carte: true,
+            ..Compte::default()
+        });
+    }
     let mut trouve = None;
     for ligne in sortie.lines() {
         let mots: Vec<&str> = ligne.split_whitespace().collect();
@@ -136,9 +173,7 @@ fn lire_compte(sortie: &str, contexte: u32) -> Option<Compte> {
         };
         let compte = trouve.get_or_insert(Compte {
             contexte,
-            octets: 0,
-            calcul: 0,
-            tete: 0,
+            ..Compte::default()
         });
         compte.octets += sienne * MIO;
         compte.calcul = compte.calcul.max(calcul * MIO);
@@ -162,7 +197,7 @@ impl Atelier {
     }
 
     /// Le dossier du moteur, avec ses bibliothèques.
-    fn dossier(&self) -> PathBuf {
+    pub fn dossier(&self) -> PathBuf {
         self.moteur.parent().unwrap_or(Path::new("")).to_path_buf()
     }
 
@@ -175,7 +210,7 @@ impl Atelier {
 
     /// Les tenseurs de ce modèle, et ceux que le moteur sait arrondir.
     pub async fn decrire(&self, modele: &Path) -> Result<Original, Probleme> {
-        let commande = commande(&self.ecrire, &self.moteur)
+        let commande = commande(&self.ecrire, &self.moteur, None)
             .argument("--dry-run")
             .argument(modele)
             .argument("Q8_0");
@@ -191,7 +226,7 @@ impl Atelier {
 
     /// Le type qu'il donnerait à chaque tenseur dans ce mélange, sans rien écrire. Rien quand il ne le dit pas.
     pub async fn melange(&self, modele: &Path, nom: &str) -> BTreeMap<String, String> {
-        let commande = commande(&self.ecrire, &self.moteur)
+        let commande = commande(&self.ecrire, &self.moteur, None)
             .argument("--dry-run")
             .argument(modele)
             .argument(nom);
@@ -227,14 +262,24 @@ impl Atelier {
             .cause(String::from_utf8_lossy(&sortie.as_bytes()[fin..]))
     }
 
-    /// La place que prend chaque contexte, en 8 bits comme Axolithe l'ouvre. `table` : il a une table lue sur le disque. Ceux que le
-    /// moteur ne sait pas compter n'y sont pas. Le second : il a répondu pour tous, même par un refus ; sinon ils se redemandent.
-    pub async fn compter(&self, modele: &Path, contextes: &[u32], table: bool) -> (Vec<Compte>, bool) {
+    /// La place que prend chaque contexte sur cette carte, en 8 bits comme Axolithe l'ouvre. `table` : il a une table lue sur le disque. Ceux
+    /// que le moteur ne sait pas compter n'y sont pas. Le second : il a répondu pour tous, même par un refus ; sinon ils se redemandent.
+    pub async fn compter(
+        &self,
+        modele: &Path,
+        contextes: &[u32],
+        table: bool,
+        carte: Option<&Carte>,
+    ) -> (Vec<Compte>, bool) {
         let (mut comptes, mut repondu) = (Vec::new(), true);
         for contexte in contextes {
+            let lu = (modele, *contexte, table);
             // Un moteur qui refuse les 8 bits pour ce modèle l'ouvrira en 16.
-            let compte = match self.compter_un(modele, *contexte, table, &HUIT_BITS).await {
-                Some(None) => self.compter_un::<&str>(modele, *contexte, table, &[]).await,
+            let compte = match self.compter_un(lu, &HUIT_BITS, carte).await {
+                Some(None) => {
+                    let compte = self.compter_un::<&str>(lu, &[], carte).await;
+                    compte.map(|compte| compte.map(|compte| Compte { seize: true, ..compte }))
+                }
                 huit => huit,
             };
             repondu &= compte.is_some();
@@ -246,13 +291,12 @@ impl Atelier {
     /// Rien : il n'a pas répondu à temps, ou n'a pas pu se lancer.
     async fn compter_un<A: AsRef<OsStr>>(
         &self,
-        modele: &Path,
-        contexte: u32,
-        table: bool,
+        (modele, contexte, table): (&Path, u32, bool),
         genre: &[A],
+        carte: Option<&Carte>,
     ) -> Option<Option<Compte>> {
         let contexte_dit = contexte.to_string();
-        let mut commande = commande(&self.compter, &self.moteur)
+        let mut commande = commande(&self.compter, &self.moteur, carte)
             .argument("-m")
             .argument(modele)
             .arguments(["-c", &contexte_dit, "--offline", "-ngl", "999", "--fit-print", "on"])
@@ -270,7 +314,9 @@ impl Atelier {
     pub async fn travail(&self, modele: &Path, table: bool) -> Option<u64> {
         let mut travail = None;
         for lot in [textes::LECTURE, textes::SONDE] {
-            let compte = self.compter_un(modele, lot.lus, table, &lot.arguments()).await??;
+            let compte = self
+                .compter_un((modele, lot.lus, table), &lot.arguments(), None)
+                .await??;
             travail = travail.max(Some(compte.octets + compte.calcul));
         }
         travail
@@ -278,8 +324,13 @@ impl Atelier {
 
     /// Ce moteur sait-il étudier un modèle ?
     pub async fn sait_etudier(&self) -> bool {
-        let aide = sonde::aide(&self.lecteur(), &variables(&self.moteur)).await;
+        let aide = sonde::aide(&self.lecteur(), &variables(&self.moteur, None)).await;
         aide.is_some_and(|aide| aide.connait("--dkl-probe"))
+    }
+
+    /// Ce que ce moteur sait faire de ce qui devine les mots : il s'ouvrira avec lui, comme au lancement.
+    pub async fn aide(&self) -> Option<Arc<Aide>> {
+        sonde::aide(&self.moteur, &variables(&self.moteur, None)).await
     }
 
     /// Celui qui fait lire nos textes au modèle ; un vieux moteur ne l'a pas.
@@ -305,8 +356,15 @@ impl Atelier {
 
     /// `llama-quantize` choisit le type de chaque tenseur pour un fichier de cette taille, sans rien écrire que ses notes. Ce qu'il n'a pas
     /// encore jugé se juge à cette `cadence` ; sans elle, il n'a plus rien à lire du modèle que son en-tête.
-    fn viser(&self, modele: &Path, chantier: &Chantier, taille: u64, note: &str, cadence: Option<Cadence>) -> Commande {
-        let depart = commande(&self.ecrire, &self.moteur);
+    fn viser(
+        &self,
+        (modele, original): (&Path, &Original),
+        chantier: &Chantier,
+        taille: u64,
+        note: &str,
+        cadence: Option<Cadence>,
+    ) -> Commande {
+        let depart = commande(&self.ecrire, &self.moteur, None).arguments(permission(original));
         let depart = match cadence {
             Some(Cadence { en_place, .. }) => depart
                 .lit_en_place(en_place)
@@ -336,7 +394,8 @@ impl Atelier {
         }
         std::fs::write(demande.liste, liste).map_err(Probleme::interne)?;
         let place = ecriture(demande.tenseurs, axolithe_machine::direct::memoire_vive().1);
-        let mut commande = commande(&self.ecrire, &self.moteur).lit_en_place(place.en_place);
+        let commande = commande(&self.ecrire, &self.moteur, None).arguments(permission(demande.tenseurs));
+        let mut commande = commande.lit_en_place(place.en_place);
         if let Some(importance) = demande.importance {
             commande = commande.argument("--imatrix").argument(importance);
         }
@@ -390,9 +449,9 @@ impl Ecrivain for Atelier {
         demande: &'a AEcrire<'a>,
         annulation: &'a Annulation,
         dire: Dire<'a>,
-    ) -> BoxFuture<'a, Result<Mesures, Probleme>> {
+    ) -> BoxFuture<'a, Result<Jugee, Probleme>> {
         let ecrit = self.quantifier(demande, annulation, dire);
-        ecrit.map(|ecrit| ecrit.map(|()| Mesures::new())).boxed()
+        ecrit.map(|ecrit| ecrit.map(|()| Jugee::default())).boxed()
     }
 }
 

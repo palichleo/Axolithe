@@ -42,6 +42,8 @@ pub struct AMesurer<'a> {
     /// Il a une table lue sur le disque à la demande.
     pub table: bool,
     pub cartes: usize,
+    /// Ses calculs en un seul exemplaire (`arguments::UN_EXEMPLAIRE`).
+    pub un_exemplaire: bool,
 }
 
 /// Ce que les moteurs disent d'eux-mêmes (sonde.rs ; remplacé dans les essais).

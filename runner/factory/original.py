@@ -10,7 +10,7 @@ import types
 
 from runner.factory import lazy
 from runner.factory.disk import Leaf
-from runner.factory.rounding.types import SOURCES
+from runner.factory.rounding.types import PACKED, SOURCES, unpacked
 
 # The bytes a disk gives almost as fast as one: the length of a run of rows.
 RUN = 1 << 16
@@ -19,6 +19,8 @@ RUN = 1 << 16
 LOT = 32
 # Its multiples fall evenly between 0 and 1.
 GOLDEN = 0.6180339887498949
+# What the numbers of a matrix that is already packed are read as: finer than what it was rounded to.
+READ = 'BF16'
 
 
 class Stored:
@@ -64,14 +66,21 @@ class Tensor:
         self.rows = _numbers(self.shape[:-1])
         # An expert's rows, when the tensor holds several.
         self.per_slice = self.shape[-2] if len(self.shape) > 2 else self.rows
+        # (Its bytes are copied as they are: `runner.factory.assembly`, `copied`.)
+        self.kept = False
         found = sum(unit.rows for unit in units)
         if found != self.rows:
             raise ValueError(f'{name} : {found} lignes décrites sur {self.rows}')
 
     @property
     def weights(self):
-        """Whether they are numbers to round; what the original already holds rounded is kept as it is."""
-        return self.wanted.lower() in SOURCES
+        """Whether they are numbers to round; what the original already holds rounded is kept as it is, but for `PACKED`."""
+        return self.wanted.lower() in SOURCES or self.packed
+
+    @property
+    def packed(self):
+        """Whether its bytes are to be unpacked into numbers."""
+        return self.wanted.lower() in PACKED and not self.kept
 
     def whole(self, row):
         """The first row of the unit this one is in: where a calculation begins again."""
@@ -114,9 +123,11 @@ class Tensor:
         return stop
 
     def reads(self, unit):
-        """The bytes read for a unit; for a calculation that reads by itself, as many numbers as it gives."""
-        if isinstance(unit, Stored):
+        """The bytes read for a unit; for a calculation that reads by itself, or a matrix that is packed, as many numbers as it gives."""
+        if isinstance(unit, Stored) and not self.packed:
             return unit.leaf.size
+        if isinstance(unit, Stored):
+            return 2 * unit.rows * self.columns
         return sum(leaf.size for leaf in unit.leaves) or 2 * unit.rows * self.columns
 
     def size(self, first, stop):
@@ -169,11 +180,13 @@ class Tensor:
 
     def settled(self, rows):
         """These rows in the type wanted, as the converter would have rounded them (16-bit weights only moved stand for the
-        numbers of 32 bits they are equal to). The bytes of a type PyTorch does not have stay bytes."""
+        numbers of 32 bits they are equal to). The bytes of a type PyTorch does not have stay bytes, unless they are to be unpacked."""
         import torch
 
-        if rows.dtype == torch.uint8:
+        if rows.dtype == torch.uint8 and not self.packed:
             return rows
+        if self.packed:
+            return unpacked(rows, self.columns).to(lazy.torch_type(READ))
         kind = lazy.torch_type(self.wanted)
         return rows if rows.dtype == kind else rows.float().to(kind)
 

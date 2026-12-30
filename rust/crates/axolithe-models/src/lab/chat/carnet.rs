@@ -26,7 +26,7 @@ use crate::origine::{self, Marque};
 type Fichier = (PathBuf, u64, SystemTime);
 
 /// Ce que cette version d'Axolithe lit de ce que le moteur dit : une note qui n'en dit pas autant se redemande.
-const FORME: u32 = 4;
+const FORME: u32 = 5;
 
 /// Les mélanges de l'outil du moteur que l'on trouve partout ; celui que presque tout le monde prend ; et le plus léger, qu'un nom de
 /// fichier peut dire et que la page ne montre pas.

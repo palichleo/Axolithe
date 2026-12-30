@@ -506,6 +506,17 @@ async fn la_question_laisse_passer_un_message_et_se_repose() {
     }
 }
 
+/// La suite proposée ne se demande jamais à un modèle en ligne : chaque demande s'y paie.
+#[tokio::test(flavor = "multi_thread")]
+async fn aucune_proposition_demandee_a_un_modele_en_ligne() {
+    let banc = Banc::new().await;
+    let echange = json!({ "message": "Range.", "reponse": "C'est rangé." });
+    let (statut, rendu) = banc.poster("/api/chat/proposition", echange).await;
+    assert_eq!((statut, rendu), (200, json!({ "proposition": null })));
+    assert!(banc.vu.lock().unwrap().conversations.is_empty());
+    banc.fermer().await;
+}
+
 /// Axolithe fermé entre la réponse et la question : elle se pose à l'ouverture suivante, dès qu'un modèle peut répondre.
 #[tokio::test(flavor = "multi_thread")]
 async fn ferme_avant_la_question_axolithe_la_pose_a_l_ouverture_suivante() {

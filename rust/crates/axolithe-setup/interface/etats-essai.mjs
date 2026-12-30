@@ -76,7 +76,7 @@ export const ETATS = {
   '03e-installation-details': pendant(MOTEUR(46, 321), 'details'),
   '03f-installation-on-ferme-la-fenetre': pendant(MOTEUR(46, 321), 'installation', '').replace(/ }$/, " r({ type: 'quitter' }); }"),
   '03k-installation-reprise-on-ferme-la-fenetre': pendant(vue(46, { programme: PRET, ffmpeg: PRET, 'moteur-chat': enCours(321, 578) }, { retirable: false }), 'installation', '').replace(/ }$/, " r({ type: 'quitter' }); }"),
-  '03g-installation-tout-retirer': pendant(MOTEUR(46, 321), 'installation').replace(/ }$/, " etat.descente = 0.46; aller('retrait'); }"),
+  '03g-installation-tout-retirer': pendant(MOTEUR(46, 321), 'installation').replace(/ }$/, " aller('retrait'); }"),
   '03l-installation-tout-retirer-des-fichiers-restent': pendant(MOTEUR(46, 321), 'installation').replace(/ }$/, ` r(${JSON.stringify({ type: 'annulee', restes: [`${MOI}Programs\\Axolithe\\versions\\0.7.344\\axolithe.exe : occupé`] })}); }`),
   '04b-modele-sur-cet-ordinateur-un-modele-conseille': pendant(MOTEUR(46, 321), 'local', '', [DEPART, LIEUX, { ...MACHINE, conseils: [CONSEIL] }]),
   '04-modele-sur-cet-ordinateur-aucun-conseil': pendant(MOTEUR(46, 321), 'local'),

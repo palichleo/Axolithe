@@ -5,6 +5,7 @@
 use serde_json::{Map, Value};
 
 use super::Disposition;
+use crate::moe::PAR_VALEUR;
 
 /// Ce que llama.cpp lit d'une conversation en une fois (`--batch-size`), tant que personne ne le change.
 pub(super) const LOT: f64 = 2048.0;
@@ -39,7 +40,25 @@ pub(super) fn nombre(architecture: &str, metadonnees: &Map<String, Value>, cle: 
         .filter(|nombre| *nombre > 0.0)
 }
 
-/// Ce qu'une couche garde d'un jeton, en 16 bits : en octets. Une attention qui trie d'abord ce qu'elle relira garde une clé de plus.
+/// Comment ce qui devine garde sa mémoire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Garde {
+    Seize,
+    /// Comme son modèle.
+    Huit,
+}
+
+impl Garde {
+    /// Les octets d'une valeur.
+    pub(super) fn pese(self) -> f64 {
+        match self {
+            Garde::Seize => 2.0,
+            Garde::Huit => PAR_VALEUR,
+        }
+    }
+}
+
+/// Les valeurs qu'une couche garde d'un jeton. Une attention qui trie d'abord ce qu'elle relira garde une clé de plus.
 pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) -> f64 {
     let nombre = |cle: &str| nombre(architecture, metadonnees, cle);
     let largeur = nombre("embedding_length").unwrap_or(LARGEUR);
@@ -48,7 +67,7 @@ pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) ->
     let cle = nombre("attention.key_length").unwrap_or(largeur / tetes);
     let valeur = nombre("attention.value_length").unwrap_or(cle);
     let tri = nombre("attention.indexer.head_count").map_or(0.0, |_| cle);
-    (gardees * (cle + valeur) + tri) * 2.0
+    gardees * (cle + valeur) + tri
 }
 
 /// La largeur d'un modèle qui ne la dit pas.
@@ -64,19 +83,19 @@ pub fn sienne(disposition: &Disposition, tenseur: &str) -> bool {
 
 /// Ce que la tête MTP prend sur la carte en plus du modèle, en octets : ses poids, que llama.cpp laisse de côté sans
 /// elle, et `travail`.
-pub fn octets(disposition: &Disposition, contexte: u32) -> f64 {
+pub fn octets(disposition: &Disposition, contexte: u32, garde: Garde) -> f64 {
     let tenseurs = disposition.tenseurs.iter();
     let siens = tenseurs.filter(|(nom, _)| sienne(disposition, nom));
     let poids: u64 = siens.map(|(_, octets)| *octets).sum();
-    poids as f64 + travail(disposition, contexte)
+    poids as f64 + travail(disposition, contexte, garde)
 }
 
-/// Ce qu'elle prend sans ses poids : sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ce que la dernière couche de son modèle
-/// écrit d'un lot, qu'elle relit en 32 bits. Elle calcule dans les tampons de son modèle (llama.cpp, depuis b13368 au moins).
-pub fn travail(disposition: &Disposition, contexte: u32) -> f64 {
+/// Ce qu'elle prend sans ses poids : sa propre mémoire de `contexte` jetons, et ce que la dernière couche de son modèle écrit d'un lot,
+/// qu'elle relit en 32 bits. Elle calcule dans les tampons de son modèle (llama.cpp, depuis b13368 au moins).
+pub fn travail(disposition: &Disposition, contexte: u32, garde: Garde) -> f64 {
     let (architecture, metadonnees) = (&disposition.architecture, &disposition.metadonnees);
     let jetons = f64::from(contexte);
-    let memoire = annoncees(disposition) as f64 * par_jeton(architecture, metadonnees) * jetons;
+    let memoire = annoncees(disposition) as f64 * par_jeton(architecture, metadonnees) * garde.pese() * jetons;
     let largeur = nombre(architecture, metadonnees, "embedding_length").unwrap_or(LARGEUR);
     // Un modèle à plusieurs flux les lui donne tous.
     let flux = nombre(architecture, metadonnees, "hyper_connection.count").unwrap_or(1.0);
@@ -149,7 +168,8 @@ mod essais {
         }
     }
 
-    /// Ce que la carte a pris de plus avec elle, le 29/12/2026 (RTX 3090, b13759), en Mio : jamais plus que ce qui est compté, ni guère moins.
+    /// Ce que la carte a pris de plus avec elle, le 29/12/2026 (RTX 3090 seule, b13759), en Mio : jamais plus que ce qui est compté, ni guère
+    /// moins.
     #[test]
     fn sa_place_est_celle_que_la_carte_a_mesuree() {
         let qwen4 = json!({
@@ -168,20 +188,34 @@ mod essais {
                 "qwen4exp",
                 &qwen4,
                 873,
+                Garde::Seize,
                 &[(32_768, 1048.0), (131_072, 1279.0), (524_288, 2267.0)][..],
             ),
-            ("qwen35", &ornith, 247, &[(32_768, 427.0), (131_072, 809.0)][..]),
+            (
+                "qwen4exp",
+                &qwen4,
+                873,
+                Garde::Huit,
+                &[(131_072, 1117.0), (524_288, 1660.0)][..],
+            ),
+            (
+                "qwen35",
+                &ornith,
+                247,
+                Garde::Seize,
+                &[(32_768, 427.0), (131_072, 809.0)][..],
+            ),
         ];
-        for (architecture, metadonnees, poids, prises) in mesures {
+        for (architecture, metadonnees, poids, garde, prises) in mesures {
             let couche = metadonnees[format!("{architecture}.block_count")].as_u64().unwrap() - 1;
             let mut lui = modele(architecture, metadonnees, &["blk.0.attn_norm.weight"]);
             lui.tenseurs
                 .insert(format!("blk.{couche}.nextn.eh_proj.weight"), poids << 20);
             for (contexte, pris) in prises {
-                let compte = octets(&lui, *contexte) / MIO;
+                let compte = octets(&lui, *contexte, garde) / MIO;
                 assert!(
                     (*pris..pris * 1.04).contains(&compte),
-                    "{architecture}, {contexte} : {compte} pour {pris}"
+                    "{architecture}, {contexte}, {garde:?} : {compte} pour {pris}"
                 );
             }
         }

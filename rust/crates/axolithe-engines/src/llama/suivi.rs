@@ -11,6 +11,8 @@ use axolithe_machine::processus::Enfant;
 use axolithe_models::profils;
 use axolithe_models::reglages::Mtp;
 
+use super::comptes::Comptes;
+use super::devineur::Devineur;
 use super::lecture::Facon;
 use super::{Chute, Contexte, Lance, Moteur, Raison, arret, joindre, places};
 use crate::etat::EtatModele;
@@ -83,6 +85,7 @@ impl Moteur {
                     .sondes
                     .retenir_le_refus(Path::new(&contexte.lancement.moteur), Path::new(&contexte.modele));
                 contexte.seize = true;
+                contexte.devineur = contexte.devineur.take().map(Devineur::en_seize);
                 // Arrêté pendant ce compte, il ne se relance pas : `lancer` le voit.
                 contexte.comptes = self.faire_compter(&contexte).await.unwrap_or_default();
             }
@@ -137,7 +140,7 @@ impl Moteur {
             // Avec plusieurs places, elles cèdent les premières : ni ce qui devine les mots, ni les couches n'y perdent.
             let sans_places = lance.places > 1 && !port_pris && correction.is_none() && !contexte.arret.est_annulee();
             if sans_places {
-                contexte.comptes.une_seule();
+                contexte.comptes.iter_mut().for_each(Comptes::une_seule);
                 let cle = places::cle(&self.verrou().constat.cle);
                 self.laisser(&mut contexte, cle, "écrire plusieurs réponses à la fois");
             }

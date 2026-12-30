@@ -53,24 +53,26 @@ export class Tours {
     Object.assign(this, { couches, etage: (couches * HAUTE) / ETAGES, fond: ici });
     this.liste = parties.map(({ couche, rangee, nombre }) => {
       const cote = coteDe(nombre);
-      return { x: couche - 0.5 - cote / 2, z: ici - milieux.get(rangee) - cote / 2, cote, hauteur: [0, 0, JADIS], lumiere: [0, 0, JADIS] };
+      return { x: couche - 0.5 - cote / 2, z: ici - milieux.get(rangee) - cote / 2, cote, hauteur: [0, 0, JADIS], lumiere: [0, 0, JADIS], teinte: 0 };
     });
     this.nombres = new Float32Array(this.liste.length * LONG);
   }
 
   /**
-   * Ce que devient la tour `k`. `retard` : sa hauteur attend tant de secondes. Rend l'heure où tout sera posé, 0 quand rien ne change.
-   * `calme` : sans mouvement, tout est déjà posé.
+   * Ce que devient la tour `k`. `teinte` : ce qui passe d'irisé sur elle, de 0 à 1. `retard` : sa hauteur attend tant de secondes. Rend l'heure
+   * où tout sera posé, 0 quand rien ne change. `calme` : sans mouvement, tout est déjà posé.
    */
-  regler(k, { bits, lumiere, retard = 0 }, ici, calme) {
+  regler(k, { bits, lumiere, teinte = 0, retard = 0 }, ici, calme) {
     const tour = this.liste[k],
+      irisee = tour.teinte !== teinte,
       aller = (cle, but, depart) => {
         const suite = tour[cle];
         if (suite[1] === but) return 0;
         tour[cle] = calme ? [but, but, JADIS] : [valeur(suite, ici, DUREES[cle]), but, depart];
         return calme ? ici : depart + DUREES[cle];
       };
-    return Math.max(aller('hauteur', bits * this.etage, ici + retard), aller('lumiere', lumiere, ici));
+    tour.teinte = teinte;
+    return Math.max(aller('hauteur', bits * this.etage, ici + retard), aller('lumiere', lumiere, ici), irisee ? ici : 0);
   }
 
   /** Le milieu de son toit, à cette heure. */
@@ -98,9 +100,9 @@ export class Tours {
     return qui;
   }
 
-  /** Toutes, telles que la carte les lit (nuanceurs.mjs, `BLOC`). `montree(k)` : de 0 à 1, sa teinte irisée. */
+  /** Toutes, telles que la carte les lit (nuanceurs.mjs, `BLOC`). `montree(k)` : la teinte irisée de celle que l'on montre, de 0 à 1. */
   remplir(montree) {
-    this.liste.forEach(({ x, z, cote, hauteur, lumiere }, k) => this.nombres.set([x, z, cote, cote, ...hauteur, 0, ...lumiere, 0, montree(k)], k * LONG));
+    this.liste.forEach(({ x, z, cote, hauteur, lumiere, teinte }, k) => this.nombres.set([x, z, cote, cote, ...hauteur, 0, ...lumiere, 0, montree(k) || teinte], k * LONG));
     return this.nombres;
   }
 }

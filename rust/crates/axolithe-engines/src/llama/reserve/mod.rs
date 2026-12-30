@@ -23,7 +23,7 @@ use tokio::sync::Notify;
 use compte::{Autour, Avis, Compte};
 pub(super) use compte::{Voulue, Vue};
 use vive::marge;
-pub use vive::{Poids, Vive};
+pub use vive::{Poids, Vive, rangeables};
 
 use super::carte::LireMemoire;
 use super::options::LirePrise;
@@ -72,6 +72,8 @@ struct Etat {
     ouverture: u64,
     poids: Poids,
     vive: Vive,
+    /// Les octets de conversations que le moteur lancé peut ranger (`--cache-ram`).
+    rangeables: f64,
     /// La dernière fois qu'une réponse a commencé ou fini.
     avance: Option<Instant>,
     programme: Option<Programme>,
@@ -197,6 +199,19 @@ impl Reserve {
         etat.poids = poids;
         etat.vive = vive;
         etat.programme = None;
+    }
+
+    /// Les octets de conversations que le moteur lancé peut ranger (`vive::rangeables`).
+    pub(super) fn noter_la_place(&self, octets: f64) {
+        verrou(&self.etat).rangeables = octets;
+    }
+
+    /// Une conversation de `jetons`, chassée de sa place par une autre demande, serait-elle rangée et non perdue ? Ses points
+    /// de reprise, que son poids ne compte pas, pèsent moins qu'elle (mesuré : 520 Mio pour 13 000 jetons d'un 9B). Un poids
+    /// inconnu : non.
+    pub(super) fn tient_rangee(&self, jetons: u64) -> bool {
+        let etat = verrou(&self.etat);
+        etat.poids.par_jeton > 0.0 && 2.0 * etat.poids.de(jetons) <= etat.rangeables
     }
 
     /// Le programme qui tient ce modèle est lancé.

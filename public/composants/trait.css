@@ -1,0 +1,34 @@
+/* L'avancée d'un travail (trait.mjs) : gris, puis ivoire ; ni lueur, ni dégradé, ni couleur. */
+.trait {
+  position: relative;
+  overflow: hidden;
+  height: 2px;
+  background: var(--bord-champ);
+}
+.trait > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--ivoire);
+  transition: width var(--d-petit) var(--arrive);
+}
+/* Rien ne se mesure : un court segment passe, toujours vers la droite. */
+.trait[data-glisse] > i {
+  width: 28%;
+  transition: none;
+  animation: trait-glisse 2.6s steps(78) infinite;
+}
+@keyframes trait-glisse {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(357%);
+  }
+}
+/* Immobile, au milieu : à gauche, il se lirait comme une avancée. */
+@media (prefers-reduced-motion: reduce) {
+  .trait[data-glisse] > i {
+    left: 36%;
+  }
+}

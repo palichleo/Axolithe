@@ -6,8 +6,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 
 use axolithe_machine::processus::relayer;
+
+/// L'attente avant chaque essai, en secondes : un antivirus tient souvent un programme neuf un moment, et ces lanceurs-là
+/// n'insistent pas. Ils lui laissent une minute.
+const ESSAIS: [u64; 5] = [0, 1, 3, 8, 20];
 
 fn main() -> ExitCode {
     let Ok(relais) = std::env::current_exe() else {
@@ -17,13 +22,14 @@ fn main() -> ExitCode {
     if programme == relais {
         return ExitCode::FAILURE;
     }
-    let mut commande = Command::new(&programme);
-    commande.args(std::env::args_os().skip(1));
-    match relayer(commande) {
-        Ok(code) => ExitCode::from(code),
-        Err(erreur) => {
-            eprintln!("{} : {erreur}", programme.display());
-            ExitCode::FAILURE
+    for attente in ESSAIS {
+        std::thread::sleep(Duration::from_secs(attente));
+        let mut commande = Command::new(&programme);
+        commande.args(std::env::args_os().skip(1));
+        match relayer(commande) {
+            Ok(code) => return ExitCode::from(code),
+            Err(erreur) => eprintln!("{} : {erreur}", programme.display()),
         }
     }
+    ExitCode::FAILURE
 }

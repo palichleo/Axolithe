@@ -9,6 +9,7 @@
 )]
 
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -60,6 +61,23 @@ fn le_relais_tue_de_force_arrete_le_vrai_programme() {
     lance.kill().unwrap();
     lance.wait().unwrap();
     jusqu_a("son arrêt", || std::net::TcpListener::bind(("127.0.0.1", port)).ok());
+}
+
+/// Un antivirus tient le vrai programme, sans rien partager : le lanceur d'avant n'insisterait pas, le relais si.
+#[test]
+fn le_relais_insiste_quand_le_vrai_programme_est_tenu() {
+    let ici = tempfile::tempdir().unwrap();
+    let relais = version(ici.path());
+    let programme = relais.with_file_name(nom_programme());
+    let tenu = fs::OpenOptions::new().read(true).share_mode(0).open(programme).unwrap();
+    let port = axolithe_essais::port_libre();
+    let mut lance = servir(&relais, ici.path(), port);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(lance.try_wait().unwrap().is_none(), "il a renoncé");
+    drop(tenu);
+    jusqu_a("sa réponse", || std::net::TcpStream::connect(("127.0.0.1", port)).ok());
+    lance.kill().unwrap();
+    lance.wait().unwrap();
 }
 
 #[test]

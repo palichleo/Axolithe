@@ -160,6 +160,7 @@ impl Moteur {
                 remplacement: "",
                 table: false,
                 cartes,
+                un_exemplaire: false,
             })
         });
         let mesure = connue.or_else(|| axolithe_models::moe::estimer(&disposition, f64::from(config.context_size)));

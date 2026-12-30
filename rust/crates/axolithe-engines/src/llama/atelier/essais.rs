@@ -12,19 +12,23 @@ fn un_motif_ne_designe_qu_un_tenseur() {
 }
 
 #[test]
-fn la_place_d_un_contexte_est_celle_de_tous_ses_morceaux() {
+fn la_place_d_un_contexte_est_celle_de_la_carte_quand_le_moteur_la_voit() {
     let dit = "0.00.109.848 I llama_fit_params: printing estimated memory in MiB to stdout (device, model, context, compute) ...\n\
                Host 8023 2228 638 \n";
-    let compte = |octets: u64, calcul: u64| {
+    let compte = |octets: u64, calcul: u64, sur_carte: bool| {
         Some(Compte {
             contexte: 131_072,
             octets: octets * MIO,
             calcul: calcul * MIO,
-            tete: 0,
+            sur_carte,
+            ..Compte::default()
         })
     };
-    assert_eq!(lire_compte(dit, 131_072), compte(2228, 638));
-    assert_eq!(lire_compte("CUDA0 100 20 300\nHost 7 5 40\n", 131_072), compte(25, 300));
+    assert_eq!(lire_compte(dit, 131_072), compte(2228, 638, false));
+    assert_eq!(
+        lire_compte("CUDA0 100 20 300\nHost 7 5 40\n", 131_072),
+        compte(20, 300, true)
+    );
     assert_eq!(lire_compte("-c 131072 -ngl 29\n", 131_072), None);
 }
 
@@ -37,6 +41,13 @@ fn un_moteur_sans_ses_outils_ne_convertit_pas() {
     assert!(Atelier::trouver(&moteur).is_none());
     std::fs::write(ici("llama-fit-params"), b"").unwrap();
     assert!(Atelier::trouver(&moteur).is_some());
-    let siennes = variables(&moteur);
-    assert!(siennes.contains(&("CUDA_VISIBLE_DEVICES".to_string(), "-1".into())));
+    let montre = |carte: Option<&Carte>| {
+        let siennes = variables(&moteur, carte).into_iter();
+        let montrees = siennes.filter(|(nom, _)| nom == "CUDA_VISIBLE_DEVICES");
+        montrees.map(|(_, valeur)| valeur).collect::<Vec<_>>()
+    };
+    let une = vec![("CUDA_VISIBLE_DEVICES".to_string(), "GPU-1".to_string())];
+    assert_eq!(montre(None), ["-1"]);
+    assert_eq!(montre(Some(&une)), ["GPU-1"]);
+    assert!(montre(Some(&Vec::new())).is_empty(), "un ordinateur d'une carte");
 }

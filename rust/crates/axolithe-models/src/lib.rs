@@ -43,6 +43,7 @@ pub mod conversion;
 pub mod copies;
 pub mod dossiers;
 pub mod effort;
+mod etroits;
 pub mod faits;
 pub mod familles;
 pub mod fichiers;

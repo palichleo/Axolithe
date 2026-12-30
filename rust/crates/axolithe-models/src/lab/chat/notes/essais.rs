@@ -365,3 +365,78 @@ fn a_quoi_sert_une_partie_se_lit_avec_sa_couche_et_ses_voisines() {
     };
     assert!(familles::servent(&sans, &recette().familles, &couches).is_empty());
 }
+
+/// Les types qu'arrondissent les cartes, et ce que pèse un bloc de chacun d'après gguf-py. Un type inconnu ici disparaîtrait du partage sans
+/// un mot ; un poids faux ferait une version qui ne tient pas sur la carte.
+#[test]
+fn tout_type_de_la_fabrique_est_connu_avec_son_poids() {
+    let lire = |chemin: &str| {
+        let depot = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner");
+        std::fs::read_to_string(depot.join(chemin)).unwrap()
+    };
+    let (types, tailles) = (
+        lire("factory/rounding/types.py"),
+        lire("llama_cpp/gguf-py/gguf/constants.py"),
+    );
+    let liste = |nom: &str| {
+        let ligne = types
+            .lines()
+            .find_map(|ligne| ligne.strip_prefix(&format!("{nom} = (")));
+        let noms = ligne.unwrap().split('\'').skip(1).step_by(2);
+        noms.map(str::to_string).collect::<Vec<_>>()
+    };
+    // « 2 + QK_K // 4 »
+    let octets = |somme: &str| -> u64 {
+        let nombre = |mot: &str| if mot == "QK_K" { 256 } else { mot.parse().unwrap() };
+        let terme = |terme: &str| match terme.split_whitespace().collect::<Vec<_>>()[..] {
+            [un] => nombre(un),
+            [un, "//", autre] => nombre(un) / nombre(autre),
+            [un, "*", autre] => nombre(un) * nombre(autre),
+            _ => panic!("{somme}"),
+        };
+        somme.split('+').map(terme).sum()
+    };
+    let grilles = liste("GRIDS");
+    assert_eq!(grilles.len(), 3);
+    for nom in [liste("WIDE"), liste("NARROW"), grilles].concat() {
+        let debut = format!("GGMLQuantizationType.{}:", nom.to_uppercase());
+        let ecrite = tailles
+            .lines()
+            .find_map(|ligne| ligne.trim().strip_prefix(&debut))
+            .unwrap();
+        let (bloc, somme) = ecrite.trim().trim_matches(['(', ')', ',']).split_once(',').unwrap();
+        let bloc = bloc.parse().unwrap();
+        let sien = du_nom(&nom).unwrap_or_else(|| panic!("{nom} n'est pas connu"));
+        assert_eq!(sien.octets(bloc, bloc), Some(octets(somme)), "{nom}");
+    }
+}
+
+/// Un type à grille essayé par l'étude se choisit comme un autre, avec ce qu'il gagne quand l'erreur se rattrape. Son nom perdu en route,
+/// ou ce gain oublié, le partage garderait les anciens.
+#[test]
+fn le_partage_prend_un_type_a_grille_quand_il_vaut_son_poids() {
+    let nom = "blk.0.ffn_up.weight";
+    let lignes = [
+        format!(
+            r#"{{"sort": "errors", "tensor": "{nom}", "found": {{"iq2_s": 38.0, "q2_k": 40.0, "iq3_xxs": 20.0, "iq3_s": 11.0, "q3_k": 10.0, "q4_k": 2.0}}}}"#
+        ),
+        format!(r#"{{"sort": "moves", "tensor": "{nom}", "found": {{"fr": 0.001}}}}"#),
+        format!(
+            r#"{{"sort": "gains", "tensor": "{nom}", "found": {{"iq2_s": 0.6, "q2_k": 0.7, "iq3_xxs": 0.6, "iq3_s": 0.6, "q3_k": 0.7, "q4_k": 0.8}}}}"#
+        ),
+    ];
+    let notes = fabrique::Trouve::lire(&lignes.join("\n")).notes(recette());
+    let original = format!("[1/1] {nom} - [ 256, 4096, 1, 1], type = bf16, size = 2.00 MiB -> 1.06 MiB (q8_0)");
+    let choisi = |arrondi: Arrondi, voulu: &str| {
+        let original = Original::lire(&original).unwrap();
+        let place = du_nom(voulu).unwrap().octets(256 * 4096, 256).unwrap();
+        let partage = Partage::en_gardant(original, Some(&notes), (&Priorites::new(), arrondi));
+        partage.pour(place).types[0].nom
+    };
+    // Q2_K pèse un peu plus que IQ2_S et perd plus : il ne se prend plus.
+    assert_eq!(choisi(Arrondi::Fin, "q2_K"), "iq2_s");
+    assert_eq!(choisi(Arrondi::Fin, "iq3_xxs"), "iq3_xxs");
+    // Au même poids, le meilleur des deux : IQ3_S quand l'erreur se rattrape, Q3_K sinon.
+    assert_eq!(choisi(Arrondi::Fin, "q3_K"), "iq3_s");
+    assert_eq!(choisi(Arrondi::Simple, "q3_K"), "q3_K");
+}

@@ -35,6 +35,8 @@ pub mod version;
 
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use crate::contexte;
 use crate::gguf::{entete, morceaux};
 
@@ -47,18 +49,28 @@ pub use original::{Original, Sort, Tenseur};
 pub use partage::{Partage, Plan};
 pub use prevision::{Choisi, Compte, Demande, Grille, Prevu, prevoir};
 pub use version::{
-    Ensemble, Version, a_marquer, base, cible, ensemble, nom_final, porte_son_nom, tige, types_a_ecrire, versions,
+    Ensemble, Version, a_marquer, base, cible, commencees, ensemble, nom_final, porte_son_nom, tige, types_a_ecrire,
+    versions,
 };
 
 /// Le contexte pris d'office, quand le modèle va jusque-là.
 pub const CONTEXTE: u32 = 131_072;
 
-/// Ce format (« GGUF BF16 ») est celui d'un original.
-pub fn original(format: &str) -> bool {
-    format
-        .strip_prefix("GGUF ")
-        .and_then(types::du_nom)
-        .is_some_and(|genre| !genre.arrondit())
+/// Ce GGUF, tel que `fichiers::decrire` le dit, est un original : il est en 16 ou 32 bits (« GGUF BF16 »), ou rien n'y est sous 8 bits
+/// (« GGUF Q8 ») : une grande table en 8 bits ne fait pas un original d'un modèle en 4.
+pub fn original(decrit: &Value) -> bool {
+    let court = decrit["format"]
+        .as_str()
+        .and_then(|format| format.strip_prefix("GGUF "));
+    let genre = court.and_then(|court| types::du_nom(court).or_else(|| types::du_nom(&format!("{court}_0"))));
+    let mut genres = decrit["kinds"].as_array().into_iter().flatten();
+    let en_huit = |un: &Value| {
+        un[0]
+            .as_str()
+            .and_then(types::du_nom)
+            .is_some_and(types::Type::d_un_original)
+    };
+    genre.is_some_and(|genre| !genre.arrondit() || genres.all(en_huit))
 }
 
 /// Le premier fichier d'un modèle, quel que soit celui de ses morceaux qui est montré : le seul que le moteur ouvre.

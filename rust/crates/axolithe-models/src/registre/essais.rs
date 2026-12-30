@@ -864,8 +864,8 @@ fn un_format_que_le_moteur_ne_lit_pas_et_un_encodeur_sans_sa_fiche_sont_dits_au_
     let refus = texte(choisir(krea("mxfp8"), "model", "krea2").unwrap_err());
     assert_eq!(
         refus,
-        "Ce fichier range ses poids en MXFP8, un format que le moteur ne lit pas : choisissez une version en INT8, FP8, \
-         BF16, FP16, FP32."
+        "Ce fichier range ses poids en MXFP8, un format que le moteur ne lit pas : choisissez une version en INT8, W4A8, \
+         W6A8, FP8, BF16, FP16, FP32."
     );
     assert!(choisir(krea("float8_e4m3fn"), "model", "krea2").is_ok());
     // L'encodeur INT8 de Krea 2 garde les noms du modèle entier, avec sa vision.

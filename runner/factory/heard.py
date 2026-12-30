@@ -78,12 +78,27 @@ class Heard:
 
     def small(self, name):
         """A small thing, whole, in RAM."""
-        import numpy as np
         import torch
 
         one = self._places[name]
-        raw = np.fromfile(self.path, dtype=np.uint8, count=one['size'], offset=one['at'])
-        return torch.from_numpy(raw).view(lazy.torch_type(one['dtype'])).view(one['shape'])
+        if one['parts'] == 1:
+            return self._read(one, one['at'], one['size'], one['shape'])
+        # (Each part begins on a sector of the disk: what is between two is not hers.)
+        return torch.cat([rows for _, rows in self.parts(name)])
+
+    def parts(self, name, one_in=1):
+        """The parts a thing was written in, one in so many, each in RAM: (its rank, its rows)."""
+        one = self._places[name]
+        rows, *sides = one['shape']
+        for rank in range(0, one['parts'], one_in):
+            yield rank, self._read(one, one['at'] + rank * one['stride'], one['size'] // one['parts'], (rows // one['parts'], *sides))
+
+    def _read(self, one, at, size, shape):
+        import numpy as np
+        import torch
+
+        raw = np.fromfile(self.path, dtype=np.uint8, count=size, offset=at)
+        return torch.from_numpy(raw).view(lazy.torch_type(one['dtype'])).view(shape)
 
 
 class Notes:

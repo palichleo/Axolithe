@@ -177,9 +177,7 @@ export function restauration(axolithe) {
         $('live-status').textContent = 'Application redémarrée. Conversation restaurée.';
         return;
       }
-      const result = await (await api('updates/install')).json();
-      if (result.state === 'rolled-back' || result.state === 'error') state.miseAJour.revenue(result.error);
-      else void state.miseAJour.installeeDite();
+      void state.miseAJour.revenue(await (await api('updates/install')).json());
     } catch (error) {
       notice('Reprise de la conversation interrompue : ' + error.message);
     }

@@ -40,6 +40,18 @@ NO_ROOM_WINDOWS = (112, 1295), (8, 14, 1450, 1455)
 _less = {'part': 0.0}
 
 
+def cards():
+    """The NVIDIA cards, ready to work."""
+    import torch
+
+    found = [torch.device('cuda', rank) for rank in range(torch.cuda.device_count())]
+    if len(found) > 1:
+        # (Memory segments that grow, as `runner` asks for, break when two cards work together on Windows: « handles_.at(i) INTERNAL ASSERT
+        # FAILED », in the middle of a study of Qwen 4, twice out of twice. PyTorch 2.14, 30 December 2026.)
+        torch._C._accelerator_setAllocatorSettings('expandable_segments:False')
+    return found
+
+
 def taken(size):
     """The bytes of a card a thing of this size takes."""
     return -(-size // BLOCK) * BLOCK

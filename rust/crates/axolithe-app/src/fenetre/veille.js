@@ -19,6 +19,11 @@
     closed = true;
     document.title = 'Axolithe · fermé';
   };
+  // Une mise à jour où plus personne ne répond : la fenêtre ramène la version d'avant (mod.rs, REVENIR).
+  window.axolitheRevenir = () => {
+    document.title = 'Axolithe · revenir';
+    title();
+  };
   const watch = () => {
     const root = document.documentElement;
     const look = () => root.dataset.ready && ready();

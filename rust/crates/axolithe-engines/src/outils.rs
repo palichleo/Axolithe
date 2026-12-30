@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_machine::processus::{self, Commande, Enfant};
-use tokio::io::{AsyncRead, AsyncReadExt};
+use futures_util::stream::{self, Stream, StreamExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 /// Ce qui est gardé de ses derniers mots.
@@ -70,10 +71,22 @@ impl Lignes {
 
 /// Lance l'outil et passe à `lire` chaque ligne qu'il écrit ; arrêté si on l'annule, aussitôt, ou en gardant son travail s'il sait le
 /// faire (`Commande::s_interrompt`). Les gros fichiers qu'il lit ne prennent pas la mémoire des autres programmes.
-pub async fn suivre(commande: Commande, annulation: &Annulation, mut lire: impl FnMut(&str)) -> Result<Fin, Probleme> {
+pub async fn suivre(commande: Commande, annulation: &Annulation, lire: impl FnMut(&str)) -> Result<Fin, Probleme> {
+    suivre_en_demandant(commande, annulation, stream::empty(), lire).await
+}
+
+/// De même, d'un outil à qui l'on demande quelque chose pendant qu'il travaille : chaque demande, une ligne, va sur son entrée
+/// (`Commande::avec_entree`).
+pub async fn suivre_en_demandant(
+    commande: Commande,
+    annulation: &Annulation,
+    demandes: impl Stream<Item = String>,
+    mut lire: impl FnMut(&str),
+) -> Result<Fin, Probleme> {
     let garde = commande.est_interruptible();
     let mut enfant = processus::lancer(commande).await.map_err(Probleme::interne)?;
-    let mut sorties = ecouter(&mut enfant);
+    let (mut sorties, mut entree) = (ecouter(&mut enfant), enfant.entree());
+    tokio::pin!(demandes);
     let (mut gardes, mut lignes) = (Vec::new(), Lignes::default());
     let mut battement = tokio::time::interval(PAS * 4);
     loop {
@@ -85,6 +98,12 @@ pub async fn suivre(commande: Commande, annulation: &Annulation, mut lire: impl 
                 let trop = gardes.len().saturating_sub(FIN);
                 gardes.drain(..trop);
                 lignes.suivre(sortie, &lus, &mut lire);
+            }
+            Some(demande) = demandes.next() => {
+                // (Il a fini avant de l'entendre : il n'y a plus rien à lui demander.)
+                if let Some(entree) = &mut entree {
+                    let _ = entree.write_all(format!("{demande}\n").as_bytes()).await;
+                }
             }
             () = annulation.annulee() => {
                 let _ = if garde { enfant.arreter_doucement(REPIT).await } else { enfant.tuer().await };

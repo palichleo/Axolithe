@@ -30,7 +30,7 @@
     overflow: hidden;
     text-align: center;
   }
-  /* Le tour de la fenêtre, par-dessus la lumière. */
+  /* Le tour de la fenêtre. */
   #fenetre::after {
     content: '';
     position: absolute;
@@ -43,13 +43,17 @@
   [hidden] {
     display: none;
   }
-  /* La couronne : une seule toile, sous tout le reste (couronne.mjs). */
-  .toile {
+  /* Le signe d'Axolithe, immobile au-dessus du titre (scene.mjs le peint et le place). */
+  #signe {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
     pointer-events: none;
+    transition: translate 0.9s var(--arrive);
   }
   /* ---------- la barre : la version, réduire, fermer */
   .barre {
@@ -84,39 +88,23 @@
   #barre-boutons > button:disabled {
     opacity: 0;
   }
-  /* ---------- le nombre, au centre du disque (scene.mjs le place et le met à sa taille) */
-  #nombre {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: 2;
-    display: grid;
-    place-items: center;
-    width: 160px;
-    height: 160px;
-    border-radius: 50%;
-    font: 600 42px/1 var(--sans);
-    letter-spacing: -0.028em;
-    font-variant-numeric: tabular-nums;
-  }
-  #nombre:disabled {
-    pointer-events: none;
-  }
-  #nombre:enabled {
-    font-size: 49px;
-  }
-  #nombre:enabled:hover {
-    color: #fff;
-    text-shadow: 0 0 24px rgba(238, 232, 222, 0.6);
-  }
-  /* ---------- ce qui est écrit : une colonne sous la couronne, qui monte et descend avec elle */
+  /* ---------- ce qui est écrit : une colonne sous le signe, qui monte et descend avec lui */
   .colonne {
     position: absolute;
     top: 0;
     right: 0;
     left: 0;
+    display: flex;
+    flex-direction: column;
     padding: 0 var(--marge);
     transition: translate 0.9s var(--arrive);
+  }
+  /* Écrite avant le titre, la barre se montre sous la phrase ; la suite, la liste et les boutons après elle. */
+  .colonne > .avancee {
+    order: 1;
+  }
+  .colonne > :is(.suite, .rangs, .gestes) {
+    order: 2;
   }
   .colonne > h1 {
     margin: 0 -80px;
@@ -154,7 +142,7 @@
     padding-top: 20px;
   }
   .colonne > .rangs {
-    max-height: 150px;
+    max-height: 190px;
     margin-top: 18px;
   }
   .bloc {
@@ -169,6 +157,10 @@
     right: 0;
     bottom: 20px;
     left: 0;
+  }
+  /* Trois lignes à l'accueil : la première ne touche pas le bouton. */
+  .bas:has(> .renvoi:nth-child(3)) {
+    bottom: 10px;
   }
   .coin {
     position: absolute;
@@ -193,10 +185,10 @@
   .vient > * {
     animation: vient 0.6s var(--arrive) backwards 0.07s;
   }
-  .colonne.vient > :nth-child(2) {
+  .colonne.vient > :is(.phrase, .avancee) {
     animation-delay: 0.11s;
   }
-  .colonne.vient > :nth-child(n + 3) {
+  .colonne.vient > :is(.suite, .rangs, .gestes) {
     animation-delay: 0.15s;
   }
   @keyframes vient {

@@ -30,7 +30,7 @@
       "label": "Modèle (bruit fort)",
       "folder": "diffusion_models",
       "required": true,
-      "reads": ["INT8", "BF16", "FP16", "FP32"],
+      "reads": ["INT8", "W4A8", "W6A8", "BF16", "FP16", "FP32"],
       "official": [
         {
           "file": "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors",

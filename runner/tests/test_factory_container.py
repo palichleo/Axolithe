@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from runner.to_gguf import HERE
 
@@ -45,6 +46,44 @@ class FactoryContainerTest(unittest.TestCase):
         writer.write_tensors_to_file()
         writer.close()
         return writer.path or os.path.join(self.folder, name)
+
+    def test_an_original_already_in_eight_bits_is_unpacked_to_be_rounded_further(self):
+        import gguf
+        import numpy as np
+        from gguf import quants
+        from runner.factory import assembly, container
+
+        torch.manual_seed(0)
+        numbers, eight = (torch.randn(8, 512) * 0.02).numpy(), gguf.GGMLQuantizationType.Q8_0
+        numbers[2, 32:64] = 0
+        writer = gguf.GGUFWriter(os.path.join(self.folder, 'huit.gguf'), 'essai')
+        for name in ('blk.0.poids.weight', 'blk.1.poids.weight'):
+            writer.add_tensor(name, quants.quantize(numbers, eight), raw_dtype=eight)
+        writer.write_header_to_file()
+        writer.write_kv_data_to_file()
+        writer.write_tensors_to_file()
+        writer.close()
+
+        def rows(source, first, stop):
+            wishes, make = source.gather(first, stop, torch.device('cpu'))
+            for leaf, place in wishes:
+                place.copy_(torch.from_numpy(np.fromfile(leaf.path, dtype=np.uint8, count=leaf.size, offset=leaf.offset)))
+            return make()
+
+        original = container.Original(os.path.join(self.folder, 'huit.gguf'))
+        one, two = original.sources
+        # What is read of it counts as many bytes as its numbers take: a piece of work fits as that of an original in 16 bits does.
+        self.assertTrue(one.weights and one.packed)
+        self.assertEqual((one.size(0, 8), one.reads(one.units[0])), (2 * 8 * 512, 2 * 8 * 512))
+        said = torch.from_numpy(quants.dequantize(quants.quantize(numbers, eight), eight).copy()).bfloat16()
+        self.assertTrue(torch.equal(rows(one, 0, 8), said))
+        self.assertTrue(torch.equal(rows(one, 3, 5), said[3:5]))
+        _, places, _ = assembly.copied(original, self._plan({'blk.0.poids.weight': 'q4_K', 'blk.1.poids.weight': 'q8_0'}, []), lambda *_: None)
+        self.assertEqual([place.kind and place.kind.name for place in places], ['q4_k', None])
+        # The one that stays in 8 bits is copied byte for byte.
+        self.assertTrue(torch.equal(rows(one, 0, 8), said))
+        self.assertTrue(np.array_equal(rows(two, 0, 8).numpy(), quants.quantize(numbers, eight)))
+        self.assertEqual(two.size(0, 8), 8 * 512 // 32 * 34)
 
     def test_a_version_says_what_its_original_says_but_for_what_changes(self):
         import gguf
@@ -124,7 +163,7 @@ class FactoryContainerTest(unittest.TestCase):
         self.assertEqual((places[0].kind.name, places[1].kind, places[1].row), ('q4_k', None, 544))
         # Any type can be kept; not any can be rounded to.
         self.assertEqual((places[2].kind, places[2].row), (None, 220))
-        self.assertRaises(ValueError, assembly.copied, container.Original(path), self._plan(kinds | {'a.weight': 'iq3_s'}), print)
+        self.assertRaises(ValueError, assembly.copied, container.Original(path), self._plan(kinds | {'a.weight': 'iq2_xs'}), print)
         with Reader(1, 4096) as reader:
             wishes, made = source.gather(1, 5, 'cpu')
             reader.order(wishes).wait()
@@ -135,8 +174,6 @@ class FactoryContainerTest(unittest.TestCase):
 
     def test_a_vector_written_with_four_sides_is_no_matrix(self):
         from types import SimpleNamespace
-
-        from runner.factory import assembly
 
         said, plan = [], self._plan({'blk.7.norme.weight': 'q4_K', 'blk.7.porte.weight': 'q4_K'})
         for name, shape, wanted in (('blk.0.norme.weight', (1, 1, 1, 256), 'BF16'), ('blk.0.porte.weight', (256, 2048), 'F32')):
@@ -192,6 +229,24 @@ class FactoryContainerTest(unittest.TestCase):
                 out.write(cut)
             with self.assertRaises(ValueError):
                 container.Original(path)
+
+
+@unittest.skipIf(torch is None, 'torch is required')
+class RewrittenTest(unittest.TestCase):
+    def test_some_tensors_are_written_over(self):
+        from runner.factory import container
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'one.gguf'
+            numbers = {name: torch.randn(3, 5) for name in ('a', 'b', 'c')}
+            container.written(path, [('general.type', 'str', 'model')], list(numbers.items()))
+            before = path.read_bytes()
+            made = torch.arange(15, dtype=torch.float32).view(3, 5)
+            container.rewritten(path, {'b': made.view(torch.uint8)})
+            after = path.read_bytes()
+            self.assertEqual(len(after), len(before))
+            at = before.index(numbers['b'].numpy().tobytes())
+            self.assertEqual(after, before[:at] + made.numpy().tobytes() + before[at + 60 :])
 
 
 if __name__ == '__main__':

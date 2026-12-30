@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::gguf::{LIMITE_DISPOSITION, disposition, morceaux};
-use crate::placement::{Memoire, Savoir};
+use crate::placement::{Memoire, Savoir, marge_de_carte};
 
 enum Meta {
     Texte(&'static str),

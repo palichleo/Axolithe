@@ -4,7 +4,10 @@
 
 use serde_json::{Map, Value, json};
 
+use self::carte::Avec;
 use crate::besoin::Mesure;
+
+pub mod carte;
 
 pub const MIO: f64 = 1024.0 * 1024.0;
 pub const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -91,7 +94,7 @@ impl Suite {
 /// Combien des premières de ces cartes (la plus libre d'abord) tiennent `octets` de plus que leurs `marges` : après
 /// elles, une carte prise par d'autres programmes ne servirait à rien. Une au moins.
 pub(crate) fn utiles(cartes: &[Memoire], marges: f64, octets: f64) -> usize {
-    let tient = |carte: &Memoire| carte.libre - marge_de_carte(carte.totale) * marges > octets;
+    let tient = |carte: &Memoire| carte.aux_couches(marges, Avec::default()) > octets;
     let derniere = cartes.iter().rposition(tient).unwrap_or(0);
     (derniere + 1).min(cartes.len())
 }

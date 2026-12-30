@@ -19,6 +19,8 @@ export const T = {
     `${liste([c && pluriel(c, 'conversation'), p && pluriel(p, 'prise')].filter(Boolean)) || 'Les réglages'} ${c + p === 1 ? 'sera reprise' : c + p ? 'seront reprises' : 'seront repris'}`,
   repriseBulle: 'De votre ancienne version, sans y toucher',
   nePasReprendre: 'Ne pas reprendre',
+  enInstallant: 'En installant, vous acceptez les',
+  conditions: 'conditions d’utilisation',
   // Les dossiers.
   ou: 'Où installer Axolithe',
   programme: 'Programme',

@@ -20,7 +20,7 @@
       "label": "Modèle",
       "folder": "diffusion_models",
       "required": true,
-      "reads": ["INT8", "BF16", "FP16", "FP32"],
+      "reads": ["INT8", "W4A8", "W6A8", "BF16", "FP16", "FP32"],
       "official": [
         { "file": "qwen_image_edit_2511_int8_convrot.safetensors", "gguf": "qwen[ _.-]?image[ _.-]?edit[ _.-]?2511" }
       ],

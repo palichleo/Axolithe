@@ -14,12 +14,13 @@
 //! libre, puis sans la suivante, jusqu'à la meilleure seule, et le meilleur compte est gardé (`Placement::cartes`).
 
 use super::{
-    MOTEUR, NOUVEL_ESSAI, Parties, allegeable, avis, cache, cache_conversations, conversation, entier,
-    lecture_a_la_demande, octets_projecteur, parties, placer_les_experts, processeur_seul, reservable, vive,
+    NOUVEL_ESSAI, Parties, allegeable, avis, cache, cache_conversations, conversation, entier, lecture_a_la_demande,
+    parties, placer_les_experts, processeur_seul, reservable, vive,
 };
 use crate::gguf::Disposition;
 use crate::leger;
-use crate::placement::{Materiel, Memoire, Placement, Suite, marge_de_carte, utiles};
+use crate::placement::carte::{Avec, MOTEUR, octets_projecteur};
+use crate::placement::{Materiel, Memoire, Placement, Suite, utiles};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
 /// (sa place libre, moins ce qu'elle porte d'autre) ; la dernière tient aussi `sortie`.
@@ -90,7 +91,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
     // une couche sont laissées.
     if !parties.ordre.is_empty() {
         let couche = (parties.base + parties.experts.iter().sum::<f64>()) / parties.couches as f64;
-        let gardees = utiles(cartes, f64::from(1 + materiel.essai), MOTEUR + couche + tete);
+        let gardees = utiles(cartes, f64::from(1 + materiel.essai), couche + tete);
         let placement = super::a_l_aveugle(&parties, materiel, super::PLUSIEURS);
         return laisser(placement, cartes.len(), gardees);
     }
@@ -203,21 +204,22 @@ fn essayer(
         en_plus: 1 + devine,
     };
     let calcul = conversation.calcul(parties, jetons);
-    let projecteur = octets_projecteur(materiel.projecteur);
     // Après un lancement qui a manqué de mémoire : une marge double, puis triple.
-    let marge = |carte: &Memoire| marge_de_carte(carte.totale) * (1.0 + f64::from(materiel.essai.min(2)));
+    let marges = 1.0 + f64::from(materiel.essai.min(2));
     let places = |vu: bool| -> Vec<f64> {
+        let projecteur = |rang: usize| if vu && rang == 0 { materiel.projecteur } else { 0.0 };
+        let avec = |rang: usize| Avec {
+            calcul,
+            projecteur: projecteur(rang),
+            ..Avec::default()
+        };
+        let cartes = cartes.iter().enumerate();
         cartes
-            .iter()
-            .enumerate()
-            .map(|(rang, carte)| {
-                let projecteur = if vu && rang == 0 { projecteur } else { 0.0 };
-                (carte.libre - marge(carte) - MOTEUR - calcul - projecteur).max(0.0)
-            })
+            .map(|(rang, carte)| carte.aux_couches(marges, avec(rang)).max(0.0))
             .collect()
     };
     // Le projecteur sur la carte quand il tient ; sinon en mémoire vive (comme sur une seule carte).
-    for vu in [projecteur > 0.0 && materiel.essai < 2, false] {
+    for vu in [materiel.projecteur > 0.0 && materiel.essai < 2, false] {
         let places = places(vu);
         let autre =
             parties.jetons + conversation.sur_hote(parties, jetons) + if vu { 0.0 } else { materiel.projecteur };
@@ -254,7 +256,7 @@ fn essayer(
                 },
             });
         }
-        if projecteur == 0.0 {
+        if materiel.projecteur == 0.0 {
             break;
         }
     }

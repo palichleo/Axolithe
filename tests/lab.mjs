@@ -161,8 +161,8 @@ test('prêt : son poids, celui qu’il aura, ses tokens sûrs, la durée ; gliss
   assert.equal(lu(f.un('.lab-temps')), '4 min');
   assert.deepEqual(f.gestes(), ['Réduire']);
   f.regler(1, 1);
-  assert.deepEqual(f.tous('.lab-reglage').filter(un => !un.hidden).map(un => lu(un.children.at(-1))), ['12 Go', '64 K']);
-  assert.deepEqual(f.tous('input').map(un => un.getAttribute('aria-valuetext').replaceAll('\u00a0', ' ')), ['12 Go', '64 K']);
+  assert.deepEqual(f.reglages().map(un => lu(un.children.at(-1))), ['12 Go', '64 K']);
+  assert.deepEqual(f.saisies().map(un => un.getAttribute('aria-valuetext').replaceAll('\u00a0', ' ')), ['12 Go', '64 K']);
   assert.equal(f.appels.length, avant);
   f.un('.lab-cran').click();
   assert.equal(lu(f.un('.lab-reglage').children.at(-1)), '24 Go', '« votre carte »');
@@ -419,7 +419,7 @@ test('réduire : la taille et le contexte partent, la page suit le fil, et rien 
   assert.deepEqual([lu(f.un('.lab-temps')), lu(f.avance)], ['45 %', '45 %']);
   assert.match(f.dit(), /tokens sûrs/);
   assert.equal(f.un('.lab-nom').getAttribute('aria-disabled'), 'true');
-  assert.ok(f.tous('input').every(un => un.disabled));
+  assert.ok(f.saisies().every(un => un.disabled));
   await f.lab.prendre(VIDEO);
   assert.equal(f.page.dataset.phase, 'cours', 'un autre modèle attend');
   // Les cartes sont prises : ce qu'elle attend.
@@ -431,6 +431,60 @@ test('réduire : la taille et le contexte partent, la page suit le fil, et rien 
   await f.lab.suivre({ ...REPOS, state: 'cancelled', path: CHAT });
   assert.deepEqual([f.page.dataset.phase, f.gestes(), lu(f.avance)], ['pret', ['Réduire'], '']);
   assert.equal(lu(f.un('.lab-reglage').children.at(-1)), '12 Go', 'la taille choisie reste');
+});
+
+/** Écrite, la version apprend de son original : tel que le serveur le dit après chaque pas. */
+const enLecon = (learning, plus = {}) => ({ ...REPOS, state: 'running', path: CHAT, go: 12, context: 128 * K, written: 8 * GO, total: 8 * GO, learning, ...plus }),
+  COMMENCE = { step: 0, most: 400, pace: 0, gains: [[0, 0]], coming: [], ends: 400 },
+  AVANCE = { step: 120, most: 400, pace: 1.5, gains: [[0, 0], [40, 0.05], [120, 0.068]], coming: [[200, 0.075], [400, 0.085]], ends: 400 },
+  /** La page ouverte pendant ce temps. */
+  pendantLaLecon = (t, learning, modele = chat()) =>
+    monter(t, { 'lab/preview': modele, 'generation/conversion': enLecon(learning), 'generation/conversion/learning': ({ until }) => enLecon({ ...AVANCE, until }) });
+
+test('écrite, elle apprend : ce qu’elle a gagné, la courbe, et où elle s’arrête ; tirer ne demande rien avant de lâcher', async t => {
+  const f = await pendantLaLecon(t, COMMENCE);
+  assert.deepEqual([f.dit(), lu(f.un('.lab-temps')), f.gestes()], ['Elle apprend de l’original', '', ['S’arrêter là']], 'rien ne se mesure encore');
+  const [reglage] = f.reglages(),
+    valeur = () => lu(reglage.children.at(-1)),
+    courbe = reglage.querySelector('.lab-courbe'),
+    [tirer] = f.saisies();
+  assert.deepEqual([f.reglages().length, lu(reglage.children[0]), valeur(), courbe.classList.contains('connue')], [1, 'S’arrêter à', '', false]);
+  await f.lab.suivre(enLecon(AVANCE));
+  assert.deepEqual([f.dit(), lu(f.un('.lab-temps')), lu(f.avance)], ['Elle apprend de l’original · 7 % plus proche', '7 min', '7 min']);
+  assert.deepEqual([valeur(), tirer.value, courbe.classList.contains('connue')], ['10 min · 9 %', '400', true]);
+  assert.ok(reglage.querySelector('.lab-cran').classList.contains('dessus'), 'elle s’arrête seule');
+  f.regler(0, 200);
+  assert.deepEqual([valeur(), f.demandes('generation/conversion/learning')], ['5 min · 8 %', []]);
+  // Ce qui est appris ne se défait pas.
+  f.regler(0, 10);
+  assert.equal(valeur(), '3 min · 7 %');
+  const lacher = async pas => {
+    f.regler(0, pas);
+    tirer.onchange();
+    await attendre();
+    return f.demandes('generation/conversion/learning').at(-1);
+  };
+  assert.deepEqual(await lacher(200), { until: 200 });
+  assert.deepEqual([valeur(), lu(f.un('.lab-temps'))], ['5 min · 8 %', '2 min']);
+  assert.deepEqual(await lacher(398), { until: null }, 'ramené là où elle s’arrête seule');
+  await lacher(300);
+  reglage.querySelector('.lab-cran').click();
+  await attendre();
+  assert.deepEqual([f.demandes('generation/conversion/learning').at(-1), valeur()], [{ until: null }, '10 min · 9 %']);
+});
+
+test('« S’arrêter là » garde ce qu’elle a appris ; puis elle se compte, et elle est prête', async t => {
+  const f = await pendantLaLecon(t, AVANCE, chat({ faites: ['12/128'], taille: { learnt: 0.068 } }));
+  f.bouton('S’arrêter là').click();
+  await attendre();
+  assert.deepEqual(f.demandes('generation/conversion/learning'), [{ until: 0 }]);
+  assert.deepEqual([f.dit(), f.gestes(), f.un('.lab-pied').classList.contains('vu')], ['Elle garde ce qu’elle a appris', [], false]);
+  await f.lab.suivre(enLecon(AVANCE, { why: 'Elle répond aux textes qui la jugent.' }));
+  assert.deepEqual([f.dit(), f.gestes()], ['Elle répond aux textes qui la jugent', ['Arrêter']]);
+  await f.lab.suivre(enLecon(AVANCE, { state: 'done' }));
+  assert.match(f.dit(), /^Prêt pour 12 Go · /);
+  assert.match(f.un('.lab-dit').children[1].dataset.tip, /Apprendre l’a rapprochée de l’original de 7.%\.$/);
+  assert.equal(f.reglages().length, 2, 'la taille et le contexte reviennent');
 });
 
 test('finie : prête pour cette taille seulement ; « L’utiliser » la choisit sans quitter la page', async t => {
@@ -470,7 +524,7 @@ test('ratée, elle dit pourquoi jusqu’au geste suivant, et peut recommencer ; 
 test('ouverte au milieu d’une réduction, la page montre son modèle, sa taille, son contexte et ce qui est écrit', async t => {
   const f = await monter(t, { 'lab/preview': chat(), 'generation/conversion': { ...REPOS, state: 'running', path: CHAT, go: 14, context: 64 * K, written: 2 * GO, total: 8 * GO, parts: parties(60) } });
   assert.deepEqual([f.page.dataset.phase, lu(f.un('.lab-temps'))], ['cours', '25 %']);
-  assert.deepEqual(f.tous('.lab-reglage').filter(un => !un.hidden).map(un => lu(un.children.at(-1))), ['14 Go', '64 K']);
+  assert.deepEqual(f.reglages().map(un => lu(un.children.at(-1))), ['14 Go', '64 K']);
 });
 
 test('une réduction commencée ailleurs éteint « Réduire »', async t => {

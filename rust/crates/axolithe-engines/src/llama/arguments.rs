@@ -12,6 +12,10 @@ const BOUCHEE: &str = "512";
 /// Le contexte de tout modèle, sur la carte ou en mémoire vive (`axolithe_models::moe` dit pourquoi).
 pub const HUIT_BITS: [&str; 4] = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
 
+/// Un déplacement qui ne vise aucun tenseur. Entier sur plusieurs cartes, llama.cpp enchaîne ses calculs, en quatre exemplaires, sauf quand il en
+/// reçoit un : il calcule alors en un seul, et ce qui devine les mots se sert des mêmes tampons (`devineur.rs`).
+pub const UN_EXEMPLAIRE: [&str; 2] = ["--override-tensor", "^$=CPU"];
+
 /// Ce qu'un lancement décide avant d'écrire ses arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entrees<'a> {

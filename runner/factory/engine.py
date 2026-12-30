@@ -10,6 +10,7 @@ the defaults it gives are then not where they should be, nor what it says of a t
 
 import collections
 import ctypes
+import math
 import os
 import sys
 from ctypes import (
@@ -28,7 +29,7 @@ from ctypes import (
 from pathlib import Path
 
 from runner.factory import room
-from runner.factory.shared import lent
+from runner.factory.shared import KINDS, lent
 
 F32 = 0
 DECODE = 1
@@ -156,7 +157,14 @@ def weight_name(name):
 
 
 class Engine:
-    """The libraries beside `llama-server`, loaded once for the life of this process."""
+    """The libraries beside `llama-server`, loaded once for the life of this process (`of`)."""
+
+    _loaded = {}
+
+    @classmethod
+    def of(cls, folder):
+        """That of this folder. (Loaded twice, it would count each card twice.)"""
+        return cls._loaded.get(str(folder)) or cls._loaded.setdefault(str(folder), cls(folder))
 
     def __init__(self, folder, log=None):
         self.folder = Path(folder)
@@ -200,19 +208,27 @@ class Engine:
         """What the calculation does to give this tensor, by the engine's name for it."""
         return self.base.ggml_op_desc(ctypes.byref(tensor)).decode()
 
-    def numbers(self, tensor, kind='f32'):
+    def numbers(self, tensor, kind='f32', shape=None):
         """The numbers of a tensor of the calculation, as a tensor of PyTorch with its sides the other way round, where they lie, on a
-        card or in RAM: good until the calculation goes on, which reads what is written there."""
+        card or in RAM: good until the calculation goes on, which reads what is written there. `shape`: other sides for the same memory,
+        in one piece."""
+        card = self.card(tensor)
+        strides = [step * 8 // KINDS[kind][1] for step in reversed(tensor.nb)]
+        if shape:
+            strides = [math.prod(shape[side + 1 :]) for side in range(len(shape))]
+        return lent(tensor.data, list(shape or reversed(tensor.ne)), strides, kind, card)
+
+    def card(self, tensor):
+        """The card a tensor lies on, by its number; None: in the RAM."""
         # (A view lies in the memory of what it is a view of.)
         buffer = tensor.view_src.contents.buffer if tensor.view_src else tensor.buffer
         if not buffer:
             raise Unknown(f'{tensor.name} : sans mémoire')
         where = self.base.ggml_backend_buffer_name(buffer).decode()
-        shape, strides = list(reversed(tensor.ne)), [step // 4 for step in reversed(tensor.nb)]
         if where.startswith('CUDA') and where[4:].isdigit():
-            return lent(tensor.data, shape, strides, kind, int(where[4:]))
+            return int(where[4:])
         if self.base.ggml_backend_buffer_is_host(buffer):
-            return lent(tensor.data, shape, strides, kind)
+            return None
         raise Unknown(f'{where} : une mémoire qui ne se lit pas d’ici')
 
     def _library(self, name):

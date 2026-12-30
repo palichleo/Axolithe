@@ -8,7 +8,7 @@ use serde_json::{Map, json};
 use super::{Placement, *};
 use crate::besoin::Mesure;
 use crate::moe::octets_calcul;
-use crate::placement::{GIO, MIO, Savoir};
+use crate::placement::{GIO, MIO, Savoir, marge_de_carte};
 
 const MIO_U: u64 = 1024 * 1024;
 

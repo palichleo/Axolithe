@@ -7,11 +7,11 @@
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
 
 use crate::canal::{self, Canal, Telechargeable};
+use crate::insistance::{Attente, SILENCE, reessayer};
 use crate::paquet::{self, Manifeste, Paquet};
 
 const MARQUE: &[u8; 8] = b"INSTALPQ";
@@ -129,9 +129,10 @@ pub fn locale(programme: &Path, donne: Option<&Path>) -> Option<SourcePaquet> {
     }
     let dossier = programme.parent()?;
     let suffixe = format!("-{}-{}.zip", std::env::consts::OS, std::env::consts::ARCH);
-    let mut trouves: Vec<(crate::version::Version, PathBuf)> = fs::read_dir(dossier)
-        .ok()?
-        .flatten()
+    // Dans une application Mac, il est dans Resources : collé au programme, il en casserait la signature.
+    let mut trouves: Vec<(crate::version::Version, PathBuf)> = [dossier.to_path_buf(), dossier.join("../Resources")]
+        .iter()
+        .flat_map(|ou| fs::read_dir(ou).into_iter().flatten().flatten())
         .filter_map(|entree| {
             let nom = entree.file_name().to_string_lossy().into_owned();
             let version = nom.strip_prefix("axolithe-")?.strip_suffix(&suffixe)?;
@@ -152,7 +153,7 @@ pub fn coller(installeur: &Path, paquet: &Path, vers: &Path) -> io::Result<()> {
     sortie.sync_all()
 }
 
-/// Lit un petit fichier en entier (un manifeste, sa signature), borné en taille.
+/// Lit un petit fichier en entier (un manifeste, sa signature), borné en taille et en silence.
 pub async fn lire_petit(adresse: &str, taille_max: usize) -> Result<Vec<u8>, Probleme> {
     let client = axolithe_net::client()?;
     let reseau = |erreur: reqwest::Error| {
@@ -160,17 +161,21 @@ pub async fn lire_petit(adresse: &str, taille_max: usize) -> Result<Vec<u8>, Pro
             .avec("nom", adresse)
             .cause(erreur)
     };
-    let mut reponse = client.get(adresse).send().await.map_err(reseau)?;
+    let muette = |_| Probleme::new(Code::DistantLent).avec("hote", hote(adresse));
+    let demande = tokio::time::timeout(SILENCE, client.get(adresse).send());
+    let mut reponse = demande.await.map_err(muette)?.map_err(reseau)?;
     if !reponse.status().is_success() {
-        return Err(Probleme::new(Code::TelechargementSourceRepond)
-            .avec("nom", adresse)
-            .avec("statut", reponse.status().as_u16()));
+        return Err(axolithe_net::refus(&reponse, adresse));
     }
     if reponse.content_length().is_some_and(|n| n > taille_max as u64) {
         return Err(Probleme::new(Code::TelechargementTropGros).avec("nom", adresse));
     }
     let mut octets = Vec::new();
-    while let Some(morceau) = reponse.chunk().await.map_err(reseau)? {
+    while let Some(morceau) = tokio::time::timeout(SILENCE, reponse.chunk())
+        .await
+        .map_err(muette)?
+        .map_err(reseau)?
+    {
         if octets.len() + morceau.len() > taille_max {
             return Err(Probleme::new(Code::TelechargementTropGros).avec("nom", adresse));
         }
@@ -179,8 +184,33 @@ pub async fn lire_petit(adresse: &str, taille_max: usize) -> Result<Vec<u8>, Pro
     Ok(octets)
 }
 
-/// Le manifeste vérifié d'un canal, lu à ses adresses (celles de GitHub, ou d'autres pour les essais).
-pub async fn lire_canal(adresse: &str, adresse_signature: &str, nom: &str) -> Result<Canal, Probleme> {
+/// L'hôte d'une adresse, tel que l'utilisateur le connaît.
+fn hote(adresse: &str) -> String {
+    let lue = reqwest::Url::parse(adresse).ok();
+    lue.and_then(|adresse| adresse.host_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Le manifeste vérifié d'un canal, lu à ses adresses (celles de GitHub, ou d'autres pour les essais). Muette, refusée ou
+/// coupée, la lecture se refait (`dire` : l'attente). Les deux fichiers se relisent ensemble quand ils ne vont pas l'un avec
+/// l'autre : GitHub garde chacun cinq minutes de son côté, et une publication a pu passer entre les deux.
+pub async fn lire_canal(
+    (adresse, adresse_signature): (&str, &str),
+    nom: &str,
+    annulation: &Annulation,
+    mut dire: impl FnMut(Attente),
+) -> Result<Canal, Probleme> {
+    let mut faites = 0;
+    loop {
+        let lu = lire_les_deux(adresse, adresse_signature, nom).await;
+        match lu {
+            Err(probleme) if reessayer(&probleme, faites, annulation, &mut dire).await => faites += 1,
+            Ok(_) | Err(_) => return lu,
+        }
+    }
+}
+
+async fn lire_les_deux(adresse: &str, adresse_signature: &str, nom: &str) -> Result<Canal, Probleme> {
     let octets = lire_petit(adresse, canal::TAILLE_MAX).await?;
     let signature = lire_petit(adresse_signature, 1024).await?;
     canal::verifier(
@@ -191,36 +221,22 @@ pub async fn lire_canal(adresse: &str, adresse_signature: &str, nom: &str) -> Re
     )
 }
 
-/// Une connexion coupée se redemande toute seule, de plus en plus tard, avant de déranger l'utilisateur ; ce qui est reçu
-/// est gardé.
-const REPRISES: [Duration; 4] = [
-    Duration::from_secs(1),
-    Duration::from_secs(3),
-    Duration::from_secs(8),
-    Duration::from_secs(20),
-];
-
-/// Refaire ? Après la `faites`-ième tentative, coupée par le réseau : attend, puis vrai. Faux : l'échec est à dire (autre
-/// chose qu'une coupure, trop de fois, ou un arrêt demandé).
-pub async fn se_reprend(probleme: &Probleme, faites: usize, annulation: &Annulation) -> bool {
-    if !matches!(probleme.code, Code::TelechargementCoupe | Code::DistantLent) || annulation.est_annulee() {
-        return false;
-    }
-    let Some(attente) = REPRISES.get(faites) else {
-        return false;
-    };
-    tokio::select! {
-        () = tokio::time::sleep(*attente) => true,
-        () = annulation.annulee() => false,
-    }
+/// Ce qu'un téléchargement dit de lui pendant qu'il se fait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nouvelle {
+    /// Des octets, reçus ou posés, sur combien.
+    Avance(u64, u64),
+    /// Il a manqué : un nouvel essai est prévu.
+    Attend(Attente),
 }
 
-/// Télécharge un paquet décrit par un manifeste vérifié : repris s'il a été coupé, vérifié par son empreinte.
+/// Télécharge un paquet décrit par un manifeste vérifié : repris là où il s'est arrêté s'il se tait ou se coupe, vérifié par
+/// son empreinte. Tant qu'il avance d'un essai à l'autre, il ne renonce pas.
 pub async fn telecharger(
     paquet: &Telechargeable,
     vers: &Path,
     annulation: &Annulation,
-    mut avancee: impl FnMut(u64, u64),
+    mut dire: impl FnMut(Nouvelle),
 ) -> Result<(), Probleme> {
     if let Some(dossier) = vers.parent() {
         fs::create_dir_all(dossier).map_err(paquet::ecriture)?;
@@ -233,21 +249,27 @@ pub async fn telecharger(
         vers: vers.to_path_buf(),
         taille: Some(paquet.taille),
         sha256: Some(paquet.sha256.clone()),
+        silence: Some(SILENCE),
         ..axolithe_net::Demande::default()
     };
-    let mut faites = 0;
+    // Les essais ratés de suite, et le plus loin où l'un d'eux est allé.
+    let (mut faites, mut loin) = (0, 0);
     loop {
-        let fait = axolithe_net::telecharger(
-            &demande,
-            |a| avancee(a.recus, a.total.unwrap_or(paquet.taille)),
-            annulation,
-        )
-        .await;
-        match fait {
-            Ok(_) => return Ok(()),
-            Err(probleme) if se_reprend(&probleme, faites, annulation).await => faites += 1,
-            Err(probleme) => return Err(probleme),
+        let mut recus = 0;
+        let avancee = |a: axolithe_net::Avancee| {
+            recus = a.recus;
+            dire(Nouvelle::Avance(a.recus, a.total.unwrap_or(paquet.taille)));
+        };
+        let Err(probleme) = axolithe_net::telecharger(&demande, avancee, annulation).await else {
+            return Ok(());
+        };
+        if recus > loin {
+            (faites, loin) = (0, recus);
         }
+        if !reessayer(&probleme, faites, annulation, |attente| dire(Nouvelle::Attend(attente))).await {
+            return Err(probleme);
+        }
+        faites += 1;
     }
 }
 
@@ -287,17 +309,5 @@ mod essais {
         assert_eq!(lu.unwrap_err().code, Code::TelechargementTropGros);
         let envoyes = serveur.join().unwrap();
         assert!(envoyes < BEAUCOUP, "{envoyes} octets reçus");
-    }
-
-    #[tokio::test]
-    async fn une_coupure_se_reprend_seule_jamais_un_refus() {
-        let libre = Annulation::new();
-        let coupe = Probleme::new(Code::TelechargementCoupe).avec("nom", "x");
-        assert!(se_reprend(&coupe, 0, &libre).await);
-        assert!(!se_reprend(&coupe, 4, &libre).await);
-        assert!(!se_reprend(&Probleme::new(Code::InstallationDisquePlein), 0, &libre).await);
-        let arretee = Annulation::new();
-        arretee.annuler();
-        assert!(!se_reprend(&coupe, 0, &arretee).await);
     }
 }

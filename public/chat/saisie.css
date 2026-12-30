@@ -49,6 +49,53 @@
   scrollbar-width: none;
 }
 
+/* La suite proposée : à la place de vos mots, sur une ligne, sa touche après elle. */
+.prompt-suite {
+  position: absolute;
+  inset: 0 10px auto 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+  line-height: 26px;
+  pointer-events: none;
+}
+.prompt-suite[hidden] {
+  display: none;
+}
+.prompt-suite > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-suite > kbd {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+/* Dite à qui écoute la page, sans place à l'écran. */
+.prompt-suite-dit {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#prompt.a-une-suite::placeholder {
+  color: transparent;
+}
+body[data-chat='open'] .prompt-suite {
+  font-size: var(--t-base);
+  line-height: 24px;
+}
+
 /* Ce qui est joint. */
 .attachments {
   display: flex;

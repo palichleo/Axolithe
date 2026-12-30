@@ -11,6 +11,7 @@
 //!   s'efface au lancement d'après, ou dès qu'une autre commence. De même quand elle rate : ce qui est écrit reste à reprendre.
 //! - Ce qui est sur un disque débranché attend son retour pour s'effacer.
 
+mod apprentissage;
 mod restes;
 
 use std::fs;
@@ -22,11 +23,13 @@ use axolithe_core::cadence::{Cadence, Quand};
 use axolithe_core::{Annulation, Code, Probleme};
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::watch;
 
+pub use self::apprentissage::Apprentissage;
 use self::restes::{
     EN_COURS, PASSAGE, a_noter, avec_suffixe, effacer, effacer_de, effacer_les_restes, en_cours, notees, noter,
 };
-pub use self::restes::{commencee, notes_de, oublier, passager};
+pub use self::restes::{commencee, en_ecriture, notes_de, oublier, passager};
 use crate::bibliotheque::{self, fichiers::Garde};
 use crate::fichiers::decrire;
 use crate::lab::chat::disques::{joignable, ranger};
@@ -102,7 +105,7 @@ pub type Convertisseur =
     dyn Fn(Vec<PathBuf>, PathBuf, Annulation) -> Futur<Result<Option<PathBuf>, Probleme>> + Send + Sync;
 
 /// Où en est la conversion, tel que la page le lit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Etat {
     pub state: EtatTache,
@@ -130,6 +133,9 @@ pub struct Etat {
     /// Les parties écrites, quand qui les écrit les dit ; sur le fil, celles d'après le dernier message.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Partie>,
+    /// D'un modèle de chat, une fois écrit : ce qu'il apprend de son original.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub learning: Option<Apprentissage>,
     pub error: String,
 }
 
@@ -156,6 +162,7 @@ impl Etat {
             remaining: None,
             why: None,
             parts: Vec::new(),
+            learning: None,
             error: String::new(),
         }
     }
@@ -198,6 +205,8 @@ struct Interieur {
     tache: Mutex<Tache>,
     convertir: Arc<Convertisseur>,
     place: Arc<PlaceDe>,
+    /// À quel pas l'utilisateur veut que la version cesse d'apprendre (`Apprentissage::until`), pour qui la fait.
+    jusqua: watch::Sender<Option<u32>>,
     /// Dit l'état à la page, au rythme de `cadence`.
     dire: Box<dyn Fn(&Etat) + Send + Sync>,
     cadence: Cadence,
@@ -244,6 +253,7 @@ impl Conversions {
             }),
             convertir,
             place,
+            jusqua: watch::Sender::new(None),
             dire: Box::new(dire),
             cadence: Cadence::default(),
             note,
@@ -365,6 +375,7 @@ impl Conversions {
             ..Etat::repos()
         };
         (tache.a_dire, tache.dites) = (false, 0);
+        self.0.jusqua.send_replace(None);
         let annulation = Annulation::new();
         tache.annulation = Some(annulation.clone());
         let interieur = self.0.clone();
@@ -385,6 +396,30 @@ impl Conversions {
     /// Une partie de plus est écrite.
     pub fn ecrite(&self, partie: Partie) {
         self.0.changer(|etat| etat.parts.push(partie));
+    }
+
+    /// Elle apprend : où elle en est.
+    pub fn apprend(&self, ou: Apprentissage) {
+        self.0.changer(|etat| {
+            let until = *self.0.jusqua.borrow();
+            (etat.why, etat.learning) = (None, Some(Apprentissage { until, ..ou }));
+        });
+    }
+
+    /// Elle cessera d'apprendre à ce pas, tout de suite s'il est passé, et gardera ce qu'elle a appris ; rien : quand elle n'aura presque plus rien
+    /// à y gagner. Sans effet quand elle n'apprend pas.
+    pub fn apprendre_jusqu_a(&self, pas: Option<u32>) {
+        self.0.changer(|etat| {
+            if let Some(ou) = etat.learning.as_mut().filter(|_| etat.state == EtatTache::Running) {
+                ou.until = pas;
+                self.0.jusqua.send_replace(pas);
+            }
+        });
+    }
+
+    /// Ce que l'utilisateur en veut, à mesure qu'il le dit.
+    pub fn jusqua(&self) -> watch::Receiver<Option<u32>> {
+        self.0.jusqua.subscribe()
     }
 
     pub fn arreter(&self) {

@@ -44,6 +44,7 @@ mod places;
 mod salle;
 mod serveur;
 
+use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -68,7 +69,7 @@ use crate::lanceur::{self, Cible, Echec, Identite};
 use lancements::{lancements, noter};
 use places::{MINIMUM, Place, a_l_ouverture, cadrer, dessous, disposer, disposer_bientot, sur_la_page};
 pub use salle::{SALLES, en_css, lire_css, salle_enregistree};
-use serveur::{aller_a_la_page, echec_dit, fin_du_programme, repondre_aux_suivantes, veiller};
+use serveur::{aller_a_la_page, echec_dit, fin_du_programme, repondre_aux_suivantes, revenir_a_celle_d_avant, veiller};
 
 /// La barre de titre, puis le cadre à gauche, à droite et en bas.
 const BARRE: f64 = 40.0;
@@ -112,6 +113,8 @@ const MONTREE: &str = "scène";
 const UTILISABLE: &str = "utilisable";
 /// « Fermer l'application » (Paramètres) : le serveur est arrêté, la fenêtre se ferme aussi.
 const FERME: &str = "Axolithe · fermé";
+/// « Revenir à la version d'avant », pendant une mise à jour où plus personne ne répond.
+const REVENIR: &str = "Axolithe · revenir";
 /// Ce que la fenêtre reçoit du programme.
 pub struct Options {
     pub cible: Cible,
@@ -121,6 +124,12 @@ pub struct Options {
     pub identite: Arc<dyn Fn() -> Result<Identite, Probleme> + Send + Sync>,
     /// La compilation d'essai seulement : le port de pilotage des vues (WebView2).
     pub pilotage: Option<u16>,
+    /// Le lanceur de la racine, pour un Axolithe installé.
+    pub lanceur: Option<PathBuf>,
+    /// Une mise à jour vient d'avoir lieu, et n'a pas encore été vue marcher : la version où revenir.
+    pub retour: Option<String>,
+    /// Un lanceur la finit en ce moment : il amène le serveur, la fenêtre n'en lance pas.
+    pub attendue: bool,
 }
 
 /// Ce que la fenêtre voit du démarrage : les temps (ms depuis le lancement de ce programme), notés pour la prochaine
@@ -166,6 +175,11 @@ struct Etat {
     conduite: Conduite,
     /// La panne dite : « Relancer » arrive par ici.
     relance: Mutex<Option<Sender<()>>>,
+    /// L'écran de démarrage : « Réessayer », ou « Revenir à la version d'avant ».
+    presse: AtomicBool,
+    retour_demande: AtomicBool,
+    lanceur: Option<PathBuf>,
+    attendue: bool,
     /// La fenêtre est rangée près de l'horloge.
     cachee: AtomicBool,
     /// Le numéro de la dernière petite fenêtre de fermeture montrée.
@@ -282,9 +296,22 @@ fn teinter(handle: &AppHandle, couleur: Color) {
     }
 }
 
-/// « Relancer Axolithe », de la vue de la panne seulement.
+/// « Revenir à la version d'avant », de l'écran de démarrage seulement.
+#[tauri::command]
+fn revenir(webview: Webview) {
+    if webview.label() == "splash" {
+        let etat = etat(webview.app_handle());
+        etat.retour_demande.store(true, Ordering::SeqCst);
+        etat.presse.store(true, Ordering::SeqCst);
+    }
+}
+
+/// « Relancer Axolithe », de la vue de la panne ; « Réessayer », de l'écran de démarrage.
 #[tauri::command]
 fn relancer(webview: Webview) {
+    if webview.label() == "splash" {
+        return etat(webview.app_handle()).presse.store(true, Ordering::SeqCst);
+    }
     if webview.label() != "panne" {
         return;
     }
@@ -681,7 +708,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     // Le serveur d'abord, avant la fenêtre et ses vues. Rien n'écoute sur le port : il est lancé. Quelque chose
     // écoute : c'est vérifié plus bas, hors du fil de la fenêtre. Un échec est dit par l'écran de démarrage.
     let (mut enfant, mut echec) = (None, None);
-    if !ouvert {
+    if !ouvert && !options.attendue {
         match cible.lancer(true) {
             Ok(lance) => enfant = Some(lance),
             Err(probleme) => {
@@ -716,6 +743,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         "fond": en_css(fond),
         "salle": salle,
         "barre": BARRE,
+        "retour": options.retour,
     });
     let vues = format!(
         "window.axolitheFondDepart = '{}';\nwindow.axolitheDepart = {reglages};",
@@ -738,6 +766,10 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         serveur: Mutex::new(Serveur::default()),
         conduite: Conduite::default(),
         relance: Mutex::new(None),
+        presse: AtomicBool::new(false),
+        retour_demande: AtomicBool::new(false),
+        lanceur: options.lanceur,
+        attendue: options.attendue,
         cachee: AtomicBool::new(false),
         notices: AtomicU64::new(0),
         fermetures: AtomicU64::new(0),
@@ -760,7 +792,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     };
     let construite = tauri::Builder::default()
         .manage(partage)
-        .invoke_handler(tauri::generate_handler![relancer])
+        .invoke_handler(tauri::generate_handler![relancer, revenir])
         .setup(move |app| {
             let ici = app.state::<Etat>();
             let (taille, minimum) = app
@@ -937,6 +969,9 @@ fn titre_de_la_page(vue: Webview, titre: String) {
             let _ = principale.hide();
         }
         return finir(handle, "« Fermer l'application » de la page");
+    }
+    if titre == REVENIR {
+        return revenir_a_celle_d_avant(handle, false);
     }
     let Some(reste) = titre.strip_prefix("Axolithe · ") else {
         return;

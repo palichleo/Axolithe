@@ -5,26 +5,37 @@
 //   node rust/outils/publier.mjs notes 0.7.165    le texte de sa page chez GitHub (la fabrication le fait seule)
 //   node rust/outils/publier.mjs signer 0.7.165   une fois la version publiée chez GitHub : les copies installées la prennent
 //
+// Linux et Mac sortent avec Windows quand GitHub a su les fabriquer ; sinon la version sort sans eux, et « signer » le dit.
+//
 // La clé privée reste sur cet ordinateur (`~/.axolithe/axolithe-signature.cle`, sinon le même fichier sous l'ancien nom du
 // programme, ou `--cle <fichier>`) : jamais dans git, chez
 // GitHub ni dans un message. « signer » relit les fichiers publiés tels que tout le monde les télécharge, signe leur
-// description, et l'envoie seule sur la branche `canal`, que les copies installées lisent. Puis `main`, la page d'accueil
+// description, la fait prendre à de vieilles copies sur cet ordinateur (porte.mjs, quelques minutes ; une qui casse : rien n'est
+// envoyé), et l'envoie seule sur la branche `canal`, que les copies installées lisent. Puis `main`, la page d'accueil
 // chez GitHub, avance jusqu'à la balise de la version, par une avance simple, jamais forcée. Les fichiers de travail et les
 // branches de cet ordinateur ne bougent pas. `--sans-envoi` prépare tout et n'envoie rien.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { avant } from '../../public/ancien-nom.mjs';
+import { porte } from './porte.mjs';
 
 const rust = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   depot = resolve(rust, '..'),
   BRANCHE = 'canal',
-  VITRINE = 'main';
+  VITRINE = 'main',
+  // Ce qu'une version publie, système par système (rust/outils/fabriquer.mjs). Windows est obligatoire ; un autre que GitHub
+  // n'a pas su fabriquer n'empêche rien : la version sort sans lui.
+  SYSTEMES = [
+    { nom: 'Windows', sorte: 'windows-x86_64', installeur: '.exe' },
+    { nom: 'Linux', sorte: 'linux-x86_64', installeur: '.tar.gz' },
+    { nom: 'Mac', sorte: 'macos-aarch64', installeur: '.dmg' },
+  ];
 const [quoi, ...suite] = process.argv.slice(2);
 const option = (nom, sinon) => (suite.includes(nom) ? suite.splice(suite.indexOf(nom), 2)[1] : sinon),
   drapeau = nom => suite.includes(nom) && Boolean(suite.splice(suite.indexOf(nom), 1));
@@ -73,11 +84,61 @@ function prochaine() {
   return `${base}.${Number(git(['rev-list', '--count', 'HEAD'])) - depuis}`;
 }
 
+/** GitHub refuse souvent un instant (429, 503), ou coupe : redemandé, de plus en plus tard, en secondes. (Les essais n'attendent pas.) */
+const REPRISES = process.env.AXOLITHE_PUBLIER ? [0, 0] : [3, 10, 30, 60];
 async function telecharger(de, vers) {
-  const reponse = await fetch(de);
-  if (!reponse.ok) throw new Error(`${de} répond ${reponse.status}. La version est-elle publiée (pas seulement en brouillon) ?`);
-  await pipeline(Readable.fromWeb(reponse.body), createWriteStream(vers));
-  return createHash('sha256').update(readFileSync(vers)).digest('hex');
+  for (let essai = 0; ; essai++) {
+    let statut = 0,
+      demandee = 0;
+    try {
+      const reponse = await fetch(de);
+      statut = reponse.status;
+      demandee = Number(reponse.headers.get('retry-after')) || 0;
+      if (reponse.ok) {
+        await pipeline(Readable.fromWeb(reponse.body), createWriteStream(vers));
+        return empreinte(vers);
+      }
+    } catch {
+      // Coupé, ou pas de réseau : un autre essai.
+    }
+    const passager = !statut || statut < 300 || statut === 429 || statut >= 500;
+    if (!passager || essai === REPRISES.length) {
+      const dit = passager ? `GitHub ne donne pas ${de}${statut >= 300 ? ` (${statut})` : ''}. Réessayez dans quelques minutes.` : `${de} répond ${statut}. La version est-elle publiée (pas seulement en brouillon) ?`;
+      throw Object.assign(new Error(dit), { statut });
+    }
+    const secondes = Math.max(REPRISES[essai], demandee);
+    console.log(`GitHub ne répond pas, nouvel essai dans ${secondes} s.`);
+    await new Promise(suite => setTimeout(suite, secondes * 1000));
+  }
+}
+const empreinte = fichier => createHash('sha256').update(readFileSync(fichier)).digest('hex');
+
+/** Les fichiers de `version`, tels que tout le monde les télécharge, dans `ici` : [paquet, installeur] de chaque système publié. */
+async function publies(version, dossier, ici) {
+  const presents = [],
+    absents = [];
+  for (const { nom, sorte, installeur } of SYSTEMES) {
+    const siens = [`axolithe-${version}-${sorte}.zip`, `Installer-Axolithe-${version}-${sorte}${installeur}`];
+    try {
+      for (const fichier of siens) console.log(`${fichier} : ${await telecharger(`${dossier}/${fichier}`, join(ici, fichier))}`);
+      presents.push(siens);
+    } catch (erreur) {
+      // Pas là : sa fabrication a manqué. Une panne de GitHub, elle, se dit : la version ne sort pas à moitié sans qu'on le sache.
+      if (nom === 'Windows' || erreur.statut !== 404) throw erreur;
+      absents.push(nom);
+    }
+  }
+  if (absents.length) console.log(`La ${version} sort sans ${absents.join(' ni ')} : ${absents.length > 1 ? 'leur' : 'sa'} fabrication a manqué chez GitHub.`);
+  return presents;
+}
+
+/** Chaque fichier que le manifeste annonce est celui qui vient d'être reçu, à l'octet près. */
+function relire(canal, ici) {
+  const { paquets, installeurs } = JSON.parse(readFileSync(canal, 'utf8'));
+  for (const { adresse, taille, sha256 } of [...paquets, ...installeurs]) {
+    const fichier = join(ici, adresse.split('/').at(-1));
+    if (statSync(fichier).size !== taille || empreinte(fichier) !== sha256) throw new Error(`Le manifeste ne décrit pas ${fichier} tel qu'il est publié.`);
+  }
 }
 
 /** Le manifeste en place sur la branche `canal`, ou rien. */
@@ -89,6 +150,27 @@ function enPlace() {
   }
   const commit = git(['rev-parse', 'FETCH_HEAD']);
   return { commit, manifeste: JSON.parse(git(['show', `${commit}:stable/canal.json`])) };
+}
+
+/** La dernière version publiée sous chaque nom du programme, de la plus vieille à la plus récente : celles que des gens ont encore.
+    Leurs installeurs, décrits par les manifestes signés d'alors, se gardent d'une fois à l'autre. */
+async function anciennes(commit) {
+  const vues = new Map();
+  for (const ancien of commit ? git(['log', '--format=%H', commit]).split('\n') : []) {
+    const { version, installeurs = [] } = JSON.parse(git(['show', `${ancien}:stable/canal.json`])),
+      decrit = installeurs.find(un => un.systeme === 'windows' && un.processeur === 'x86_64'),
+      nom = decrit?.adresse.match(/\/Installer-(\w+)-[^/]*$/)?.[1];
+    if (nom && !vues.has(nom)) vues.set(nom, { version, ...decrit });
+  }
+  if (!vues.size) return [];
+  const ou = join(process.env.CARGO_TARGET_DIR || join(rust, 'target'), 'anciennes');
+  mkdirSync(ou, { recursive: true });
+  for (const une of vues.values()) {
+    une.installeur = join(ou, une.adresse.split('/').at(-1));
+    const garde = existsSync(une.installeur) && empreinte(une.installeur);
+    if (garde !== une.sha256 && (await telecharger(une.adresse, une.installeur)) !== une.sha256) throw new Error(`L’installeur de la ${une.version} n’est plus celui qui a été publié.`);
+  }
+  return [...vues.values()].reverse();
 }
 
 /** La page de la version chez GitHub : notes-de-version.md, avec les noms, la taille et l'empreinte des fichiers de `dossier`. */
@@ -148,14 +230,21 @@ async function signer(version) {
   if (manifeste && !plusRecente(version, manifeste.version)) throw new Error(`Les copies installées ont déjà la ${manifeste.version} : une mise à jour ne recule jamais.`);
   const ici = mkdtempSync(join(tmpdir(), 'axolithe-publier-'));
   try {
-    const paquet = `axolithe-${version}-windows-x86_64.zip`,
-      installeur = `Installer-Axolithe-${version}-windows-x86_64.exe`,
-      dossier = `${adresse}/v${version}`;
-    for (const nom of [paquet, installeur]) console.log(`${nom} : ${await telecharger(`${dossier}/${nom}`, join(ici, nom))}`);
-    const sortie = join(ici, 'canal');
-    outil('canal', '--version', version, '--numero', String((manifeste?.numero ?? 0) + 1), '--paquet', join(ici, paquet), '--installeur', join(ici, installeur), '--adresse', dossier, '--cle', cle, '--vers', sortie);
+    const dossier = `${adresse}/v${version}`,
+      fichiers = await publies(version, dossier, ici),
+      sortie = join(ici, 'canal');
+    outil('canal', '--version', version, '--numero', String((manifeste?.numero ?? 0) + 1), ...fichiers.flatMap(([paquet, installeur]) => ['--paquet', join(ici, paquet), '--installeur', join(ici, installeur)]), '--adresse', dossier, '--cle', cle, '--vers', sortie);
     // Relu avec les clés du dépôt, comme une copie installée : une clé oubliée se voit ici, pas chez les gens.
     console.log(outil('verifier', join(sortie, 'canal.json')));
+    relire(join(sortie, 'canal.json'), ici);
+    console.log('De vieilles copies la prennent, sur cet ordinateur. Quelques minutes, rien ne s’ouvre.');
+    // (Celles de Windows : cet ordinateur.)
+    const [[paquet]] = fichiers;
+    await porte({ version, paquet: join(ici, paquet), canal: sortie, anciennes: await anciennes(commit) }).catch(erreur => {
+      const traces = join(tmpdir(), `axolithe-porte-${version}.log`);
+      writeFileSync(traces, `${erreur.stack}\n${erreur.traces ?? ''}`);
+      throw new Error(`La ${version} n’est pas envoyée : ${erreur.message}. Rien n’a changé chez les gens. (Détails : ${traces})`);
+    });
     if (sansEnvoi) return console.log(`Rien n'est envoyé, et la branche ${VITRINE} ne bouge pas.\n${readFileSync(join(sortie, 'canal.json'), 'utf8')}`);
     // Un enregistrement fait à part, sans toucher aux fichiers de travail ni à ce qui est préparé.
     const env = { ...process.env, GIT_INDEX_FILE: join(ici, 'index') };

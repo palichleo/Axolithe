@@ -26,7 +26,10 @@ const DEBUT: u64 = 1 << 20;
 const MORCEAU: u64 = 4096;
 const MORCEAUX: u64 = 64;
 
-/// Les marques d'un GGUF fait ici : son original, et ce pour quoi il est fait.
+/// Les marques d'un GGUF fait ici : par qui (le champ standard, que Hugging Face montre) et par quelle version ; son original, et ce pour
+/// quoi il est fait.
+pub const FAIT_PAR: &str = "general.quantized_by";
+pub const VERSION: &str = "axolithe.version";
 pub const ORIGINAL: &str = "axolithe.original";
 pub const ETAT: &str = "axolithe.etat";
 pub const TAILLE: &str = "axolithe.go";
@@ -34,6 +37,7 @@ pub const CONTEXTE: &str = "axolithe.contexte";
 /// (Le nom qu'elle avait au premier jour : les versions déjà faites la portent.)
 pub const ETUDIEE: &str = "axolithe.mesuree";
 pub const DEVINE: &str = "axolithe.devine";
+pub const AUTRES: &str = "axolithe.autres";
 pub const RECETTE: &str = "axolithe.recette";
 pub const NUMERO: &str = "axolithe.recette_numero";
 
@@ -137,6 +141,9 @@ pub struct Marque {
     pub etudiee: bool,
     /// Ce qui devine ses mots suivants, s'il en a un, a sa place à côté d'elle.
     pub devine: bool,
+    /// Ce que les autres programmes tenaient de la carte quand elle a été prévue, en Mio. Lu une fois, au début : coupée, elle se finit avec
+    /// le même, et la même demande écrit le même fichier. Rien : faite avant la 0.7.379.
+    pub autres: Option<u64>,
     /// La recette qu'elle a suivie d'un bout à l'autre ; rien : elle n'en porte pas le nom.
     pub recette: Option<Signature>,
 }
@@ -158,7 +165,15 @@ pub fn signature(dites: &Map<String, Value>) -> Option<Signature> {
 
 /// La marque d'un GGUF entier ; rien s'il n'a pas été fait ici, ou s'il lui manque un bout.
 pub fn marque(chemin: &Path) -> Option<Marque> {
-    let dites = gguf::metadonnees_d_un_entier(chemin)?;
+    lire(&gguf::metadonnees_d_un_entier(chemin)?)
+}
+
+/// Celle d'un GGUF qui s'écrit encore : elle est au début de son en-tête.
+pub fn marque_en_cours(chemin: &Path) -> Option<Marque> {
+    lire(&gguf::entete(chemin, gguf::LIMITE_ENTETE)?.metadonnees)
+}
+
+fn lire(dites: &Map<String, Value>) -> Option<Marque> {
     Some(Marque {
         original: dites.get(ORIGINAL)?.as_str()?.to_string(),
         go: dites.get(TAILLE)?.as_u64()?,
@@ -166,7 +181,8 @@ pub fn marque(chemin: &Path) -> Option<Marque> {
         etudiee: dites.get(ETUDIEE)?.as_bool()?,
         // (Avant la 0.7.378, elle se gardait toujours, et ne se disait pas.)
         devine: dites.get(DEVINE).and_then(Value::as_bool).unwrap_or(true),
-        recette: signature(&dites),
+        autres: dites.get(AUTRES).and_then(Value::as_u64),
+        recette: signature(dites),
     })
 }
 

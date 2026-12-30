@@ -26,7 +26,7 @@
       "label": "Modèle SeedVR2",
       "folder": "diffusion_models",
       "required": true,
-      "reads": ["INT8", "FP8", "BF16", "FP16", "FP32"],
+      "reads": ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"],
       "note": "SeedVR2 7B ou 3B en fp8 ou int8 ConvRot (Comfy-Org ou numz), par exemple seedvr2_7b_sharp_fp8_e4m3fn.",
       "signature": [
         {

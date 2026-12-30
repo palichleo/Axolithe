@@ -84,6 +84,12 @@ pub fn perte(bits: f64) -> f64 {
 }
 
 impl Type {
+    /// Celui d'un original : rien ne l'arrondit, ou si peu que ce qu'on en tire n'y perd presque rien de plus. Le bruit des 8 bits est cent
+    /// trente fois sous celui de 4 bits, mille six cents fois sous celui de 2 (au milieu de 616 matrices de Qwen 4, mesuré le 29/12/2026).
+    pub fn d_un_original(&self) -> bool {
+        self.bits >= 8
+    }
+
     /// Les bits d'une valeur, ce que le bloc garde pour lui compris.
     pub fn bits_par_valeur(&self) -> f64 {
         self.octets as f64 * 8.0 / self.bloc as f64

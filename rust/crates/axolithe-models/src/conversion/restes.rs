@@ -39,6 +39,16 @@ pub fn commencee(vers: &Path) -> u64 {
     fs::metadata(&part).map_or(0, |infos| infos.len())
 }
 
+/// Les fichiers que les cartes ont commencés dans ce dossier, et qu'elles sauront reprendre.
+pub fn en_ecriture(dossier: &Path) -> impl Iterator<Item = PathBuf> {
+    let entrees = fs::read_dir(dossier).into_iter().flatten().flatten();
+    let parts = entrees.map(|entree| entree.path()).filter(|chemin| {
+        let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
+        nom.ends_with(&format!("{EN_COURS}.part"))
+    });
+    parts.filter(|part| notes_de(part)[0].is_file())
+}
+
 /// Un autre écrira ce fichier : rien n'y est plus à reprendre.
 pub fn oublier(part: &Path) {
     for note in notes_de(part) {

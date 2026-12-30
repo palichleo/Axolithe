@@ -18,6 +18,7 @@ use axolithe_models::lab::chat::notes::recette::recette;
 use axolithe_models::lab::chat::notes::{Arrondi, Priorites};
 use axolithe_models::lab::chat::{self, Choisi, Demande, Devineur, Grille, Notes, Partage, Version};
 use axolithe_models::origine::{self, Marque, Signature};
+use axolithe_models::placement::Memoire;
 use axolithe_models::versions::meme;
 use serde_json::{Map, Value, json};
 
@@ -94,6 +95,7 @@ impl Prevue {
             contexte: choisi.context,
             etudiee: self.etudiee,
             devine: self.devine,
+            autres: Some(choisi.autres),
             recette: self.suivie.clone(),
         }
     }
@@ -140,7 +142,8 @@ impl Prevue {
     }
 }
 
-async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Probleme> {
+/// `cartes` : les siennes, sans rien d'Axolithe.
+async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu, cartes: Vec<Memoire>) -> Result<Prevue, Probleme> {
     let etudie = etudier(etat, chemin).await?;
     let outil = sans_les_cartes(etat, &etudie).await;
     let par_les_cartes = outil.is_none();
@@ -149,7 +152,6 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
         let raison = Probleme::new(pourquoi).texte();
         Probleme::new(Code::LabOutil).avec("raison", raison).texte()
     });
-    let carte = super::lab::carte(etat).await;
     let llm = connu(etat, chemin).await;
     let a_part = match &etudie.dossier {
         Some(_) => super::modeles::devineur_d_un_dossier(etat, chemin, etudie.etude.entete.clone()).await,
@@ -170,15 +172,17 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
         let sienne = etudie.etude.seize.map_or(0, |seize| seize.vision);
         let marque = |voisin: &Path| suivi.lab_chat.carnet.marque(voisin);
         let mut versions = chat::versions(&chemin, &etudie.empreinte, marque);
+        let commencees = chat::commencees(&chemin, &etudie.empreinte);
         for version in &mut versions {
-            let fiche = suivi.lab_chat.carnet.fiche(&etudie.cle, &version.chemin);
-            version.surs = fiche.and_then(|fiche| Surs::comptes(&fiche.mesure));
+            if let Some(fiche) = suivi.lab_chat.carnet.fiche(&etudie.cle, &version.chemin) {
+                (version.surs, version.appris) = (Surs::comptes(&fiche.mesure), fiche.appris);
+            }
         }
         let devineur = Devineur::de(&etudie.etude, a_part.as_deref());
         let arrondi = if par_les_cartes { Arrondi::Fin } else { Arrondi::Simple };
         let demande = Demande {
             sert: etudie.dossier.is_none(),
-            carte,
+            cartes: &cartes,
             go,
             contexte: contexte.unwrap_or(chat::CONTEXTE).min(etudie.etude.max),
             max: etudie.etude.max,
@@ -188,6 +192,7 @@ async fn prevue(etat: &Etat, chemin: &Path, voulu: &Voulu) -> Result<Prevue, Pro
             devineur: devineur.as_ref(),
             devine,
             versions: &versions,
+            commencees: &commencees,
             notes: notes.as_ref(),
             arrondi,
             connus: &etudie.etude.connus,
@@ -223,7 +228,8 @@ fn sorte(etudie: &Etudie, par_les_cartes: bool) -> Sorte {
 
 /// La réponse de `POST /api/lab/preview`, sans `file` : toutes les tailles à tous les contextes, et le choix de la page.
 pub async fn prevision(etat: &Etat, chemin: &Path, demande: &Map<String, Value>) -> Result<Value, Probleme> {
-    let prevue = prevue(etat, chemin, &Voulu::lire(demande)).await?;
+    let cartes = etat.moteurs.cartes.sans_axolithe(true).await;
+    let prevue = prevue(etat, chemin, &Voulu::lire(demande), cartes).await?;
     // Ce qu'un téléchargement en cours a encore à écrire sur le même disque.
     let reserve = super::conversion::a_telecharger(etat, chemin);
     let (ici, notes) = (chemin.to_path_buf(), etat.lab_chat.carnet.dossier(&prevue.etudie.cle));

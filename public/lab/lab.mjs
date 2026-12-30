@@ -19,14 +19,15 @@ import { laPartie } from './panneau/partie.mjs';
 import { lesVersions } from './panneau/versions.mjs';
 import { intituler } from './parties.mjs';
 import { lesReglages } from './reglages.mjs';
+import { resumer } from './resume.mjs';
 import { leServeur } from './serveur.mjs';
 import { laTete } from './tete.mjs';
 import { Ville } from './ville.mjs';
 import { laVisite } from './visite.mjs';
 
 const VERSIONS = 'lab-versions',
-  /** Autour de la ville : ce que prennent le haut, le bas, les bords, un panneau ouvert, et la phrase de la visite. */
-  AIR = { bord: 48, haut: 78, bas: 112, panneau: 24, visite: 90 },
+  /** Autour de la ville : ce que prennent le haut, le bas, les bords, un panneau ouvert, la phrase de la visite, et la courbe de la leçon. */
+  AIR = { bord: 48, haut: 78, bas: 112, panneau: 24, visite: 90, lecon: 62 },
   /** De la liste au nom qu'elle déroule : la phrase d'en dessous passe derrière. */
   SOUS_LE_NOM = 16;
 
@@ -61,7 +62,7 @@ export function setupLab({ page, avance, api, choisir, change = () => {}, vues, 
       },
       VERSIONS,
     ),
-    reglages = lesReglages(etat, { regler, deviner: serveur.deviner }, bulles),
+    reglages = lesReglages(etat, { ...serveur, regler }, bulles),
     partie = laPartie(fermerLaPartie),
     versions = lesVersions(VERSIONS, fermerLeClassement),
     depot = leDepot(etat, ancre => void choisirUnModele(ancre, { aligne: 'center' })),
@@ -74,7 +75,8 @@ export function setupLab({ page, avance, api, choisir, change = () => {}, vues, 
     const { offsetWidth: large, offsetHeight: haut } = scene,
       panneau = { partie, versions }[etat.panneau],
       droite = panneau ? panneau.element.offsetWidth + AIR.panneau : 0;
-    return { x: AIR.bord, y: AIR.haut, large: large - 2 * AIR.bord - droite, haut: haut - AIR.haut - AIR.bas - (etat.visite >= 0 ? AIR.visite : 0) };
+    const dessous = AIR.bas + (etat.visite >= 0 ? AIR.visite : etat.apprend ? AIR.lecon : 0);
+    return { x: AIR.bord, y: AIR.haut, large: large - 2 * AIR.bord - droite, haut: haut - AIR.haut - dessous };
   }
   function direLaTour(k, x, y) {
     if (k < 0) return bulles.hide();
@@ -87,7 +89,7 @@ export function setupLab({ page, avance, api, choisir, change = () => {}, vues, 
 
   function montrer() {
     const { modele, phase } = etat;
-    avance.textContent = etat.reduit || (etat.etudie && !etat.arrive) ? pourcent(etat.part) : '';
+    avance.textContent = etat.apprend ? resumer(etat).avance : etat.reduit || (etat.etudie && !etat.arrive) ? pourcent(etat.part) : '';
     page.dataset.phase = phase;
     espace.inert = !modele;
     depot.montrer();

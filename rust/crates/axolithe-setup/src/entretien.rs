@@ -233,7 +233,7 @@ pub async fn mettre_a_jour(
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
     let version = crate::source::manifeste(&paquet)?.version;
-    crate::mise_a_jour::sauvegarder_la_base(&installation.donnees, &version)?;
+    crate::mise_a_jour::sauvegarder_la_base(&installation.donnees, &version, |_, _| {})?;
     let provenance = installation::Provenance::Locale(paquet);
     let (_, version) =
         installation::installer_le_programme(&choix_de(&installation), &provenance, &SuiviSimple(avancee)).await?;

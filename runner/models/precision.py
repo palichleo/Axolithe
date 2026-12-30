@@ -1,7 +1,7 @@
 """What a file stores a weight as, said by the file itself, tensor by tensor: never by its name.
 
-A weight is plain floats (32, 16 or 8 bits, scaled or not) or 8-bit integers with a scale, rotated
-(ConvRot) or not. Three places say it: the type of the tensor, the tensors stored beside it
+A weight is plain floats (32, 16 or 8 bits, scaled or not), 8-bit integers with a scale, rotated (ConvRot)
+or not, or codes of 4 or 6 bits that stand for such integers (PACKED). Three places say it: the type of the tensor, the tensors stored beside it
 (`.weight_scale`, `.scale_weight`), and a note, either beside the weight (`.comfy_quant`) or for
 the whole file in its header (`_quantization_metadata`, what other tools write). Read by every
 family through its pool (runner.models.pool), and by the few loaders that have none.
@@ -19,13 +19,19 @@ SCALES = ('.weight_scale', '.scale_weight')
 INPUT_SCALE = '.scale_input'
 # What torchao takes from its integers before it scales them (runner.models.torchao): zero in the files it writes.
 ZERO_POINT = '.weight_zero_point'
-COMPANIONS = (*SCALES, INPUT_SCALE, ZERO_POINT, '.comfy_quant')
+# A weight of 4 or 6 bits the kernel computes with as 8-bit integers (ComfyUI's W4A8 and W6A8, rotated): its codes
+# packed in bytes, a step in 8-bit floats for each 16 of a row, a scale for each row and, at 4 bits, the 16 levels
+# the codes stand for.
+PACKED = 'asym_w4a8_int8'
+GRAIN = 16
+STEPS, ROWS, LEVELS = '.weight_s_rel', '.weight_s_channel', '.weight_codebook'
+COMPANIONS = (*SCALES, INPUT_SCALE, ZERO_POINT, '.comfy_quant', STEPS, ROWS, LEVELS)
 # The empty tensor by which those files say what they are.
 MARK = 'scaled_fp8'
 INTEGERS = 'int8_tensorwise'
 # The other formats these files come in, as a user meets them.
 NAMES = {'asym_w4a8_int8': 'W4A8 (4 bits)', 'nvfp4': 'NVFP4 (4 bits)', 'mxfp8': 'MXFP8'}
-READ = 'INT8, FP8, BF16, FP16 ou FP32'
+READ = 'INT8, W4A8, W6A8, FP8, BF16, FP16 ou FP32'
 
 
 def refused(kind, stem):
@@ -158,6 +164,10 @@ class Notes:
                 return by_row(self.store.get_tensor(stem + suffix))
         return None
 
+    def packed(self, stem):
+        """Whether the layer `stem` is stored in 4 or 6 bits a weight, as the kernel reads them."""
+        return stem + STEPS in self.listed and stem + ROWS in self.listed
+
     def rotation(self, key, value):
         """The width of the groups `value`, the weight stored at `key`, is rotated by; 0 when it is
         not. Refuses, in the user's words, a weight this engine does not read."""
@@ -167,8 +177,13 @@ class Notes:
         note = self.note(stem)
         kind = note.get('format')
         integers = value.dtype == torch.int8
-        if stem + '.weight_codebook' in self.listed:
-            kind = kind or 'asym_w4a8_int8'
+        if self.packed(stem):
+            if integers and kind in (None, PACKED) and stem + '.weight_correction' not in self.listed:
+                group = int(note.get('convrot_groupsize', 256))
+                self._fits(stem, value, group)
+                return group
+        if stem + LEVELS in self.listed:
+            kind = kind or PACKED
         if not integers and not value.is_floating_point():
             raise refused(NAMES.get(kind) or kind or str(value.dtype).removeprefix('torch.').replace('uint', 'U'), stem)
         if kind and kind != INTEGERS and not str(kind).startswith('float'):
@@ -194,6 +209,44 @@ class Notes:
         if group and (value.ndim != 2 or value.shape[-1] % group):
             raise ValueError('Invalid ConvRot group size: ' + stem)
         return group
+
+    def _fits(self, stem, codes, group):
+        """Refuses a layer of 4 or 6 bits whose tensors do not have the sizes that go together: a step for each 16 of
+        a row, a scale for each row, and 8 or 12 bytes of codes for each step."""
+        held = self.store.get_tensor(stem + STEPS)
+        if not held.is_floating_point():
+            # A public file keeps them as plain bytes: read as numbers, they would give noise.
+            raise refused('W4A8 aux pas entiers', stem)
+        steps = list(held.shape)
+        rows = list(self.store.get_tensor(stem + ROWS).shape)
+        # (`codes` is one third of the matrix for a fused weight read part by part.)
+        fits = codes.ndim == 2 and len(steps) == 2 and rows == steps[:1]
+        fits = fits and steps[0] in (codes.shape[0], 3 * codes.shape[0])
+        if fits:
+            columns = steps[1] * GRAIN
+            bits = codes.shape[1] * 8 / columns if columns else 0
+            fits = bits in (4, 6) and group > 0 and columns % group == 0
+            fits = fits and (stem + LEVELS in self.listed) == (bits == 4)
+        if not fits:
+            raise ValueError(
+                f'Ce fichier est abîmé : la couche {stem} est en 4 ou 6 bits, et ses tailles ne vont pas ensemble. '
+                'Téléchargez-le ou convertissez-le à nouveau.'
+            )
+
+    def _unpacked(self, stem, codes, group, device, dtype, rows=None, part=None):
+        """The plain values of a weight of 4 or 6 bits."""
+        import comfy_kitchen
+
+        held = [codes, self.store.get_tensor(stem + STEPS), self.store.get_tensor(stem + ROWS)]
+        if part is not None:
+            held = [value.chunk(3, dim=0)[part] for value in held]
+        if rows is not None:
+            held = [value.index_select(0, rows) for value in held]
+        codes, steps, scale = (value.to(device).contiguous() for value in held)
+        levels = self.store.get_tensor(stem + LEVELS).to(device) if stem + LEVELS in self.listed else None
+        return comfy_kitchen.dequantize_w4a8_int8_weight(
+            codes, steps, scale, codebook=levels, group_size=GRAIN, convrot_groupsize=group, output_dtype=dtype
+        )
 
     def stored(self, key, device='cpu'):
         """The tensor at `key` as the file has it, where it is read, unless it is a weight in 8 bits:
@@ -221,6 +274,8 @@ class Notes:
         stem = key.removesuffix('.weight')
         matrix = key.endswith('.weight')
         group = self.rotation(key, value) if matrix else 0
+        if matrix and self.packed(stem):
+            return self._unpacked(stem, value, group, device, dtype, rows, part)
         scale = self.scale(stem) if matrix else None
         if part is not None:
             if scale is not None and scale.ndim:

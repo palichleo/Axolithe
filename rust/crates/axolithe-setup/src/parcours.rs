@@ -574,7 +574,7 @@ impl Parcours {
                 // (Le programme a déjà ses reprises : `source::telecharger`.)
                 Err(probleme)
                     if element != Travail::Programme
-                        && crate::source::se_reprend(&probleme, faites, &self.annulation).await =>
+                        && crate::insistance::reessayer(&probleme, faites, &self.annulation, |_| {}).await =>
                 {
                     faites += 1;
                 }

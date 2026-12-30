@@ -73,7 +73,7 @@ pub fn mener(
                 let mut encore = false;
                 while Instant::now() < fin {
                     match present(cible.port, Duration::from_millis(1500)) {
-                        Ok(Present::Muet) => encore = true,
+                        Ok(Present::Muet | Present::SePrepare(_)) => encore = true,
                         Ok(Present::Axolithe(vu)) => encore = vu.jeton == bref.jeton,
                         Ok(Present::Personne) | Err(_) => encore = false,
                     }

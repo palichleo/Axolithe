@@ -1,5 +1,5 @@
-//! Où en est la conversion d'un modèle (`axolithe_models::conversion`), et son arrêt. Elle commence dans le Lab (`lab`). Le
-//! modèle choisi ne change pas : la version convertie se prend ensuite.
+//! Où en est la conversion d'un modèle (`axolithe_models::conversion`), son arrêt, et où une version cesse d'apprendre. Elle commence dans le
+//! Lab (`lab`). Le modèle choisi ne change pas : la version convertie se prend ensuite.
 
 use std::path::{Component, Path};
 use std::sync::Arc;
@@ -9,11 +9,13 @@ use axolithe_engines::python::MoteurPython;
 use axolithe_models::conversion::{Conversions, Etat as EtatConversion};
 use axolithe_models::telechargements::{EtatTache, PlaceDe};
 use axum::Router;
+use axum::body::Body;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::Value;
 
+use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
@@ -21,6 +23,7 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/generation/conversion", route_get(lire))
         .route("/api/generation/conversion/cancel", route_post(arreter))
+        .route("/api/generation/conversion/learning", route_post(apprendre))
 }
 
 /// Les conversions de cette instance : faites par le Python du moteur, dites sur le fil.
@@ -53,6 +56,15 @@ async fn lire(State(etat): State<Etat>) -> Resultat {
 
 async fn arreter(State(etat): State<Etat>) -> Resultat {
     etat.conversions.arreter();
+    Ok(json(StatusCode::OK, &vue(&etat.conversions.etat())))
+}
+
+/// `{until}` : le pas où la version cesse d'apprendre, 0 tout de suite ; `null` : quand elle n'a presque plus rien à y gagner.
+async fn apprendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let pas = demande.get("until").and_then(Value::as_u64);
+    etat.conversions
+        .apprendre_jusqu_a(pas.map(|pas| u32::try_from(pas).unwrap_or(u32::MAX)));
     Ok(json(StatusCode::OK, &vue(&etat.conversions.etat())))
 }
 

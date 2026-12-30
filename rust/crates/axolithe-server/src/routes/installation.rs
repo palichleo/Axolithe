@@ -9,7 +9,7 @@
 //! Dès que le téléchargement est fini, le redémarrage est annoncé (`annoncee`) : la file des créations ne lance plus
 //! rien (`file/pompe.rs`), et repart au retour ou sur « Annuler ».
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,10 @@ use axolithe_core::file::Genre;
 use axolithe_core::{Annulation, Code, Drapeaux, Probleme};
 use axolithe_setup::canal::{Offre, Telechargeable};
 use axolithe_setup::disposition::Disposition;
+use axolithe_setup::en_attendant::{Dit, demander_l_annulation};
+use axolithe_setup::insistance::{Attente, Pourquoi};
 use axolithe_setup::mise_a_jour::{self, Pas, Plan};
+use axolithe_setup::source::Nouvelle;
 use axolithe_setup::version::Version;
 use axolithe_store::session_maj;
 use axum::Router;
@@ -36,6 +39,7 @@ use crate::securite::cle_media;
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/updates", route_get(mises_a_jour))
+        .route("/api/updates/again", route_post(redemander))
         .route("/api/updates/install", route_get(installation_etat))
         .route("/api/updates/install", route_post(installer))
         .route("/api/updates/cancel", route_post(annuler))
@@ -58,9 +62,18 @@ pub struct Installation {
     offre: Mutex<Option<Proposee>>,
     /// Ce que la dernière recherche a dit : la page ne dit jamais « À jour » d'une recherche qui a échoué.
     recherche: Mutex<Recherche>,
+    /// Celle qui se fait maintenant : depuis quand, et son prochain essai.
+    en_cours: Mutex<Option<(Instant, Option<Attente>)>>,
+    /// Une à la fois, et combien ont fini : qui a attendu la fin d'une autre en prend la réponse.
+    tour: tokio::sync::Mutex<()>,
+    finies: AtomicU64,
+    /// Quand la dernière a fini.
+    faite: Mutex<Option<Instant>>,
     suivi: Mutex<Suivi>,
     /// Axolithe redémarre pour la nouvelle version : la page ne reprend pas de session.
     applique: AtomicBool,
+    /// Ce qui se ferme encore, une fois l'arrêt commencé.
+    fermeture: Dit,
     /// Quand la page a demandé pour la dernière fois où en est la mise à jour.
     page_vue: Mutex<Instant>,
 }
@@ -68,6 +81,10 @@ pub struct Installation {
 /// Sans nouvelles de la page pendant ce temps (figée, fermée), l'annonce ne retient plus la file des créations : c'est
 /// elle qui demande à redémarrer. Une fenêtre cachée depuis longtemps ne demande plus qu'une fois par minute.
 const SANS_PAGE: Duration = Duration::from_secs(120);
+/// Une fenêtre reste ouverte des jours : la recherche se refait toute seule, plus tôt quand elle a échoué, puis de moins en moins
+/// souvent : une source qui refuse pour trop de demandes n'en reçoit pas davantage.
+const ENTRE_DEUX_RECHERCHES: Duration = Duration::from_secs(6 * 60 * 60);
+const APRES_UN_ECHEC: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone)]
 struct Proposee {
@@ -86,6 +103,10 @@ enum Suivi {
         pas: Pas,
         fait: u64,
         total: u64,
+        /// Le dernier octet arrivé.
+        vu: Instant,
+        /// GitHub n'a pas répondu, ou a refusé : le prochain essai.
+        attente: Option<Attente>,
         annulation: Annulation,
     },
     /// Elle attend que plus rien ne soit en cours, et la session de la page.
@@ -98,7 +119,23 @@ enum Suivi {
     Echec {
         version: String,
         erreur: String,
+        pourquoi: Option<Pourquoi>,
     },
+}
+
+/// Un nouvel essai tel que la page le lit : `{ why, in }`, en secondes ; rien une fois qu'il est parti.
+fn prochain_essai(attente: Option<Attente>) -> Value {
+    let reste = |a: Attente| a.jusqu_a.saturating_duration_since(Instant::now());
+    match attente.filter(|a| !reste(*a).is_zero()) {
+        Some(a) => json!({ "why": a.pourquoi.mot(), "in": reste(a).as_secs() + 1 }),
+        None => Value::Null,
+    }
+}
+
+/// Depuis combien de secondes rien n'est arrivé : compté du dernier octet, ou du dernier essai.
+fn sans_rien(vu: Instant, attente: Option<Attente>) -> u64 {
+    let depuis = attente.map_or(vu, |a| vu.max(a.jusqu_a));
+    Instant::now().saturating_duration_since(depuis).as_secs()
 }
 
 impl Suivi {
@@ -110,6 +147,8 @@ impl Suivi {
                 pas,
                 fait,
                 total,
+                vu,
+                attente,
                 ..
             } => json!({
                 "state": "preparing",
@@ -120,11 +159,22 @@ impl Suivi {
                 },
                 "received": fait,
                 "total": total,
+                "quiet": sans_rien(*vu, *attente),
+                "retry": prochain_essai(*attente),
                 "error": "",
             }),
             Suivi::Prete { version } => json!({ "state": "ready", "version": version, "error": "" }),
             Suivi::Relance { version } => json!({ "state": "restarting", "version": version, "error": "" }),
-            Suivi::Echec { version, erreur } => json!({ "state": "error", "version": version, "error": erreur }),
+            Suivi::Echec {
+                version,
+                erreur,
+                pourquoi,
+            } => json!({
+                "state": "error",
+                "version": version,
+                "error": erreur,
+                "why": pourquoi.map(Pourquoi::mot),
+            }),
         }
     }
 
@@ -146,6 +196,8 @@ enum Recherche {
     Faite,
     /// Faite, et la dernière version n'a pas démarré ici.
     Refusee(Version),
+    /// Aucune : ce programme n'a pas été posé par l'installeur, il ne se met pas à jour.
+    SansInstalleur,
     /// La source n'a pas répondu, ou a répondu une erreur : sa phrase.
     Echec(String),
 }
@@ -166,11 +218,10 @@ impl Installation {
             Some(adresse) if !adresse.is_empty() => (adresse.clone(), format!("{adresse}.sig")),
             Some(_) | None => axolithe_setup::canal::adresses(&canal),
         };
-        // Un programme de travail n'a rien à chercher : la réponse est déjà sûre.
         let recherche = if disposition.is_some() {
             Recherche::PasEncore
         } else {
-            Recherche::Faite
+            Recherche::SansInstalleur
         };
         Installation {
             disposition,
@@ -178,10 +229,19 @@ impl Installation {
             adresses,
             offre: Mutex::new(None),
             recherche: Mutex::new(recherche),
+            en_cours: Mutex::new(None),
+            tour: tokio::sync::Mutex::new(()),
+            finies: AtomicU64::new(0),
+            faite: Mutex::new(None),
             suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
+            fermeture: Dit::default(),
             page_vue: Mutex::new(Instant::now()),
         }
+    }
+
+    pub fn fermeture(&self) -> &Dit {
+        &self.fermeture
     }
 
     /// Le redémarrage est annoncé : la file des créations ne lance plus rien. La page partie, elle repart ; revenue,
@@ -214,9 +274,27 @@ impl Installation {
         };
     }
 
+    /// Comme si la page venait de demander à redémarrer (l'essai de l'arrêt, `serveur.rs`).
+    #[cfg(test)]
+    pub fn redemarre(&self) {
+        self.applique.store(true, Ordering::SeqCst);
+    }
+
     /// `{ available, version, date, size }` (`date` : `2026-12-22`, vide : pas dite ; `size` en octets) ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
-    /// répondu, `refused` (la version qui n'a pas démarré ici), et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
+    /// répondu, `refused` (la version qui n'a pas démarré ici), `standalone` (cette copie ne se met pas à jour), et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
+    /// `searching`, pendant qu'une recherche se fait : `{ quiet, retry }` ; `ago` : la dernière a fini il y a tant de secondes.
     fn vue(&self) -> Value {
+        let mut vue = self.trouvee();
+        if let Some(faite) = *garde(&self.faite) {
+            vue["ago"] = json!(faite.elapsed().as_secs());
+        }
+        if let Some((depuis, attente)) = *garde(&self.en_cours) {
+            vue["searching"] = json!({ "quiet": sans_rien(depuis, attente), "retry": prochain_essai(attente) });
+        }
+        vue
+    }
+
+    fn trouvee(&self) -> Value {
         if let Some(proposee) = garde(&self.offre).as_ref() {
             return json!({
                 "available": true,
@@ -229,14 +307,33 @@ impl Installation {
             Recherche::PasEncore => json!({ "available": false, "checked": false }),
             Recherche::Faite => json!({ "available": false }),
             Recherche::Refusee(version) => json!({ "available": false, "refused": version.to_string() }),
+            Recherche::SansInstalleur => json!({ "available": false, "standalone": true }),
             Recherche::Echec(texte) => json!({ "available": false, "error": texte }),
         }
     }
 
-    /// Demande le manifeste ; un échec (hors ligne, refusé) ne cache jamais une version déjà connue.
-    async fn chercher(&self, donnees: &std::path::Path) {
-        let Some(disposition) = &self.disposition else { return };
-        let lu = mise_a_jour::chercher(disposition, donnees, &self.canal, (&self.adresses.0, &self.adresses.1)).await;
+    /// Demande le manifeste ; un échec (hors ligne, refusé) ne cache jamais une version déjà connue. Vrai : la source a répondu.
+    async fn chercher(&self, donnees: &std::path::Path, arret: &Annulation) -> bool {
+        let Some(disposition) = &self.disposition else {
+            return true;
+        };
+        let avant = self.finies.load(Ordering::SeqCst);
+        let _tour = self.tour.lock().await;
+        if self.finies.load(Ordering::SeqCst) != avant {
+            return !matches!(&*garde(&self.recherche), Recherche::Echec(_));
+        }
+        *garde(&self.en_cours) = Some((Instant::now(), None));
+        let adresses = (self.adresses.0.as_str(), self.adresses.1.as_str());
+        let lu = mise_a_jour::chercher(disposition, donnees, &self.canal, adresses, arret, |prevu| {
+            if let Some((_, attente)) = garde(&self.en_cours).as_mut() {
+                *attente = Some(prevu);
+            }
+        })
+        .await;
+        *garde(&self.en_cours) = None;
+        *garde(&self.faite) = Some(Instant::now());
+        self.finies.fetch_add(1, Ordering::SeqCst);
+        let repondu = lu.is_ok();
         let recherche = match lu {
             Ok(Offre::Nouvelle {
                 version,
@@ -264,6 +361,26 @@ impl Installation {
             }
         };
         *garde(&self.recherche) = recherche;
+        repondu
+    }
+
+    /// Au lancement, puis de temps en temps tant qu'Axolithe reste ouvert.
+    async fn chercher_en_continu(&self, donnees: &std::path::Path, arret: &Annulation) {
+        let mut apres_un_echec = APRES_UN_ECHEC;
+        while self.disposition.is_some() && !arret.est_annulee() {
+            let dans = if self.chercher(donnees, arret).await {
+                apres_un_echec = APRES_UN_ECHEC;
+                ENTRE_DEUX_RECHERCHES
+            } else {
+                let dans = apres_un_echec;
+                apres_un_echec = (dans * 2).min(ENTRE_DEUX_RECHERCHES);
+                dans
+            };
+            tokio::select! {
+                () = tokio::time::sleep(dans) => {}
+                () = arret.annulee() => {}
+            }
+        }
     }
 }
 
@@ -281,7 +398,11 @@ pub async fn au_lancement(etat: &Etat) {
         mise_a_jour::dire_la_fin(&etat.dossiers.donnees, axolithe_core::VERSION);
     }
     let pour = etat.clone();
-    tokio::spawn(async move { pour.mises_a_jour.chercher(&pour.dossiers.donnees).await });
+    tokio::spawn(async move {
+        pour.mises_a_jour
+            .chercher_en_continu(&pour.dossiers.donnees, &pour.arret)
+            .await
+    });
     if let Some(disposition) = etat.mises_a_jour.disposition.clone() {
         tokio::task::spawn_blocking(move || {
             if let Err(probleme) = axolithe_setup::passage::passer(&disposition) {
@@ -297,8 +418,15 @@ async fn mises_a_jour(
     Query(question): Query<std::collections::HashMap<String, String>>,
 ) -> Resultat {
     if question.get("refresh").map(String::as_str) == Some("1") && !etat.mises_a_jour.applique.load(Ordering::SeqCst) {
-        etat.mises_a_jour.chercher(&etat.dossiers.donnees).await;
+        etat.mises_a_jour.chercher(&etat.dossiers.donnees, &etat.arret).await;
     }
+    Ok(json(StatusCode::OK, &etat.mises_a_jour.vue()))
+}
+
+/// « Réessayer » une version qui n'a pas démarré ici : elle est de nouveau proposée.
+async fn redemander(State(etat): State<Etat>) -> Resultat {
+    mise_a_jour::oublier_le_refus(&etat.dossiers.donnees)?;
+    etat.mises_a_jour.chercher(&etat.dossiers.donnees, &etat.arret).await;
     Ok(json(StatusCode::OK, &etat.mises_a_jour.vue()))
 }
 
@@ -450,6 +578,8 @@ async fn installer(State(etat): State<Etat>) -> Resultat {
             pas: Pas::Telechargement,
             fait: 0,
             total: proposee.paquet.taille,
+            vu: Instant::now(),
+            attente: None,
             annulation: annulation.clone(),
         };
     }
@@ -464,16 +594,35 @@ async fn preparer(etat: Etat, disposition: Disposition, proposee: Proposee, annu
         arret.annulee().await;
         coupee.annuler();
     });
-    let avancee = |quoi: Pas, combien: u64, sur: u64| {
+    let dire = |quoi: Pas, nouvelle: Nouvelle| {
         // Annulée, puis redemandée : celle d'avant ne dit plus rien.
         if annulation.est_annulee() {
             return;
         }
-        if let Suivi::Preparation { pas, fait, total, .. } = &mut *garde(&etat.mises_a_jour.suivi) {
-            (*pas, *fait, *total) = (quoi, combien, sur);
+        let mut suivi = garde(&etat.mises_a_jour.suivi);
+        let Suivi::Preparation {
+            pas,
+            fait,
+            total,
+            vu,
+            attente,
+            ..
+        } = &mut *suivi
+        else {
+            return;
+        };
+        match nouvelle {
+            Nouvelle::Avance(combien, sur) => {
+                // (Un essai qui repart redit d'abord ce qui était déjà là.)
+                if (*pas, *fait) != (quoi, combien) {
+                    *vu = Instant::now();
+                }
+                (*pas, *fait, *total) = (quoi, combien, sur);
+            }
+            Nouvelle::Attend(prevu) => *attente = Some(prevu),
         }
     };
-    let prete = mise_a_jour::preparer(&disposition, &proposee.version, &proposee.paquet, &annulation, avancee).await;
+    let prete = mise_a_jour::preparer(&disposition, &proposee.version, &proposee.paquet, &annulation, dire).await;
     suivre.abort();
     let version = proposee.version.to_string();
     {
@@ -488,6 +637,7 @@ async fn preparer(etat: Etat, disposition: Disposition, proposee: Proposee, annu
                 Suivi::Echec {
                     version,
                     erreur: probleme.texte(),
+                    pourquoi: Pourquoi::de(&probleme),
                 }
             }
         };
@@ -495,8 +645,8 @@ async fn preparer(etat: Etat, disposition: Disposition, proposee: Proposee, annu
     etat.a_creer.reveiller();
 }
 
-/// « Annuler », tant qu'Axolithe ne redémarre pas : la file des créations repart. Vaut aussi pour un échec lu
-/// (« Plus tard »).
+/// « Annuler » : la file des créations repart. Axolithe redémarre déjà : le lanceur lit la demande et rouvre la version d'avant.
+/// Vaut aussi pour un échec lu (« Plus tard »).
 async fn annuler(State(etat): State<Etat>) -> Resultat {
     let annulee = {
         let mut suivi = garde(&etat.mises_a_jour.suivi);
@@ -504,7 +654,9 @@ async fn annuler(State(etat): State<Etat>) -> Resultat {
         if let Suivi::Preparation { annulation, .. } = &*suivi {
             annulation.annuler();
         }
-        if !matches!(&*suivi, Suivi::Relance { .. }) {
+        if matches!(&*suivi, Suivi::Relance { .. }) {
+            demander_l_annulation(&etat.dossiers.donnees).map_err(Probleme::interne)?;
+        } else {
             *suivi = Suivi::Rien;
         }
         annulee
@@ -541,6 +693,7 @@ async fn redemarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
         *garde(&etat.mises_a_jour.suivi) = Suivi::Echec {
             version,
             erreur: probleme.texte(),
+            pourquoi: None,
         };
         session_maj::effacer(&etat.dossiers.donnees);
         etat.a_creer.reveiller();
@@ -641,8 +794,13 @@ mod essais {
             adresses: (String::new(), String::new()),
             offre: Mutex::new(None),
             recherche: Mutex::new(recherche),
+            en_cours: Mutex::new(None),
+            tour: tokio::sync::Mutex::new(()),
+            finies: AtomicU64::new(0),
+            faite: Mutex::new(None),
             suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
+            fermeture: Dit::default(),
             page_vue: Mutex::new(Instant::now()),
         }
     }
@@ -657,6 +815,11 @@ mod essais {
         assert_eq!(
             installee(Recherche::Refusee(Version::lire("0.7.9").unwrap())).vue(),
             json!({ "available": false, "refused": "0.7.9" })
+        );
+        // Une copie dézippée n'a rien demandé à personne : elle ne se dit pas à jour non plus.
+        assert_eq!(
+            Installation::new().vue(),
+            json!({ "available": false, "standalone": true })
         );
         let texte = "La source de https://exemple/canal.json répond 404.";
         assert_eq!(
@@ -690,6 +853,8 @@ mod essais {
             pas,
             fait: 52,
             total: 84,
+            vu: Instant::now(),
+            attente: None,
             annulation: Annulation::new(),
         };
         for (suivi, annoncee) in [
@@ -706,6 +871,7 @@ mod essais {
                 Suivi::Echec {
                     version: "0.7.9".into(),
                     erreur: "coupée".into(),
+                    pourquoi: None,
                 },
                 false,
             ),
@@ -715,7 +881,28 @@ mod essais {
         }
         assert_eq!(
             preparation(Pas::Telechargement).vue(),
-            json!({ "state": "preparing", "version": "0.7.9", "step": "download", "received": 52, "total": 84, "error": "" })
+            json!({ "state": "preparing", "version": "0.7.9", "step": "download", "received": 52, "total": 84, "quiet": 0, "retry": null, "error": "" })
         );
+    }
+
+    /// GitHub se tait ou refuse : la page lit pourquoi et dans combien de secondes, puis depuis quand le nouvel essai attend.
+    #[test]
+    fn le_prochain_essai_se_compte_a_rebours_puis_le_silence_repart_de_lui() {
+        let ici = Instant::now();
+        let prevu = |jusqu_a| {
+            Some(Attente {
+                pourquoi: Pourquoi::Refus,
+                jusqu_a,
+            })
+        };
+        assert_eq!(prochain_essai(None), Value::Null);
+        assert_eq!(
+            prochain_essai(prevu(ici + Duration::from_millis(7500))),
+            json!({ "why": "refus", "in": 8 })
+        );
+        let passe = ici.checked_sub(Duration::from_secs(6)).unwrap();
+        assert_eq!(prochain_essai(prevu(passe)), Value::Null);
+        let vieux = ici.checked_sub(Duration::from_secs(40)).unwrap();
+        assert_eq!((sans_rien(vieux, None), sans_rien(vieux, prevu(passe))), (40, 6));
     }
 }

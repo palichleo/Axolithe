@@ -69,7 +69,7 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 - **C'est le temps du moteur seul** : déjà démarré, modèle pas encore chargé, chat fermé. Le temps affiché par l'application compte aussi la préparation : il est plus long.
 - **Krea 2** : la première image charge le modèle ; les suivantes ont un nouveau texte (11 et 13 s) ou le même (9 et 11 s). Sans enrichir le prompt, comme Axolithe le fait pour un prompt déjà détaillé.
 - **LTX 2.5** : modèle distillé, 145 images à partir d'une image de début, 8 étapes puis un affinage en pleine taille. Une mesure.
-- **Qwen 4** : l'écart est la divergence de Kullback et Leibler avec l'original en 16 bits, sur 138 morceaux de 512 tokens, 23 sortes de textes que l'étude n'a pas lus. Face à un Q4_K_M fait par llama.cpp avec les mêmes notes. La version prend 20,3 Go sur la carte contre 22,0, et 42,1 sur le disque contre 36,1 ; elle écrit 11 % moins vite (128 tokens par seconde contre 144).
+- **Qwen 4** : l'écart est la divergence de Kullback et Leibler avec l'original en 16 bits, sur 138 morceaux de 512 tokens, 23 sortes de textes que l'étude n'a pas lus. Face à un Q4_K_M fait par llama.cpp avec les mêmes notes. La version prend 20,3 Go sur la carte contre 22,0, et 42,1 sur le disque contre 36,1 ; elle écrit 11 % moins vite (128 tokens par seconde contre 144). Depuis la 0.7.379, une version écrite apprend en plus de l'original, quand la mémoire le permet : ce temps n'est pas compté ici.
 - Les temps de la 0.7.362 ont été pris cartes réservées, sans vérifier que le reste de l'ordinateur était au repos. Celui de la conversion (0.7.370) a été pris au calme.
 
 </details>
@@ -119,7 +119,7 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 - **Confier un travail à un agent.** Il lit, cherche, écrit et modifie des fichiers, lance des commandes, cherche sur le web et partage le travail entre des sous-agents pendant que vous lui parlez. Il lit Word, Excel, PowerPoint et PDF, et suit `AGENTS.md` ou `CLAUDE.md`. Chaque étape se relit ; un clic remet vos fichiers comme avant.
 - **Le brancher à vos outils.** Extensions **MCP** et **skills** (`SKILL.md`, le format ouvert).
 - **Dessiner une page ou un écran** : du vrai HTML, vivant, dans la conversation. Chaque version est gardée.
-- **Réduire un modèle, dans le Lab.** Un modèle de chat en 16 bits (un GGUF, ou le dossier publié) devient une version faite pour votre carte. Axolithe l'étudie, garde plus de bits là où la réponse en dépend, et place sa version parmi celles que l'on trouve en ligne. Un modèle d'image ou de vidéo devient une version INT8. La page dit avant si elle tiendra.
+- **Réduire un modèle, dans le Lab.** Un modèle de chat en 16 bits (un GGUF, ou le dossier publié), ou en Q8 quand on ne le trouve qu'ainsi, devient une version faite pour votre carte. Axolithe l'étudie, garde plus de bits là où la réponse en dépend, et place sa version parmi celles que l'on trouve en ligne. Un modèle d'image ou de vidéo devient une version INT8. La page dit avant si elle tiendra.
 - **Se souvenir.** Axolithe retient ce que vous dites de durable. Vous voyez, corrigez, oubliez, ou coupez le tout.
 - **Dicter.** Le modèle (2,6 Go) s'installe d'un clic et le son reste sur votre ordinateur.
 - **Tout retrouver** dans les Archives, par prompt, modèle, conversation ou bobine.
@@ -128,11 +128,17 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 
 ## Installer
 
+**Windows**
+
 1. Téléchargez `Installer-Axolithe-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 57 Mo.
 2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur (plusieurs Go avec une carte NVIDIA). Coupé, il reprend où il en était.
 3. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas signé par un certificat Windows. Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
-Pour vérifier le fichier avant de le lancer, dans PowerShell :
+**Linux** (x86_64, WebKitGTK 4.1) : téléchargez `Installer-Axolithe-<version>-linux-x86_64.tar.gz`, extrayez-le, puis lancez `Installer Axolithe.sh` (clic droit, « Exécuter comme un programme », ou dans un terminal). S’il manque WebKitGTK, il dit quoi installer.
+
+**Mac** (puce Apple) : **version d’essai, jamais ouverte sur un vrai Mac par nous.** Ouvrez `Installer-Axolithe-<version>-macos-aarch64.dmg` et lancez l’application une fois ; macOS la bloque, faute de certificat Apple. Ouvrez alors Réglages Système, Confidentialité et sécurité, descendez, cliquez sur « Ouvrir quand même », puis sur « Ouvrir ». La création d’images et de vidéos ne marche pas encore sur Mac.
+
+Pour vérifier le fichier Windows avant de le lancer, dans PowerShell :
 
 ```powershell
 Get-FileHash .\Installer-Axolithe-<version>-windows-x86_64.exe -Algorithm SHA256
@@ -167,7 +173,7 @@ Installez-le, créez une image Krea 2 en 1024 × 1024, puis [ouvrez un ticket](.
 
 - **Cartes de 8 Go** : jamais essayé sur une vraie. Sur une RTX 4070 SUPER réduite à 7 Gio, une image a marché. Plusieurs à la suite, ce n'est pas encore prouvé.
 - **L'interface est en français seulement.**
-- **Linux et Mac** : pas d'installeur publié. Sous Linux, la création n'a pas été essayée sur une vraie carte. Sur un vrai Mac, rien n'a été essayé.
+- **Linux** : la création n’a pas été essayée sur une vraie carte. **Mac : version d’essai, jamais ouverte sur un vrai Mac par nous**, sans création d’images ni de vidéos.
 - **AMD et Intel** : pas de création sur l'ordinateur. Le chat avec ces cartes n'a pas été essayé.
 - **MCP et skills** : nouveau. Essayés avec des modèles locaux de 9B et de 30B : aucune extension n'est lancée ni appelée sans votre accord. Aucune extension d'un autre éditeur n'a encore été essayée. Un petit modèle ne pense pas toujours seul à un skill : nommez-le.
 - **Le Lab** : pour les modèles de chat, trois familles essayées de bout en bout (Qwen 3.5, Qwen 4, SmolLM3). Sa recette, TRESSE, demande une carte NVIDIA RTX 20 ou plus récente ; sans elle, l'outil de llama.cpp prend la suite, plus lentement et moins près de l'original. Les modèles d'image et de vidéo restent en 8 bits.
@@ -240,4 +246,6 @@ La dernière commande fabrique l'installeur dans `rust/target/paquet/`. Les choi
 
 **Code ouvert à la lecture, libre pour un usage non commercial.** Axolithe est publié sous [PolyForm Noncommercial 1.0.0](LICENSE) : usage, modification et partage libres pour tout usage non commercial. Un usage commercial demande une autorisation. Ce n'est pas une licence « open source » au sens de l'OSI.
 
-Les moteurs, bibliothèques, polices et modèles gardent leurs licences : voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le chat local utilise [llama.cpp](https://github.com/ggml-org/llama.cpp).
+Les [conditions d'utilisation](TERMS.fr.md) tiennent en une page : Axolithe est un outil, vous choisissez ce que vous en faites, et vous en êtes responsable. Un modèle fait avec TRESSE, la recette du Lab, se publie librement, à condition de citer Axolithe.
+
+Les moteurs, bibliothèques, polices et modèles gardent leurs licences : voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le chat local utilise [llama.cpp](https://github.com/ggml-org/llama.cpp). TRESSE, la recette du Lab, tresse des méthodes publiées : [GPTQ](https://arxiv.org/abs/2210.17323), [Schur Replay](https://arxiv.org/abs/2609.36654), [QuantEase](https://arxiv.org/abs/2309.01885) et, une fois la version écrite, l'apprentissage des seules échelles de ses blocs sur les réponses de l'original ([EfficientQAT](https://arxiv.org/abs/2407.11062), [distillation](https://arxiv.org/abs/1503.02531)).

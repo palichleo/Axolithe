@@ -1,4 +1,7 @@
-/* Le bas du Lab : la taille, le contexte et le devineur, sur toute la largeur, à gauche de la boule. */
+/*
+ * Le bas du Lab, sur toute la largeur, à gauche de la boule : la taille, le contexte et le devineur ; pendant que la version apprend (`.vu`),
+ * où elle s'arrête.
+ */
 .lab-pied {
   position: absolute;
   z-index: 1;
@@ -12,7 +15,7 @@
     opacity 0.5s,
     visibility 0.5s;
 }
-.lab:is([data-phase='analyse'], [data-phase='cours']) .lab-pied {
+.lab:is([data-phase='analyse'], [data-phase='cours']) .lab-pied:not(.vu) {
   opacity: 0;
   visibility: hidden;
 }
@@ -38,6 +41,9 @@
 }
 .lab-rail {
   --lab-poignee: 16px; /* (.glissiere.grande, composants/glissiere.css) */
+  /* Où commence la courbe, au-dessus du rail, et sa hauteur. */
+  --lab-sol: 19px;
+  --lab-courbe: 46px;
   position: relative;
   height: 36px;
 }
@@ -48,10 +54,10 @@
 /* (La courbe de la qualité ne vient que quand on touche au réglage.) */
 .lab-courbe {
   position: absolute;
-  bottom: 19px;
+  bottom: var(--lab-sol);
   left: calc(var(--lab-poignee) / 2);
   width: calc(100% - var(--lab-poignee));
-  height: 46px;
+  height: var(--lab-courbe);
   overflow: visible;
   opacity: 0;
   transition: opacity 0.25s;
@@ -90,6 +96,40 @@
   width: 1px;
   height: 6px;
   background: var(--gris-2);
+}
+/* Où elle s'arrête : la courbe de ce qu'elle gagne se voit toujours ; en pointillés, ce qui viendrait ensuite. */
+.lab-reglage.arret {
+  grid-template-columns: auto 1fr 108px;
+}
+.arret > .lab-rail {
+  --lab-courbe: 62px;
+}
+.arret .lab-courbe.connue {
+  opacity: 1;
+}
+.arret .lab-rail:is(:hover, :focus-within) > .lab-courbe:not(.connue) {
+  opacity: 0;
+}
+.lab-trace.prevue {
+  stroke: rgba(238, 232, 222, 0.26);
+  stroke-dasharray: 3 4;
+}
+.lab-trace.vue {
+  stroke: var(--ivoire);
+}
+.lab-ici {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: 0 0 -3.5px -3.5px;
+  border-radius: 50%;
+  background: var(--ivoire);
+  box-shadow: 0 0 12px 2px rgba(238, 232, 222, 0.45);
+  pointer-events: none;
+}
+/* (Le carré est dessus : son trait ne se voit plus.) */
+.lab-cran.dessus::before {
+  display: none;
 }
 @media (min-width: 1600px) {
   .lab-pied {

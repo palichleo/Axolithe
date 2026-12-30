@@ -20,12 +20,11 @@ test('the page goes on when the conversation of before cannot be taken back, and
   poserLeMonde({ document: { createDocumentFragment: () => ({ append: rien }) } }, t);
   const page = routes => {
     const champs = { 'live-status': { textContent: '' }, prompt: { value: '' }, messages: { childNodes: [], replaceChildren: rien } },
-      state = { historyItems: [], miseAJour: { installeeDite: () => seen.band++, revenue: raison => seen.revenues.push(raison) } },
+      state = { historyItems: [], miseAJour: { revenue: fin => seen.revenues.push(fin) } },
       seen = {
         notices: [],
         calls: [],
         revenues: [],
-        band: 0,
         live: champs['live-status'],
         // Ce qui est revenu : les conversations de côté, puis celle de la page.
         get restored() {
@@ -61,7 +60,7 @@ test('the page goes on when the conversation of before cannot be taken back, and
   assert.deepEqual(stuck.seen.restored, ['aside de côté', 'session brouillon']);
   assert.deepEqual(stuck.seen.notices, ['Reprise de la conversation interrompue : Disque plein.']);
 
-  // And as before: nothing kept, « Redémarrer », an update that succeeded, one that did not.
+  // And as before: nothing kept, « Redémarrer », an update.
   const none = page({ 'updates/session': null });
   await none.restore();
   assert.deepEqual([none.seen.calls, none.seen.notices, none.seen.restored], [['updates/session'], [], []]);
@@ -71,14 +70,8 @@ test('the page goes on when the conversation of before cannot be taken back, and
   assert.deepEqual(restarted.seen.calls, ['updates/session', 'updates/session/clear']);
   const updated = page({ 'updates/session': kept, 'updates/session/clear': {}, 'updates/install': { state: 'done' } });
   await updated.restore();
-  assert.deepEqual([updated.seen.band, updated.seen.notices], [1, []]);
-  const back = page({
-    'updates/session': kept,
-    'updates/session/clear': {},
-    'updates/install': { state: 'rolled-back', error: 'La version précédente a été restaurée.' },
-  });
-  await back.restore();
-  assert.deepEqual([back.seen.band, back.seen.revenues], [0, ['La version précédente a été restaurée.']]);
+  // (Installée ou revenue à celle d'avant : c'est à la mise à jour de le lire, tests/mise-a-jour.mjs.)
+  assert.deepEqual([updated.seen.revenues, updated.seen.notices], [[{ state: 'done' }], []]);
   // (22/12) Sans l'historique, toutes celles mises de côté reviennent (`aside` : la session d'un Axolithe d'avant).
   const several = page({ 'updates/session': { prompt: 'ici', asides: [{ prompt: 'une' }, { prompt: 'deux' }], restarted: true }, 'updates/session/clear': {} });
   await several.restore();

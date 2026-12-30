@@ -14,7 +14,8 @@ use crate::besoin::Mesure;
 use crate::effort;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe;
-use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
+use crate::placement::carte::{Avec, MOTEUR, octets_projecteur};
+use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, utiles};
 use crate::reglages::Tirage;
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
@@ -245,17 +246,25 @@ fn placer_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Plac
     let nombre = utiles(
         cartes,
         f64::from(1 + lancement.essai),
-        moe::MOTEUR + une_couche(dense, lancement) + lancement.tete,
+        une_couche(dense, lancement) + tete_dense(lancement, cartes.len()),
     );
     let mut gardees = cartes[..nombre].to_vec();
     if let Some(derniere) = gardees.last_mut() {
-        derniere.libre = (derniere.libre - lancement.tete).max(0.0);
+        derniere.libre = (derniere.libre - tete_dense(lancement, nombre)).max(0.0);
     }
     let placement = placer_dense_sur(dense, &gardees, lancement);
     Placement {
         cartes: (nombre < cartes.len() && placement.couches_gpu != Some(0)).then_some(nombre),
         ..placement
     }
+}
+
+/// Ce que prend, sur la dernière de tant de cartes, ce qui devine les mots d'un modèle dense. Sur plusieurs, llama.cpp enchaîne les calculs du modèle
+/// et ne prête plus ses tampons : il lui en faut d'aussi grands (mesuré le 29/12 : 1 140 Mio à côté de 1 112 pour Ornith 9B, 1 734 à côté de
+/// 1 720 pour Qwen 4). Un mélange d'experts entier les fait en un seul exemplaire (axolithe-engines, `devineur.rs`).
+fn tete_dense(lancement: &Lancement, cartes: usize) -> f64 {
+    let a_part = lancement.mesure.filter(|_| cartes > 1 && lancement.tete > 0.0);
+    lancement.tete + a_part.map_or(0.0, |mesure| mesure.calcul)
 }
 
 /// Ce qu'une couche d'un modèle dense demande à sa carte, tampons compris, d'après son moteur ; 0 quand il ne le dit pas.
@@ -308,10 +317,14 @@ fn prises_dense(mesure: Mesure, cartes: &[Memoire], lancement: &Lancement) -> Ve
     let libre: f64 = cartes.iter().map(|carte| carte.libre).sum();
     let mut prises: Vec<f64> = cartes
         .iter()
-        .map(|carte| (mesure.poids + mesure.contexte) * carte.libre / libre + mesure.calcul + moe::MOTEUR)
+        .map(|carte| (mesure.poids + mesure.contexte) * carte.libre / libre + mesure.calcul + MOTEUR)
         .collect();
     if let Some(premiere) = prises.first_mut() {
-        *premiere += moe::octets_projecteur(lancement.projecteur);
+        *premiere += octets_projecteur(lancement.projecteur);
+    }
+    // (Le lancement y ajoute la tête elle-même.)
+    if let Some(derniere) = prises.last_mut() {
+        *derniere += tete_dense(lancement, cartes.len()) - lancement.tete;
     }
     prises
 }
@@ -322,17 +335,14 @@ fn tient_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Optio
     let corps = mesure.poids + mesure.contexte;
     // Ses couches et la sortie.
     let toutes = f64::from(dense.blocs?) + 1.0;
-    let places: Vec<f64> = cartes
-        .iter()
-        .enumerate()
-        .map(|(rang, carte)| {
-            let projecteur = if rang == 0 {
-                moe::octets_projecteur(lancement.projecteur)
-            } else {
-                0.0
-            };
-            (carte.libre - marge_de_carte(carte.totale) - moe::MOTEUR - mesure.calcul - projecteur).max(0.0)
-        })
+    let avec = |rang: usize| Avec {
+        calcul: mesure.calcul,
+        projecteur: if rang == 0 { lancement.projecteur } else { 0.0 },
+        ..Avec::default()
+    };
+    let places = cartes.iter().enumerate();
+    let places: Vec<f64> = places
+        .map(|(rang, carte)| carte.aux_couches(1.0, avec(rang)).max(0.0))
         .collect();
     // Entre des cartes, une couche ne se coupe pas.
     let couches = match places[..] {

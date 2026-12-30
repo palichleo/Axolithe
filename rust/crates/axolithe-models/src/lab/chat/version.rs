@@ -9,12 +9,13 @@ use super::fiche::Surs;
 use super::notes::recette::recette;
 use super::original::{Original, Sort};
 use super::partage::Plan;
+use crate::conversion::en_ecriture;
 use crate::gguf::decouper_nom;
 use crate::origine::{self, Marque};
 use crate::reunis;
 
 /// Une version d'un original, faite ici : son fichier, et ce pour quoi elle est faite.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Version {
     pub chemin: PathBuf,
     pub marque: Marque,
@@ -22,6 +23,8 @@ pub struct Version {
     pub octets: u64,
     /// Ses tokens sûrs, quand elle a répondu à côté de son original (`Carnet::fiche`).
     pub surs: Option<Surs>,
+    /// Et de combien elle s'en est rapprochée en apprenant de lui (`Jugee::appris`).
+    pub appris: Option<f64>,
 }
 
 /// Les GGUF posés à côté de cet original.
@@ -40,9 +43,17 @@ pub fn versions(chemin: &Path, empreinte: &str, marque: impl Fn(&Path) -> Option
             chemin,
             marque,
             surs: None,
+            appris: None,
         })
     };
     voisins(chemin).filter_map(sienne).collect()
+}
+
+/// Celles que les cartes ont commencé d'écrire, et qu'elles sauront reprendre : ce que leur en-tête dit déjà d'elles.
+pub fn commencees(chemin: &Path, empreinte: &str) -> Vec<Marque> {
+    let siennes = en_ecriture(chemin.parent().unwrap_or(Path::new("")));
+    let siennes = siennes.filter_map(|part| origine::marque_en_cours(&part));
+    siennes.filter(|marque| marque.original == empreinte).collect()
 }
 
 /// Un fichier au nom d'une version de cet original. Rien ne dit qu'il vient de lui.
@@ -65,12 +76,14 @@ pub fn tige(chemin: &Path) -> String {
         None => chemin.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
     };
     let majuscules = tige.to_ascii_uppercase();
-    let court = ["BF16", "FP16", "F16", "FP32", "F32"].iter().find_map(|precision| {
-        let reste = majuscules.strip_suffix(precision)?;
-        reste
-            .ends_with(['-', '_', '.'])
-            .then(|| tige[..reste.len() - 1].to_string())
-    });
+    let court = ["BF16", "FP16", "F16", "FP32", "F32", "Q8_0"]
+        .iter()
+        .find_map(|precision| {
+            let reste = majuscules.strip_suffix(precision)?;
+            reste
+                .ends_with(['-', '_', '.'])
+                .then(|| tige[..reste.len() - 1].to_string())
+        });
     court.filter(|court| !court.is_empty()).unwrap_or(tige)
 }
 
@@ -136,6 +149,8 @@ pub fn base(nom: &str) -> Option<&str> {
 /// Ce que qui l'écrit met de cette marque dans le fichier, et l'état de son original (`origine::etat`).
 pub fn a_marquer(marque: &Marque, etat: &str) -> Vec<(&'static str, String)> {
     let mut dites = vec![
+        (origine::FAIT_PAR, "str:Axolithe".to_string()),
+        (origine::VERSION, format!("str:{}", axolithe_core::VERSION)),
         (origine::ORIGINAL, format!("str:{}", marque.original)),
         (origine::ETAT, format!("str:{etat}")),
         (origine::TAILLE, format!("int:{}", marque.go)),
@@ -143,6 +158,7 @@ pub fn a_marquer(marque: &Marque, etat: &str) -> Vec<(&'static str, String)> {
         (origine::ETUDIEE, format!("bool:{}", marque.etudiee)),
         (origine::DEVINE, format!("bool:{}", marque.devine)),
     ];
+    dites.extend(marque.autres.map(|mio| (origine::AUTRES, format!("int:{mio}"))));
     if let Some(suivie) = &marque.recette {
         dites.push((origine::RECETTE, format!("str:{}", suivie.nom)));
         dites.push((origine::NUMERO, format!("int:{}", suivie.numero)));
@@ -252,6 +268,7 @@ mod essais {
             contexte: 32_768,
             etudiee: true,
             devine: true,
+            autres: None,
             recette: recette.cloned(),
         };
         let nom = |original: &str, recette, octets, vaut| {

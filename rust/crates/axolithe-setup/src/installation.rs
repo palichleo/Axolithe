@@ -343,7 +343,7 @@ fn oublier_l_ailleurs(choix: &Choix, disposition: &Disposition) {
 pub fn reseau(probleme: &Probleme) -> bool {
     matches!(
         probleme.code,
-        Code::TelechargementCoupe | Code::TelechargementSourceRepond | Code::TelechargementArrete
+        Code::TelechargementCoupe | Code::TelechargementSourceRepond | Code::TelechargementArrete | Code::DistantLent
     )
 }
 
@@ -380,15 +380,17 @@ async fn installer_avec_journal(
             let annulation = Annulation::new();
             let surveille = {
                 let annulation = annulation.clone();
-                move |fait, total| {
-                    suivi.dire(
-                        Travail::Programme,
-                        EtatTravail::EnCours {
-                            fait,
-                            total,
-                            detail: String::new(),
-                        },
-                    );
+                move |nouvelle| {
+                    if let source::Nouvelle::Avance(fait, total) = nouvelle {
+                        suivi.dire(
+                            Travail::Programme,
+                            EtatTravail::EnCours {
+                                fait,
+                                total,
+                                detail: String::new(),
+                            },
+                        );
+                    }
                     if suivi.arrete() {
                         annulation.annuler();
                     }

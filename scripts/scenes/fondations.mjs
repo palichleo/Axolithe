@@ -28,7 +28,7 @@ const composants = async a => {
       rang(glissiere({ nom: 'Dose', pas: 5, valeur: 70, dit: v => v + ' %' }), interrupteur({ nom: 'Mis', mis: true }), interrupteur({ nom: 'Non' }), interrupteur({ nom: 'Éteint', eteint: 'Aucune carte' })));
     document.body.append(noeud('div', { id: 'planche', style: 'position:fixed;inset:60px 0 0;z-index:50;display:grid;grid-template-columns:660px 660px;gap:24px;place-content:start center;background:#0c0c0c' },
       planche(''), planche(' conversation'),
-      noeud('section', { classe: 'neuf', style: 'display:flex;flex-direction:column;gap:22px;padding:0 28px' }, rang(ouvre, menu, listeA, mot, inter), noeud('div', { style: 'display:flex;gap:24px;margin-left:360px' }, ...logos.map(l => taille(l, 24)), vif('eclipse', { p: .4 }), taille(vif("attente", { graine: 7 }), 64))),
+      noeud('section', { classe: 'neuf', style: 'display:flex;flex-direction:column;gap:22px;padding:0 28px' }, rang(ouvre, menu, listeA, mot, inter), noeud('div', { style: 'display:flex;gap:24px;margin-left:360px' }, ...logos.map(l => taille(l, 24)), taille(vif("attente", { graine: 7 }), 64))),
     ));
   })()`);
   const verifier = async (code, quoi) => {

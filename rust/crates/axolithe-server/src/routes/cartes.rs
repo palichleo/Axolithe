@@ -15,6 +15,7 @@ use std::time::Duration;
 use axolithe_core::file::Genre;
 use axolithe_engines::dictee::allure::Voisin;
 use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::Pose;
 use axolithe_engines::llama::occupee::Tenue;
 use axolithe_engines::reglages::ConfigLlm;
 use axolithe_machine::affectation::creation::Choisie;
@@ -28,6 +29,7 @@ use serde_json::Value;
 use crate::etat::{Etat, Interieur};
 
 pub mod a_cote;
+mod autres;
 mod creation;
 mod dictee;
 
@@ -48,6 +50,8 @@ pub struct Affectation {
     choisie: RwLock<Option<Choisie>>,
     /// Ce que chaque carte avait de libre quand le modèle de chat s'est ouvert pour la dernière fois.
     libres: RwLock<HashMap<String, f64>>,
+    /// Ce que les autres programmes en tenaient quand le Lab l'a demandé pour la dernière fois (autres.rs).
+    autres: RwLock<HashMap<String, f64>>,
     /// Le modèle de chat a répondu pendant la dernière création faite à côté de lui (a_cote.rs).
     a_repondu: AtomicBool,
     /// La carte où la dictée en Automatique a sa place, relue à chaque dictée (dictee.rs).
@@ -277,31 +281,37 @@ impl Affectation {
     pub fn tenue(&self, carte: Option<&str>) -> Option<Tenue> {
         let etat = self.etat()?;
         let planificateur = self.deja_lu()?;
-        let nom = match (carte, planificateur.cartes()) {
-            (Some(id), cartes) => cartes.iter().find(|connue| connue.id == id)?.name.clone(),
-            (None, [seule]) => seule.name.clone(),
+        let connue = match (carte, planificateur.cartes()) {
+            (Some(id), cartes) => cartes.iter().find(|connue| connue.id == id)?,
+            (None, [seule]) => seule,
             (None, _) => return None,
         };
-        // Une carte que personne ne nomme est la seule.
-        let dessus = |autre: Option<&str>| autre.is_none_or(|autre| carte.is_none_or(|carte| carte == autre));
+        let a_axolithe = if self.creation_sur(&etat, carte) {
+            f64::INFINITY
+        } else {
+            voix_sur(&etat, carte).map(|pose| pose.fichiers as f64 + AUTRES).sum()
+        };
+        Some(Tenue {
+            carte: connue.id.clone(),
+            nom: connue.name.clone(),
+            a_axolithe,
+        })
+    }
+
+    /// Une création tient-elle cette carte (rien : la seule), ou y a-t-elle laissé ses modèles ?
+    fn creation_sur(&self, etat: &Etat, carte: Option<&str>) -> bool {
         let creation = etat.file.vue().iter().any(|vue| vue.genre == Genre::Creation) || etat.createur.garde_la_carte();
-        if creation && dessus(self.carte_de_la_generation().as_deref()) {
-            return Some(Tenue {
-                nom,
-                a_axolithe: f64::INFINITY,
-            });
-        }
-        let a_axolithe = [etat.moteurs.dictee.moteur(), etat.moteurs.voix.moteur()]
-            .into_iter()
-            .filter(|moteur| matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready))
-            .filter_map(|moteur| moteur.pose())
-            .filter(|pose| {
-                let cartes = pose.cartes.as_deref().unwrap_or_default();
-                pose.couches_gpu != 0 && (cartes.is_empty() || cartes.iter().any(|sienne| dessus(Some(sienne))))
-            })
-            .map(|pose| pose.fichiers as f64 + AUTRES)
-            .sum();
-        Some(Tenue { nom, a_axolithe })
+        creation && est_dessus(carte, self.carte_de_la_generation().as_deref())
+    }
+
+    /// Ce qui montre la première carte, et elle seule, à un outil du moteur ; rien : aucune ne se connaît, ou une création travaille.
+    pub async fn la_premiere_a_montrer(&self) -> Option<Vec<(String, String)>> {
+        let etat = self.etat()?;
+        let planificateur = self.planificateur(&etat).await;
+        let premiere = planificateur.cartes().first()?;
+        let creation = etat.file.vue().iter().any(|vue| vue.genre == Genre::Creation);
+        let montree = planificateur.sur(&premiere.id).filter(|_| !creation)?;
+        Some(montree.env)
     }
 
     /// Ce que nvidia-smi dit de la mémoire de cette carte (posé dans les essais).
@@ -468,6 +478,21 @@ impl Affectation {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     }
+}
+
+/// Ce que la dictée et la voix ont mis sur cette carte (rien : la seule).
+fn voix_sur(etat: &Etat, carte: Option<&str>) -> impl Iterator<Item = Pose> {
+    let moteurs = [etat.moteurs.dictee.moteur(), etat.moteurs.voix.moteur()].into_iter();
+    let ouverts = moteurs.filter(|moteur| matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready));
+    ouverts.filter_map(|moteur| moteur.pose()).filter(move |pose| {
+        let cartes = pose.cartes.as_deref().unwrap_or_default();
+        pose.couches_gpu != 0 && (cartes.is_empty() || cartes.iter().any(|sienne| est_dessus(carte, Some(sienne))))
+    })
+}
+
+/// Est-ce la même carte ? Celle que personne ne nomme est la seule.
+fn est_dessus(carte: Option<&str>, autre: Option<&str>) -> bool {
+    autre.is_none_or(|autre| carte.is_none_or(|carte| carte == autre))
 }
 
 fn planificateur(lues: &[CarteLue]) -> Arc<Planificateur> {

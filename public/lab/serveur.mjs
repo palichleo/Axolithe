@@ -158,6 +158,13 @@ export function leServeur(etat, { api, choisir, change }) {
         etat.changer({ ...(!etat.reduit && { travail: { ...travail, parts: travail.parts ?? [] } }), choisie: -1, libre: false });
       }),
     arreterLaReduction = () => tenter(() => demander('generation/conversion/cancel', {})),
+    /** La version cessera d'apprendre à ce pas, en gardant ce qu'elle a appris ; null : quand elle n'aura presque plus rien à gagner. */
+    apprendreJusqua = pas =>
+      tenter(async () => {
+        const { path, learning } = await demander('generation/conversion/learning', { until: pas });
+        if (learning && etat.travail.path === path) etat.changer({ travail: { ...etat.travail, learning } });
+      }),
+    arreterDApprendre = () => apprendreJusqua(0),
     ouvrirLeDossier = () => tenter(() => demander('lab/folder', { path: etat.place.faite })),
     utiliser = () =>
       tenter(async () => {
@@ -225,5 +232,20 @@ export function leServeur(etat, { api, choisir, change }) {
     }
   }
 
-  return { listeLue: () => liste, prendre, deviner, unAutreFichier, arreterLEtude, reduire, arreterLaReduction, ouvrirLeDossier, utiliser, montrer, suivre, suivreLEtude };
+  return {
+    listeLue: () => liste,
+    prendre,
+    deviner,
+    unAutreFichier,
+    arreterLEtude,
+    reduire,
+    arreterLaReduction,
+    apprendreJusqua,
+    arreterDApprendre,
+    ouvrirLeDossier,
+    utiliser,
+    montrer,
+    suivre,
+    suivreLEtude,
+  };
 }

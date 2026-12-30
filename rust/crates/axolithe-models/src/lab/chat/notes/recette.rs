@@ -22,8 +22,9 @@ pub struct Recette {
     /// Ce qui se dit d'une partie, après « Cette partie sert surtout » : des sortes réunies, les seules que deux mesures faites sur d'autres
     /// textes séparent de la même façon (`familles`).
     pub familles: BTreeMap<String, Famille>,
-    /// Ce qui s'ajoute à la diagonale de ce que les textes disent des colonnes, en fois sa moyenne : pour toute matrice ; pour celle qui
-    /// donne les mots. Moins abîme les textes qu'on n'a pas montrés, et les experts qui en ont peu vu.
+    /// Ce qui s'ajoute à la diagonale de ce que les textes disent des colonnes, en fois sa moyenne et √(colonnes / tokens entendus) : pour
+    /// toute matrice ; pour celle qui donne les mots (`runner.factory.rounding.replay.share`). Moins abîme les textes qu'on n'a pas montrés,
+    /// et les experts qui en ont peu vu ; plus perd ce que les textes ont appris.
     pub nettoyage: [f64; 2],
 }
 

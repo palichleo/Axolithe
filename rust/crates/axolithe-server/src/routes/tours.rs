@@ -38,6 +38,7 @@ use axolithe_store::reglages::{self, Cle};
 
 mod arrivees;
 pub(crate) mod outils_d_agent;
+mod proposition;
 
 use crate::corps;
 use crate::etat::{Etat, Interieur};
@@ -57,6 +58,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/history/title", route_post(nommer))
         .route("/api/montages/arrange", route_post(arranger))
         .merge(arrivees::routes())
+        .merge(proposition::routes())
 }
 
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
@@ -1260,7 +1262,7 @@ fn un_travail_bref_tient(etat: &Etat) -> bool {
     let en_cours = etat.file.en_cours();
     en_cours
         .iter()
-        .any(|(genre, _)| matches!(genre, Genre::LectureFichiers | Genre::Memoire))
+        .any(|(genre, _)| matches!(genre, Genre::LectureFichiers | Genre::Memoire | Genre::Proposition))
 }
 
 /// `/api/history/title` : le nom de la conversation en quatre mots au plus, demandé au modèle de chat.

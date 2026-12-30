@@ -10,10 +10,17 @@ use axolithe_models::profils::AUTRES;
 /// La part d'une carte que les autres programmes tiennent au moins pour être dits : l'écran et le navigateur en prennent un peu.
 const OCCUPEE: f64 = 0.25;
 
-/// Une carte telle que l'utilisateur la connaît, et ce qu'Axolithe y tient en dehors du modèle de chat, en octets (l'infini :
+/// Des programmes qui tiennent tant d'une carte l'occupent-ils ?
+pub(super) fn occupe(tenu: f64, totale: f64) -> bool {
+    tenu >= totale * OCCUPEE
+}
+
+/// Une carte, telle que l'utilisateur la connaît, et ce qu'Axolithe y tient en dehors du modèle de chat, en octets (l'infini :
 /// personne ne sait).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tenue {
+    /// Son identifiant, même quand elle est la seule et que personne ne la nomme.
+    pub carte: String,
     pub nom: String,
     pub a_axolithe: f64,
 }
@@ -25,7 +32,7 @@ pub type LireTenue = Arc<dyn Fn(Option<&str>) -> Option<Tenue> + Send + Sync>;
 fn prise(id: Option<&str>, carte: Memoire, tenue: &LireTenue) -> Option<(String, f64)> {
     let tenue = tenue(id)?;
     let prise = carte.totale - carte.libre - tenue.a_axolithe;
-    (prise >= carte.totale * OCCUPEE).then_some((tenue.nom, prise))
+    occupe(prise, carte.totale).then_some((tenue.nom, prise))
 }
 
 /// Un autre programme tient-il une bonne part d'une de ces cartes ? Les vitesses du modèle ne seraient pas les siennes.
@@ -108,6 +115,7 @@ mod essais {
     fn tenue(a_axolithe: f64) -> LireTenue {
         Arc::new(move |id| {
             Some(Tenue {
+                carte: id.unwrap_or_default().to_string(),
                 nom: if id == Some("grande") {
                     "RTX 3090"
                 } else {

@@ -1,21 +1,19 @@
 """How a version answers beside its original, token by token, on texts the study never read: the loss that was foreseen, counted.
 
 The answers of the original are noted once, while it is open for the study (`noted`); each version made of it is then read alone, as
-soon as it is written (`beside`). Of the chances of all the words, the first ones are kept, and the others together, as one word more: a
-twentieth of the divergence is lost (Qwen3.5-4B, 29 December 2026; a ninth with 64 words), and thousands of answers take some tens of
-megabytes. The first half of a piece is read, not judged, as the judges do.
+soon as it is written (`beside`). The first half of a piece is read, not judged, as the judges do.
 """
 
 import os
 
-from runner.factory import room
+from runner.factory import answers as keeping, room
 from runner.factory.probing import Probing
 
-# The likeliest words kept of an answer; the chance above which the original was sure of its word.
-KEPT, SURE = 256, 0.9
+# The chance above which the original was sure of its word.
+SURE = 0.9
 SETTLED = 1 / 2
-# The pieces read at a time, at the most, the part of a card's room their answers may take, and the tokens compared at a time.
-AT_ONCE, ON_CARD, TOKENS = 4, 1 / 4, 64
+# The pieces read at a time, at the most, and the part of a card's room their answers may take.
+AT_ONCE, ON_CARD = 4, 1 / 4
 
 
 def at_once(model, tokens, count, card):
@@ -23,29 +21,15 @@ def at_once(model, tokens, count, card):
     return max(1, min(AT_ONCE, count, int(ON_CARD * room.hold(card)) // (4 * model.words * tokens)))
 
 
-def kept(answers, card):
-    """What is kept of answers, as the engine gives them: (the likeliest words, their chances in logarithms, that of all the others), a
-    token a line."""
-    import torch
-
-    parts = []
-    for some in answers.reshape(-1, answers.shape[-1]).split(TOKENS):
-        chances, words = some.to(card).float().log_softmax(-1).topk(KEPT, -1)
-        parts.append((words.int(), chances, (1 - chances.exp().sum(-1, dtype=torch.float64)).clamp_min(0).float()))
-    return tuple(torch.cat(some) for some in zip(*parts))
-
-
 def counted(answers, before, card):
     """For each token: how far these answers are from those that were kept (Kullback and Leibler's divergence), whether their likeliest
     word is the same, and whether the original was sure of its own."""
     import torch
 
-    parts, known = [], zip(*(one.split(TOKENS) for one in before))
-    for some, (words, chances, rest) in zip(answers.reshape(-1, answers.shape[-1]).split(TOKENS), known):
-        some, words, chances, rest = some.to(card).float().log_softmax(-1), words.to(card), chances.to(card).float(), rest.to(card)
-        after = some.gather(-1, words.long())
-        left = (1 - after.exp().sum(-1, dtype=torch.float64)).clamp_min(1e-12).float()
-        gap = (chances.exp() * (chances - after)).sum(-1) + torch.special.xlogy(rest, rest / left)
+    parts, known = [], zip(*(one.split(keeping.AT_ONCE) for one in before))
+    for some, (words, chances, rests) in zip(answers.reshape(-1, answers.shape[-1]).split(keeping.AT_ONCE), known):
+        some, words, chances = some.to(card).float().log_softmax(-1), words.to(card), chances.to(card).float()
+        gap = keeping.gap(some, words, chances, rests.to(card))
         parts.append((gap, some.argmax(-1) == words[:, 0], chances[:, 0].exp() > SURE))
     return tuple(torch.cat(some) for some in zip(*parts))
 
@@ -88,7 +72,7 @@ def noted(model, pieces, path, card):
     import numpy as np
     import torch
 
-    parts = [[one.cpu() for one in kept(answers, card)] for _, answers in _answers(model, pieces, card)]
+    parts = [[one.cpu() for one in keeping.kept(answers, card)] for _, answers in _answers(model, pieces, card)]
     words, chances, rests = (torch.cat(some) for some in zip(*parts))
     # (Whole, or not there.)
     part = f'{path}.part'
@@ -116,13 +100,25 @@ def compared(model, pieces, kinds, path, card, told):
 
 
 def beside(path, judged, cards, say):
-    """What the version written there makes of the answers of its original (`compared`). `judged`: `engine`, the folder of the engine;
-    `texts`: [{`kind`, `path`}]; `length`: the tokens of a piece; `answers`: those of the original (`noted`)."""
+    """What the version written there makes of the answers of its original (`answering`). `judged`: `engine`, the folder of the engine; and
+    what `answering` is asked."""
     from runner.factory.engine import Engine, Model
 
-    with Model(Engine(judged['engine']), path) as model:
-        pieces, kinds = cut(model, judged['texts'], judged['length'])
-        return compared(model, pieces, kinds, judged['answers'], max(cards, key=room.hold), lambda *read: say('compared', read))
+    with Model(Engine.of(judged['engine']), path) as model:
+        return answering(model, judged, max(cards, key=room.hold), say)
+
+
+def answering(model, judged, card, say):
+    """What this version, open, makes of the answers of its original (`compared`). `judged`: `texts`: [{`kind`, `path`}]; `length`: the tokens
+    of a piece; `answers`: those of the original (`noted`)."""
+    pieces, kinds = cut(model, judged['texts'], judged['length'])
+    return compared(model, pieces, kinds, judged['answers'], card, lambda *read: say('compared', read))
+
+
+def far(found):
+    """How far a version is from its original, on average of the tokens it was compared on (`compared`)."""
+    tokens = sum(one['tokens'] for one in found.values())
+    return sum(one['gap'] * one['tokens'] for one in found.values()) / max(1, tokens)
 
 
 def cut(model, texts, length):

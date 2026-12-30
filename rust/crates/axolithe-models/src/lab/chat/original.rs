@@ -10,16 +10,28 @@ use crate::reunis::numerotee;
 
 /// L'alignement des tenseurs dans un fichier.
 const BORD: u64 = 32;
-/// La table que le moteur lit sur le disque au fil des mots : elle ne prend rien à la carte.
+/// La table que le moteur lit sur le disque au fil des mots.
 const TABLE: &str = "per_layer_token_embd.weight";
+/// Celle de ses mots, et le début du nom de sa sortie.
+const MOTS: &str = "token_embd.weight";
+const SORTIE: &str = "output.";
+
+/// Où le moteur garde un tenseur d'un modèle entier sur sa carte.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lieu {
+    #[default]
+    Carte,
+    /// La table des mots, quand la sortie ne s'en sert pas aussi.
+    Vive,
+    Disque,
+}
 
 /// Ce que le moteur fera d'un tenseur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sort {
     /// Il l'écrit au type demandé.
     Libre,
-    /// Il l'écrirait au type demandé, mais le tenseur est de la tête qui devine les mots suivants : 8 bits, tant que personne n'a
-    /// mesuré mieux.
+    /// Il l'écrirait au type demandé, mais le tenseur est de la tête qui devine les mots suivants (`Tenseur::devine`).
     Devine,
     /// Il le garde tel quel.
     Garde,
@@ -38,6 +50,8 @@ pub struct Tenseur {
     pub genre: String,
     pub octets: u64,
     pub sort: Sort,
+    #[serde(default)]
+    pub lieu: Lieu,
 }
 
 impl Tenseur {
@@ -56,7 +70,7 @@ impl Tenseur {
             Sort::Libre => genre.octets(self.valeurs, self.ligne).unwrap_or(self.octets),
             Sort::Devine => self
                 .devine()
-                .and_then(|huit| huit.octets(self.valeurs, self.ligne))
+                .and_then(|sien| sien.octets(self.valeurs, self.ligne))
                 .unwrap_or(self.octets),
             Sort::Garde => self.octets,
             Sort::Impose(octets) => octets,
@@ -68,20 +82,21 @@ impl Tenseur {
         octets.next_multiple_of(BORD)
     }
 
-    /// Le type d'un tenseur de la tête qui devine ; rien : ses lignes n'entrent dans aucun bloc.
+    /// Le type d'un tenseur de la tête qui devine ; rien : ses lignes n'entrent dans aucun bloc. La réponse ne dépend pas d'elle, et ses bits
+    /// sont pris au modèle : en 4 bits, celle de Qwen 4 devine aussi bien qu'en 8 (897 mots justes sur 1 287 des deux façons, 29/12/2026).
     pub fn devine(&self) -> Option<&'static Type> {
-        du_nom("q8_0")?.pour(self.ligne)
+        du_nom("q4_K")?.pour(self.ligne)
     }
 
     /// Il attend sur le disque : la carte ne le porte pas.
     pub fn sur_disque(&self) -> bool {
-        self.nom == TABLE
+        self.lieu == Lieu::Disque
     }
 
-    /// La carte le porte avec son modèle : ni la table qui attend sur le disque, ni la tête qui devine, comptée avec ce qu'il lui faut pour
+    /// La carte le porte avec son modèle : ni une table qui reste à côté, ni la tête qui devine, comptée avec ce qu'il lui faut pour
     /// travailler (`devineur`).
     pub fn sur_la_carte(&self) -> bool {
-        !self.sur_disque() && self.sort != Sort::Devine
+        self.lieu == Lieu::Carte && self.sort != Sort::Devine
     }
 }
 
@@ -144,6 +159,7 @@ fn lire_ligne(ligne: &str) -> Option<Tenseur> {
         None => (suite, None),
     };
     let entier = du_nom(&genre).is_some_and(|un| !un.arrondit());
+    let en_huit = du_nom(&genre).is_some_and(|un| un.d_un_original() && un.arrondit());
     let sort = match vers {
         // Déjà arrondi, ou d'un type qui n'est pas connu ici : l'arrondir encore l'abîmerait.
         Some(_) if !entier => Sort::Garde,
@@ -157,6 +173,8 @@ fn lire_ligne(ligne: &str) -> Option<Tenseur> {
                 Some(_) | None => Sort::Impose(pese(connu, dit)?),
             }
         }
+        // Déjà en 8 bits, ce qui lui est demandé : l'original l'est, et il s'arrondira encore.
+        None if en_huit => Sort::Libre,
         None => Sort::Garde,
     };
     Some(Tenseur {
@@ -167,6 +185,7 @@ fn lire_ligne(ligne: &str) -> Option<Tenseur> {
         tranches,
         genre,
         sort,
+        lieu: Lieu::default(),
     })
 }
 
@@ -199,12 +218,26 @@ pub fn types_choisis(sortie: &str) -> HashMap<String, String> {
 impl Original {
     /// Rien quand le moteur n'a pas décrit un modèle entier : un poids faux ne se montre pas.
     pub fn lire(sortie: &str) -> Option<Original> {
-        let tenseurs: Vec<Tenseur> = sortie.lines().filter_map(lire_ligne).collect();
+        let mut tenseurs: Vec<Tenseur> = sortie.lines().filter_map(lire_ligne).collect();
+        let a_sa_sortie = tenseurs.iter().any(|un| un.nom.starts_with(SORTIE));
+        for un in &mut tenseurs {
+            un.lieu = match un.nom.as_str() {
+                TABLE => Lieu::Disque,
+                MOTS if a_sa_sortie => Lieu::Vive,
+                _ => Lieu::Carte,
+            };
+        }
         let annonces = sortie.lines().find_map(|ligne| {
             let rang = ligne.trim_start().strip_prefix('[')?.split_once(']')?.0;
             rang.split_once('/')?.1.trim().parse::<usize>().ok()
         });
         (annonces == Some(tenseurs.len())).then_some(Original { tenseurs })
+    }
+
+    /// Ce que son outil refuserait d'arrondir encore sans qu'on le lui permette : il est déjà en 8 bits.
+    pub fn en_huit(&self) -> bool {
+        let deja = |un: &Tenseur| un.type_d_origine().is_some_and(Type::arrondit);
+        self.tenseurs.iter().any(|un| un.s_arrondit() && deja(un))
     }
 
     /// Les tenseurs de la tête qui devine les mots suivants, quand le modèle en a une.
@@ -219,7 +252,7 @@ impl Original {
     /// Ce que cette tête pèse dans une version ; rien : ce modèle n'en a pas.
     pub fn tete(&self) -> Option<u64> {
         let siens = self.tenseurs.iter().filter(|un| un.sort == Sort::Devine);
-        let octets = |un: &Tenseur| un.devine().map_or(un.octets, |huit| un.a(huit));
+        let octets = |un: &Tenseur| un.devine().map_or(un.octets, |sien| un.a(sien));
         siens
             .map(|un| Tenseur::sur_le_disque(octets(un)))
             .reduce(|tous, siens| tous + siens)

@@ -3,6 +3,8 @@
  * prévenus. Rien ne se dessine ici, rien ne se demande au serveur.
  */
 
+import { Lecon } from './lecon.mjs';
+
 /** Une étude ou une réduction en route : elle attend, ou elle travaille. */
 export const enRoute = travail => ['waiting', 'running'].includes(travail?.state);
 
@@ -80,6 +82,15 @@ export class Etat {
   get part() {
     const { etude, travail } = this;
     return this.reduit ? (travail.total ? travail.written / travail.total : 0) : this.etudie ? etude.done : 0;
+  }
+  /** Ce que la version, une fois écrite, apprend de son original ; null : elle n'en est pas là. */
+  get lecon() {
+    return this.phase === 'cours' && this.travail.learning ? new Lecon(this.travail.learning) : null;
+  }
+  /** Elle apprend en ce moment : l'utilisateur peut l'arrêter là, en gardant ce qu'elle a appris. */
+  get apprend() {
+    const { lecon, travail } = this;
+    return Boolean(lecon && !lecon.finie && !travail.why);
   }
   /** La version de cette taille est celle qu'Axolithe emploie. */
   get utilisee() {

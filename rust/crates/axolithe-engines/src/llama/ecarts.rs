@@ -6,6 +6,7 @@ use axolithe_models::reglages::Mtp;
 
 use super::constats::Constat;
 use super::devine::{self, Avis};
+use super::reprise::Reprise;
 use super::retrait::{CHUTE, LENTEUR, ouvertures};
 use super::{Contexte, Lance, Moteur, places};
 
@@ -50,7 +51,11 @@ impl Moteur {
                 su_avec = constats.lire(avec);
                 avis = juger(&su_avec);
             }
-            voulu = avis.voulu();
+            // Tant qu'il s'essaie, une création n'est pas un lancement de plus : le modèle revient comme il était, et reprend sa conversation.
+            let comme_avant = self.reprise.as_ref().and_then(Reprise::devinait);
+            voulu = comme_avant
+                .filter(|_| matches!(avis, Avis::Essai(_)))
+                .unwrap_or_else(|| avis.voulu());
             if avis == Avis::Ralentit && su_avec.lenteur.restent(LENTEUR) == 0 {
                 let restent = constats.ralentit(avec);
                 self.ecrire(&format!(

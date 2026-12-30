@@ -30,8 +30,10 @@ l'ancien nom du programme reste où elle est : elle est lue là aussi) ; sa moit
 3. `node rust/outils/publier.mjs version` dit la version et les deux commandes de la balise. La balise envoyée, GitHub essaie,
    fabrique, installe et ouvre l'installeur fini (`verifier-installeur.mjs`), puis publie la version, avec sa page
    (`notes-de-version.md`) : elle devient la principale. Une étape rate : rien n'est publié.
-4. `node rust/outils/publier.mjs signer <version>` : relit les fichiers publiés, signe leur description, l'envoie sur la
-   branche `canal`. Les copies installées la lisent à leur prochain lancement. Sans cette commande, aucune ne bouge.
+4. `node rust/outils/publier.mjs signer <version>` : relit les fichiers publiés, signe leur description, la fait prendre à de
+   vieilles copies sur cet ordinateur (quelques minutes, rien ne s'ouvre ; `porte.mjs`), puis l'envoie sur la branche
+   `canal`. Une vieille copie qui casse : rien n'est envoyé, et la commande dit laquelle et comment. Les copies installées la
+   lisent à leur prochain lancement. Sans cette commande, aucune ne bouge.
    Puis la branche `main`, la page d'accueil de GitHub, avance jusqu'à la balise `v<version>`, par une avance simple,
    jamais forcée. Déjà là ou plus loin : rien ne change. Si l'avance est impossible, la commande dit pourquoi ; la
    signature reste faite. Avec `--sans-envoi`, rien n'est envoyé.
@@ -39,8 +41,9 @@ l'ancien nom du programme reste où elle est : elle est lue là aussi) ; sa moit
 La branche `canal` ne tient que `stable/canal.json` et sa signature. Son numéro avance d'un à chaque fois : une copie refuse
 un manifeste plus ancien que le dernier qu'elle a vu, même bien signé.
 
-Trois systèmes d'un coup : le modèle `rust/outils/installeur-github.yml`, et `axolithe-publier canal` avec un `--paquet` par
-système.
+Linux et Mac sortent avec Windows, sur la même ligne de commande : `signer` prend leurs fichiers quand ils sont publiés. Un
+système que GitHub n'a pas su fabriquer n'empêche rien : la version sort sans lui, et la commande le dit. Les vieilles copies
+ne sont essayées que pour Windows ; pour les deux autres, la taille et l'empreinte de chaque fichier sont vérifiées.
 
 Une copie installée ne revient jamais en arrière : une version égale ou plus ancienne que la sienne n'est pas
 proposée, quel que soit le manifeste.

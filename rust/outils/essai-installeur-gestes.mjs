@@ -83,7 +83,7 @@ export async function gestes(programme) {
     assert.equal(await ecran(), 'installation', 'le nombre ramène à l’installation');
     dit('les services : les flèches, ce qui est écrit, le retour');
 
-    // Une avancée : la lumière, son nombre, une phrase. Ni l'écran ni sa mise en page ne se refont.
+    // Une avancée : la barre, son nombre, une phrase. Ni l'écran ni sa mise en page ne se refont.
     await attendre(900);
     const touches = await vue.evaluer(`(async () => { let n = 0; const regard = new MutationObserver(vues => (n += vues.length)); regard.observe(document.getElementById('fenetre'), { childList: true, subtree: true, attributes: true, characterData: true });
       const vue = structuredClone(installeur.etat.parcours), avant = document.getElementById('nombre').textContent; vue.pourcent += 2; vue.elements.find(l => l.etat === 'en-cours').fait += 9e6; installeur.recevoir({ type: 'parcours', vue }); await new Promise(f => setTimeout(f, 700)); regard.disconnect(); return [n, avant, document.getElementById('nombre').textContent]; })()`);
@@ -91,7 +91,7 @@ export async function gestes(programme) {
     // D'un écran à l'autre, sans attendre : un seul reste.
     await vue.evaluer(`(async () => { for (let i = 0; i < 30; i++) { installeur.aller(i % 2 ? 'accueil' : 'dossiers'); await new Promise(f => setTimeout(f, 17)); } })()`);
     await attendre(1300);
-    assert.deepEqual(await vue.evaluer(`[document.querySelectorAll('.part').length, document.querySelectorAll('#fenetre h1').length, installeur.couronne().ici.y]`), [0, 1, 166]);
+    assert.deepEqual(await vue.evaluer(`[document.querySelectorAll('.part').length, document.querySelectorAll('#fenetre h1').length, document.querySelector('#colonne').style.translate]`), [0, 1, '0px 232px']);
     dit('une avancée ne touche que ce qui avance ; trente écrans d’affilée, un seul reste');
     assert.deepEqual(vue.erreurs, []);
   } finally {

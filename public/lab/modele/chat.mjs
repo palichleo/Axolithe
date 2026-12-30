@@ -46,6 +46,7 @@ const place = une => ({
   hauteur: une.fits ? une.height : null,
   faite: une.fits ? une.made : null,
   juste: une.safe ?? null,
+  appris: une.learnt ?? 0,
   vive: false,
   qualite: null,
   rang: une.rank ?? null,

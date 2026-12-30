@@ -8,6 +8,7 @@ use axolithe_models::effort::Effort;
 use axolithe_models::profils::Architecture;
 
 use super::Moteur;
+use super::bureau::Bureau;
 use crate::etat::{EtatModele, EtatModeleChat};
 
 /// Ce que le dernier lancement a mis où, gardé après un arrêt : lu quand une création décide si le modèle doit
@@ -91,6 +92,11 @@ impl Moteur {
     /// Le contexte avec lequel le modèle tourne, celui de ses réglages quand il a été lancé.
     pub fn contexte(&self) -> Option<u32> {
         self.verrou().contexte
+    }
+
+    /// Ce que les autres programmes ont tenu de cette carte à chaque ouverture.
+    pub fn bureau(&self, carte: &str) -> Bureau {
+        self.options.bureaux.lire(carte)
     }
 
     pub fn pose(&self) -> Option<Pose> {

@@ -644,7 +644,7 @@ fn un_fichier_est_la_version_d_un_seul_modele_par_ce_qu_il_tient() {
         let famille = manifeste["family"].as_str().unwrap();
         assert_eq!(role, "model", "{famille}");
         let jamais_essaye = famille.starts_with("wan22") || famille == "qwen_image_edit";
-        let attendus: Vec<&str> = ["INT8", "FP8", "BF16", "FP16", "FP32"]
+        let attendus: Vec<&str> = ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"]
             .into_iter()
             .filter(|format| *format != "FP8" || !jamais_essaye)
             .collect();
@@ -791,12 +791,12 @@ fn comment_un_modele_prend_un_fichier() {
     let familles = familles();
     let spec = composant_des_versions(&familles["ltx25"]).unwrap().1.clone();
     let fichier = |format: &str| json!({ "container": "safetensors", "format": format });
-    for format in ["INT8", "FP8", "BF16", "FP16", "FP32"] {
+    for format in ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"] {
         assert_eq!(prise(&spec, &fichier(format)), json!({ "how": "direct" }), "{format}");
     }
     assert_eq!(
-        prise(&spec, &fichier("W4A8")),
-        json!({ "how": "refused", "reason": "W4A8" })
+        prise(&spec, &fichier("NVFP4")),
+        json!({ "how": "refused", "reason": "NVFP4" })
     );
     assert_eq!(
         prise(&spec, &fichier("NVFP4")),
@@ -1016,11 +1016,36 @@ fn un_fichier_de_modele_abime_au_hasard_ne_fait_rien_tomber() {
             nature::fiche(&chemin);
             dflash::octets(&chemin, 8192, 2);
             if let Some(disposition) = lecteurs::disposition(&chemin, lecteurs::LIMITE_DISPOSITION) {
-                mtp::octets(&disposition, 8192);
+                mtp::octets(&disposition, 8192, mtp::Garde::Huit);
                 mtp::remplacement(&disposition);
                 crate::moe::parties(&disposition);
             }
         }
     }
     assert!(lus > 100, "{lus}");
+}
+
+/// Une couche de 4 ou 6 bits à côté d'une plus grosse en 8 : le format est celui que le moteur doit savoir lire.
+#[test]
+fn des_couches_de_4_ou_6_bits_disent_le_format_du_fichier() {
+    let dossier = Dossier::new();
+    let lu = |serres: &[&str]| {
+        let mut tenseurs = note_de(
+            "I8",
+            900,
+            json!({ "format": "int8_tensorwise", "convrot": true }),
+            "head",
+        );
+        tenseurs.extend(note_de("I8", 128, json!({ "format": "asym_w4a8_int8" }), "blocks.0"));
+        for nom in serres {
+            let genre = if *nom == ".weight_s_rel.U8" { "U8" } else { "F32" };
+            let nom = nom.trim_end_matches(".U8");
+            tenseurs.push((format!("blocks.0{nom}"), genre, json!([1]), zeros(4)));
+        }
+        dossier.lire(&safetensors_de(tenseurs)).unwrap()["format"].clone()
+    };
+    assert_eq!(lu(&[".weight_s_rel", ".weight_codebook"]), "W4A8");
+    assert_eq!(lu(&[".weight_s_rel"]), "W6A8");
+    assert_eq!(lu(&[".weight_s_rel", ".weight_correction"]), "W4A8 non lu");
+    assert_eq!(lu(&[".weight_s_rel.U8"]), "W4A8 non lu");
 }

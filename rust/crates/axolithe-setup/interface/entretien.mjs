@@ -24,17 +24,16 @@ export const ECRANS_D_ENTRETIEN = {
   soin() {
     const titre = { maj: T.miseAJour, reparer: T.verification, desinstaller: T.desinstallation }[etat.soin],
       ecrit = etat.fraction !== null && etat.fraction !== undefined;
-    // La désinstallation va à l'envers : la couronne se vide.
-    if (ecrit) return { place: 'basse', titre, avance: () => (etat.soin === 'desinstaller' ? 1 - etat.fraction : etat.fraction), gele: true };
+    if (ecrit) return { place: 'basse', titre, avance: () => etat.fraction, gele: true };
     if (etat.axolithe === 'occupe' || etat.axolithe === 'muet')
       return {
         place: 'grande',
-        lumiere: 'attend',
+        attend: true,
         titre: etat.axolithe === 'occupe' ? T.occupe : T.muet,
         phrase: etat.axolithe === 'occupe' ? T.occupeDetail : T.muetDetail,
         gestes: [noir(T.annuler, () => envoyer({ type: 'renoncer' }))],
       };
-    return { place: 'basse', lumiere: 'attend', titre, phrase: etat.axolithe === 'se-ferme' && T.seFerme };
+    return { place: 'basse', attend: true, titre, phrase: etat.axolithe === 'se-ferme' && T.seFerme };
   },
 
   desinstaller() {
@@ -68,7 +67,7 @@ export const ECRANS_D_ENTRETIEN = {
 
   resultat: () => etat.resultat,
 
-  /** Ce qui n'a pas marché, pourquoi, ce qui est intact, quoi faire. La couronne s'éteint. */
+  /** Ce qui n'a pas marché, pourquoi, ce qui est intact, quoi faire. */
   echec() {
     const { pendant, texte } = etat.echec,
       [titre, suite] = T.echecs[pendant] ?? T.echecs.installer,
@@ -80,7 +79,6 @@ export const ECRANS_D_ENTRETIEN = {
     }[pendant];
     return {
       place: 'grande',
-      lumiere: 0,
       titre,
       phrase: T.raison(texte),
       suite,
@@ -105,7 +103,6 @@ export const ECRANS_D_ENTRETIEN = {
         );
     return {
       place: 'petite',
-      lumiere: 'attend',
       titre: T.webkitTitre,
       bloc: [noeud('p', { classe: 'note vive avant', texte: T.webkitDetail }), rangs(noeud('div', { classe: 'rang' }, noeud('div', { classe: 'mots commande' }, chemin(commande)), noir(etat.copiee ? T.copie : T.copier, copier)))],
       retour: doux(T.fermer, () => envoyer({ type: 'fermer' })),
@@ -131,7 +128,7 @@ function nommes(lignes) {
 
 /** Retiré en partie : ce qui n'a pas pu l'être, nommé, et de quoi finir. */
 export function resteARetirer(restes, reessayer = () => actions.soigner('desinstaller', { type: 'desinstaller', ...etat.retirer })) {
-  return { place: 'moyenne', lumiere: 0, titre: T.resteTitre, phrase: T.restesQuoiFaire, liste: nommes(restes), gestes: [oui(T.reessayer, reessayer), fermer()] };
+  return { place: 'moyenne', titre: T.resteTitre, phrase: T.restesQuoiFaire, liste: nommes(restes), gestes: [oui(T.reessayer, reessayer), fermer()] };
 }
 
 /** Désinstallé : ce qui est gardé parce que ce n'était pas coché, et ce qui est laissé exprès. */
@@ -139,7 +136,6 @@ export function desinstalle({ gardees, laisses }) {
   const phrase = [...(gardees ? [T.gardees + ' ', chemin(gardees)] : []), ...(laisses.length ? [`${gardees ? '\n' : ''}${T.laisses}`] : [])];
   return {
     place: laisses.length ? 'moyenne' : 'grande',
-    lumiere: 0,
     titre: T.desinstalle,
     phrase: phrase.length > 0 && phrase,
     liste: laisses.length > 0 && nommes(laisses),

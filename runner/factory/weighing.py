@@ -11,6 +11,11 @@ answers lose grows as their square: known for one type, it is for all, once told
 - A matrix that makes a tenth of what a whole version loses would carry its own error into every forecast, and the lightest types can
   be beyond the law: it is moved as each of its types would (`curves`). A type whose errors do no more than the floor (below) says
   nothing: the law does, from the type just coarser.
+- A matrix of experts moves the answers ten times less than the floor (below), alone: they are told by bands of a few layers, moved
+  together (`_bands`), and in a band each loses as much as another at the same type. Its energy would tell more of some: a layer where rare
+  tokens bring ten times that of its neighbours costs no more than they do. (Qwen 4, 29 December 2026, its own weights put back layer by
+  layer. Told one by one, the first layers seemed to cost four times the last ones, that cost five times more: at 13 GB, the versions
+  shared so were a fifth further from the original.)
 - A table that stays on the disk, where the engine reads a few rows for each token, takes nothing of a card: its type is not chosen
   with the others, and it can lose more than all of them together. It is measured the same way, but is no part of `all of them`.
 
@@ -24,6 +29,7 @@ import re
 
 from runner.factory import room
 from runner.factory.probing import Probing
+from runner.factory.rounding.types import GRIDS
 
 # The sets of pieces the matrices share; those the heaviest matrices are tried on; the longer ones.
 SETS, TRIED, LONG = 8, 4, 4
@@ -33,6 +39,8 @@ HEAVY = 1 / 10
 NOTHING, UNSEEN = 1e-3, 0.1
 # The part of a longer piece that is read before any answer is judged.
 SETTLED = 1 / 2
+# The layers of experts that are moved together.
+BAND = 4
 
 
 def heavy(errors, moves, curves):
@@ -50,18 +58,33 @@ def heavy(errors, moves, curves):
 
 
 def middle(errors):
-    """The type in the middle of those a matrix can take: together, they lose about what a version does."""
-    return sorted(errors, key=errors.get)[len(errors) // 2]
+    """The type in the middle of those a matrix can take: together, they lose about what a version does. (Not one of `GRIDS`: they are all
+    light, and with them the middle would lose more than a version does.)"""
+    those = [name for name in errors if name not in GRIDS]
+    return sorted(those, key=errors.get)[len(those) // 2]
 
 
 def turns(names):
     """{matrix: the set of pieces it is read on}: another for each matrix of a layer, and for the same one of the next layer."""
     seen, found = {}, {}
     for name in names:
-        layer = int((re.search(r'\.(\d+)\.', name) or (0, 0))[1])
+        layer = layer_of(name)
         found[name] = (layer + seen.get(layer, 0)) % SETS
         seen[layer] = seen.get(layer, 0) + 1
     return found
+
+
+def layer_of(name):
+    return int((re.search(r'\.(\d+)\.', name) or (0, 0))[1])
+
+
+def bands(names, shapes):
+    """The matrices of experts that hear alike, those of `BAND` layers together: [[matrix]]. `shapes`: runner.factory.shaping, or none."""
+    found = {}
+    for name in names:
+        if shapes and shapes.knows(name):
+            found.setdefault((shapes.inner(name), layer_of(name) // BAND), []).append(name)
+    return list(found.values())
 
 
 class Weighing:
@@ -69,10 +92,11 @@ class Weighing:
     {type: the energy it adds}}, in the order they compute; `large(matrix, type)`: how large the errors of its weights are for that;
     `card`: where to compare; `asked`: `unsettled`, the first tokens of a piece, whose answers say nothing, and `apart`, the tables that
     stay on the disk. `found`: what is known already (`of`), and where to note what is found; `told(matrix, type, loss)`: called as each is
-    known, what the answers would lose if it alone went to it."""
+    known, what the answers would lose if it alone went to it; `shapes`: see runner.factory.probing."""
 
-    def __init__(self, model, pieces, errors, large, card, asked, found, told):
-        self.probing, self.model, self.card, self.asked = Probing(model, card), model, card, asked
+    def __init__(self, model, pieces, errors, large, card, asked, found, told, shapes=None):
+        self.probing, self.model, self.card, self.asked = Probing(model, card, shapes), model, card, asked
+        self.bands = bands(errors, shapes)
         self.kinds, self.texts, self.length = list(pieces), list(pieces.values()), len(next(iter(pieces.values()))[0])
         self.errors, self.large, self.found, self.told = errors, large, found, told
         self.all = {name: large(name, middle(errors[name])) for name in errors if name not in asked.apart}
@@ -82,11 +106,14 @@ class Weighing:
         for name in self.errors:
             if name not in self.all and name not in self.found.of('apart'):
                 self.found.note('apart', name, True)
-        of = turns(self.errors)
+        apart = {name for band in self.bands for name in band}
+        of = turns([name for name in self.errors if name not in apart])
         for turn in range(SETS):
-            left = [name for name in self.errors if of[name] == turn and name not in self.found.of('moves')]
+            left = [name for name in of if of[name] == turn and name not in self.found.of('moves')]
             if left:
                 self._each(left, self._begin(turn))
+        if left := [band for band in self.bands if any(name not in self.found.of('moves') for name in band)]:
+            self._bands(left)
         while left := heavy(self.errors, self.found.of('moves'), self.found.of('curves')):
             self._try(left)
         if self.found.of('moves') and not self.found.of('levels'):
@@ -148,10 +175,29 @@ class Weighing:
                 curve[type_] = price
             self.found.note('curves', name, curve)
 
-    def _level(self):
-        """What all the matrices move together on longer pieces, and what the parts found for them should be multiplied by to say as
-        much."""
-        first, sums = int(SETTLED * self.length), {kind: [] for kind in self.kinds}
+    def _bands(self, left):
+        """Moves the matrices of each of these bands together, as their lightest types would, on longer pieces."""
+        lightest = {name: max(self.errors[name], key=self.errors[name].get) for band in left for name in band}
+        sizes = [{name: self.large(name, lightest[name]) for name in band} for band in left]
+        nothing = {name: size * NOTHING for name, size in sizes[len(left) // 2].items()}
+        lost, every = [dict.fromkeys(self.kinds, 0.0) for _ in left], dict.fromkeys(self.kinds, 0.0)
+        for kinds in self._longer():
+            low = self.probing.moved(nothing)[0]
+            self.floor += [sum(low) / len(low)]
+            for kind, one in zip(kinds, self.probing.moved(self.all)[0]):
+                every[kind] += one
+            for sums, one in zip(lost, sizes):
+                for kind, moved, under in zip(kinds, self.probing.moved(one)[0], low):
+                    sums[kind] += max(moved - under, UNSEEN * under)
+        for band, sums in zip(left, lost):
+            parts = {kind: sums[kind] / max(every[kind], 1e-30) / len(band) for kind in self.kinds}
+            for name in band:
+                energy = self.errors[name][lightest[name]]
+                self.found.note('moves', name, {kind: part / energy for kind, part in parts.items()})
+                self.told(name, lightest[name], sum(parts[kind] * every[kind] for kind in self.kinds) / LONG / len(self.kinds))
+
+    def _longer(self):
+        """Reads longer pieces of every kind, the first half of which is only read: gives the kinds of those that were read at once."""
         # (What is compared is half of a piece; what the engine gives of it takes the other.)
         some = max(1, min(len(self.kinds), int(room.hold(self.card)) // Probing.needs(self.length, self.model.words)))
         self._opened(self.length, some)
@@ -161,9 +207,16 @@ class Weighing:
                 # (As many as the model was opened for: a few are read twice.)
                 kinds += self.kinds[: some - len(kinds)]
                 texts = [self.texts[self.kinds.index(kind)] for kind in kinds]
-                self.probing.against([kind[(SETS + turn) % len(kind)] for kind in texts], first)
-                for kind, one in zip(kinds, self.probing.moved(self.all)[0]):
-                    sums[kind].append(one)
+                self.probing.against([kind[(SETS + turn) % len(kind)] for kind in texts], int(SETTLED * self.length))
+                yield kinds
+
+    def _level(self):
+        """What all the matrices move together on longer pieces, and what the parts found for them should be multiplied by to say as
+        much."""
+        sums = {kind: [] for kind in self.kinds}
+        for kinds in self._longer():
+            for kind, one in zip(kinds, self.probing.moved(self.all)[0]):
+                sums[kind].append(one)
         curves, levels = self.found.of('curves'), {}
         for kind in self.kinds:
             every = 0.0

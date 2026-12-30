@@ -86,7 +86,15 @@ NUMBERED = re.compile(r'.*?\.\d+(?=\.)')
 # What a weight stores beside itself, and what the pool calls it: its scale (one a row for INT8
 # and 8-bit floats, `.weight_scale`; one for the whole weight in the older « fp8 scaled » files
 # of ComfyUI, `.scale_weight`) and its bias.
-BESIDE = (('.weight_scale', 'scale'), ('.scale_weight', 'scale'), ('.bias', 'bias'))
+BESIDE = (
+    ('.weight_scale', 'scale'),
+    ('.scale_weight', 'scale'),
+    ('.bias', 'bias'),
+    # Of a weight of 4 or 6 bits (precision.PACKED). The last is one list of levels for the whole weight.
+    (precision.STEPS, 'steps'),
+    (precision.ROWS, 'rows'),
+    (precision.LEVELS, 'levels'),
+)
 # A layer's scale and bias are this small at most: beside a weight sent to the GPU at every step
 # they stay there (see WeightPool._hold).
 SMALL = 64 * 1024
@@ -236,7 +244,7 @@ class WeightPool:
                 value = store.get_tensor(candidate)
                 if label == 'scale' and (value.ndim < 2 or value.numel() == 1):
                     value = precision.by_row(value)
-                if part is not None and value.ndim:
+                if part is not None and value.ndim and label != 'levels':
                     value = value.chunk(3, dim=0)[part]
                 values[label] = value
                 keys.append(candidate)
@@ -253,11 +261,11 @@ class WeightPool:
             return sum(value.numel() * value.element_size() for value in values.values()), names
         listed = self.keys(source)
         size, names = measure(key)[0] // (3 if part is not None else 1), [key]
-        for suffix, _label in BESIDE:
+        for suffix, label in BESIDE:
             candidate = key.removesuffix('.weight') + suffix
             if candidate in listed:
                 held, dimensions = measure(candidate)
-                size += held // 3 if part is not None and dimensions else held
+                size += held // 3 if part is not None and dimensions and label != 'levels' else held
                 names.append(candidate)
         return size, names
 
@@ -754,8 +762,11 @@ def load_streamed(model, names, pool):
             self.location = location
             pool.order.append(location)
             weight = pool.read(location)
-            self.rotation = pool.notes(location[0]).rotation(location[1], weight)
+            notes = pool.notes(location[0])
+            self.rotation = notes.rotation(location[1], weight)
             self.out_features, self.in_features = weight.shape
+            if notes.packed(location[1].removesuffix('.weight')):
+                self.in_features = pool.parts(location)[0]['steps'].shape[1] * precision.GRAIN
             self.adapters = []
             if location[0] == 'model':
                 stem = location[1].removesuffix('.weight').removeprefix('model.diffusion_model.')
@@ -794,6 +805,7 @@ def load_streamed(model, names, pool):
             if shift is not None:
                 bias = shift if bias is None else bias + shift.to(bias.dtype)
             quantized = weight.dtype == torch.int8
+            steps = bundle.get('steps')
             rows = value
             if act is not None and (self.adapters or not quantized):
                 if act == 'swiglu':
@@ -811,7 +823,22 @@ def load_streamed(model, names, pool):
                 if not quantized:
                     value, act = rows, None
             summed = quantized and residual is not None
-            if quantized and (act is not None or residual is not None):
+            if steps is not None:
+                # 4 or 6 bits a weight, brought back to 8-bit integers as the kernel reads them.
+                result = pool.kernels.w4a8_int8_linear(
+                    value,
+                    weight,
+                    steps,
+                    bundle['rows'],
+                    codebook=bundle.get('levels'),
+                    bias=bias,
+                    convrot_groupsize=self.rotation,
+                    out_dtype=value.dtype,
+                    input_act=act,
+                    residual=residual,
+                    residual_scale=gate,
+                )
+            elif quantized and (act is not None or residual is not None):
                 result = pool.kernels.int8_linear(
                     value,
                     weight,

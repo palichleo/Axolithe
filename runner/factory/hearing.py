@@ -13,7 +13,7 @@ When the cards cannot hold all that is added up, the texts are read again for th
 import contextlib
 import ctypes
 
-from runner.factory import room
+from runner.factory import answers as keeping, room
 from runner.factory.engine import ANSWERS, F32, weight_name
 from runner.factory.original import part_of
 from runner.factory.rounding import replay
@@ -217,6 +217,8 @@ class Hearing:
         self._beside, self._gauged, self._apart, self._counts = {}, [], [], []
         # The experts each token goes to, for every matrix of them.
         self._per_token = {}
+        # Are the answers to what is read kept, for the versions to come to learn from (runner.factory.tuning)?
+        self._answers = False
 
     def hear(self, pieces, writer, say):
         """`pieces`: [(its tokens, how much each counts, 1 on average)], all as long. What the file already holds is not heard again.
@@ -239,6 +241,9 @@ class Hearing:
             self.model.open(length, sequences=some)
         parts = self._parts(left, some * length)
         self._writer = writer
+        self._answers = not writer.heard.holds('answers.rests')
+        if self._answers:
+            self._to_learn(pieces)
         for at, part in enumerate(parts):
             self._begin(part, pieces)
             for first in range(0, len(pieces), some):
@@ -246,7 +251,19 @@ class Hearing:
                 self._read([pieces[rank] for rank in ranks], [rank % ONE_IN == ONE_IN - 1 for rank in ranks])
                 say('read', (at * len(pieces) + ranks[-1] + 1, len(parts) * len(pieces)))
             self._end(writer, say)
+            # (Once, whatever is read again.)
+            self._answers = False
         self.model.listener = None
+
+    def _to_learn(self, pieces):
+        """What the answers are to: these pieces, and how much each counts. And the place of the answers in the file, a part for each piece."""
+        import torch
+
+        writer, tokens = self._writer, len(pieces) * self._length
+        writer.put('answers.tokens', torch.tensor([piece for piece, _ in pieces], dtype=torch.int32))
+        writer.put('answers.counts', torch.tensor([count for _, count in pieces], dtype=torch.float32))
+        for name, kind, side in (('words', torch.int32, (keeping.KEPT,)), ('chances', torch.float16, (keeping.KEPT,)), ('rests', torch.float32, ())):
+            writer.begin(f'answers.{name}', kind, (tokens, *side), len(pieces))
 
     def _at_once(self, length):
         """The pieces to read at a time."""
@@ -337,6 +354,9 @@ class Hearing:
         for name, routes in self._routes.items():
             writer.end(f'heard.{name}')
             writer.put(f'routes.{name}', torch.cat(routes))
+        if self._answers:
+            for name in ('words', 'chances', 'rests'):
+                writer.end(f'answers.{name}')
         for name, held in self._beside.items():
             held.write(name + BESIDE, writer)
             part = float(held.count) / (float(self._held[name].count) or 1.0)
@@ -364,6 +384,8 @@ class Hearing:
         if not self._writer:
             self._last = name if node.op == self.engine.product and name in self.wanted else self._last
             self.words = self._last if node.name == ANSWERS else self.words
+        if self._answers and node.name == ANSWERS:
+            return True
         if not through:
             return False
         if node.op == self.engine.lookup:
@@ -411,10 +433,21 @@ class Hearing:
         name = weight_name(sources[0].name) if tensor.op == self.engine.routed else None
         return ('MATRIX', name) if name in self.group else None
 
+    def _answered(self, node):
+        """Keeps what is answered to each piece."""
+        for answers in self.engine.numbers(node).view(len(self._counts), self._length, -1):
+            words, chances, rests = keeping.kept(answers, self.cards[0])
+            for name, one in (('words', words), ('chances', chances.half()), ('rests', rests)):
+                self._writer.add(f'answers.{name}', one)
+
     def _heard(self, node):
         import torch
 
         name = weight_name(node.src[0].contents.name)
+        if self._answers and node.name == ANSWERS:
+            self._answered(node)
+            if name not in self._held:
+                return True
         held, heard = self._held[name], self.engine.numbers(node.src[1].contents)
         each = self._each(held.card, self.unsettled if name == self.words else 0)
         with torch.inference_mode(), quick():

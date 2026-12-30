@@ -113,13 +113,12 @@ def _by_cards(path, plan, study):
     """The converter's writer, its weights made by the cards on their way to `path`, or studied by them: its own file only gets
     the head."""
     import gguf
-    import torch
     from runner.factory import assembly, lazy, room, saying
     from runner.factory import study as studying
 
     lazy.installed()
     said, begin = assembly.Plan(plan) if plan else None, gguf.GGUFWriter.write_header_to_file
-    cards = [torch.device('cuda', index) for index in range(torch.cuda.device_count())]
+    cards = room.cards()
 
     def headed(self, *arguments, **named):
         if said:

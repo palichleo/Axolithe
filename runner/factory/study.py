@@ -25,10 +25,14 @@ from runner.factory.line import Line, Stopped
 from runner.factory.original import sampled
 from runner.factory.probing import Probing
 from runner.factory.rounding.replay import Unfit
+from runner.factory.rounding.types import BLOCKS
+from runner.factory.shaping import Shapes
 from runner.factory.weighing import SETS, Weighing, heavy
 
 # The pieces of each kind of text a whole version is read on, at the least.
 WHOLE = 4
+# How things are measured: a study begun otherwise is not gone on with.
+LAW = 2
 # The numbers of a tensor that are judged, at the least, each of its experts having its part: the ratios between types hold
 # then to a hundredth.
 JUDGED = 1 << 23
@@ -57,7 +61,7 @@ class Asked:
         self.only_heard = said.get('only_heard', False)
         # What tells this work from another, wherever its files are.
         texts = [(kind, hashlib.sha256(text.encode()).hexdigest(), share) for (kind, text), share in zip(self.texts, self.shares)]
-        work = Path(self.engine).name, os.path.getsize(self.model), texts, self.length, self.unsettled, self.tensors, self.cleaned
+        work = Path(self.engine).name, os.path.getsize(self.model), texts, self.length, self.unsettled, self.tensors, self.cleaned, BLOCKS, LAW
         self.mark = hashlib.sha256(json.dumps(work).encode()).hexdigest()
 
 
@@ -171,14 +175,14 @@ def _study(sources, asked, cards, say):
 
     if asked.only_heard:
         if not file.whole():
-            with Model(Engine(asked.engine), asked.model, card=asked.card) as model:
+            with Model(Engine.of(asked.engine), asked.model, card=asked.card) as model:
                 hear(model, [model.pieces(text, asked.length) for _, text in asked.texts])
         return {name: round(clock.seconds, 2) for name, clock in clocks.items()}
     found = Found(asked.found, asked.mark)
     answered = not asked.judged or os.path.exists(asked.judged['answers'])
     versions = {name: types for name, types in asked.versions.items() if name not in found.of('whole')}
     if not file.whole() or _left(file, found) or not answered or versions:
-        with Model(Engine(asked.engine), asked.model, card=asked.card) as model:
+        with Model(Engine.of(asked.engine), asked.model, card=asked.card) as model:
             pieces = [model.pieces(text, asked.length) for _, text in asked.texts]
             hear(model, pieces)
             with clocks['judging']:
@@ -246,41 +250,44 @@ def _through(file):
 
 def _moving(sources, file, found, cards, asked, needs):
     """What it takes to move matrices: {matrix: {type: the energy it adds}} for those the texts went through; how large the errors of the
-    weights of one are for that; and the card where to compare: the one the answers are given on when it has that room, else the one that
-    has most."""
+    weights of one are for that; the card where to compare: the one the answers are given on when it has that room, else the one that
+    has most; and where the errors of a rounding go (runner.factory.shaping)."""
     through, notes, those = _through(file), heard.Notes(file), {one.name: one for one in sources}
     errors = {name: some for name, some in found.of('errors').items() if name in through}
+    shapes = Shapes(file, asked.cleaned[0])
 
     @functools.cache
     def brought(name):
         """What comes out of this matrix for a token, were the errors of its weights all of one."""
         one, squares, calls = those[name], notes.of(name), notes.calls(name)
+        if shapes.knows(name):
+            return one.per_slice * shapes.brings(name)
         return one.columns if squares is None else one.per_slice * float((squares.sum(1) * calls).sum())
 
     first = cards[asked.card or 0]
     card = first if room.hold(first) >= needs else max(cards, key=room.hold)
-    return errors, lambda name, kind: math.sqrt(errors[name][kind] / max(brought(name), 1e-30)), card
+    return errors, lambda name, kind: math.sqrt(errors[name][kind] / max(brought(name), 1e-30)), card, shapes
 
 
 def _probe(model, pieces, sources, file, found, cards, asked, say):
     """What the answers lose for each matrix, then for all of them."""
     if not _left(file, found):
         return
-    errors, large, card = _moving(sources, file, found, cards, asked, Probing.needs(asked.length, model.words))
+    errors, large, card, shapes = _moving(sources, file, found, cards, asked, Probing.needs(asked.length, model.words))
     texts = dict(zip([kind for kind, _ in asked.texts], pieces))
-    weighing = Weighing(model, texts, errors, large, card, asked, found, lambda *told: say('probed', told))
+    weighing = Weighing(model, texts, errors, large, card, asked, found, lambda *told: say('probed', told), shapes)
     weighing.run()
     say('floor', weighing.floor)
 
 
 def _read_whole(model, pieces, versions, sources, file, found, cards, asked, say):
     """What these versions lose, and next to nothing, each read at once, on pieces the matrices were not probed on."""
-    errors, large, card = _moving(sources, file, found, cards, asked, 0)
+    errors, large, card, shapes = _moving(sources, file, found, cards, asked, 0)
     # (One of each kind, then another, past those the matrices were probed on; as many as the shortest kind has.)
     turns = range(SETS, max(SETS + 1, min(map(len, pieces))))
     texts = [(kind, some[turn % len(some)]) for turn in turns for (kind, _), some in zip(asked.texts, pieces)]
     known = {name: {one: how for one, how in types.items() if how[0] in errors.get(one, {})} for name, types in versions.items()}
     known |= whole.floor(errors)
-    read = whole.read(model, texts, WHOLE * len(pieces), known, large, card, lambda *told: say('whole', told))
+    read = whole.read(model, texts, WHOLE * len(pieces), known, large, card, lambda *told: say('whole', told), shapes)
     for name, one in read.items():
         found.note('whole', name, one)

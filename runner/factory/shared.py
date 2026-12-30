@@ -36,7 +36,8 @@ _capsule.restype, _capsule.argtypes = ctypes.py_object, [c_void_p, c_char_p, c_v
 _loans = {}
 _over = _Free(lambda loan: _loans.pop(ctypes.addressof(loan.contents), None) and None)
 CPU, CUDA = 1, 2
-KINDS = {'f32': (2, 32), 'i32': (0, 32)}
+# (Of DLPack: 0 whole, 1 whole and never less than nothing, 2 with a comma, 4 the 16 bits of brain floats.)
+KINDS = {'f32': (2, 32), 'f16': (2, 16), 'bf16': (4, 16), 'i32': (0, 32), 'i64': (0, 64), 'u8': (1, 8)}
 
 
 def lent(address, shape, strides, kind, card=None):

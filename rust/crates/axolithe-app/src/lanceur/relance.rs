@@ -21,7 +21,9 @@ pub fn relancer(
 ) -> Result<(), Echec> {
     let bref = match present(cible.port, REPONSE)? {
         Present::Axolithe(bref) => *bref,
-        Present::Muet => return Err(Probleme::new(Code::PortSansReponse).avec("port", cible.port).into()),
+        Present::Muet | Present::SePrepare(_) => {
+            return Err(Probleme::new(Code::PortSansReponse).avec("port", cible.port).into());
+        }
         Present::Personne => return Err(Code::InstanceChangeePendantRelance.into()),
     };
     let identite = identite()?;

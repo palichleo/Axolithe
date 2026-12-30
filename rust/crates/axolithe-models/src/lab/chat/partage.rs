@@ -6,7 +6,8 @@
 //! à lui dans les essais. Tout est trié une fois ; une taille de plus coûte un parcours.
 //!
 //! Une table qui attend sur le disque (`Tenseur::sur_disque`) ne prend rien à la carte : son type ne se choisit pas avec les autres, mais
-//! d'après ce que perd déjà le reste de la version. La tête qui devine les mots suivants n'y est pas non plus : sa place se garde à part
+//! d'après ce que perd déjà le reste de la version. Celle qui reste en mémoire vive monte avec les autres, tant que la carte n'est pas pleine :
+//! aussi fidèle qu'eux, sans rien leur prendre. La tête qui devine les mots suivants n'y est pas non plus : sa place se garde à part
 //! (`devineur`).
 //!
 //! Sans étude, rien ne dit quels tenseurs comptent : la même précision partout, la plus fine qui tienne.
@@ -35,6 +36,8 @@ struct Marche {
     tenseur: usize,
     vers: usize,
     prend: u64,
+    /// La carte porte ce tenseur.
+    porte: bool,
     /// L'écart retiré par octet.
     rend: f64,
 }
@@ -237,6 +240,7 @@ impl Partage {
                     tenseur: rang,
                     vers: vers + 1,
                     prend,
+                    porte: un.sur_la_carte(),
                     rend: (deux[0].ecart - deux[1].ecart) / prend as f64,
                 }
             }));
@@ -322,7 +326,7 @@ impl Partage {
         self.au_total(sien)
     }
 
-    /// Ce que la carte porte du fichier de ce partage : tout, sauf une table que le moteur lit sur le disque et la tête qui devine.
+    /// Ce que la carte porte du fichier de ce partage : tout, sauf les tables qui n'y sont pas et la tête qui devine.
     pub fn portes(&self, plan: &Plan) -> u64 {
         let mut genres = plan.types.iter();
         self.au_total(|un| genres.next().map_or(0, |genre| un.a(genre))).1
@@ -386,11 +390,19 @@ impl Partage {
             } => {
                 let mut rangs = vec![0; echelles.len()];
                 let mut pris = self.poids(&self.bas).1;
+                let mut pleine = false;
                 for marche in marches {
-                    if rangs[marche.tenseur] + 1 == marche.vers && pris + marche.prend <= place {
-                        rangs[marche.tenseur] = marche.vers;
-                        pris += marche.prend;
+                    if rangs[marche.tenseur] + 1 != marche.vers {
+                        continue;
                     }
+                    let prend = if marche.porte { marche.prend } else { 0 };
+                    // (Hors de la carte, elle s'arrête où la carte refuse sa première marche.)
+                    if pris + prend > place || (pleine && !marche.porte) {
+                        pleine = true;
+                        continue;
+                    }
+                    rangs[marche.tenseur] = marche.vers;
+                    pris += prend;
                 }
                 let mut types = self.bas.clone();
                 let mut ecart = 0.0;

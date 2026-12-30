@@ -10,6 +10,7 @@
 )]
 
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -79,7 +80,8 @@ fn preparee(casse: bool) -> Chez {
         donnees: donnees.clone(),
         configuration: None,
         controle: true,
-        delai: 20,
+        // (Une version cassée se relance plusieurs fois, dans une part de ce temps.)
+        delai: if casse { 3 } else { 20 },
     };
     ecrire_json(&mise_a_jour::dossier(&donnees).join("plan.json"), &plan).unwrap();
     mise_a_jour::ecrire_statut(&donnees, "installing", "0.7.1", "", None);
@@ -200,7 +202,7 @@ fn coupee_apres_la_bascule_elle_se_finit_ou_revient_au_double_clic() {
         ("error", false),
     ] {
         let chez = preparee(casse);
-        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1").unwrap();
+        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1", |_, _| {}).unwrap();
         fs::write(chez.donnees.join("axolithe.sqlite"), CHANGEES).unwrap();
         fs::write(chez.donnees.join("axolithe.sqlite-wal"), b"journal suivant").unwrap();
         chez.disposition
@@ -237,7 +239,7 @@ fn celle_de_l_installeur_est_essayee_avant_d_etre_gardee() {
         let port = lire_json::<Plan>(&plan).unwrap().port;
         fs::remove_file(&plan).unwrap();
         fs::remove_file(chez.donnees.join(STATUT)).unwrap();
-        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1").unwrap();
+        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1", |_, _| {}).unwrap();
         chez.disposition
             .basculer(&Actuelle {
                 version: "0.7.1".into(),
@@ -255,6 +257,8 @@ fn celle_de_l_installeur_est_essayee_avant_d_etre_gardee() {
         )
         .unwrap();
         let ouverte = chez.double_clic();
+        // La fenêtre s'est ouverte avant l'essai : un double clic ne reste pas sans rien à l'écran.
+        assert!(chez.disposition.racine.join("fenetre-attend.txt").is_file());
         if casse {
             chez.revenue();
             assert_eq!(ouverte, format!("0.7.0 · {CONVERSATIONS}"));
@@ -271,7 +275,7 @@ fn celle_de_l_installeur_est_essayee_avant_d_etre_gardee() {
 fn une_mise_a_jour_finie_ou_en_cours_n_est_jamais_defaite() {
     for etat in ["done", "restarting"] {
         let chez = preparee(true);
-        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1").unwrap();
+        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1", |_, _| {}).unwrap();
         fs::write(chez.donnees.join("axolithe.sqlite"), CHANGEES).unwrap();
         chez.disposition
             .basculer(&Actuelle {
@@ -312,6 +316,143 @@ fn pris(chez: &Chez, place: &Path) -> Child {
         }
     });
     lance
+}
+
+/// Un antivirus tient le programme neuf, sans rien partager, plus longtemps que le premier lancement : elle se relance, et se fait.
+#[test]
+fn un_programme_neuf_tenu_un_moment_se_relance() {
+    let chez = preparee(false);
+    let programme = chez.disposition.programme_de("0.7.1");
+    let tenu = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&programme)
+        .unwrap();
+    let mut lanceur = chez.appliquer();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        lanceur.try_wait().unwrap().is_none(),
+        "elle a renoncé : {:?}",
+        chez.statut()
+    );
+    drop(tenu);
+    assert!(lanceur.wait().unwrap().success(), "{:?}", chez.statut());
+    chez.finie();
+}
+
+/// Retiré pour de bon : la version d'avant revient, dit pourquoi, et « Réessayer » peut redemander celle-ci.
+#[test]
+fn un_programme_neuf_retire_ramene_la_version_d_avant() {
+    let chez = preparee(true);
+    fs::remove_file(chez.disposition.programme_de("0.7.1")).unwrap();
+    assert!(!chez.appliquer().wait().unwrap().success());
+    chez.revenue();
+    assert_eq!(chez.statut().unwrap().why, "retenue");
+    let refusee = mise_a_jour::dossier(&chez.donnees).join("version-refusee.json");
+    assert!(refusee.is_file());
+    mise_a_jour::oublier_le_refus(&chez.donnees).unwrap();
+    assert!(!refusee.exists());
+}
+
+/// Le lanceur tué pendant l'essai d'une version muette (un antivirus, un gestionnaire de tâches) : « Revenir à la version d'avant »
+/// arrête la muette, qui tient les données, et rend celle d'avant ; elle se propose toujours.
+#[test]
+fn revenir_marche_meme_quand_le_lanceur_est_mort() {
+    let chez = preparee(false);
+    fs::write(chez.disposition.version("0.7.1").join("muet"), b"").unwrap();
+    let mut lanceur = chez.appliquer();
+    let muette = axolithe_essais::attendre_ici("la version muette lancée", || {
+        match chez.statut().and_then(|statut| statut.pid) {
+            Some(pid) if axolithe_core::verrous::tenu(&chez.donnees) => Ok(pid),
+            autre => Err(format!("{autre:?}")),
+        }
+    });
+    lanceur.kill().unwrap();
+    lanceur.wait().unwrap();
+    let revenir = Command::new(chez.disposition.lanceur()).arg("--revenir").status();
+    assert!(revenir.unwrap().success(), "{:?}", chez.statut());
+    assert!(!axolithe_machine::processus::vivant(muette));
+    chez.revenue();
+    assert!(
+        !mise_a_jour::dossier(&chez.donnees)
+            .join("version-refusee.json")
+            .exists()
+    );
+    // Elle a répondu une fois, puis s'est figée en tenant les données : défaite aussi.
+    let chez = preparee(false);
+    assert!(chez.appliquer().wait().unwrap().success());
+    let figee = chez.statut().unwrap().pid.unwrap();
+    let tenues = fs::File::create(chez.donnees.join("axolithe.verrou")).unwrap();
+    tenues.try_lock().unwrap();
+    assert!(
+        Command::new(chez.disposition.lanceur())
+            .arg("--revenir")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(!axolithe_machine::processus::vivant(figee));
+    chez.revenue();
+    // Tué avant la bascule : rien n'avait changé, et Axolithe, déjà fermé, se rouvre.
+    let chez = preparee(false);
+    assert!(
+        Command::new(chez.disposition.lanceur())
+            .arg("--revenir")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(chez.statut().unwrap().state, "rolled-back");
+    assert_eq!(
+        (chez.disposition.actuelle().unwrap().version, chez.base()),
+        ("0.7.0".into(), CONVERSATIONS.into())
+    );
+}
+
+/// Des années de conversations : elle met plus que le délai à se préparer, en le disant. Muette, elle est défaite.
+#[test]
+fn une_version_qui_donne_signe_de_vie_a_le_temps_qu_il_lui_faut() {
+    for (sorte, reussie) in [("lent", true), ("muet", false)] {
+        let chez = preparee(false);
+        fs::write(chez.disposition.version("0.7.1").join(sorte), b"").unwrap();
+        let mut plan = chez.plan();
+        plan.delai = 2;
+        let statut = mise_a_jour::appliquer(&plan);
+        if reussie {
+            chez.finie();
+        } else {
+            chez.revenue();
+            assert_eq!(statut.why, "muette");
+        }
+    }
+}
+
+/// « Annuler » pendant que la nouvelle se prépare : la version d'avant revient, et celle-ci reste proposée.
+#[test]
+fn annulee_pendant_qu_elle_redemarre_la_version_d_avant_revient() {
+    let chez = preparee(false);
+    fs::write(chez.disposition.version("0.7.1").join("lent"), b"").unwrap();
+    let plan = chez.plan();
+    let port = plan.port;
+    let applique = std::thread::spawn(move || mise_a_jour::appliquer(&plan));
+    axolithe_essais::attendre_ici(
+        "la nouvelle version au travail",
+        || match axolithe_setup::local::bootstrap(port) {
+            Some(dit) if dit["update"]["what"] == "base" => Ok(()),
+            autre => Err(format!("{autre:?}")),
+        },
+    );
+    let attente = Duration::from_secs(3);
+    let dit = axolithe_setup::local::demander(port, "POST", "/api/updates/cancel", None, "{}", attente);
+    assert_eq!(dit.unwrap().statut, 200);
+    let statut = applique.join().unwrap();
+    assert_eq!((statut.state.as_str(), statut.why.as_str()), ("rolled-back", "annulee"));
+    chez.revenue();
+    assert!(
+        !mise_a_jour::dossier(&chez.donnees)
+            .join("version-refusee.json")
+            .exists()
+    );
 }
 
 /// Bloqué et de cette installation : arrêté, et la mise à jour se fait.

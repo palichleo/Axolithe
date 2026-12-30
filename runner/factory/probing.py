@@ -1,7 +1,7 @@
 """How much the answers move when what comes out of a matrix is moved: what says which matrices deserve their bits.
 
 To what comes out of a matrix is added what a rounding would add: the same small errors of its weights for all the tokens, drawn at
-random. The answers are then compared with those of the model left alone, token by token (Kullback and Leibler's divergence: what a
+random, and for the experts laid where a rounding leaves them (runner.factory.shaping). The answers are then compared with those of the model left alone, token by token (Kullback and Leibler's divergence: what a
 loss is told in everywhere here). Nothing is written in the model: a light version, that a card holds, is probed as well as an original.
 What to read, what to move and what to make of it: runner.factory.weighing.
 """
@@ -18,10 +18,10 @@ ROWS, TOKENS = 1 << 14, 64
 
 class Probing:
     """`against` reads pieces with the model left alone, and `moved` reads them again with some matrices moved. `card`: where the answers
-    are compared, and what is not on a card is computed (`needs`)."""
+    are compared, and what is not on a card is computed (`needs`); `shapes`: where the errors of a rounding go, of the matrices it knows."""
 
-    def __init__(self, model, card):
-        self.model, self.engine, self.card = model, model.engine, card
+    def __init__(self, model, card, shapes=None):
+        self.model, self.engine, self.card, self.shapes = model, model.engine, card, shapes
         self._pieces, self._first, self._sizes, self._base, self._found, self._failed = (), 0, {}, None, None, None
         self._errors, self._moved, self._told = (None, None), set(), None
 
@@ -112,7 +112,10 @@ class Probing:
             # Each expert has its own errors: those of one, their signs changed, are nothing alike.
             tokens, calls = given.shape[-3:-1]
             given, heard = given.view(tokens, calls, rows), heard.reshape(tokens, -1, columns)
-            base = self.engine.numbers(node.src[2].contents, 'i32').reshape(tokens, calls, 1).long() * rows
+            routes = self.engine.numbers(node.src[2].contents, 'i32').reshape(tokens, calls).long()
+            if self.shapes and self.shapes.knows(name):
+                heard = self.shapes.hears(name, heard, routes)
+            base = routes[..., None] * rows
         else:
             given, heard = given.view(-1, rows), heard.reshape(-1, columns)
         drawn = (heard @ self._drawn(rows, columns, card).T).mul_(self._sizes[name])

@@ -61,19 +61,19 @@ globalThis.document = {
   createElementNS: (_, balise) => new Faux(balise),
   querySelector: () => null,
 };
-const { LIRE, RESTE, ditDeLaMiseAJour, ditDeLaRecherche, ditDeLaVersion, ditDeLEchec, plusRecente, setupMiseAJour } = await import(
-    '../public/fenetre/mise-a-jour.mjs'
-  ),
+const { LIRE, RESTE, setupMiseAJour } = await import('../public/fenetre/mise-a-jour.mjs'),
+  { ditDeGitHub, ditDeLaMiseAJour, ditDeLaRecherche, ditDeLaVersion, ditDeLEchec, plusRecente } = await import('../public/fenetre/mise-a-jour-mots.mjs'),
   { brouillonsAilleurs, brouillonsDeRetour, compactSession, placeDuFil } = await import('../public/fenetre/reprise.mjs');
 const page = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8').then(texte => texte.replace(/\r\n/g, '\n'));
 
 /**
  * Une page et son serveur. `etats` : ce que `GET updates/install` répond, l'un après l'autre (le dernier reste) ;
- * `refus` : ce que `POST updates/restart` répond d'abord. L'horloge avance du temps attendu.
+ * `refus` : ce que `POST updates/restart` répond d'abord ; `pendant` : ce que dit qui a la main avant le serveur suivant (null :
+ * personne). L'horloge avance du temps attendu.
  */
-function monde({ etats = [], refus = [], revient = true, offre = { available: true, version: '0.7.1', date: '2026-12-21', size: 84 * 1024 ** 2 }, traits = {} } = {}) {
+function monde({ etats = [], refus = [], revient = true, pendant = [], offre = { available: true, version: '0.7.1', date: '2026-12-21', size: 84 * 1024 ** 2 }, traits = {} } = {}) {
   document.body = new Faux('body');
-  const vu = { appels: [], figes: [], rendus: [], recharges: 0, annonces: [], trouvees: [], releves: [], dits: [], couronnes: 0, lumieres: [] },
+  const vu = { appels: [], figes: [], rendus: [], recharges: 0, annonces: [], trouvees: [], releves: [], dits: [], redemarre: [] },
     bloc = new Faux('section');
   let heure = 0,
     relance = false,
@@ -82,11 +82,12 @@ function monde({ etats = [], refus = [], revient = true, offre = { available: tr
     bloc,
     api: async (route, corps) => {
       if (corps) vu.appels.push([route, corps]);
-      if (route.startsWith('updates?') || route === 'updates') return Response.json(offre);
+      if (route.startsWith('updates') && !route.includes('/')) return Response.json(typeof offre === 'function' ? offre(route) : offre);
+      if (route === 'updates/again') return Response.json({ available: true, version: '0.7.1', size: 84 * 1024 ** 2 });
       if (route === 'updates/install' && !corps) {
         const dit = etats[Math.min(rang++, etats.length - 1)];
         if (dit instanceof Error) throw dit;
-        vu.releves.push([heure, barre().dataset.etat, avis().ouvert === true]);
+        vu.releves.push([heure, barre().dataset.etat, avis().ouvert === true, avance(barre())]);
         return Response.json(typeof dit === 'function' ? dit(heure) : dit);
       }
       if (route === 'updates/restart') {
@@ -99,7 +100,10 @@ function monde({ etats = [], refus = [], revient = true, offre = { available: tr
     jeton: () => 'ancien',
     suivant: async () => {
       if (!relance) return { token: 'ancien' };
-      if (!revient) throw new TypeError('fetch failed');
+      if (barre().dataset.etat === 'redemarrage') vu.redemarre.push([secondes(), barre().mots()]);
+      const dit = pendant.shift();
+      if (dit) return { updating: true, update: dit };
+      if (dit === null || !revient) throw new TypeError('fetch failed');
       return { token: 'nouveau', updating: false };
     },
     installee: () => '0.7.0',
@@ -115,14 +119,21 @@ function monde({ etats = [], refus = [], revient = true, offre = { available: tr
       return new Promise(setImmediate);
     },
     maintenant: () => heure,
-    // La couronne (vivant/vif.mjs) : sans écran ici, seulement ce qu'on lui demande.
-    vivant: { vif: forme => (vu.couronnes++, new Faux(forme)), avancer: (_, fait, { lumiere }) => vu.lumieres.push([fait, lumiere]) },
     ...traits,
   });
+  // (Hissées : le monde s'en sert dès le premier clic.)
+  function secondes() {
+    return Math.floor(heure / 1000);
+  }
+  /** Le trait fin : 'glisse', la part faite, ou rien. */
+  function avance(piece) {
+    const trait = piece.de('trait');
+    return trait.hidden ? '' : trait.dataset.glisse ? 'glisse' : trait.children[0].style.width;
+  }
   const barre = () => document.body.de('maj-barre'),
     avis = () => document.body.de('maj-avis'),
     geste = (ou, mot) => ou.tous().find(element => element.balise === 'button' && (element.mots() === mot || element.attributs['aria-label'] === mot));
-  return { maj, vu, bloc, barre, avis, retour: () => document.body.de('maj-retour'), geste, heure: () => heure };
+  return { maj, vu, bloc, barre, avis, avance, retour: () => document.body.de('maj-retour'), geste, heure: () => heure };
 }
 const PRETE = { state: 'ready', version: '0.7.1' },
   telecharge = (fait, total = 84) => ({ state: 'preparing', version: '0.7.1', step: 'download', received: fait * 1024 ** 2, total: total * 1024 ** 2 }),
@@ -145,7 +156,7 @@ test('une version disponible : son nom, sa date, sa taille, un seul bouton ; rie
 
 test('du clic au retour : la barre suit la vraie avancée, la notification a le temps d’être lue, puis Axolithe redémarre seul', async () => {
   const { maj, vu, bloc, barre, avis, geste } = monde({
-    etats: [telecharge(0), telecharge(52), INSTALLE, PRETE],
+    etats: [telecharge(0), telecharge(52), telecharge(52), INSTALLE, PRETE],
   });
   await maj.chercher();
   const montre = [];
@@ -170,10 +181,9 @@ test('du clic au retour : la barre suit la vraie avancée, la notification a le 
     [derniere] = vu.releves.at(-1);
   assert.ok(derniere - annonceeA >= LIRE - 1000, `${derniere - annonceeA} ms`);
   assert.deepEqual([vu.annonces, vu.figes], [[true], [true]]);
-  // Une couronne pour le bloc, une pour la barre : elle suit l'avancée, puis couve quand il n'y a plus qu'à attendre.
-  assert.equal(vu.couronnes, 2);
-  assert.ok(vu.lumieres.some(([fait, lumiere]) => fait > 0 && fait < 1 && lumiere === 1));
-  assert.deepEqual(vu.lumieres.at(-1), [null, 'attend']);
+  // Le trait vit dès le clic ; il se remplit avec ce qui arrive, et glisse quand il n'y a plus qu'à attendre.
+  assert.deepEqual([...new Set(vu.releves.map(([, , , trait]) => trait))], ['glisse', '61.9%', '25.0%']);
+  assert.equal(vu.releves.at(-1)[3], 'glisse');
   // Ce qui a été écrit pendant qu'Axolithe redémarrait est donné au suivant.
   assert.deepEqual(vu.rendus, [['nouveau', { prompt: 'un brouillon' }]]);
   assert.equal(barre().mots(), 'Axolithe 0.7.1 Axolithe redémarre');
@@ -184,14 +194,64 @@ test('du clic au retour : la barre suit la vraie avancée, la notification a le 
 test('la barre et le bloc disent la même chose, avec les vrais nombres', () => {
   const dit = (etat, champs) => ditDeLaMiseAJour({ etat, version: '0.7.1', ...champs }, '0.7.0');
   const enCours = dit('telechargement', { fait: 52 * 1024 ** 2, total: 84 * 1024 ** 2 });
-  assert.deepEqual([enCours.mot, enCours.gestes], ['Téléchargement, 52 Mo sur 84', ['annuler']]);
+  assert.deepEqual([enCours.titre, enCours.mot, enCours.gestes], ['Axolithe 0.7.1', '52 Mo sur 84', ['annuler']]);
   assert.ok(Math.abs(enCours.fait - 52 / 84) < 1e-9);
   assert.equal(dit('installation', { fait: 1, total: 4 }).fait, 0.25);
   assert.equal(dit('attend', { attend: 'creation' }).mot, 'Dès que la création sera finie');
   assert.equal(dit('attend', { attend: 'reponse' }).mot, 'Dès que la réponse sera finie');
   assert.deepEqual(dit('attend', { attend: 'inconnu' }).gestes, ['annuler']);
-  // Axolithe redémarre : plus rien à annuler.
-  assert.deepEqual(dit('redemarrage').gestes, []);
+});
+
+test('GitHub tarde, refuse ou coupe : la phrase dit pourquoi et dans combien de temps, jamais un « 0 Mo » immobile', () => {
+  const dit = champs => ditDeLaMiseAJour({ etat: 'telechargement', version: '0.7.1', fait: 0, total: 84 * 1024 ** 2, ...champs }, '0.7.0');
+  assert.deepEqual([dit().mot, dit().fait, dit().gestes], ['Connexion à GitHub…', null, ['annuler']]);
+  assert.equal(dit({ quiet: 9 }).mot, 'Connexion à GitHub, depuis 9 s');
+  assert.equal(dit({ retry: { why: 'silence', in: 8 } }).mot, 'GitHub ne répond pas, nouvel essai dans 8 s');
+  assert.equal(dit({ retry: { why: 'refus', in: 20 } }).mot, 'GitHub refuse pour l’instant, nouvel essai dans 20 s');
+  const douze = { fait: 12 * 1024 ** 2 };
+  assert.equal(dit({ ...douze, quiet: 7 }).mot, '12 Mo sur 84, rien depuis 7 s');
+  const coupe = dit({ ...douze, retry: { why: 'coupure', in: 3 } });
+  assert.equal(coupe.mot, 'La connexion s’est coupée, nouvel essai dans 3 s');
+  assert.ok(coupe.fait > 0, 'ce qui est reçu reste montré');
+  assert.equal(ditDeGitHub({ retry: { why: 'inconnu', in: 1 } }), 'La connexion s’est coupée, nouvel essai dans 1 s');
+});
+
+test('pendant qu’Axolithe redémarre, la barre dit ce qui se passe, et garde une sortie', async () => {
+  const ferme = { what: 'moteurs' },
+    prepare = done => ({ what: 'base', done, total: 100, beat: done }),
+    { maj, vu, bloc, barre, geste, avance } = monde({ etats: [PRETE], pendant: [...Array(16).fill(ferme), prepare(35), prepare(35), { what: 'retenue', in: 8 }, null, ...Array(4).fill(ferme)] });
+  await maj.chercher();
+  geste(bloc, 'Mettre à jour').onclick({});
+  await finir(() => /Préparation/.test(barre().mots()));
+  assert.equal(barre().mots(), 'Axolithe 0.7.1 Préparation de vos conversations Annuler');
+  assert.equal(avance(barre()), '35.0%');
+  await finir(() => /antivirus/.test(barre().mots()));
+  assert.match(barre().mots(), /Un antivirus la retient sans doute, nouvel essai dans 8 s Annuler$/);
+  // « Annuler » arrive à qui a la main : la version d'avant revient, et la page l'attend.
+  geste(barre(), 'Annuler').onclick({});
+  await finir(() => vu.recharges === 1);
+  assert.equal(vu.appels.at(-1)[0], 'updates/cancel');
+  assert.match(barre().mots(), /Retour à la version d’avant/);
+  // Jamais plus de cinq secondes devant les mêmes mots, sauf quand une avancée se mesure.
+  let depuis = vu.redemarre[0];
+  for (const releve of vu.redemarre) {
+    if (releve[1] !== depuis[1]) depuis = releve;
+    assert.ok(releve[0] - depuis[0] <= 5, releve[1]);
+  }
+});
+
+test('une minute sans signe de vie : revenir à la version d’avant se propose, puis l’échec est dit', async () => {
+  let demande = 0;
+  const { maj, vu, bloc, barre, geste, heure } = monde({ etats: [PRETE], revient: false, traits: { revenir: () => demande++ } });
+  await maj.chercher();
+  geste(bloc, 'Mettre à jour').onclick({});
+  await finir(() => barre().dataset.etat === 'redemarrage' && Boolean(geste(barre(), 'Revenir à la version d’avant')));
+  const [debut] = vu.redemarre[0];
+  assert.ok(heure() / 1000 - debut >= 59, 'pas avant une minute');
+  geste(barre(), 'Revenir à la version d’avant').onclick({});
+  assert.equal(demande, 1);
+  assert.equal(barre().mots(), 'Axolithe 0.7.1 Retour à la version d’avant', 'compté depuis le clic');
+  await finir(() => barre().dataset.etat === 'echec', 9000);
 });
 
 test('une création en cours finit d’abord : la barre le dit, la notification se replie puis revient, « Annuler » rend la main', async () => {
@@ -274,7 +334,7 @@ test('coupée : la barre dit ce qui s’est passé et qu’Axolithe marche toujo
   await maj.chercher();
   geste(bloc, 'Mettre à jour').onclick({});
   await finir(() => barre().dataset.etat === 'echec');
-  assert.equal(barre().mots(), 'Axolithe 0.7.1 Le téléchargement s’est coupé. Axolithe 0.7.0 continue de fonctionner. Réessayer Plus tard');
+  assert.equal(barre().mots(), 'Axolithe 0.7.0 Le téléchargement s’est coupé : rien n’a changé Réessayer Plus tard');
   assert.equal(barre().de('maj-mot').dataset.tip, 'La connexion a été coupée.');
   assert.deepEqual([vu.recharges, vu.figes, vu.rendus], [0, [], []], 'la page et ses brouillons sont intacts');
   // « Réessayer » la redemande ; « Plus tard » laisse la version proposée.
@@ -284,7 +344,8 @@ test('coupée : la barre dit ce qui s’est passé et qu’Axolithe marche toujo
   geste(bloc, 'Plus tard').onclick({});
   assert.equal(barre().hidden, true);
   assert.match(bloc.mots(), /est disponible/);
-  for (const quoi of ['telechargement', 'installation', 'session', 'retour', '']) assert.match(ditDeLEchec(quoi, '0.7.0'), /Axolithe 0\.7\.0 continue de fonctionner\.$/);
+  for (const quoi of ['telechargement', 'installation', 'silence', '']) assert.match(ditDeLEchec(quoi), /rien n’a changé$/);
+  assert.equal(ditDeLEchec('retour', { version: '0.7.1', installee: '0.7.0' }), 'La 0.7.1 n’a pas démarré : la 0.7.0 est revenue');
 });
 
 test('la conversation ne peut pas être enregistrée, ou Axolithe ne revient pas : dit, et rien n’est perdu', async () => {
@@ -294,7 +355,7 @@ test('la conversation ne peut pas être enregistrée, ou Axolithe ne revient pas
   await finir(() => pleine.barre().dataset.etat === 'echec');
   assert.ok(!pleine.vu.appels.some(([route]) => route === 'updates/restart'), 'Axolithe n’a pas redémarré');
   assert.deepEqual(pleine.vu.appels.at(-1)[0], 'updates/cancel');
-  assert.match(pleine.barre().mots(), /n’a pas pu être enregistré/);
+  assert.match(pleine.barre().mots(), /Votre travail n’est pas enregistré/);
 
   // La bobine (app.js) : la même phrase, sa raison dans la bulle.
   const bobine = monde({
@@ -305,14 +366,14 @@ test('la conversation ne peut pas être enregistrée, ou Axolithe ne revient pas
   bobine.geste(bobine.bloc, 'Mettre à jour').onclick({});
   await finir(() => bobine.barre().dataset.etat === 'echec');
   assert.ok(!bobine.vu.appels.some(([route]) => route === 'updates/restart'));
-  assert.match(bobine.barre().mots(), /Votre travail n’a pas pu être enregistré : Axolithe ne redémarre pas/);
+  assert.match(bobine.barre().mots(), /Votre travail n’est pas enregistré : Axolithe ne redémarre pas/);
 
   const muette = monde({ etats: [PRETE], revient: false });
   await muette.maj.chercher();
   muette.geste(muette.bloc, 'Mettre à jour').onclick({});
   await finir(() => muette.barre().dataset.etat === 'echec', 9000);
   assert.equal(muette.vu.recharges, 0);
-  assert.match(muette.barre().mots(), /Axolithe n’a pas redémarré\. Fermez-le, puis rouvrez-le\. Fermer$/);
+  assert.match(muette.barre().mots(), /Axolithe n’a pas redémarré : fermez-le, puis rouvrez-le Fermer$/);
 });
 
 test('la page rechargée au milieu la suit de nouveau ; au retour, « Axolithe 0.7.1 est installé », ou la version d’avant est revenue', async () => {
@@ -330,8 +391,90 @@ test('la page rechargée au milieu la suit de nouveau ; au retour, « Axolithe 0
   await revenue.maj.installeeDite('0.7.1');
   assert.equal(montre, 'Axolithe 0.7.1 est installé');
   assert.equal(revenue.retour().hidden, true);
-  revenue.maj.revenue('elle s’est arrêtée');
-  assert.match(revenue.barre().mots(), /La nouvelle version n’a pas démarré\. Axolithe 0\.7\.0 continue de fonctionner\. Fermer$/);
+  // Elle tourne : dite installée, même si la fin n'est pas encore écrite. Coupée avant d'avoir commencé : jamais « installée ».
+  const dites = async (fin, ensuite) => {
+    const { maj, barre } = monde({ etats: [fin, ensuite].filter(Boolean) });
+    await maj.revenue(fin);
+    return barre().hidden ? document.body.de('maj-retour').mots() : barre().mots();
+  };
+  assert.equal(await dites({ state: 'restarting', version: '0.7.0' }), 'Axolithe 0.7.0 est installé');
+  assert.match(await dites({ state: 'interrupted', version: '0.7.1' }), /^Axolithe 0\.7\.0 La mise à jour s’est arrêtée : rien n’a changé Réessayer Plus tard$/);
+  assert.match(await dites({ state: 'rolled-back', version: '0.7.1', why: 'retenue' }), /Un antivirus a sans doute retenu la 0\.7\.1 Réessayer Plus tard$/);
+  assert.match(await dites({ state: 'rolled-back', version: '0.7.1', why: 'arretee' }), /La 0\.7\.1 n’a pas démarré : la 0\.7\.0 est revenue Réessayer Plus tard$/);
+  assert.equal(await dites({ state: 'rolled-back', version: '0.7.1', why: 'annulee' }), '', 'demandé : rien à dire');
+  // Le lanceur écrit la fin un instant après : elle est attendue.
+  assert.equal(await dites({ state: 'installing', version: '0.7.1' }, { state: 'rolled-back', version: '0.7.1', why: 'annulee' }), '');
+});
+
+test('une version qui n’a pas démarré ici se redemande d’un clic, au retour et le lendemain', async () => {
+  const etats = [telecharge(3), { state: 'idle' }],
+    retour = monde({ etats });
+  await retour.maj.revenue({ state: 'rolled-back', version: '0.7.1' });
+  retour.geste(retour.barre(), 'Réessayer').onclick({});
+  await finir(() => retour.barre().dataset.etat === 'telechargement');
+  assert.deepEqual(retour.vu.appels.slice(0, 2).map(([route]) => route), ['updates/again', 'updates/install']);
+
+  const lendemain = monde({ etats, offre: { available: false, refused: '0.7.1' } });
+  await lendemain.maj.chercher();
+  assert.equal(lendemain.bloc.mots(), 'Axolithe 0.7.0 La 0.7.1 n’a pas démarré ici Réessayer');
+  assert.equal(lendemain.barre().hidden, true);
+  lendemain.geste(lendemain.bloc, 'Réessayer').onclick({});
+  await finir(() => lendemain.vu.appels.some(([route]) => route === 'updates/install'));
+  assert.equal(lendemain.vu.appels[0][0], 'updates/again');
+
+  // GitHub se fait attendre à ce moment-là : dit aussi, et « Annuler » n'installe rien ensuite.
+  let repondre;
+  const lent = monde({
+    traits: {
+      api: async (route, corps) => {
+        if (route === 'updates/again') return new Promise(suite => (repondre = suite));
+        if (corps) lent.vu.appels.push([route, corps]);
+        return Response.json({ available: false, refused: '0.7.1', searching: { quiet: 9, retry: null } });
+      },
+    },
+  });
+  await lent.maj.chercher();
+  lent.geste(lent.bloc, 'Réessayer').onclick({});
+  await finir(() => /depuis 9 s/.test(lent.barre().mots()));
+  assert.equal(lent.barre().mots(), 'Axolithe 0.7.1 Connexion à GitHub, depuis 9 s Annuler');
+  lent.geste(lent.barre(), 'Annuler').onclick({});
+  repondre(Response.json({ available: true, version: '0.7.1' }));
+  await new Promise(suite => setTimeout(suite, 20));
+  assert.deepEqual(lent.vu.appels.map(([route]) => route), ['updates/cancel']);
+});
+
+test('la recherche du lancement pas encore revenue est attendue : la version neuve se voit sans ouvrir les Paramètres', async () => {
+  let questions = 0;
+  const { maj, vu, heure } = monde({ offre: () => (++questions < 6 ? { available: false, checked: false } : { available: true, version: '0.7.1' }) });
+  await maj.chercher();
+  assert.deepEqual([vu.trouvees, heure()], [['0.7.1'], 5000]);
+
+  // Relue dans une fenêtre ouverte depuis des heures : l'heure dite est celle où GitHub a répondu, et les Paramètres ouverts
+  // cherchent de nouveau.
+  const demandes = [],
+    ouverte = monde({ offre: route => (demandes.push(route), { available: false, ago: route.includes('refresh') ? 0 : 3600 }) }),
+    a = ms => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  await ouverte.maj.chercher();
+  assert.equal(ouverte.bloc.mots(), `Axolithe 0.7.0 À jour · vérifié à ${a(-3600_000)}`);
+  ouverte.maj.ouverts();
+  await finir(() => ouverte.bloc.mots().endsWith(a(0)));
+  assert.ok(demandes.includes('updates?refresh=1'));
+});
+
+test('une recherche qui dure dit ce que GitHub fait attendre', async () => {
+  let repondre;
+  const { maj, bloc, avance } = monde({
+    traits: {
+      api: async route =>
+        route === 'updates?refresh=1' ? new Promise(suite => (repondre = suite)) : Response.json({ available: false, searching: { quiet: 0, retry: { why: 'silence', in: 8 } } }),
+    },
+  });
+  const cherche = maj.chercher({ encore: true });
+  await finir(() => /GitHub/.test(bloc.mots()));
+  assert.deepEqual([bloc.mots(), avance(bloc)], ['Axolithe 0.7.0 GitHub ne répond pas, nouvel essai dans 8 s', 'glisse']);
+  repondre(Response.json({ available: false }));
+  await cherche;
+  assert.match(bloc.mots(), /À jour/);
 });
 
 test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ratée ne dit jamais « À jour »', async () => {
@@ -343,8 +486,8 @@ test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ra
   assert.ok(geste(bloc, 'Chercher une mise à jour d’Axolithe'));
   for (const [offre, mots] of [
     [{ available: false, error: 'La source de https://x/canal.json répond 404.' }, 'Axolithe 0.7.0 Vérification impossible'],
-    // La recherche du lancement n'a pas encore répondu : rien n'est dit.
-    [{ available: false, checked: false }, 'Axolithe 0.7.0'],
+    // Une copie dézippée n'a rien demandé à personne : elle ne se dit pas à jour.
+    [{ available: false, standalone: true }, 'Axolithe 0.7.0 Cette copie ne se met pas à jour seule Télécharger l’installateur'],
     // Une version plus ancienne que celle qui tourne n'est jamais proposée.
     [{ available: true, version: '0.6.999' }, /^Axolithe 0\.7\.0 À jour/],
   ]) {
@@ -359,14 +502,14 @@ test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ra
 });
 
 test('ce que dit la ligne du bloc après une recherche', () => {
-  assert.deepEqual(ditDeLaRecherche({ available: false }, '15:48'), { mot: 'À jour · vérifié à 15:48', raison: '', faite: true });
+  assert.deepEqual(ditDeLaRecherche({ available: false }, '15:48'), { etat: 'repos', version: '', mot: 'À jour · vérifié à 15:48', raison: '', faite: true });
   const refusee = ditDeLaRecherche({ available: false, refused: '0.7.9' }, '15:48');
-  assert.equal(refusee.mot, 'La 0.7.9 n’a pas démarré ici', 'jamais « À jour » d’une version qui n’a pas démarré');
-  assert.match(refusee.raison, /installateur/);
+  assert.deepEqual([refusee.etat, refusee.version], ['refusee', '0.7.9'], 'jamais « À jour » d’une version qui n’a pas démarré');
   const ratee = ditDeLaRecherche({ available: false, error: 'La source de https://x/canal.json répond 404.' }, '15:48');
   assert.deepEqual([ratee.mot, ratee.faite], ['Vérification impossible', true]);
   assert.match(ratee.raison, /répond 404/);
-  assert.deepEqual(ditDeLaRecherche({ available: false, checked: false }, '15:48'), { mot: '', raison: '', faite: false });
+  const attendue = ditDeLaRecherche({ available: false, checked: false }, '15:48');
+  assert.deepEqual([attendue.mot, attendue.faite], ['', false]);
   assert.equal(ditDeLaRecherche({ available: true, error: 'x' }, '15:48').mot, '');
 });
 

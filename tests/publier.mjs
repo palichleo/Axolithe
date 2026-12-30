@@ -14,7 +14,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const publier = fileURLToPath(new URL('../rust/outils/publier.mjs', import.meta.url));
-const site = createServer((_, reponse) => reponse.end('un faux fichier publié'));
+// Ce que GitHub répond pour un fichier, quand ce n'est pas lui : toujours le même statut, ou une fois chacun de ceux d'une liste.
+let accidents = {};
+const site = createServer((demande, reponse) => {
+  const prevu = Object.entries(accidents).find(([nom]) => demande.url.includes(nom))?.[1],
+    statut = Array.isArray(prevu) ? prevu.shift() : prevu;
+  if (statut) reponse.writeHead(statut);
+  reponse.end('un faux fichier publié');
+});
 await new Promise(suite => site.listen(0, '127.0.0.1', suite));
 const bac = mkdtempSync(join(tmpdir(), 'publier-'));
 test.after(() => {
@@ -27,10 +34,13 @@ const outil = join(bac, 'outil');
 mkdirSync(outil);
 writeFileSync(
   join(outil, 'canal'),
-  `const { mkdirSync, writeFileSync } = require('node:fs');
+  `const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const option = nom => process.argv[process.argv.indexOf(nom) + 1];
+const decrits = nom => process.argv.flatMap((mot, i) => (mot === nom ? [process.argv[i + 1]] : [])).map(fichier => ({
+  adresse: option('--adresse') + '/' + fichier.split(/[\\\\/]/).at(-1), taille: readFileSync(fichier).length + Number(process.env.FAUX_OCTETS ?? 0),
+  sha256: require('node:crypto').createHash('sha256').update(readFileSync(fichier)).digest('hex') }));
 mkdirSync(option('--vers'));
-writeFileSync(option('--vers') + '/canal.json', JSON.stringify({ version: option('--version'), numero: Number(option('--numero')) }));
+writeFileSync(option('--vers') + '/canal.json', JSON.stringify({ version: option('--version'), numero: Number(option('--numero')), paquets: decrits('--paquet'), installeurs: decrits('--installeur') }));
 writeFileSync(option('--vers') + '/canal.json.sig', 'signature');`,
 );
 writeFileSync(join(outil, 'verifier'), "console.log('vérifié')");
@@ -67,8 +77,9 @@ function fabriquer(nom, { main = 'a', balise = true } = {}) {
       [publier, 'signer', '1.0.0', '--cle', join(bac, 'cle'), '--adresse', `http://127.0.0.1:${site.address().port}`, '--distant', origine, '--depot', travail, ...plus],
       { cwd: outil, env: { ...process.env, AXOLITHE_PUBLIER: process.execPath }, windowsHide: true },
     );
-  const signee = () => JSON.parse(distant('show', 'canal:stable/canal.json')).version;
-  return { commits, distant, signer, signee };
+  const canal = () => JSON.parse(distant('show', 'canal:stable/canal.json')),
+    signee = () => canal().version;
+  return { commits, distant, signer, signee, canal };
 }
 
 test('main en retard : il avance jusqu’à la balise de la version signée', async () => {
@@ -103,6 +114,46 @@ test('balise absente du dépôt : c’est dit, main reste, la signature est fait
   assert.equal(depot.signee(), '1.0.0');
   assert.equal(depot.distant('rev-parse', 'main'), depot.commits.a);
   assert.match(stdout, /La balise v1\.0\.0 n'est pas sur le dépôt\./);
+});
+
+test('Windows, Linux et Mac publiés : le manifeste les annonce tous, avec leurs installeurs', async () => {
+  const depot = fabriquer('trois');
+  const { stdout } = await depot.signer();
+  const noms = liste => liste.map(({ adresse }) => adresse.split('/').at(-1));
+  assert.deepEqual(noms(depot.canal().paquets), ['axolithe-1.0.0-windows-x86_64.zip', 'axolithe-1.0.0-linux-x86_64.zip', 'axolithe-1.0.0-macos-aarch64.zip']);
+  assert.deepEqual(noms(depot.canal().installeurs), ['Installer-Axolithe-1.0.0-windows-x86_64.exe', 'Installer-Axolithe-1.0.0-linux-x86_64.tar.gz', 'Installer-Axolithe-1.0.0-macos-aarch64.dmg']);
+  assert.doesNotMatch(stdout, /sort sans/);
+});
+
+test('un Linux ou un Mac que GitHub n’a pas fabriqué : la version sort sans lui, et c’est dit ; sans Windows, ou en panne, rien ne sort', async t => {
+  t.after(() => (accidents = {}));
+  const depot = fabriquer('absents');
+  // Le paquet du Mac est là, pas son installeur : le Mac entier manque.
+  accidents = { 'linux-x86_64': 404, 'aarch64.dmg': 404 };
+  const { stdout } = await depot.signer();
+  assert.match(stdout, /La 1\.0\.0 sort sans Linux ni Mac : leur fabrication a manqué chez GitHub\./);
+  assert.equal(depot.canal().paquets.length, 1);
+
+  for (const [nom, panne] of [['sans-windows', { 'windows-x86_64': 404 }], ['en-panne', { 'linux-x86_64': 503 }]]) {
+    accidents = panne;
+    const rate = fabriquer(nom);
+    await assert.rejects(rate.signer(), erreur => /répond 404|GitHub ne donne pas .+ \(503\)\. Réessayez/.test(erreur.stderr));
+    assert.equal(rate.distant('branch', '--format=%(refname:short)'), 'main', 'rien n’est envoyé');
+  }
+
+  // Un refus d'un instant : redemandé, et la version sort entière.
+  accidents = { 'windows-x86_64.zip': [503], 'linux-x86_64.zip': [429, 503] };
+  const insistant = fabriquer('un-instant');
+  await insistant.signer();
+  assert.equal(insistant.canal().paquets.length, 3);
+});
+
+test('un manifeste qui ne décrit pas les fichiers publiés n’est pas envoyé', async t => {
+  t.after(() => delete process.env.FAUX_OCTETS);
+  process.env.FAUX_OCTETS = '1';
+  const depot = fabriquer('autre-taille');
+  await assert.rejects(depot.signer(), erreur => /ne décrit pas .+ tel qu'il est publié/.test(erreur.stderr));
+  assert.equal(depot.distant('branch', '--format=%(refname:short)'), 'main');
 });
 
 test('--sans-envoi n’envoie rien, et le dit', async () => {

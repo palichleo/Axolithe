@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use axolithe_core::Annulation;
+
 use super::Options;
 use crate::canal;
 use crate::source;
@@ -22,7 +24,7 @@ pub async fn remede(
     options: &Options,
     version: &str,
     temporaire: &Path,
-    avancee: impl FnMut(u64, u64),
+    mut avancee: impl FnMut(u64, u64),
 ) -> Option<Remede> {
     if let Some(locale) = source::locale(&options.installeur(), options.paquet.as_deref())
         && source::manifeste(&locale).is_ok_and(|m| m.version == version)
@@ -30,13 +32,20 @@ pub async fn remede(
         return Some(Remede::Sien(locale));
     }
     let (adresse, signature) = options.adresses();
-    let lu = source::lire_canal(&adresse, &signature, &options.canal).await.ok()?;
+    let annulation = Annulation::new();
+    let lu = source::lire_canal((&adresse, &signature), &options.canal, &annulation, |_| {})
+        .await
+        .ok()?;
     let sorte = du_canal(&lu, version)?;
     let paquet = lu.paquet()?.clone();
     let vers = temporaire.join(source::nom_du_paquet(&lu.version));
-    source::telecharger(&paquet, &vers, &axolithe_core::Annulation::new(), avancee)
-        .await
-        .ok()?;
+    source::telecharger(&paquet, &vers, &annulation, |nouvelle| {
+        if let source::Nouvelle::Avance(fait, total) = nouvelle {
+            avancee(fait, total);
+        }
+    })
+    .await
+    .ok()?;
     Some(sorte(source::SourcePaquet::Fichier(vers)))
 }
 

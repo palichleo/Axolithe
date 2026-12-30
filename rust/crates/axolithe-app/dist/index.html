@@ -7,7 +7,7 @@
      (mod.rs, LOGO). La fenêtre pose la même scène dans la page d'Axolithe, réglée sur la même horloge : quand la page l'a
      dessinée, cet écran se ferme et rien ne change à l'écran (le relais). Une page d'avant la 0.6.601 ne la pose pas : il
      reste devant elle jusqu'à ce qu'elle se dise prête, puis le logo s'efface. Aucun texte, sauf une ligne quand une
-     étape tarde, ou l'échec. -->
+     étape tarde, l'échec, et, au bout de cinq secondes, ce qu'on attend : le logo ne reste jamais seul (Léo, 29/12/2026). -->
 <style>
   @font-face { font-family: 'Geist'; src: url('fonts/Geist-latin.woff2') format('woff2'); font-weight: 100 900; }
   /* (0.6.592) Le fond et le bord : la couleur de la salle, comme le cadre (main.rs, axolitheFond). */
@@ -33,6 +33,7 @@
   if (window.axolitheFondDepart) window.axolitheFond(window.axolitheFondDepart);
 </script>
 <script src="scene.js"></script>
+<script src="attente.js"></script>
 <body>
 <script>
   // Ce que la fenêtre sait au lancement (mod.rs, ouvrir) : l'horloge, les lancements notés de cet ordinateur, la sorte
@@ -49,8 +50,10 @@
     window.axolitheEtape = (etape, quand) => scene.etape(etape, quand);
     // Une page qui ne pose pas la scène, prête ou trop lente : le logo s'efface, puis l'écran se ferme.
     window.axolitheEffacer = () => scene.effacer();
-    // Appelée par le lanceur (serveur.rs) si le serveur ne démarre pas : la raison s'écrit sous le logo.
-    window.axolitheEchec = raison => scene.echec(raison);
+    // Il tarde, ou ne démarre pas (attente.js) : ce que la fenêtre entend de lui, puis son échec.
+    const attente = window.axolitheAttente.suivre({ scene, retour: depart.retour, demander: commande => window.__TAURI__?.core.invoke(commande) });
+    window.axolitheAttend = attente.entendre;
+    window.axolitheEchec = attente.echec;
   }
   // La fenêtre agrandie : plus de cadre, la vue va jusqu'aux bords (main.rs).
   window.axolitheCadre = plein => { document.documentElement.dataset.fenetre = plein ? 'plein' : 'cadre'; };

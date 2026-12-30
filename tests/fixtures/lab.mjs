@@ -122,9 +122,12 @@ export async function monter(t, reponses, { mouvement = false, sansCarte = false
   f.passage = () => ({ allume: f.un('.lab-passage').classList.contains('reduit'), dit: lu(f.un('.lab-passage')) });
   f.depot = () => [lu(f.un('.lab-depot h3')), lu(f.un('.lab-depot p'))];
   f.panneau = () => f.tous('.lab-panneau').find(un => un.classList.contains('vue')) ?? null;
+  /** Les réglages qui se voient, et leurs glissières. */
+  f.reglages = () => f.tous('.lab-reglage').filter(un => !un.hidden);
+  f.saisies = () => f.reglages().flatMap(un => un.querySelectorAll('input'));
   f.demandes = route => f.appels.filter(([sienne]) => sienne === route).map(([, demande]) => demande);
   f.regler = (rang, valeur) => {
-    const saisie = f.tous('input')[rang];
+    const saisie = f.saisies()[rang];
     saisie.value = String(valeur);
     saisie.oninput();
   };

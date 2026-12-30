@@ -9,10 +9,11 @@ use axolithe_core::disque::Place;
 use axolithe_core::{Code, Probleme};
 use axolithe_engines::builds::{Genres, builds_dans};
 use axolithe_engines::llama::atelier::Atelier;
+use axolithe_engines::llama::garde_d_une_tete;
 use axolithe_engines::python::fabrique::{Fabrique, Source};
 use axolithe_models::gguf::{self, mtp};
 use axolithe_models::lab::chat::disques::{CeuxDIci, Disques};
-use axolithe_models::lab::chat::{self, Carnet, EnDossier, Etude, Melange, Refus, Seize};
+use axolithe_models::lab::chat::{self, Carnet, Compte, EnDossier, Etude, Melange, Refus, Seize};
 use axolithe_models::telechargements::PlaceDe;
 
 use crate::etat::Etat;
@@ -24,8 +25,9 @@ pub struct LabChat {
     pub(super) carnet: Carnet,
     /// Un original demandé à la fois au moteur : la page qui insiste n'en lance pas dix.
     etude: tokio::sync::Mutex<()>,
-    /// Ceux dont le moteur a répondu, depuis ce lancement, pour chaque contexte. Une étude incomplète d'avant se redemande.
-    repondus: std::sync::Mutex<HashSet<String>>,
+    /// Ceux dont le moteur a répondu, depuis ce lancement, pour chaque contexte ; et s'il voyait une carte. Une étude incomplète d'avant se
+    /// redemande.
+    repondus: std::sync::Mutex<HashSet<(String, bool)>>,
     disques: Arc<RwLock<Arc<dyn Disques>>>,
 }
 
@@ -181,6 +183,7 @@ impl Drop for Creux {
 
 pub async fn etudier(etat: &Etat, chemin: &Path) -> Result<Etudie, Probleme> {
     let atelier = atelier(etat).await?;
+    let carte = etat.moteurs.cartes.la_premiere_a_montrer().await;
     let marque = atelier.marque();
     let _seul = etat.lab_chat.etude.lock().await;
     let (suivi, modele, moteur) = (etat.clone(), chemin.to_path_buf(), marque.clone());
@@ -202,8 +205,9 @@ pub async fn etudier(etat: &Etat, chemin: &Path) -> Result<Etudie, Probleme> {
         dossier: dossier.clone(),
     };
     let repondus = || etat.lab_chat.repondus.lock().unwrap_or_else(PoisonError::into_inner);
+    let demande = (cle.clone(), carte.is_some());
     if let Some(etude) = &connue
-        && (repondus().contains(&cle) || a_compter(etude).is_empty())
+        && (repondus().contains(&demande) || a_compter(etude, carte.is_some()).is_empty())
     {
         return Ok(rendu(etude.clone()));
     }
@@ -237,17 +241,22 @@ pub async fn etudier(etat: &Etat, chemin: &Path) -> Result<Etudie, Probleme> {
     if etude.travail.is_none() {
         etude.travail = atelier.travail(lu, table).await;
     }
-    let (mut comptes, repondu) = atelier.compter(lu, &a_compter(&etude), table).await;
-    // La tête qui devine ses mots s'ouvre avec lui : elle a sa place.
+    let a_compter = a_compter(&etude, carte.is_some());
+    let (mut comptes, repondu) = atelier.compter(lu, &a_compter, table, carte.as_ref()).await;
+    // La tête qui devine ses mots s'ouvre avec lui : elle a sa place, comme au lancement.
     if let Some(lue) = disposition.filter(mtp::present) {
+        let aide = atelier.aide().await;
         for compte in &mut comptes {
-            compte.tete = mtp::travail(&lue, compte.contexte) as u64;
+            let garde = garde_d_une_tete(aide.as_deref(), compte.seize);
+            compte.tete = mtp::travail(&lue, compte.contexte, garde) as u64;
         }
     }
+    let refait = |un: &Compte| comptes.iter().any(|neuf| neuf.contexte == un.contexte);
+    etude.comptes.retain(|un| !refait(un));
     etude.comptes.extend(comptes);
     etude.comptes.sort_by_key(|compte| compte.contexte);
     if repondu {
-        repondus().insert(cle.clone());
+        repondus().insert(demande);
     }
     let (suivi, sienne, gardee) = (etat.clone(), cle.clone(), etude.clone());
     hors_du_fil(move || {
@@ -271,9 +280,12 @@ async fn connus(atelier: &Atelier, lu: &Path) -> BTreeMap<String, Melange> {
     dits.into_iter().filter(|(_, melange)| !melange.is_empty()).collect()
 }
 
-/// Les contextes que ce modèle accepte et que le moteur n'a pas comptés.
-fn a_compter(etude: &Etude) -> Vec<u32> {
-    let compte = |contexte: &u32| etude.comptes.iter().any(|un| un.contexte == *contexte);
+/// Les contextes que ce modèle accepte et que le moteur n'a pas comptés ; `carte` : il en voit une, et ceux du processeur se refont.
+fn a_compter(etude: &Etude, carte: bool) -> Vec<u32> {
+    let compte = |contexte: &u32| {
+        let mut comptes = etude.comptes.iter();
+        comptes.any(|un| un.contexte == *contexte && (un.sur_carte || !carte))
+    };
     let siens = chat::contextes(etude.max).into_iter();
     siens
         .filter(|contexte| *contexte <= etude.max && !compte(contexte))

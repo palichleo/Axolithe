@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use axolithe_core::{Code, Probleme};
 use serde_json::Value;
 
-use super::mtp::{LOT, nombre, par_jeton};
+use super::mtp::{Garde, LOT, nombre, par_jeton};
 use super::nature::{Fiche, Nature, fiche};
 use super::{LIMITE_ENTETE, defaut, entete};
 use crate::moe;
@@ -134,10 +134,10 @@ pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
         return None;
     }
     let lu = entete(fichier, LIMITE_ENTETE)?;
-    let jetons = f64::from(contexte);
+    let (jetons, pese) = (f64::from(contexte), Garde::Seize.pese());
     if fiche(fichier).tete {
         let dit = |cle: &str| nombre(&lu.architecture, &lu.metadonnees, cle);
-        let memoire = dit("nextn_predict_layers")? * par_jeton(&lu.architecture, &lu.metadonnees) * jetons;
+        let memoire = dit("nextn_predict_layers")? * par_jeton(&lu.architecture, &lu.metadonnees) * pese * jetons;
         return Some(lu.taille as f64 + memoire + moe::tampons(dit("embedding_length")?, jetons));
     }
     let dit = |cle: &str| nombre(ARCHITECTURE, &lu.metadonnees, cle);
@@ -155,7 +155,7 @@ pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
     let gardes = glissantes * fenetre + (couches - glissantes).max(0.0) * jetons;
     let visees = liste("target_layers").map_or(0.0, |visees| visees.len() as f64);
     let lues = visees * dit("embedding_length")? * 4.0 * LOT;
-    Some(lu.taille as f64 + gardes * par_jeton(ARCHITECTURE, &lu.metadonnees) + lues)
+    Some(lu.taille as f64 + gardes * par_jeton(ARCHITECTURE, &lu.metadonnees) * pese + lues)
 }
 
 #[cfg(test)]

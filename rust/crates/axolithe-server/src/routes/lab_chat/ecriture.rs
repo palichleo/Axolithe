@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axolithe_core::{Annulation, Code, Probleme};
-use axolithe_engines::llama::atelier::{AEcrire, Avancee, Dire, Ecrivain};
+use axolithe_engines::llama::atelier::{AEcrire, Avancee, Dire, Ecrivain, Lecon};
 use axolithe_engines::python::fabrique::Fabrique;
 use axolithe_models::conversion::{Convertisseur, Etat as EtatConversion, Partie, Passage, Piece, Visee};
-use axolithe_models::lab::chat::fiche::{Ecrite, Fiche, Mesures};
+use axolithe_models::lab::chat::fiche::{Ecrite, Fiche, Jugee};
 use axolithe_models::lab::chat::notes::Arrondi;
 use axolithe_models::lab::chat::notes::fabrique::Trouve;
 use axolithe_models::lab::chat::original::Couches;
@@ -26,7 +26,8 @@ use crate::routes::lab_etude::cartes::Tenues;
 /// inutile, elle se fait quand même : l'utilisateur est libre (Léo, 27/12/2026).
 pub async fn convertir(etat: &Etat, chemin: &Path, demande: &Map<String, Value>) -> Result<EtatConversion, Probleme> {
     let reserve = crate::routes::conversion::a_telecharger(etat, chemin);
-    let mut prevue = prevue(etat, chemin, &Voulu::lire(demande)).await?;
+    let cartes = etat.moteurs.cartes.sans_axolithe(false).await;
+    let mut prevue = prevue(etat, chemin, &Voulu::lire(demande), cartes).await?;
     let (Some(choisi), Some(plan)) = (prevue.grille.forecast.take(), prevue.grille.plan.take()) else {
         return Err(Probleme::new(Code::LabContextePasCompte));
     };
@@ -156,13 +157,13 @@ impl Ecriture {
             de.clone_from(seize);
         }
         let entendu = self.entendu(vers, annulation).await?;
-        let (marque, arrondi, mesure) = self.version((&de, &part), entendu.as_deref(), annulation).await?;
+        let (marque, arrondi, jugee) = self.version((&de, &part), entendu.as_deref(), annulation).await?;
         tokio::fs::rename(&part, vers).await.map_err(Probleme::interne)?;
         let (ici, vers) = (self.clone(), vers.to_path_buf());
         hors_du_fil(move || {
             let octets = std::fs::metadata(vers).map_err(Probleme::interne)?.len();
             let nom = chat::nom_final(&ici.chemin, &marque, octets, ici.vaut(&marque));
-            ici.ficher((&nom, octets), (&marque, arrondi), mesure);
+            ici.ficher((&nom, octets), (&marque, arrondi), jugee);
             ici.etat.lab_chat.carnet.effacer_l_entendu(&ici.etudie.cle);
             Ok(Some(nom))
         })
@@ -190,11 +191,12 @@ impl Ecriture {
         lieux: (&Path, &Path),
         entendu: Option<&Path>,
         annulation: &Annulation,
-    ) -> Result<(Marque, Arrondi, Mesures), Probleme> {
+    ) -> Result<(Marque, Arrondi, Jugee), Probleme> {
         let couches = self.etudie.etude.original.couches();
         let conversions = &self.etat.conversions;
         let dire = |avancee: Avancee<'_>| match avancee {
             Avancee::Ecrit(tenseur, genre) => ecrite(&self.etat, &couches, tenseur, genre),
+            Avancee::Apprend(ou) => conversions.apprend(ou.clone()),
             Avancee::Comparee => conversions.faire_attendre(Some(Probleme::new(Code::LabCompte).texte())),
         };
         let sans_recette = || Marque {
@@ -208,18 +210,22 @@ impl Ecriture {
                 None => (sans_recette(), Arrondi::Simple),
             };
             let mut demande = self.a_ecrire(lieux, &marque, entendu);
+            demande.lecon = entendu.map(|_| Lecon {
+                moteur: atelier.dossier(),
+                jusqua: conversions.jusqua(),
+            });
             let reponses = self.etat.lab_chat.carnet.gardes(&self.etudie.cle).reponses;
             if reponses.is_file() {
                 demande.comparaison = Some(atelier.a_comparer(&self.liste, reponses).await?);
             }
             let ecrite = ecrire_sur_les_cartes(&self.etat, fabrique, (&demande, &dire), annulation).await;
             conversions.faire_attendre(None);
-            return ecrite.map(|mesures| (marque, arrondi, mesures));
+            return ecrite.map(|jugee| (marque, arrondi, jugee));
         }
         let marque = sans_recette();
         let demande = self.a_ecrire(lieux, &marque, None);
-        let mesures = atelier.ecrire(&demande, annulation, &dire).await?;
-        Ok((marque, Arrondi::Simple, mesures))
+        let jugee = atelier.ecrire(&demande, annulation, &dire).await?;
+        Ok((marque, Arrondi::Simple, jugee))
     }
 
     /// Le mélange connu que vaut la version qui porte cette marque. Écrite autrement que prévu, elle ne vaut plus ce qu'on en disait.
@@ -243,13 +249,14 @@ impl Ecriture {
             ensemble: chat::ensemble(tenseurs, &self.plan, self.vaut(marque)),
             importance: self.importance.as_deref(),
             entendu,
+            lecon: None,
             comparaison: None,
             liste: &self.liste,
         }
     }
 
     /// Garde la fiche de la version, qui prendra ce nom. Une fiche qui ne s'écrit pas n'empêche rien.
-    fn ficher(&self, (version, octets): (&Path, u64), (marque, arrondi): (&Marque, Arrondi), mesure: Mesures) {
+    fn ficher(&self, (version, octets): (&Path, u64), (marque, arrondi): (&Marque, Arrondi), jugee: Jugee) {
         let carnet = &self.etat.lab_chat.carnet;
         let Etudie { cle, etude, .. } = &self.etudie;
         let notes = carnet.notes(cle).filter(|_| marque.etudiee);
@@ -265,7 +272,7 @@ impl Ecriture {
             notes: notes.as_ref(),
             trouve: trouve.as_ref(),
             ordinaire: etude.connus.get(chat::ORDINAIRE).unwrap_or(&Melange::new()),
-            mesure,
+            jugee,
         });
         if let Err(erreur) = carnet.ficher(cle, &fiche) {
             tracing::warn!("lab, fiche pas gardée : {erreur}");
@@ -289,7 +296,7 @@ async fn ecrire_sur_les_cartes(
     fabrique: &Fabrique,
     (demande, dire): (&AEcrire<'_>, Dire<'_>),
     annulation: &Annulation,
-) -> Result<Mesures, Probleme> {
+) -> Result<Jugee, Probleme> {
     let mut tenues = Tenues::default();
     let attendre = |quoi: Option<String>| etat.conversions.faire_attendre(quoi);
     let prises = tenues

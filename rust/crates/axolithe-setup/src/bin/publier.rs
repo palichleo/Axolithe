@@ -6,7 +6,7 @@
 //! - `canal` : le manifeste d'un canal et sa signature ;
 //! - `verifier` : un manifeste et sa signature, avec les clés de ce programme.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use axolithe_setup::canal::{self, Canal, Telechargeable};
@@ -61,7 +61,7 @@ enum Commande {
         /// Les paquets (plusieurs systèmes : l'option répétée).
         #[arg(long = "paquet", required = true)]
         paquets: Vec<PathBuf>,
-        /// Les installeurs complets, le cas échéant.
+        /// Les installeurs complets, le cas échéant (l'archive d'un Linux, l'image d'un Mac).
         #[arg(long = "installeur")]
         installeurs: Vec<PathBuf>,
         /// L'adresse où les fichiers seront publiés (sans le nom du fichier).
@@ -98,25 +98,53 @@ fn lire_cle(chemin: &std::path::Path) -> Result<[u8; 32], String> {
         .ok_or_else(|| format!("{} : pas une clé (64 caractères hexadécimaux)", chemin.display()))
 }
 
+/// Le fichier publié `chemin`, pour ce système et ce processeur.
+fn decrit(chemin: &Path, adresse: &str, (systeme, processeur): (String, String)) -> Result<Telechargeable, String> {
+    let (sha256, taille) = paquet::empreinte(chemin).map_err(|e| e.to_string())?;
+    Ok(Telechargeable {
+        systeme,
+        processeur,
+        adresse: format!("{}/{}", adresse.trim_end_matches('/'), nom_de(chemin)),
+        taille,
+        sha256,
+    })
+}
+
+fn nom_de(chemin: &Path) -> String {
+    chemin
+        .file_name()
+        .map(|nom| nom.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// Le système et le processeur d'un paquet, lus dans son manifeste.
-fn decrire(chemin: &std::path::Path, adresse: &str) -> Result<(Telechargeable, String), String> {
+fn decrire(chemin: &Path, adresse: &str) -> Result<(Telechargeable, String), String> {
     let lu = source::SourcePaquet::Fichier(chemin.to_path_buf());
     let manifeste = source::manifeste(&lu).map_err(|p| p.texte())?;
-    let (sha256, taille) = paquet::empreinte(chemin).map_err(|e| e.to_string())?;
-    let nom = chemin
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    Ok((
-        Telechargeable {
-            systeme: manifeste.systeme,
-            processeur: manifeste.processeur,
-            adresse: format!("{}/{nom}", adresse.trim_end_matches('/')),
-            taille,
-            sha256,
-        },
-        manifeste.version,
-    ))
+    let pour = (manifeste.systeme, manifeste.processeur);
+    Ok((decrit(chemin, adresse, pour)?, manifeste.version))
+}
+
+/// Ceux d'un installeur : lus dans le paquet qu'il porte ; l'archive d'un Linux et l'image d'un Mac ne s'ouvrent pas d'ici, leur
+/// nom les dit (`Installer-Axolithe-<version>-<système>-<processeur>`, rust/outils/fabriquer.mjs).
+fn decrire_l_installeur(chemin: &Path, adresse: &str, version: &str) -> Result<Telechargeable, String> {
+    let nom = nom_de(chemin);
+    let pour = match source::integre(chemin) {
+        Some(porte) => {
+            let manifeste = porte.ouvrir().map_err(|p| p.texte())?.manifeste;
+            Some((manifeste.systeme, manifeste.processeur))
+        }
+        None => nom
+            .strip_prefix(&format!("Installer-Axolithe-{version}-"))
+            .and_then(|fin| fin.strip_suffix(".tar.gz").or_else(|| fin.strip_suffix(".dmg")))
+            .and_then(|pour| pour.split_once('-'))
+            .map(|(systeme, processeur)| (systeme.into(), processeur.into())),
+    };
+    decrit(
+        chemin,
+        adresse,
+        pour.ok_or_else(|| format!("{nom} ne porte pas de paquet"))?,
+    )
 }
 
 /// Le jour, en temps universel : `2026-12-22` (le calendrier grégorien, compté depuis le 1er mars de l'an 0).
@@ -136,6 +164,32 @@ fn jour_de(depuis_1970: u64) -> String {
     let jour = du_1er_mars - (153 * mois + 2) / 5 + 1;
     let (mois, plus) = if mois < 10 { (mois + 3, 0) } else { (mois - 9, 1) };
     format!("{:04}-{mois:02}-{jour:02}", annee + ere * 400 + plus)
+}
+
+#[cfg(test)]
+#[test]
+fn un_installeur_linux_ou_mac_est_decrit_par_son_nom() {
+    let ici = std::env::temp_dir().join(format!("axolithe-publier-{}", std::process::id()));
+    std::fs::create_dir_all(&ici).unwrap();
+    let decrit = |nom: &str| {
+        std::fs::write(ici.join(nom), "une archive").unwrap();
+        decrire_l_installeur(&ici.join(nom), "https://exemple/v0.7.1/", "0.7.1")
+    };
+    for (nom, systeme, processeur) in [
+        ("Installer-Axolithe-0.7.1-linux-x86_64.tar.gz", "linux", "x86_64"),
+        ("Installer-Axolithe-0.7.1-macos-aarch64.dmg", "macos", "aarch64"),
+    ] {
+        let lu = decrit(nom).unwrap();
+        assert_eq!(
+            (lu.systeme.as_str(), lu.processeur.as_str(), lu.taille),
+            (systeme, processeur, 11)
+        );
+        assert_eq!(lu.adresse, format!("https://exemple/v0.7.1/{nom}"));
+    }
+    // Un installeur Windows sans son paquet, une autre version : refusés.
+    assert!(decrit("Installer-Axolithe-0.7.1-windows-x86_64.exe").is_err());
+    assert!(decrit("Installer-Axolithe-0.7.2-linux-x86_64.tar.gz").is_err());
+    std::fs::remove_dir_all(ici).unwrap();
 }
 
 #[cfg(test)]
@@ -218,21 +272,7 @@ fn executer(commande: Commande) -> Result<(), String> {
             }
             let mut complets = Vec::new();
             for chemin in &installeurs {
-                let porte =
-                    source::integre(chemin).ok_or_else(|| format!("{} ne porte pas de paquet", chemin.display()))?;
-                let manifeste = porte.ouvrir().map_err(|p| p.texte())?.manifeste;
-                let (sha256, taille) = paquet::empreinte(chemin).map_err(|e| e.to_string())?;
-                let nom_fichier = chemin
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                complets.push(Telechargeable {
-                    systeme: manifeste.systeme,
-                    processeur: manifeste.processeur,
-                    adresse: format!("{}/{nom_fichier}", adresse.trim_end_matches('/')),
-                    taille,
-                    sha256,
-                });
+                complets.push(decrire_l_installeur(chemin, &adresse, &version)?);
             }
             let manifeste = Canal {
                 format: 1,

@@ -11,10 +11,12 @@ from pathlib import Path
 from runner.factory import comparing, heard, room
 from runner.factory.line import Line
 from runner.factory.notes import Notes
+from runner.factory.orders import Orders
 from runner.factory.original import Stored, Tensor, part_of, units
 from runner.factory.output import Output, forget
 from runner.factory.rounders import Part, Plainly, Replayed
 from runner.factory.rounding.types import Type, rounds
+from runner.factory.tuning import tuner as tuning
 
 # The types a tensor may be kept in: nothing to round, at most numbers of 32 bits written on 16.
 HALVES = ('f16', 'bf16')
@@ -26,9 +28,10 @@ FORGOTTEN = 'q8_0'
 class Plan:
     """`types`: each tensor and its type (`kind`: that of one left out); `notes`: what the texts taught, or none; `marks`: (key,
     kind, value), what the file says of itself; `heard`: the file of a study (runner.factory.study), for the errors to be
-    carried on, or none: it has its own notes; with it, `cleaned`: how much of the mean of its diagonal is added to what the texts say
+    carried on, or none: it has its own notes; with it, `cleaned`: how much is added to the diagonal of what the texts say
     of how the columns of a matrix go together, [for every matrix, for the one that gives the words]; `judged`, when the original
-    answered a few texts: what its answers are compared with once the file is whole (runner.factory.comparing, `beside`); `spared`: the
+    answered a few texts: what its answers are compared with once the file is whole (runner.factory.comparing, `beside`); `engine`: the
+    folder of the engine the file learns with, from what the study kept of the answers, or none (runner.factory.tuning); `spared`: the
     bytes that stay free on its disk."""
 
     def __init__(self, path):
@@ -42,6 +45,7 @@ class Plan:
             raise ValueError(f'{said["heard"]} : ce qu’entendent les matrices de ce modèle n’y est pas, ou pas en entier')
         self.notes = Notes(said['notes']) if said.get('notes') else self.heard and heard.Notes(self.heard)
         self.marks, self.cleaned = said.get('marks', []), said['cleaned'] if self.heard else None
+        self.engine = said.get('engine') if self.heard and self.heard.holds('answers.rests') else None
         self.rounded = {part_of(name) for name, kind in self.types.items() if kind.lower() not in PLAIN}
         self.said = json.dumps(said, sort_keys=True)
 
@@ -198,19 +202,27 @@ def copied(original, plan, say):
         at += -(-size // original.alignment) * original.alignment
     head, places = original.head(list(zip(original.sources, kinds, starts)), plan.marks), []
     for source, kind, size, start, end in zip(original.sources, kinds, sizes, starts, [*starts[1:], at]):
-        kept = kind.name in PLAIN or kind.name == source.wanted.lower()
+        kept = source.kept = kind.name in PLAIN or kind.name == source.wanted.lower()
         source.wanted = kind.name.upper() if kept else source.wanted
         places.append(Place(None if kept else kind, len(head) + start, size // source.rows, len(head) + end))
     return original.sources, places, head
 
 
 def written(made, path, plan, cards, say):
-    """Writes the file (`made`: what `converted` or `copied` gives of it), and compares its answers with those of its original when they are
-    known. Stopped, even then, the same work goes on from there. Gives what it took."""
+    """Writes the file (`made`: what `converted` or `copied` gives of it), has it learn from the answers of its original, and compares its own
+    with them, when they are known. Stopped, even then, the same work goes on from there. Gives what it took."""
     took = room.again(lambda: _assembled(*made, path, plan, cards, say))
     # (Whatever happens to this program while the engine answers in it, the file is whole.)
     say('made', str(path))
     if plan.judged:
+        say('compared', (0, 0))
+    if plan.engine:
+        asked = Orders()
+        try:
+            took |= tuning.tuned(path, plan, cards, say, lambda: asked('learn_until'))
+        except Exception as error:  # noqa: BLE001 - the file is whole: that it could not learn takes nothing from it
+            say('unlearnt', str(error))
+    if plan.judged and 'compared' not in took:
         try:
             took['compared'] = room.again(lambda: comparing.beside(path, plan.judged, cards, say))
         except Exception as error:  # noqa: BLE001 - the file is whole: that it could not answer takes nothing from it

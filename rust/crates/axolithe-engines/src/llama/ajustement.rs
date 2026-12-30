@@ -3,7 +3,7 @@
 
 use axolithe_core::{Code, Probleme};
 use axolithe_machine::affectation::{Peripheriques, est_un_uuid};
-use axolithe_models::moe::octets_projecteur;
+use axolithe_models::placement::carte::{Avec, octets_projecteur};
 use axolithe_models::placement::{MIO, Memoire, Placement, marge_de_carte};
 
 use super::carte::{self, EtatCarte};
@@ -149,13 +149,17 @@ pub(super) fn entier_sur_sa_carte(
     a_verifier: bool,
     ajustable: bool,
 ) -> (bool, bool) {
-    let mesure = contexte.comptes.a(1);
+    let mesure = contexte.comptes(false).a(1);
     let entier_a_la_main = a_verifier
         && !ajustable
         && contexte.blocs.is_some_and(|blocs| couches > i64::from(blocs))
         && mesure.zip(carte).is_some_and(|(mesure, carte)| {
-            mesure.total() + octets_projecteur(contexte.projecteur) + prise + marge_de_carte(carte.totale)
-                <= carte.libre
+            let avec = Avec {
+                calcul: mesure.calcul,
+                projecteur: contexte.projecteur,
+                devineur: prise,
+            };
+            mesure.poids + mesure.contexte <= carte.memoire().aux_couches(1.0, avec)
         });
     // Son moteur ne compte pas : la ligne de son journal le dit, quand il l'écrit encore.
     let entier_si_dit = a_verifier

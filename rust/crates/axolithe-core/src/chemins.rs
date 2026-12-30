@@ -313,6 +313,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "model-cache",
     "moteur-constats.json",
     "moteur-cartes.json",
+    "moteur-bureau.json",
     "moteur-reponses.json",
     "reel-exports.json",
     "conversion.json",

@@ -9,6 +9,11 @@ layer, and a whole step of LTX 2.5 in 1.25 s from the official INT8 file against
 « fp8 scaled » one (measured on 19 November 2026). The conversion itself costs
 nothing at each step: it is the product that differs.
 
+Some layers, or all, can be given 4 or 6 bits a weight instead of 8 (runner.widths, what each layer reads staying in
+8 bits): by a split written beforehand (`--bits FILE.json`, {layer: 4, 6 or 8}), or chosen here from the probe of the
+model for the weights to take `--octets N` at most (`--sonde FILE.json --octets N`, runner.split). A layer the split
+does not name stays in 8 bits.
+
 Several SOURCEs are the pieces of one safetensors model, given in order by the application, which joined them
 (`axolithe_models::reunis`): they are read as one file. SOURCE is a safetensors file (an original in 16 or 32-bit floats; 8-bit floats, « fp8 scaled » or not) or a
 GGUF file (Q8_0, Q4_K... or plain floats: see runner.models.gguf). What is rewritten is what the source itself
@@ -40,12 +45,13 @@ import sys
 import time
 import traceback
 
+from runner import split, widths
 from runner.models import torchao
 from runner.models.headers import header_size
 from runner.said import said
 
-GROUP = 256
-NOTE = json.dumps({'format': 'int8_tensorwise', 'convrot': True, 'convrot_groupsize': GROUP}).encode()
+GROUP = widths.GROUP
+NOTE = widths.note(8)
 # 8-bit floats of a safetensors file, and the scale some files store beside them under two names.
 FLOAT8 = ('F8_E4M3', 'F8_E5M2')
 SCALES = ('.weight_scale', '.scale_weight')
@@ -261,22 +267,52 @@ class _Gguf:
         self.reader.close()
 
 
-def convert(source_path, target_path, device=None, report=print, origin=None):
+def _bytes(tensor):
+    """The bytes of a tensor as a safetensors file stores them (8-bit floats included, which numpy has not)."""
+    import torch
+
+    return tensor.cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+
+
+def _widths(shapes, bits, probe, octets, other, rounding):
+    """{layer: its bits} of the matrices to rewrite (`shapes`, by layer). `other`: the bytes of what is not one."""
+    found = dict.fromkeys(shapes, 8)
+    if bits is not None:
+        for name, layer in split.named(bits, shapes).items():
+            if bits[name] not in widths.WIDTHS:
+                raise ValueError(f'Une couche se range en 4, 6 ou 8 bits, pas en {bits[name]} ({name}).')
+            found[layer] = bits[name]
+    elif probe is not None:
+        measured = set(split.named(probe, shapes).values())
+        rest = other + sum(widths.size(shape, 8) for layer, shape in shapes.items() if layer not in measured)
+        found |= split.choose(probe, shapes, octets - rest, rounding)
+    return found
+
+
+def convert(
+    source_path, target_path, device=None, report=print, origin=None, bits=None, probe=None, octets=None, rounding=None
+):
     """Writes `target_path` from `source_path`, a file or the list of its pieces; returns what was done, in numbers.
     `origin` is the print the application took of the source: the result keeps it, and the application erases a source
-    only when a result says it was made from that very one (`axolithe_models::origine`)."""
+    only when a result says it was made from that very one (`axolithe_models::origine`).
+
+    `bits` ({layer: bits}) or `probe` with `octets` (the most the weights may take) give some layers fewer than 8 bits;
+    `rounding` says how (runner.widths, `Nearest` unless given)."""
     import torch
 
     from runner.models import gguf
 
+    if bits is not None and probe is not None or (probe is None) != (octets is None):
+        raise ValueError('Donnez un partage des bits, ou une sonde et une taille.')
+    rounding = rounding or widths.Nearest()
     if os.path.exists(target_path):
         raise ValueError('Le fichier de destination existe déjà : ' + target_path)
     device = device or ('cuda' if torch.cuda.is_available() else 'cpu')
     pieces = [source_path] if isinstance(source_path, (str, os.PathLike)) else list(source_path)
     source = _Gguf(pieces[0]) if gguf.is_gguf(pieces[0]) else _Safetensors(pieces)
     try:
-        # What each tensor becomes: an INT8 ConvRot layer (three tensors), 16-bit floats (a
-        # quantised tensor that is no such matrix), or itself.
+        # What each tensor becomes: a layer of 8 bits or fewer (the tensors of runner.widths.layout and its
+        # note), 16-bit floats (a quantised tensor that is no such matrix), or itself.
         plan, offset, layers = [], 0, 0
         original = _original(source)
 
@@ -302,36 +338,43 @@ def convert(source_path, target_path, device=None, report=print, origin=None):
             folded.add(scale)
         folded |= set(source.marks)
         folded |= {source.notes[key] for key in source.names() if matrix(key) and key in source.notes}
-        for key in source.names():
-            if key in folded:
-                continue
+        def kept(key):
+            """(how, type, shape, bytes) of a tensor that is not a layer."""
             entry = source.tensors[key]
             shape = entry['shape']
-            count = math.prod(shape)
+            if source.quantised(key) and isinstance(source, _Gguf):
+                # Blocks have no place in a safetensors file: plain 16-bit floats.
+                return 'plain', 'BF16', shape, math.prod(shape) * 2
+            return 'copy', entry['dtype'], shape, entry['data_offsets'][1] - entry['data_offsets'][0]
+
+        names = [key for key in source.names() if key not in folded]
+        shapes = {key.removesuffix('.weight'): source.tensors[key]['shape'] for key in names if matrix(key)}
+        other = sum(kept(key)[3] for key in names if not matrix(key))
+        chosen = _widths(shapes, bits, probe, octets, other, rounding)
+        for key in names:
             if matrix(key):
                 stem = key.removesuffix('.weight')
-                how = 'layer'
-                parts = (
-                    (key, 'I8', shape, count),
-                    (stem + '.weight_scale', 'F32', [shape[0], 1], shape[0] * 4),
-                    (stem + '.comfy_quant', 'U8', [len(NOTE)], len(NOTE)),
-                )
+                width, how = chosen[stem], 'layer'
+                note = widths.note(width)
+                parts = [(stem + suffix, *held) for suffix, *held in widths.layout(shapes[stem], width)]
+                parts.append((stem + '.comfy_quant', 'U8', [len(note)], len(note)))
                 layers += 1
-            elif source.quantised(key) and isinstance(source, _Gguf):
-                # Blocks have no place in a safetensors file: plain 16-bit floats.
-                how, parts = 'plain', ((key, 'BF16', shape, count * 2),)
             else:
-                how = 'copy'
-                parts = ((key, entry['dtype'], shape, entry['data_offsets'][1] - entry['data_offsets'][0]),)
+                how, *held = kept(key)
+                parts = [(key, *held)]
             for name, dtype, part_shape, size in parts:
                 plan.append((name, dtype, part_shape, offset, size, key, how))
                 offset += size
         # (A GGUF of plain floats has none either: written again as it is, the engine reads it.)
         if not layers and not isinstance(source, _Gguf):
             raise ValueError('Ce fichier ne contient aucune couche à convertir.')
-        metadata = dict(source.metadata, converted_from=os.path.basename(pieces[0]), converted_to='int8 convrot 256')
+        narrow = sorted({width for width in chosen.values() if width < 8})
+        made = ''.join(f'w{width}a8 ' for width in narrow) + ('int8 ' if 8 in chosen.values() else '')
+        metadata = dict(source.metadata, converted_from=os.path.basename(pieces[0]), converted_to=made + 'convrot 256')
         metadata.pop('converted_print', None)
-        if origin:
+        # (Not after 4 or 6 bits: the application erases a source for a file with its print, and another size is
+        # made from the source alone.)
+        if origin and not narrow:
             metadata['converted_print'] = origin
         left = {stem: said for stem, said in source.declared.items() if not (
             stem + '.weight' in source.tensors and matrix(stem + '.weight')
@@ -346,6 +389,9 @@ def convert(source_path, target_path, device=None, report=print, origin=None):
         encoded = json.dumps(header, separators=(',', ':')).encode('utf-8')
         encoded += b' ' * (-len(encoded) % 8)
         report(f'{layers} couches à convertir, {len(plan)} tenseurs, {offset / 1024**3:.2f} Gio à écrire')
+        if narrow:
+            counted = {width: sum(taken == width for taken in chosen.values()) for width in widths.WIDTHS}
+            report(', '.join(f'{count} couches en {width} bits' for width, count in counted.items() if count))
         began, done, costs = time.perf_counter(), 0, {}
         partial = target_path + '.part'
         try:
@@ -357,14 +403,20 @@ def convert(source_path, target_path, device=None, report=print, origin=None):
                     name, _, _, _, size, key, how = plan[index]
                     if how == 'layer':
                         weight = source.plain(key, device)
-                        integers, scale = quantise(rotate(weight))
+                        stem = key.removesuffix('.weight')
+                        width = chosen[stem]
+                        held = rounding.encode(stem, weight, width)
                         # What the rounding cost this layer, the rotation undone: said at the end.
-                        back = rotate(integers.to(torch.float32) * scale)
+                        back = widths.decode(held, width)
                         costs[key] = float((back - weight).norm() / weight.norm().clamp_min(1e-12))
-                        out.write(integers.cpu().numpy().tobytes())
-                        out.write(scale.cpu().numpy().tobytes())
-                        out.write(NOTE)
-                        index += 3
+                        for suffix, _dtype, _shape, expected in widths.layout(shapes[stem], width):
+                            data = _bytes(held[suffix])
+                            if len(data) != expected:
+                                raise ValueError('Unexpected size of ' + stem + suffix)
+                            out.write(data)
+                            index += 1
+                        out.write(widths.note(width))
+                        index += 1
                         done += 1
                         if done % 200 == 0:
                             report(f'{done}/{layers} couches, {time.perf_counter() - began:.0f} s')
@@ -401,30 +453,48 @@ def convert(source_path, target_path, device=None, report=print, origin=None):
     return result
 
 
+def _taken(arguments, name):
+    """The value of the option `name`, taken out of `arguments`; None without one."""
+    if name not in arguments:
+        return None
+    at = arguments.index(name)
+    if at + 1 >= len(arguments):
+        raise SystemExit(USAGE)
+    value = arguments[at + 1]
+    del arguments[at : at + 2]
+    return value
+
+
+def _read(path):
+    if path is None:
+        return None
+    with open(path, encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+USAGE = (
+    'usage: python -s -m runner.convert SOURCE [SOURCE ...] TARGET.safetensors [--device cpu] '
+    '[--bits PARTAGE.json | --sonde SONDE.json --octets N]'
+)
+
+
 def main(arguments=None):
     arguments = list(sys.argv[1:] if arguments is None else arguments)
     # --device cpu: on the processor, for the application to convert a file it downloaded without
     # asking the card of whatever holds it (86 s for 14 GiB of Wan 2.2 Fun Camera where the card takes
     # 30, 22/11). The integers are not the card's to the last one: the two round a few sums apart.
-    device = None
-    if '--device' in arguments:
-        at = arguments.index('--device')
-        if at + 1 >= len(arguments):
-            raise SystemExit('usage: python -s -m runner.convert SOURCE TARGET.safetensors [--device cpu]')
-        device = arguments[at + 1]
-        del arguments[at : at + 2]
-    origin = None
-    if '--print' in arguments[:-1]:
-        at = arguments.index('--print')
-        origin = arguments[at + 1]
-        del arguments[at : at + 2]
+    device = _taken(arguments, '--device')
+    origin = _taken(arguments, '--print')
+    bits, probe, octets = (_taken(arguments, name) for name in ('--bits', '--sonde', '--octets'))
     if len(arguments) < 2 or device not in (None, 'cpu', 'cuda'):
-        raise SystemExit('usage: python -s -m runner.convert SOURCE [SOURCE ...] TARGET.safetensors [--device cpu]')
+        raise SystemExit(USAGE)
     # (A piece beside the first is given by its name alone: a hundred whole paths are too long for a command.)
     beside = os.path.dirname(arguments[0])
     sources = arguments[:1] + [os.path.join(beside, name) for name in arguments[1:-1]]
     try:
-        convert(sources, arguments[-1], device=device, origin=origin)
+        chosen = {'bits': _read(bits), 'probe': _read(probe), 'octets': None if octets is None else int(octets)}
+        chosen = {name: value for name, value in chosen.items() if value is not None}
+        convert(sources, arguments[-1], device=device, origin=origin, **chosen)
     except Exception as error:
         # The application shows what goes to the error output: the user's words there, what failed beside.
         traceback.print_exc(file=sys.stdout)

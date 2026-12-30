@@ -5,7 +5,7 @@
 import { interrupteur } from '/composants/interrupteur.mjs';
 import { actions, aller, avanceeGardee, envoyer, etat } from './installeur.mjs';
 import { LIGNES, nouvelles } from './journal.mjs';
-import { attente, chemin, coupe, doux, explique, icone, ligne, noeud, noir, nomme, note, oui, rang, rangs } from './pieces.mjs';
+import { attente, chemin, coupe, doux, explique, icone, ligne, noeud, noir, nomme, note, oui, rang, rangs, renvoi } from './pieces.mjs';
 import { T, taille } from './textes.mjs';
 
 /** Pourquoi on ne peut pas installer là, et quoi faire ; ou rien. */
@@ -36,8 +36,8 @@ export const ECRANS = {
       d = etat.depart ?? {},
       titre = d.interrompue ? T.coupee : 'Axolithe',
       garde = d.interrompue ? avanceeGardee('installation') : {};
-    // Les dossiers pas encore lus : elle couve, et rien n'est proposé.
-    if (!l) return { place: 'grande', lumiere: 'attend', titre, ...garde };
+    // Les dossiers pas encore lus : rien n'est proposé.
+    if (!l) return { place: 'grande', attend: true, titre, ...garde };
     const non = empechement(),
       a = etat.ancien;
     return {
@@ -55,6 +55,7 @@ export const ECRANS = {
       bas: [
         a && !a.lecture && !a.erreur && ligne(explique(T.reprise(a.conversations, a.prises), T.repriseBulle), doux(T.nePasReprendre, oublierLAncien)),
         ligne(icone('dossier'), chemin(ou(l)), noeud('span', { texte: l.besoin }), nomme(doux(T.modifier, () => aller('dossiers')), T.ou)),
+        renvoi(T.enInstallant, doux(T.conditions, () => envoyer({ type: 'conditions' }))),
       ],
     };
   },
@@ -171,8 +172,8 @@ export const ECRANS = {
     };
   },
   /** « Reprendre plus tard » : ce qui se téléchargeait s'arrête, puis la fenêtre se ferme. */
-  arret: () => ({ place: 'basse', lumiere: 'attend', titre: T.arret, phrase: T.arretDetail, gele: true }),
-  retrait: () => ({ place: 'basse', titre: T.retrait, avance: () => etat.descente, gele: true }),
+  arret: () => ({ place: 'basse', attend: true, titre: T.arret, phrase: T.arretDetail, gele: true }),
+  retrait: () => ({ place: 'basse', attend: true, titre: T.retrait, gele: true }),
 
   fin() {
     const v = etat.parcours,

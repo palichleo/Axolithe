@@ -16,5 +16,7 @@ export const duree = secondes => (secondes < 60 ? avec(Math.max(5, 5 * Math.ceil
 export const contexteDit = tokens => (tokens < MO ? avec(tokens / 1024, 'K') : avec(tokens / MO, 'M'));
 /** Une part faite, de 0 à 1. (Le serveur dit des millièmes : comptés comme tels, 57 % ne devient pas 56. Jamais 100 avant la fin.) */
 export const pourcent = part => avec(Math.min(99, Math.floor(Math.round(1000 * part) / 10)), '%');
+/** De combien une version s'est rapprochée de son original, une part de 0 à 1 : « 7 % ». */
+export const gagnee = part => avec(Math.round(100 * part), '%');
 /** « environ… », au milieu d'une phrase. */
 export const minuscule = phrase => phrase.charAt(0).toLowerCase() + phrase.slice(1);

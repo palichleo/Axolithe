@@ -92,9 +92,8 @@ async fn reglage_ou(etat: &Etat, cle: Cle, defaut: impl FnOnce() -> Value) -> Re
 async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
     let statut = statut(&etat);
     if question.get("brief").map(String::as_str) == Some("1") {
-        return Ok(json(
-            StatusCode::OK,
-            &json!({
+        let relance = crate::routes::installation::en_cours(&etat);
+        let mut bref = json!({
                 "application": "atelier-local",
                 "installationId": etat.installation,
                 "sourceRevision": etat.revision,
@@ -103,10 +102,14 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
                 "status": statut,
                 "version": axolithe_core::VERSION,
                 "updateNonce": crate::routes::installation::jeton_de_relance(),
-                "updating": crate::routes::installation::en_cours(&etat),
+                "updating": relance,
                 "pid": std::process::id(),
-            }),
-        ));
+        });
+        // Ce qui se ferme encore avant qu'Axolithe redémarre pour une mise à jour.
+        if relance {
+            bref["update"] = json!(etat.mises_a_jour.fermeture().lire());
+        }
+        return Ok(json(StatusCode::OK, &bref));
     }
     let config = crate::routes::moteurs::config(&etat).await?.en_json();
     let instructions = reglage_ou(&etat, Cle::Consignes, || json!("")).await?;

@@ -17,7 +17,7 @@ use axolithe_core::{Code, Probleme};
 
 use axolithe_models::besoin::Mesure;
 
-use super::arguments::HUIT_BITS;
+use super::arguments::{HUIT_BITS, UN_EXEMPLAIRE};
 use super::choix::AMesurer;
 use super::environnement::Variables;
 
@@ -176,6 +176,9 @@ fn a_compter<'a>(demande: &AMesurer<'a>, contexte: &'a str) -> Vec<&'a str> {
     let mut arguments = vec!["-m", demande.modele, "-c", contexte, "--offline"];
     if !demande.seize {
         arguments.extend(HUIT_BITS);
+    }
+    if demande.un_exemplaire {
+        arguments.extend(UN_EXEMPLAIRE);
     }
     if demande.table {
         arguments.extend(["--lazy-mode", "on"]);

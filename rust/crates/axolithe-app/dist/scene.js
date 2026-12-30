@@ -243,19 +243,33 @@
     :host([data-calque='avant']) { z-index: 2147483646; }
     .marque { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
     canvas, svg { display: block; flex: none; }
-    .ligne, .echec { position: absolute; top: calc(50% + 94px); text-align: center; }
+    .ligne, .dit { position: absolute; top: calc(50% + 94px); text-align: center; }
     .ligne { width: 100%; color: #85818b; white-space: nowrap; opacity: 0; letter-spacing: .1em;
       text-transform: uppercase; font: 400 10.5px/1 'Axolithe Scene Mono', ui-monospace, 'Cascadia Mono', Consolas,
       monospace; will-change: opacity; }
-    .echec { left: 50%; width: min(520px, calc(100% - 32px)); transform: translateX(-50%); color: #eee8de;
-      font: 400 14px/1.5 Geist, 'Segoe UI', system-ui, sans-serif; }
+    /* L'échec, puis ce qu'on attend, du même dessin que la mise à jour dans la page : une phrase, un trait fin, des gestes en toutes
+       lettres. */
+    .dit { left: 50%; width: min(520px, calc(100% - 32px)); transform: translateX(-50%); color: #c2beb6;
+      font: 400 14.5px/20px Geist, 'Segoe UI', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    .echec { color: #eee8de; text-wrap: balance; }
+    .attente p { margin: 0; text-wrap: balance; }
+    .attente i { position: relative; display: block; overflow: hidden; width: 236px; height: 2px; margin: 12px auto 0; background: rgba(238, 232, 222, .12); }
+    .attente i::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--part, 28%); background: #eee8de; transition: width .3s; }
+    .attente i[data-glisse]::after { animation: glisse 2.6s steps(78) infinite; }
+    @keyframes glisse { from { transform: translateX(-100%); } to { transform: translateX(357%); } }
+    @media (prefers-reduced-motion: reduce) { .attente i[data-glisse]::after { left: 36%; animation: none; } }
+    .attente div { display: flex; justify-content: center; gap: 18px; margin-top: 12px; }
+    .attente button { padding: 0; border: 0; background: none; color: #c2beb6; font: 500 14px/24px Geist, 'Segoe UI', system-ui, sans-serif;
+      cursor: pointer; pointer-events: auto; }
+    .attente button:hover, .attente button:focus-visible { color: #eee8de; text-decoration: underline; text-underline-offset: 5px; outline: none; }
   `;
   // « Axolithe » en Geist 600, tracé (la maquette, ouverture.html).
   const TRACE =
     'M2.7 0 38.76 -100H61.13L97.18 0H77.97L69.72 -23.66H30.11L21.86 0ZM35.49 -39.32H64.39L49.97 -81.49ZM99.32 0 126.39 -38.31 100.28 -75.21H119.83L137.1 -49.63L153.92 -75.21H173.86L147.92 -38.14L174.79 0H155.24L137.32 -27.1L119.27 0ZM212.65 1.69Q201.52 1.69 193.18 -3.15Q184.85 -8 180.25 -16.86Q175.66 -25.72 175.66 -37.61Q175.66 -49.58 180.25 -58.37Q184.85 -67.15 193.18 -72.03Q201.52 -76.9 212.65 -76.9Q223.77 -76.9 232.07 -72.03Q240.37 -67.15 244.96 -58.37Q249.55 -49.58 249.55 -37.61Q249.55 -25.72 244.96 -16.86Q240.37 -8 232.07 -3.15Q223.77 1.69 212.65 1.69ZM212.65 -12.9Q221.35 -12.9 226.13 -19.42Q230.9 -25.94 230.9 -37.61Q230.9 -49.21 226.13 -55.76Q221.35 -62.31 212.65 -62.31Q203.94 -62.31 199.13 -55.76Q194.31 -49.21 194.31 -37.61Q194.31 -25.94 199.13 -19.42Q203.94 -12.9 212.65 -12.9ZM279.49 0Q271.21 0 266.34 -4.23Q261.46 -8.45 261.46 -17.8V-100H279.49V-19.63Q279.49 -16.7 280.94 -15.34Q282.39 -13.97 285.1 -13.97H290.62V0ZM299.35 0V-75.21H317.38V0ZM299.01 -85.27V-101.21H317.72V-85.27ZM359.8 0Q348.59 0 343.31 -5.18Q338.03 -10.37 338.03 -21.52V-92.85H356.06V-23.27Q356.06 -17.97 358.34 -15.97Q360.62 -13.97 365.32 -13.97H375.92V0ZM326.25 -61.24V-75.21H375.92V-61.24ZM385.27 0V-100H403.3V-58L400.99 -58.06Q402.17 -64.54 405.52 -68.68Q408.87 -72.82 413.83 -74.86Q418.79 -76.9 424.7 -76.9Q433.01 -76.9 438.66 -73.28Q444.31 -69.66 447.2 -63.2Q450.08 -56.73 450.08 -48.37V0H432.06V-43.92Q432.06 -53.13 429 -57.69Q425.94 -62.25 419.24 -62.25Q411.92 -62.25 407.61 -57.49Q403.3 -52.73 403.3 -43.49V0ZM497.69 1.69Q486.45 1.69 478.18 -3.15Q469.92 -8 465.39 -16.86Q460.87 -25.72 460.87 -37.61Q460.87 -49.49 465.39 -58.28Q469.92 -67.07 478.1 -71.99Q486.28 -76.9 497.35 -76.9Q508.08 -76.9 516.14 -72.1Q524.2 -67.3 528.61 -58.28Q533.01 -49.27 533.01 -36.62V-32.59H479.58Q480.11 -22.65 484.97 -17.69Q489.83 -12.73 497.92 -12.73Q503.94 -12.73 507.93 -15.42Q511.92 -18.11 513.52 -23.07L531.94 -21.92Q528.93 -11.01 519.82 -4.66Q510.7 1.69 497.69 1.69ZM479.58 -44.7H514.31Q513.75 -53.86 509.14 -58.28Q504.54 -62.7 497.35 -62.7Q490.11 -62.7 485.39 -58.07Q480.68 -53.44 479.58 -44.7Z';
   const MARQUE = `<div class="marque"><canvas role="img" aria-label="Axolithe"></canvas>
     <svg viewBox="0 -100 538.6 100" overflow="visible" aria-hidden="true"><path fill="#eee8de" d="${TRACE}"/></svg></div>
-    <div class="ligne" role="status"></div><div class="echec" role="alert"></div>`;
+    <div class="ligne" role="status"></div>
+    <div class="dit"><div class="echec" role="alert"></div><div class="attente" role="status" hidden></div></div>`;
   /** Une animation jouée par la carte graphique, calée sur l'horloge commune (`debut`, ms depuis 1970). */
   function jouer(element, images, debut, duration) {
     const animation = element.animate?.(images, { duration, easing: 'ease-in-out', fill: 'forwards' });
@@ -297,7 +311,7 @@
     };
     const fond = calque('fond'),
       avant = calque('avant', MARQUE),
-      [toile, mot, texte, raison] = ['canvas', 'svg', '.ligne', '.echec'].map(avant.trouver);
+      [toile, mot, texte, raison, attente] = ['canvas', 'svg', '.ligne', '.echec', '.attente'].map(avant.trouver);
     if (o.fond) fond.hote.style.setProperty('--fond', o.fond);
     document.documentElement.append(fond.hote, avant.hote);
     const logo = reduit ? null : vivant(toile, prevu, court, () => ({ utilisable, rate }));
@@ -377,7 +391,7 @@
           bord = part * 118;
         mot.style.maskImage = part >= 1 ? 'none' : `linear-gradient(90deg, #000 ${bord - 17}%, transparent ${bord}%)`;
       }
-      const dite = rate < Infinity ? { opacite: 0 } : ligne(t, prevu, { ...faites, utilisable });
+      const dite = rate < Infinity || !attente.hidden ? { opacite: 0 } : ligne(t, prevu, { ...faites, utilisable });
       if (dite.etape && texte.textContent !== LIGNES[dite.etape]) texte.textContent = LIGNES[dite.etape];
       texte.style.opacity = dite.opacite;
       partir();
@@ -424,6 +438,35 @@
       echec(dite) {
         if (rate === Infinity) rate = depuis();
         raison.textContent = String(dite ?? '');
+      },
+      /**
+       * Ce qu'on attend, sous le logo, à la place de la ligne : `mot` ; `part`, où ça en est (null : ça ne se mesure pas ; absent :
+       * rien n'avance) ; `gestes` : [{ mot, faire }]. Sans rien : plus rien n'est attendu.
+       */
+      attend({ mot = '', part, gestes = [] } = {}) {
+        attente.hidden = !mot && !gestes.length;
+        const dits = mot + '|' + (part === undefined ? '' : 'trait') + '|' + gestes.map(geste => geste.mot).join('|');
+        // (Les boutons ne sont refaits que quand ils changent : un bouton visé reste sous la souris.)
+        if (attente.dataset.dits !== dits) {
+          const faire = (balise, traits = {}) => Object.assign(document.createElement(balise), traits),
+            boutons = faire('div'),
+            memes = attente.dataset.gestes === gestes.map(geste => geste.mot).join('|') && attente.querySelector('div');
+          boutons.append(...gestes.map(geste => faire('button', { type: 'button', textContent: geste.mot, onclick: geste.faire })));
+          attente.replaceChildren(...[mot && faire('p', { textContent: mot }), part !== undefined && faire('i'), gestes.length && (memes || boutons)].filter(Boolean));
+          attente.dataset.dits = dits;
+          attente.dataset.gestes = gestes.map(geste => geste.mot).join('|');
+        }
+        const trait = attente.querySelector('i');
+        if (!trait) return;
+        trait.toggleAttribute('data-glisse', part === null);
+        if (part === null) trait.style.removeProperty('--part');
+        else trait.style.setProperty('--part', (part * 100).toFixed(1) + '%');
+      },
+      /** « Réessayer » : le logo repart, la raison s'efface. */
+      repartir() {
+        rate = Infinity;
+        raison.textContent = '';
+        requestAnimationFrame(image);
       },
       fond(couleur) {
         fond.hote.style.setProperty('--fond', couleur);

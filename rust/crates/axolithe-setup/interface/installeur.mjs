@@ -10,7 +10,7 @@ import { ECRANS, avancee } from './ecrans.mjs';
 import { ECRANS_D_ENTRETIEN, desinstalle, resteARetirer } from './entretien.mjs';
 import { ECRANS_DU_MODELE, preremplir } from './modele.mjs';
 import { oui } from './pieces.mjs';
-import { couronne, montrer, suivre } from './scene.mjs';
+import { montrer, suivre } from './scene.mjs';
 import { T } from './textes.mjs';
 
 const $ = id => document.getElementById(id);
@@ -29,7 +29,6 @@ export const etat = {
   dictee: true,
   parcours: null, // l'installation en cours
   plancher: 0, // où en était, de 0 à 1, ce qu'on reprend
-  descente: 0, // « Tout retirer » : ce qui reste de la couronne
   moteurRefuse: '', // le llama-server localisé ne convient pas
   modele: '', // le nom du modèle de chat choisi
   local: { fichier: null, projecteur: null, pick: '' },
@@ -56,15 +55,8 @@ export function aller(nom) {
 export function redessiner(...noms) {
   if (!noms.length || noms.includes(etat.ecran)) aller(etat.ecran);
 }
-/** La couronne se referme et un éclat part ; `suite` vient pendant qu'il s'éteint, si l'on est encore sur un de ces `ecrans`. */
-const FERMER = 650;
-function finir(ecrans, suite) {
-  couronne.finir();
-  setTimeout(() => ecrans.includes(etat.ecran) && suite(), couronne.calme() ? 0 : FERMER);
-}
-
 // ---------------------------------------------------------------- où en était ce qui a été coupé
-/** Gardé par la vue web, à côté de ses fichiers : l'installateur rouvert remet la couronne où elle en était. */
+/** Gardé par la vue web, à côté de ses fichiers : l'installateur rouvert remet la barre où elle en était. */
 const CLE = 'avancee';
 let ecrite = '';
 function garderLAvancee(quoi, fraction) {
@@ -75,10 +67,10 @@ function garderLAvancee(quoi, fraction) {
     if (dite) localStorage.setItem(CLE, dite);
     else localStorage.removeItem(CLE);
   } catch {
-    // Sans mémoire, elle sera entière.
+    // Sans mémoire, pas de barre à la reprise.
   }
 }
-/** Pour un écran : la couronne là où `quoi` s'est arrêté, sans nombre ; rien si on ne le sait pas. */
+/** Pour un écran : la barre là où `quoi` s'est arrêté, sans nombre ; rien si on ne le sait pas. */
 export function avanceeGardee(quoi) {
   let lue = '';
   try {
@@ -131,7 +123,7 @@ const RECU = {
     if (finie) {
       if (!change) return;
       if (etat.ecran === 'fin') return redessiner();
-      finir(['installation', 'quitter'], () => aller('fin'));
+      if (['installation', 'quitter'].includes(etat.ecran)) aller('fin');
       return redessiner('local', 'enligne');
     }
     // Un raté de plus, ou un raté qu'on refait : l'écran change. Sinon, seulement ce qui avance.
@@ -140,22 +132,15 @@ const RECU = {
     else suivre();
   },
   annulee(m) {
-    const suite = () => {
-      garderLAvancee('', null);
-      // Ce qui n'a pas pu partir se dit ; « Réessayer » refait le même retrait.
-      if (m.restes.length) {
-        etat.resultat = resteARetirer(m.restes, () => envoyer({ type: 'annuler' }));
-        return aller('resultat');
-      }
-      Object.assign(etat, { parcours: null, modele: '', moteurRefuse: '' });
-      // (« Modifier le dossier » attend déjà sur ses dossiers.)
-      if (etat.ecran !== 'dossiers') aller('accueil');
-    };
-    if (etat.ecran !== 'retrait') return suite();
-    clearInterval(descend);
-    etat.descente = 0;
-    suivre();
-    setTimeout(suite, couronne.calme() ? 0 : 500);
+    garderLAvancee('', null);
+    // Ce qui n'a pas pu partir se dit ; « Réessayer » refait le même retrait.
+    if (m.restes.length) {
+      etat.resultat = resteARetirer(m.restes, () => envoyer({ type: 'annuler' }));
+      return aller('resultat');
+    }
+    Object.assign(etat, { parcours: null, modele: '', moteurRefuse: '' });
+    // (« Modifier le dossier » attend déjà sur ses dossiers.)
+    if (etat.ecran !== 'dossiers') aller('accueil');
   },
   /** La croix pendant une installation : la question ; pressée encore, l'installation continue. */
   quitter() {
@@ -191,8 +176,6 @@ const RECU = {
     const commence = etat.fraction === null;
     Object.assign(etat, { axolithe: '', fraction: Math.max(m.fraction, etat.plancher) });
     if (etat.soin === 'maj') garderLAvancee('maj', etat.fraction);
-    // La désinstallation part d'une couronne entière.
-    if (commence && etat.soin === 'desinstaller') couronne.avancer(1, { net: true });
     if (commence) redessiner('soin');
     else suivre();
   },
@@ -221,16 +204,9 @@ const RECU = {
       etat.resultat = resteARetirer(m.restes);
       return aller('resultat');
     }
-    const montrerLa = () => {
-      finDuSoin();
-      etat.resultat = desinstalle(m);
-      aller('resultat');
-    };
-    if (etat.ecran !== 'soin' || couronne.calme()) return montrerLa();
-    // Le dernier fichier parti, la couronne finit de se vider.
-    etat.fraction = 1;
-    suivre();
-    setTimeout(montrerLa, 500);
+    finDuSoin();
+    etat.resultat = desinstalle(m);
+    aller('resultat');
   },
   'rien-ne-reste': () => envoyer({ type: 'ouvrir' }),
   webkit(m) {
@@ -256,20 +232,15 @@ const RECU = {
 function finDuSoin() {
   Object.assign(etat, { soin: '', axolithe: '', fraction: null });
 }
-/** Un soin fini : l'éclat, puis ce qu'il a donné. */
+/** Un soin fini : ce qu'il a donné. */
 function terminer(resultat, puis = () => {}) {
   etat.resultat = resultat;
-  const suite = () => {
-    finDuSoin();
-    aller('resultat');
-    puis();
-  };
-  if (etat.ecran === 'soin') finir(['soin'], suite);
-  else suite();
+  finDuSoin();
+  aller('resultat');
+  puis();
 }
 
 // ---------------------------------------------------------------- ce que plusieurs écrans font
-let descend = 0;
 export const actions = {
   ecran: nom => TOUS[nom](),
   installer() {
@@ -297,18 +268,9 @@ export const actions = {
     aller('arret');
     envoyer({ type: 'suspendre' });
   },
-  /** La couronne se vide pendant que tout se retire ; elle n'arrive à zéro qu'à la fin (« annulee »). */
   toutRetirer() {
-    const depuis = avancee() ?? 1,
-      debut = performance.now();
-    etat.descente = depuis;
     aller('retrait');
     envoyer({ type: 'annuler' });
-    clearInterval(descend);
-    descend = setInterval(() => {
-      etat.descente = Math.max(Math.min(depuis, 0.01), depuis * Math.exp((debut - performance.now()) / 1500));
-      suivre();
-    }, 130);
   },
   /** Le modèle choisi part avec l'installation ; on y revient. */
   prendre(modele, nom) {
@@ -323,8 +285,8 @@ export const actions = {
 const fermer = boutonIcone({ icone: 'x', nom: T.fermer, action: () => envoyer({ type: 'fermer' }) });
 fermer.id = 'fermer';
 $('barre-boutons').append(boutonIcone({ icone: 'min', nom: T.reduire, action: () => envoyer({ type: 'reduire' }) }), fermer);
-$('nombre').setAttribute('aria-label', T.revenir);
-$('nombre').onclick = actions.retourALInstallation;
+// (Le nombre de la barre se refait avec son écran.)
+$('colonne').addEventListener('click', evenement => evenement.target.closest('#nombre:enabled') && actions.retourALInstallation());
 poserBulles($('fenetre'));
 poserLeDeplacement(envoyer);
 // Échap : « Retour », ou « Continuer » devant la question.
@@ -334,5 +296,5 @@ document.addEventListener('keydown', evenement => {
 // Rien du navigateur : ni son menu, ni ses raccourcis.
 document.addEventListener('contextmenu', evenement => evenement.target.closest?.('input, .journal') || evenement.preventDefault());
 
-globalThis.installeur = { recevoir: message => RECU[message.type]?.(message), etat, aller, couronne: () => couronne.etat() };
+globalThis.installeur = { recevoir: message => RECU[message.type]?.(message), etat, aller };
 envoyer({ type: 'pret' });

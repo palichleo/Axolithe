@@ -135,21 +135,36 @@ class FactoryFailuresTest(unittest.TestCase):
                 raise error
             self.assertEqual(said, [('short', what)] if what else [])
 
+    def test_two_cards_do_without_segments_that_grow(self):
+        from runner.factory import room
+
+        for count, wanted in ((0, []), (1, []), (2, [mock.call('expandable_segments:False')])):
+            with mock.patch.object(torch.cuda, 'device_count', lambda count=count: count):
+                with mock.patch.object(torch._C, '_accelerator_setAllocatorSettings') as asked:
+                    self.assertEqual(room.cards(), [torch.device('cuda', rank) for rank in range(count)])
+            self.assertEqual(asked.mock_calls, wanted)
+
     def test_a_whole_file_is_said_before_it_answers(self):
         from runner.factory import assembly
 
-        said = []
+        def fails(what):
+            def asked(*_):
+                said.append(what)
+                raise ValueError('no answer')
 
-        def beside(path, *_):
-            said.append('asked')
-            raise ValueError('no answer')
+            return asked
 
-        with mock.patch.object(assembly, '_assembled', return_value={}), mock.patch.object(assembly.comparing, 'beside', beside):
-            assembly.written(((), (), b''), self.path, SimpleNamespace(judged={}), [], lambda what, _: said.append(what))
-        self.assertEqual(said, ['made'])
-        with mock.patch.object(assembly, '_assembled', return_value={}), mock.patch.object(assembly.comparing, 'beside', beside):
-            assembly.written(((), (), b''), self.path, SimpleNamespace(judged={'texts': []}), [], lambda what, _: said.append(what))
-        self.assertEqual(said[1:], ['made', 'asked', 'uncounted'])
+        for judged, engine, wanted in (
+            ({}, None, ['made']),
+            ({'texts': []}, None, ['made', 'compared', 'asked', 'uncounted']),
+            # (That it cannot learn takes nothing from it: it still answers beside its original.)
+            ({'texts': []}, 'here', ['made', 'compared', 'taught', 'unlearnt', 'asked', 'uncounted']),
+        ):
+            said, plan = [], SimpleNamespace(judged=judged, engine=engine, heard=None)
+            taught = mock.patch.object(assembly.tuning, 'tuned', fails('taught'))
+            with mock.patch.object(assembly, '_assembled', return_value={}), mock.patch.object(assembly.comparing, 'beside', fails('asked')), taught:
+                assembly.written(((), (), b''), self.path, plan, [], lambda what, _: said.append(what))
+            self.assertEqual(said, wanted)
 
     def test_an_engine_whose_tensors_changed_is_refused_before_anything_is_opened(self):
         import ctypes

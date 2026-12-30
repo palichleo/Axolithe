@@ -28,6 +28,8 @@ export const mots = (nom, dessous = '', traits = {}) =>
 
 /** Une ligne centrée, en petit. */
 export const ligne = (...enfants) => noeud('p', { classe: 'ligne' }, ...enfants);
+/** Une phrase dont la fin s'ouvre : elle se lit d'un trait. */
+export const renvoi = (texte, lien) => noeud('p', { classe: 'ligne renvoi' }, noeud('span', { texte }), lien);
 export const note = (texte, vive = false) => noeud('p', { classe: vive ? 'note vive' : 'note', texte });
 /** Ce qui se fait ailleurs, le temps d'une réponse. */
 export const attente = () => noeud('i', { classe: 'attente', 'aria-hidden': 'true' });

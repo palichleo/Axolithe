@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 
 use serde::Deserialize;
+use serde_json::json;
 
 use super::notes::Arrondi;
 use super::notes::recette::recette;
@@ -13,6 +14,8 @@ use super::*;
 use crate::faits::GenreDevineur;
 use crate::gguf::nature::essais::dflash;
 use crate::origine::{Marque, Signature};
+use crate::placement::Memoire;
+use crate::placement::carte::Avec;
 
 const GO: u64 = 1 << 30;
 const MIO: u64 = 1 << 20;
@@ -99,6 +102,33 @@ fn l_original_se_lit_dans_ce_que_dit_le_moteur() {
     assert_eq!(choisis.len(), 2);
     // Un type né après nous : son poids est celui que le moteur dit.
     assert_eq!(sorte(" -> 0.50 MiB (tout_neuf)"), Some(Sort::Impose(MIO / 2)));
+}
+
+/// Un modèle qui ne se trouve qu'en 8 bits est un original aussi : l'outil, à qui l'on demande 8 bits, dit seulement qu'il les a déjà.
+#[test]
+fn un_original_en_8_bits_s_arrondit_encore() {
+    let est = |format: &str, genres: &[&str]| {
+        let kinds: Vec<_> = genres.iter().map(|genre| json!([genre, 1])).collect();
+        super::original(&json!({ "format": format, "kinds": kinds }))
+    };
+    assert!(est("GGUF BF16", &["BF16", "F32"]) && est("GGUF Q8", &["Q8_0", "BF16", "F32"]));
+    assert!(!est("GGUF Q6", &["Q6_K", "Q8_0", "F32"]) && !est("INT8", &["I8"]));
+    // Une grande table en 8 bits, et le modèle en 4 : ce n'en est pas un.
+    assert!(!est("GGUF Q8", &["Q8_0", "Q4_K", "F32"]));
+    let dit = "[ 1/ 3] blk.0.a.weight - [ 1024, 1024, 1, 1], type = q8_0, size = 1.06 MiB\n\
+               [ 2/ 3] blk.0.a_norm.weight - [ 1024, 1, 1, 1], type = f32, size = 0.00 MiB\n\
+               [ 3/ 3] blk.0.b.weight - [ 1024, 1024, 1, 1], type = q6_K, size = 0.82 MiB";
+    let original = Original::lire(dit).unwrap();
+    let sortes: Vec<&Sort> = original.tenseurs.iter().map(|un| &un.sort).collect();
+    assert_eq!(sortes, [&Sort::Libre, &Sort::Garde, &Sort::Garde]);
+    assert!(original.en_huit());
+    // Rien n'y est au-dessus de 8 bits : la version la plus fidèle est lui-même.
+    let partage = Partage::new(original.clone(), None);
+    assert_eq!(partage.entier().octets, partage.huit().octets);
+    // (La carte porte aussi les 0,82 Mio de ce qui ne s'arrondit pas.)
+    let plus_leger = partage.pour(MIO * 145 / 100);
+    assert_eq!(types_a_ecrire(&original, &plus_leger)[0].1, "q4_K");
+    assert_eq!(tige(Path::new("d/Grand-30B-Q8_0.gguf")), "Grand-30B");
 }
 
 /// Aucune architecture ni aucun nom n'est connu d'avance : ce qui se répète fait les couches.
@@ -276,12 +306,19 @@ fn la_table_du_disque_ne_prend_rien_a_la_carte_et_l_inconnu_reste_en_8_bits() {
     assert_eq!(ecrits(&partage.pour(600_000)), ["q8_0", "q8_0", "q8_0"]);
 }
 
+/// Une carte où aucun autre programme ne tient de place.
+fn seule(octets: u64) -> [Memoire; 1] {
+    let totale = octets as f64;
+    [Memoire { totale, libre: totale }]
+}
+
 fn comptes(contextes: &[u32]) -> Vec<Compte> {
     let compter = |contexte: &u32| Compte {
         contexte: *contexte,
         octets: u64::from(*contexte) * 17_800,
-        calcul: 640 * MIO,
+        calcul: 384 * MIO,
         tete: 0,
+        ..Compte::default()
     };
     contextes.iter().map(compter).collect()
 }
@@ -296,11 +333,13 @@ fn chaque_taille_et_chaque_contexte_sont_prevus_d_un_coup() {
         marque: marque(8, CONTEXTE, true),
         octets: u64::MAX,
         surs: None,
+        appris: None,
     }];
     let tous = contextes(262_144);
+    let cartes = seule(8188 * MIO);
     let demande = |go: Option<u64>, contexte: u32| Demande {
         sert: true,
-        carte: Some(8188 * MIO),
+        cartes: &cartes,
         go,
         contexte,
         max: 262_144,
@@ -310,6 +349,7 @@ fn chaque_taille_et_chaque_contexte_sont_prevus_d_un_coup() {
         devineur: None,
         devine: true,
         versions: &versions,
+        commencees: &[],
         notes: Some(&mesures),
         arrondi: Arrondi::Simple,
         connus: &AUCUN,
@@ -399,7 +439,7 @@ fn trop_petit_dit_quoi_changer() {
     let conseil = |carte: u64, go: Option<u64>, contexte: u32| {
         let demande = Demande {
             sert: true,
-            carte: Some(carte * GO),
+            cartes: &seule(carte * GO),
             go,
             contexte,
             max: 262_144,
@@ -409,6 +449,7 @@ fn trop_petit_dit_quoi_changer() {
             devineur: None,
             devine: true,
             versions: &[],
+            commencees: &[],
             notes: None,
             arrondi: Arrondi::Simple,
             connus: &AUCUN,
@@ -427,7 +468,7 @@ fn trop_petit_dit_quoi_changer() {
     // Une carte plus petite que la première taille de la glissière y est quand même.
     let demande = Demande {
         sert: true,
-        carte: Some(4 * GO),
+        cartes: &seule(4 * GO),
         go: None,
         contexte: 32_768,
         max: 262_144,
@@ -437,6 +478,7 @@ fn trop_petit_dit_quoi_changer() {
         devineur: None,
         devine: true,
         versions: &[],
+        commencees: &[],
         notes: None,
         arrondi: Arrondi::Simple,
         connus: &AUCUN,
@@ -451,7 +493,7 @@ fn sans_carte_ou_sans_compte_rien_n_est_invente() {
     let (_, original, _) = jeu();
     let demande = |comptes: Vec<Compte>| Demande {
         sert: true,
-        carte: None,
+        cartes: &[],
         go: None,
         contexte: CONTEXTE,
         max: CONTEXTE,
@@ -461,6 +503,7 @@ fn sans_carte_ou_sans_compte_rien_n_est_invente() {
         devineur: None,
         devine: true,
         versions: &[],
+        commencees: &[],
         notes: None,
         arrondi: Arrondi::Simple,
         connus: &AUCUN,
@@ -521,9 +564,9 @@ fn livre_en_dossier_un_modele_porte_son_nom_et_se_decrit() {
     assert_eq!(lu.etat(), apres);
 }
 
-/// La tête qui devine les mots suivants garde 8 bits, étudiée ou non : personne n'a mesuré ce qu'elle y perd.
+/// La tête qui devine les mots suivants tient en 4 bits, étudiée ou non : elle devine aussi bien, et le modèle garde les bits.
 #[test]
-fn la_tete_qui_devine_garde_8_bits() {
+fn la_tete_qui_devine_tient_en_4_bits() {
     let lignes: Vec<String> = (1..=4)
         .map(|rang| {
             let couche = rang - 1;
@@ -546,11 +589,11 @@ fn la_tete_qui_devine_garde_8_bits() {
         let partage = Partage::new(original.clone(), notes);
         let plan = partage.pour(0);
         let ecrits = types_a_ecrire(&original, &plan);
-        assert_eq!((ecrits[0].1.as_str(), ecrits[3].1.as_str()), ("q2_K", "q8_0"));
-        let huit = du_nom("q8_0").unwrap().octets(256 * 4096, 256).unwrap();
+        assert_eq!((ecrits[0].1.as_str(), ecrits[3].1.as_str()), ("q2_K", "q4_K"));
+        let quatre = du_nom("q4_K").unwrap().octets(256 * 4096, 256).unwrap();
         let deux = du_nom("q2_K").unwrap().octets(256 * 4096, 256).unwrap();
         // (Elle est dans le fichier, et sa place sur la carte se compte avec ce qu'il lui faut pour deviner.)
-        assert_eq!((plan.carte, plan.octets), (3 * deux, 3 * deux + huit));
+        assert_eq!((plan.carte, plan.octets), (3 * deux, 3 * deux + quatre));
         assert_eq!(partage.entier().carte, 3 * 2 * 256 * 4096);
     }
 }
@@ -562,6 +605,7 @@ fn marque(go: u64, contexte: u32, etudiee: bool) -> Marque {
         contexte,
         etudiee,
         devine: true,
+        autres: Some(0),
         recette: None,
     }
 }
@@ -656,7 +700,7 @@ fn la_fiche_d_une_version_attend_que_son_disque_revienne() {
         notes: None,
         trouve: None,
         ordinaire: &Melange::new(),
-        mesure: fiche::Mesures::new(),
+        jugee: fiche::Jugee::default(),
     });
     carnet.ficher("cle", &fiche).unwrap();
     fs::rename(ici("amovible"), ici("range")).unwrap();
@@ -696,7 +740,7 @@ fn le_devineur_n_est_pas_une_couche() {
         let comptes = comptes(&[32_768]);
         let demande = Demande {
             sert: true,
-            carte: Some(2 * GO),
+            cartes: &seule(2 * GO),
             go: None,
             contexte: 32_768,
             max: 262_144,
@@ -706,6 +750,7 @@ fn le_devineur_n_est_pas_une_couche() {
             devineur: None,
             devine: true,
             versions: &[],
+            commencees: &[],
             notes: None,
             arrondi: Arrondi::Simple,
             connus: &AUCUN,
@@ -773,7 +818,7 @@ fn chaque_taille_et_chaque_melange_disent_ce_que_la_carte_en_porte() {
         ]);
         let demande = Demande {
             sert: true,
-            carte: Some(GO),
+            cartes: &seule(GO),
             go: None,
             contexte: 32_768,
             max: 262_144,
@@ -783,11 +828,13 @@ fn chaque_taille_et_chaque_melange_disent_ce_que_la_carte_en_porte() {
                 octets: 0,
                 calcul: 0,
                 tete: 0,
+                ..Compte::default()
             }],
             projecteur: 0,
             devineur: None,
             devine: true,
             versions: &[],
+            commencees: &[],
             notes: Some(&notes),
             arrondi: Arrondi::Simple,
             connus: &connus,
@@ -854,7 +901,7 @@ fn valoir_un_melange_se_decide_sur_ce_que_la_carte_porte() {
     let connus = Melanges::from([("Q8_0".to_string(), melange)]);
     let demande = Demande {
         sert: true,
-        carte: Some(GO),
+        cartes: &seule(GO),
         go: Some(1),
         contexte: 32_768,
         max: 262_144,
@@ -865,11 +912,13 @@ fn valoir_un_melange_se_decide_sur_ce_que_la_carte_porte() {
             octets: GO - marge(GO) - 3 * MIO,
             calcul: 0,
             tete: 0,
+            ..Compte::default()
         }],
         projecteur: 0,
         devineur: None,
         devine: true,
         versions: &[],
+        commencees: &[],
         notes: Some(&notes),
         arrondi: Arrondi::Simple,
         connus: &connus,
@@ -907,6 +956,7 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
         octets: GO - marge(GO) - 6 * MIO,
         calcul: 0,
         tete,
+        ..Compte::default()
     };
     let etude = |original: &Original| Etude {
         original: original.clone(),
@@ -917,7 +967,7 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
     assert_eq!(tete.genre, GenreDevineur::Mtp);
     assert_eq!(
         [32_768, 65_536].map(|contexte| tete.prend(contexte)),
-        [pese("q8_0") + MIO, pese("q8_0") + 2 * MIO]
+        [pese("q4_K") + MIO, pese("q4_K") + 2 * MIO]
     );
     assert_eq!(Devineur::de(&etude(&sans_tete), None), None);
     // Posé à part, il passe devant ; coupé, il ne s'ouvrirait pas.
@@ -948,11 +998,12 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
         },
         octets: u64::MAX,
         surs: None,
+        appris: None,
     };
     let prevue = |devine: bool| {
         let demande = Demande {
             sert: true,
-            carte: Some(GO),
+            cartes: &seule(GO),
             go: None,
             contexte: 32_768,
             max: 262_144,
@@ -962,6 +1013,7 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
             devineur: Some(&tete),
             devine,
             versions: std::slice::from_ref(&sans),
+            commencees: &[],
             notes: Some(&notes),
             arrondi: Arrondi::Simple,
             connus: &AUCUN,
@@ -970,19 +1022,21 @@ fn ce_qui_devine_a_sa_place_et_la_rend_aux_poids_sans_lui() {
         };
         let grille = prevoir(&Partage::new(original.clone(), Some(&notes)), &demande);
         assert_eq!(grille.guess.unwrap().on, devine);
-        assert_eq!(grille.contexts[0].guess, Some(pese("q8_0") + MIO));
+        assert_eq!(grille.contexts[0].guess, Some(pese("q4_K") + MIO));
         let sienne = grille.grid[0].sizes.iter().find(|taille| taille.go == 1).unwrap();
-        // Elle est toujours dans le fichier, en 8 bits, et jamais dans ce que la carte porte du modèle.
-        assert_eq!((sienne.prevu.bytes, sienne.table), (sienne.card + pese("q8_0"), 0));
+        // Elle est toujours dans le fichier, en 4 bits, et jamais dans ce que la carte porte du modèle.
+        assert_eq!((sienne.prevu.bytes, sienne.table), (sienne.card + pese("q4_K"), 0));
         (sienne.card, sienne.prevu.made.is_some())
     };
-    assert_eq!(prevue(true), (2 * pese("q4_K"), false));
+    // Avec elle, l'une des deux couches descend à 4 bits.
+    assert_eq!(prevue(true), (pese("q4_K") + pese("q8_0"), false));
     assert_eq!(prevue(false), (2 * pese("q8_0"), true));
 }
 
-/// Ce qu'Axolithe laisse libre sur une carte.
+/// Ce qui n'est pas pour un modèle, sur une carte où rien d'autre ne tient de place.
 fn marge(carte: u64) -> u64 {
-    crate::placement::marge_de_carte(carte as f64) as u64
+    let [carte] = seule(carte);
+    (carte.totale - carte.aux_couches(1.0, Avec::default())) as u64
 }
 
 #[test]
@@ -1000,7 +1054,7 @@ fn un_original_renomme_garde_ses_notes_et_un_autre_ne_les_prend_pas() {
     fs::rename(ici("a.gguf"), ici("c.gguf")).unwrap();
     assert_eq!(a, Carnet::new(ici("notes")).empreinte(&ici("c.gguf")).unwrap());
     let etude = Etude {
-        forme: 4,
+        forme: 5,
         max: 262_144,
         travail: Some(1104 * MIO),
         seize: None,
@@ -1057,10 +1111,12 @@ fn chaque_taille_dit_ses_types_et_ou_elle_se_range() {
         },
         octets: u64::MAX,
         surs: None,
+        appris: None,
     };
+    let cartes = seule(2 * GO);
     let demande = |notes, connus, versions| Demande {
         sert: true,
-        carte: Some(2 * GO),
+        cartes: &cartes,
         go: None,
         contexte: 32_768,
         max: 262_144,
@@ -1070,6 +1126,7 @@ fn chaque_taille_dit_ses_types_et_ou_elle_se_range() {
         devineur: None,
         devine: true,
         versions,
+        commencees: &[],
         notes,
         arrondi: Arrondi::Simple,
         connus,

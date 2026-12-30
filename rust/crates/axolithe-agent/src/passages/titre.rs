@@ -95,7 +95,7 @@ fn desole_seul(ligne: &str) -> bool {
     (est(6, &['e', 'E']) && libre(7)) || libre(6)
 }
 
-fn refus_dit(ligne: &str) -> bool {
+pub(super) fn refus_dit(ligne: &str) -> bool {
     refus().is_match(ligne) || desole_seul(ligne)
 }
 

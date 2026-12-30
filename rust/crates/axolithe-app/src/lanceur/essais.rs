@@ -299,6 +299,50 @@ fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
     drop(lance.join().unwrap());
 }
 
+/// Des années de conversations se préparent plus longtemps que le délai : tant qu'il avance, il est attendu ; figé, non. Un
+/// serveur lancé et sourd est rendu à qui l'a demandé : il tient encore les données.
+#[test]
+fn un_serveur_qui_se_prepare_est_attendu_tant_qu_il_avance() {
+    let delai = Duration::from_millis(900);
+    let faux = |avance: bool| {
+        let (vus, pret) = (AtomicUsize::new(0), Instant::now() + delai * 3);
+        Faux::new(move |_, flux| {
+            let vu = vus.fetch_add(1, Ordering::SeqCst);
+            if Instant::now() >= pret {
+                return json_ecrit(flux, 200, &bref(true));
+            }
+            let mut attend = bref(true);
+            attend["updating"] = json!(true);
+            attend["starting"] = json!(true);
+            attend["update"] = json!({ "what": "base", "beat": if avance { vu } else { 0 } });
+            json_ecrit(flux, 200, &attend);
+        })
+    };
+    let donnees = tempfile::tempdir().unwrap();
+    let vivant = faux(true);
+    let debut = Instant::now();
+    let vu = attendre(&cible(vivant.port, donnees.path()), None, delai, None, &jamais).unwrap();
+    assert_eq!(vu.jeton, "jeton");
+    assert!(debut.elapsed() > delai * 2);
+    let fige = faux(false);
+    assert!(attendre(&cible(fige.port, donnees.path()), None, delai, None, &jamais).is_err());
+
+    let sourd = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
+        .args(if cfg!(windows) {
+            &["-n", "30", "127.0.0.1"][..]
+        } else {
+            &["30"][..]
+        })
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let rate = lancer_et_attendre(&cible(port_libre(), donnees.path()), Some(sourd), true, delai, &jamais).unwrap_err();
+    let mut sourd = rate.enfant.expect("il vit encore");
+    assert!(sourd.try_wait().unwrap().is_none());
+    sourd.kill().unwrap();
+    sourd.wait().unwrap();
+}
+
 #[test]
 fn un_serveur_qui_s_arrete_au_lancement_dit_sa_derniere_ligne() {
     let port = port_libre();

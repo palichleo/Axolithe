@@ -11,7 +11,8 @@ error of a comparison is known.
 
 import math
 
-from runner.factory.comparing import SETTLED, Count, at_once, counted, kept
+from runner.factory.answers import kept
+from runner.factory.comparing import SETTLED, Count, at_once, counted
 from runner.factory.probing import Probing
 
 # The floor: what the answers move for next to nothing, added to one matrix.
@@ -27,14 +28,14 @@ def floor(errors):
     return {FLOOR: {name: (max(errors[name], key=errors[name].get), NOTHING)}}
 
 
-def read(model, pieces, least, versions, large, card, told):
+def read(model, pieces, least, versions, large, card, told, shapes=None):
     """{version: {`gaps`: {kind of text: [how far its answers are, for each piece]}, and what `Count` adds up}}. `pieces`: [(kind,
     tokens)], all as long: `least` of them are read, and others as long as too few sure tokens were met; `versions`: {name: {matrix:
     (type, the part of its energy that is left)}}; `large(matrix, type)`: how large the errors of its weights are for that; `card`:
-    where to compare; `told(done, all)`: called as pieces are read."""
+    where to compare; `told(done, all)`: called as pieces are read; `shapes`: see runner.factory.probing."""
     length = len(pieces[0][1])
     first = int(SETTLED * length)
-    some, probing = at_once(model, length - first, len(pieces), card), Probing(model, card)
+    some, probing = at_once(model, length - first, len(pieces), card), Probing(model, card, shapes)
     model.open(length, sequences=some)
     sizes = {name: {one: large(one, kind) * left**0.5 for one, (kind, left) in types.items()} for name, types in versions.items()}
     counts, gaps, sure = {name: Count() for name in versions}, {name: {} for name in versions}, 0

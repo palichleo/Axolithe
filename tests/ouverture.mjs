@@ -34,6 +34,7 @@ await import('../public/vivant/axo.js');
 const logos = [];
 globalThis.AXO = { ...AXO, Axo: class extends AXO.Axo { constructor(o) { super(o); logos.push(this); } } };
 await import('../rust/crates/axolithe-app/dist/scene.js');
+await import('../rust/crates/axolithe-app/dist/attente.js');
 const { calculs, reglages } = globalThis.axolitheScene,
   { estimer, avancee, envolDe, nomDe, montres, ligne, vivant, estUtilisable } = calculs,
   { FIN, FIN_COURTE, POSE, LONG, NOM, NOM_TOT, EFFACE, SAISIE, RECENTES, EXEMPLE, SEUIL, RETARD, ATTENTE, PRUDENT } = reglages,
@@ -51,6 +52,63 @@ function vivre({ prevu = prevoir(2000), court = false, utilisable = JAMAIS, rate
   vue = jusqua(t, 120);
   return { toile, vue, logo: logos.at(-1), peint: JSON.stringify(toile.peint) };
 }
+
+/** L'écran de démarrage devant un serveur : ce qui est écrit sous le logo, à l'heure `t`. */
+function devant({ retour = '' } = {}) {
+  let t = 0;
+  const vu = { mot: '', part: undefined, gestes: [], raison: '', demandes: [], reparti: 0 },
+    scene = {
+      attend: ({ mot = '', part, gestes = [] } = {}) => Object.assign(vu, { mot, part, gestes }),
+      echec: raison => (vu.raison = raison),
+      repartir: () => ((vu.raison = ''), vu.reparti++),
+    },
+    attente = globalThis.window.axolitheAttente.suivre({ scene, retour, demander: commande => vu.demandes.push(commande), maintenant: () => t });
+  return {
+    vu,
+    attente,
+    /** Jusqu'à `fin` (secondes), le serveur dit `dit` deux fois par seconde. */
+    passer(fin, dit) {
+      for (; t < fin * 1000; t += 500) attente.entendre(typeof dit === 'function' ? dit(t / 1000) : dit);
+    },
+    presser: mot => vu.gestes.find(geste => geste.mot === mot).faire(),
+  };
+}
+
+test('au bout de cinq secondes, le logo dit ce qu’il attend ; prévu ou non, il ne propose rien tant que le serveur parle', () => {
+  const { vu, passer } = devant({ retour: '0.7.378' });
+  passer(5, null);
+  assert.equal(vu.mot, '', 'un démarrage ordinaire reste sans un mot');
+  passer(6, null);
+  assert.match(vu.mot, /^Axolithe démarre, depuis \d s$/);
+  passer(90, t => ({ what: 'base', done: t, total: 100, beat: t }));
+  assert.equal(vu.mot, 'Préparation de vos conversations');
+  assert.ok(vu.part > 0.85 && vu.part < 0.9);
+  assert.deepEqual(vu.gestes, []);
+});
+
+test('un serveur qui ne répond jamais, ou qui meurt en démarrant : c’est dit, avec « Réessayer » et la version d’avant', () => {
+  const muet = devant({ retour: '0.7.378' });
+  muet.passer(16, null);
+  assert.equal(muet.vu.mot, 'Axolithe ne répond pas encore, depuis 16 s');
+  assert.deepEqual(muet.vu.gestes.map(geste => geste.mot), ['Réessayer', 'Revenir à la 0.7.378']);
+  muet.presser('Revenir à la 0.7.378');
+  muet.passer(60, null);
+  assert.deepEqual([muet.vu.mot, muet.vu.demandes], ['Retour à la version d’avant', ['revenir']]);
+
+  // Mort tout de suite : pas d'attente. Sans version où revenir, réessayer seulement.
+  const mort = devant();
+  mort.passer(1, null);
+  mort.attente.echec('Le disque est plein.');
+  assert.deepEqual([mort.vu.raison, mort.vu.gestes.map(geste => geste.mot)], ['Le disque est plein.', ['Réessayer']]);
+  mort.passer(20, null);
+  assert.equal(mort.vu.mot, '', 'la raison reste seule');
+  mort.presser('Réessayer');
+  assert.deepEqual([mort.vu.raison, mort.vu.reparti, mort.vu.demandes], ['', 1, ['relancer']]);
+  mort.passer(24, null);
+  assert.equal(mort.vu.mot, '');
+  mort.passer(26, null);
+  assert.match(mort.vu.mot, /^Axolithe démarre/);
+});
 
 test('le relais : partie en retard, ou à un autre rythme, une scène montre au même instant exactement la même image', () => {
   for (const fin of [560, 1210, 1900, 4300]) {

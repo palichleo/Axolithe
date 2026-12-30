@@ -217,6 +217,32 @@ async fn une_demande_a_l_ecart_cede_a_ce_que_l_utilisateur_attend() {
     }
 }
 
+/// La proposition passe avant les souvenirs, qui lui laissent leur place ; ce que l'utilisateur attend la lui reprend.
+#[tokio::test]
+async fn la_proposition_passe_avant_les_souvenirs() {
+    let file = File::new();
+    let de_fond = |genre| {
+        Demande::new(genre, &[(Lieu::ModeleChat, Acces::Parmi(1))], true)
+            .de_rang(Rang::Fond)
+            .a_l_ecart()
+    };
+    let memoire = libre(&file, de_fond(Genre::Memoire)).await.unwrap();
+    let proposition = attendre(&file, de_fond(Genre::Proposition));
+    laisser_tourner().await;
+    assert!(memoire.annulation().est_annulee());
+    drop(memoire);
+    let proposition = bientot(proposition).await.unwrap();
+    // Des souvenirs ne l'arrêtent pas.
+    let memoire = attendre(&file, de_fond(Genre::Memoire));
+    laisser_tourner().await;
+    assert!(!proposition.annulation().est_annulee() && !memoire.is_finished());
+    let reponse = attendre(&file, au_rang(1, Rang::Utilisateur));
+    laisser_tourner().await;
+    assert!(proposition.annulation().est_annulee(), "l'utilisateur écrit");
+    drop(proposition);
+    drop(bientot(reponse).await.unwrap());
+}
+
 /// Rien ne coupe une réponse commencée ; la place qu'elle rend va d'abord à ce que l'utilisateur attend, arrivé le dernier,
 /// puis aux agents, puis au fond, chacun dans l'ordre d'arrivée. À une place comme à plusieurs.
 #[tokio::test]

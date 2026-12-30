@@ -106,8 +106,9 @@ class FactoryOriginalTest(unittest.TestCase):
         self.assertEqual(asked('down', four, 300, 700)[2:], [('gate', 8, 24), ('up', 8, 24)])
         self.assertEqual(rounder.weighs(named['down'], four), 1 + 2 * 8 / 256)
         self.assertEqual(rounder.weighs(named['q'], four), 1)
-        # What is added to the diagonal: less for the matrix that gives the words.
-        self.assertEqual([rounder._share(name) for name in ('q', 'k')], [1.0, 0.3])
+        # What is added to the diagonal: the fewer tokens told of its columns, the more; and otherwise for the matrix that gives the words.
+        shares = [rounder._share(named[name], tokens) for name, tokens in (('q', 256), ('q', 4 * 256), ('k', 4 * 256))]
+        self.assertEqual(shares, [1.0, 0.5, 0.15])
         # Those that hear the same and go to the same type are rounded together.
         parts = [Part(named[name], kind, torch.empty(rows, 256), 0, None) for name, kind, rows in (('q', four, 64), ('k', four, 32), ('q', eight, 64), ('gate', four, 16), ('up', four, 16))]
         together = [[part.source.name for part in alike] for alike in rounder._alike(parts)]

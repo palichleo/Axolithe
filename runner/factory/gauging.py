@@ -11,7 +11,7 @@ from runner.factory.hearing import BESIDE, whole
 from runner.factory.original import sampled
 from runner.factory.rounding import replay
 from runner.factory.rounding.plain import round_rows
-from runner.factory.rounding.types import WIDE
+from runner.factory.rounding.types import BLOCKS
 
 # The rows that are rounded, of each matrix.
 ROWS = 256
@@ -31,9 +31,9 @@ def _energy(errors, together):
     return float(((errors @ together) * errors).sum(dtype=errors.double().dtype))
 
 
-def gains(source, heard, share, card):
+def gains(source, heard, much, card):
     """{type: the part of the energy that is left when the errors are carried on} for this matrix (runner.factory.original), of a gauged
-    group. `share`: what is added to how its columns go together (runner.factory.assembly, `Plan`)."""
+    group. `much`: what is added to how its columns go together (runner.factory.assembly, `Plan`)."""
     import numpy as np
     import torch
     from gguf import GGMLQuantizationType, quants
@@ -47,9 +47,9 @@ def gains(source, heard, share, card):
         reader.order(wishes).wait()
         rows = made().float()
     notes = others.diagonal().clamp_min(0)[None].contiguous()
-    follow, left = replay.cleaned(others[None], share)
+    follow, left = replay.cleaned(others[None], replay.share(much, source.columns, (1 - part) * heard.about['tokens']))
     found = {}
-    for kind in WIDE:
+    for kind in BLOCKS:
         plain = round_rows(kind, rows, notes).cpu().numpy().reshape(len(rows), -1)
         plain = quants.dequantize(plain, GGMLQuantizationType[kind.upper()]).astype(np.float32)
         _, carried = replay.round_replayed(kind, rows, follow, left)

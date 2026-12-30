@@ -52,7 +52,6 @@ jobs:
           path: |
             rust/target/paquet/axolithe-*.zip
             rust/target/paquet/Installer-Axolithe-*
-            rust/target/paquet/Installer Axolithe *.app
           if-no-files-found: error
 
   publier:

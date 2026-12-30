@@ -96,6 +96,9 @@ pub enum Genre {
     Titre,
     /// Ce qu'il y a à retenir dans un message, demandé au modèle en fond.
     Memoire,
+    /// La suite que l'utilisateur écrirait sans doute, demandée au modèle en fond : la lecture des souvenirs lui laisse sa
+    /// place.
+    Proposition,
     /// Ce que toutes les conversations lisent d'abord, lu d'avance par le modèle, en fond.
     Debut,
     ChargementModeleChat,
@@ -234,8 +237,11 @@ impl Entree {
 
     /// Un travail de fond laisse sa place à cet autre s'il tient un lieu que l'autre veut.
     fn cede_a(&self, autre: &Entree) -> bool {
+        // La proposition se lit à l'instant ; les souvenirs ne pressent pas.
+        let plus_presse = autre.demande.rang != Rang::Fond
+            || (self.demande.genre == Genre::Memoire && autre.demande.genre == Genre::Proposition);
         self.demande.rang == Rang::Fond
-            && autre.demande.rang != Rang::Fond
+            && plus_presse
             && (genent(&self.demande.lieux, &autre.demande.lieux)
                 || autre.cases().is_some_and(|(lieu, _)| self.veut(lieu)))
     }
@@ -296,7 +302,7 @@ impl Etat {
     /// La case où `entree` irait sans ceux que `partis` désigne (0 quand son lieu n'a pas de cases) ; sinon le genre de qui
     /// l'en empêche, qui travaille ou attend avant lui.
     fn case_de(&self, entree: &Entree, partis: impl Fn(&Entree) -> bool) -> Result<u16, Genre> {
-        let question = matches!(entree.demande.genre, Genre::Titre | Genre::Memoire);
+        let question = matches!(entree.demande.genre, Genre::Titre | Genre::Memoire | Genre::Proposition);
         if question && self.retenus.iter().any(|(_, lieu)| entree.veut(*lieu)) {
             return Err(Genre::Creation);
         }

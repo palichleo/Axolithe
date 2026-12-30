@@ -131,6 +131,9 @@ pub struct Demande {
     /// d'une version d'avant, ou un départ coupé avant que la source ne réponde) : seulement avec une empreinte
     /// attendue, qui le vérifie entier à la fin.
     pub reprendre_sans_marque: bool,
+    /// Le temps sans un octet, réponse comprise, au bout duquel la source est tenue pour muette (`distant-lent`) ; rien :
+    /// `INACTIVITE`, dite comme une coupure.
+    pub silence: Option<Duration>,
 }
 
 /// Où en est un téléchargement : ce qui est sur le disque, et ce qu'il doit faire en tout s'il est connu.
@@ -269,6 +272,7 @@ async fn recevoir(
     annulation: &Annulation,
 ) -> Result<Recu, Probleme> {
     let coupe = || Probleme::new(Code::TelechargementCoupe).avec("nom", nom);
+    let muette = || Probleme::new(Code::DistantLent).avec("hote", adresse.host_str().unwrap_or_default());
     let mut requete = client()?.get(adresse.clone()).headers(entetes.clone());
     if deja > 0 {
         requete = requete.header(header::RANGE, format!("bytes={deja}-"));
@@ -280,6 +284,7 @@ async fn recevoir(
     let reponse = tokio::select! {
         biased;
         () = annulation.annulee() => return Err(Probleme::new(Code::TelechargementArrete)),
+        () = apres(demande.silence) => return Err(muette()),
         reponse = requete.send() => reponse.map_err(|erreur| {
             if erreur.is_redirect() {
                 let adresse = erreur.url().map(Url::to_string).unwrap_or_default();
@@ -297,9 +302,7 @@ async fn recevoir(
         return Ok(Recu::DeZero);
     }
     if !statut.is_success() {
-        return Err(Probleme::new(Code::TelechargementSourceRepond)
-            .avec("nom", nom)
-            .avec("statut", statut.as_u16()));
+        return Err(refus(&reponse, nom));
     }
     let reste = reponse.content_length();
     let mut total = demande.taille;
@@ -355,6 +358,10 @@ async fn recevoir(
                 return Err(Probleme::new(Code::TelechargementArrete));
             }
             morceau = flux.next() => morceau,
+            () = apres(demande.silence) => {
+                let _ = fichier.flush().await;
+                return Err(muette());
+            }
         };
         let Some(morceau) = morceau else { break };
         let morceau = match morceau {
@@ -397,6 +404,29 @@ async fn recevoir(
         }
     }
     Ok(Recu::Fichier(hex::encode(empreinte.finalize())))
+}
+
+/// La valeur d'un refus qui dit dans combien de secondes redemander (`Retry-After`).
+pub const ATTENDRE: &str = "attendre";
+
+/// La source a répondu une erreur : son statut, et le temps qu'elle demande d'attendre quand elle le dit.
+pub fn refus(reponse: &reqwest::Response, nom: &str) -> Probleme {
+    let refus = Probleme::new(Code::TelechargementSourceRepond)
+        .avec("nom", nom)
+        .avec("statut", reponse.status().as_u16());
+    let attendre = reponse.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok());
+    match attendre.and_then(|secondes| secondes.trim().parse::<u64>().ok()) {
+        Some(secondes) => refus.avec(ATTENDRE, secondes),
+        None => refus,
+    }
+}
+
+/// Finit après `temps` ; jamais, s'il n'est pas donné.
+async fn apres(temps: Option<Duration>) {
+    match temps {
+        Some(temps) => tokio::time::sleep(temps).await,
+        None => std::future::pending().await,
+    }
 }
 
 fn trop_gros(nom: &str, max: u64) -> Probleme {

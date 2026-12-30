@@ -18,7 +18,7 @@ use crate::lanceur::controle::Fin;
 use crate::lanceur::http::ecoute;
 use crate::lanceur::une_fenetre::{self, Verrou};
 use crate::lanceur::{
-    self, Bref, Echec, Present, RELANCE, Trouve, attendre, lancer_et_attendre, present, trouver_ou_lancer,
+    self, Bref, Echec, Present, RELANCE, Rate, Trouve, attendre, lancer_et_attendre, present, trouver_ou_lancer,
 };
 
 /// Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
@@ -32,6 +32,10 @@ const SUIVANT_EN: Duration = Duration::from_secs(20);
 /// Fermée par la croix ou « Fermer Axolithe » : ce que le serveur conduit a pour finir proprement.
 const FIN_DU_SERVEUR: Duration = Duration::from_secs(10);
 
+/// Le pas des nouvelles que l'écran de démarrage reçoit, et ce qu'une question peut mettre.
+const NOUVELLES: Duration = Duration::from_millis(500);
+const QUESTION: Duration = Duration::from_millis(1500);
+
 /// Ce que l'écran de démarrage dit d'un échec : la raison, en texte JavaScript sûr (guillemets, retours).
 pub fn echec_dit(raison: &str) -> String {
     format!(
@@ -44,19 +48,53 @@ pub fn echec_dit(raison: &str) -> String {
 /// n'écoutait), attendu ; puis sa page sous l'écran de démarrage, et la veille jusqu'à la fin.
 pub(super) fn veiller(handle: AppHandle, lance_avant: Option<Child>) {
     let etat = etat(&handle);
-    let abandon = || etat.quitte.load(Ordering::SeqCst);
-    let obtenu = match lance_avant {
-        Some(enfant) => lancer_et_attendre(&etat.cible(), Some(enfant), true, ATTENTE_SERVEUR, &abandon)
-            .map(|(bref, enfant)| (bref, Some(enfant))),
-        None => trouver_ou_lancer(&etat.cible(), &*etat.identite, true, &abandon).map(|trouve| match trouve {
-            Trouve::Ouvert(bref) => (bref, None),
-            Trouve::Lance(bref, enfant) => (bref, Some(enfant)),
-        }),
-    };
-    let (bref, enfant) = match obtenu {
-        Ok(obtenu) => obtenu,
-        Err(_) if abandon() => return,
-        Err(echec) => return echouer(&handle, &echec),
+    raconter(&handle);
+    let ferme = || etat.quitte.load(Ordering::SeqCst);
+    let abandon = || ferme() || etat.presse.load(Ordering::SeqCst);
+    let (mut lance_avant, mut attendue) = (lance_avant, etat.attendue);
+    let (bref, enfant) = loop {
+        let obtenu = match lance_avant.take() {
+            Some(enfant) => lancer_et_attendre(&etat.cible(), Some(enfant), true, ATTENTE_SERVEUR, &abandon)
+                .map(|(bref, enfant)| (bref, Some(enfant))),
+            // Une mise à jour se finit : son lanceur amène le serveur, un second lui prendrait les données.
+            None if attendue => attendre(&etat.cible(), None, ATTENTE_SERVEUR, None, &abandon)
+                .map(|bref| (bref, None))
+                .map_err(Rate::from),
+            None => trouver_ou_lancer(&etat.cible(), &*etat.identite, true, &abandon).map(|trouve| match trouve {
+                Trouve::Ouvert(bref) => (bref, None),
+                Trouve::Lance(bref, enfant) => (bref, Some(enfant)),
+            }),
+        };
+        let rate = match obtenu {
+            Ok(obtenu) => break obtenu,
+            Err(rate) => rate,
+        };
+        if ferme() {
+            etat.serveur().enfant = rate.enfant;
+            return;
+        }
+        // Sourd, il tient encore les données : aucun autre ne s'ouvrirait à côté de lui.
+        if let Some(mut enfant) = rate.enfant {
+            let _ = enfant.kill();
+            let _ = enfant.wait();
+        }
+        if !abandon() {
+            echouer(&handle, &rate.echec);
+            while !abandon() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if ferme() {
+                return;
+            }
+        }
+        // « Réessayer », ou « Revenir à la version d'avant », sous le logo.
+        if etat.retour_demande.load(Ordering::SeqCst) {
+            return revenir_a_celle_d_avant(&handle, true);
+        }
+        // Le lanceur n'a rien amené : elle s'en charge.
+        attendue = false;
+        etat.demarrage().echec = None;
+        etat.presse.store(false, Ordering::SeqCst);
     };
     adopter(&handle, &bref, enfant);
     // Le serveur répond : noté, et dit à l'écran de démarrage (sa ligne, si elle était là).
@@ -73,6 +111,43 @@ pub(super) fn veiller(handle: AppHandle, lance_avant: Option<Child>) {
         devoiler(&encore);
     });
     suivre(&handle);
+}
+
+/// Tant que le serveur n'a pas répondu, l'écran de démarrage reçoit ce qu'il dit de lui, ou qu'il ne dit rien : après
+/// quelques secondes, le logo ne reste pas seul (dist/attente.js).
+fn raconter(handle: &AppHandle) {
+    let handle = handle.clone();
+    std::thread::spawn(move || {
+        let etat = etat(&handle);
+        while !etat.quitte.load(Ordering::SeqCst) && etat.demarrage().serveur.is_none() {
+            let dit = match present(etat.port(), QUESTION) {
+                Ok(Present::SePrepare(dit)) => dit,
+                Ok(_) | Err(_) => serde_json::Value::Null,
+            };
+            if etat.demarrage().echec.is_none()
+                && let Some(ecran) = handle.get_webview("splash")
+            {
+                let _ = ecran.eval(format!("window.axolitheAttend?.({dit})"));
+            }
+            std::thread::sleep(NOUVELLES);
+        }
+    });
+}
+
+/// La version d'avant revient, par le lanceur de la racine. `fermer` : cette fenêtre-ci est celle de la version qui ne démarre
+/// pas ; elle part, et le lanceur ouvre l'autre.
+pub(super) fn revenir_a_celle_d_avant(handle: &AppHandle, fermer: bool) {
+    let etat = etat(handle);
+    let Some(lanceur) = &etat.lanceur else { return };
+    let mut arguments = vec![std::ffi::OsString::from("--revenir")];
+    if fermer {
+        arguments.push("ouvrir".into());
+    }
+    match axolithe_machine::processus::lancer_detache(lanceur, &arguments, None) {
+        Ok(_) if fermer => finir(handle, "la version d'avant revient, à la demande de l'utilisateur"),
+        Ok(_) => {}
+        Err(erreur) => tracing::error!("le retour à la version d'avant n'a pas pu se lancer : {erreur}"),
+    }
 }
 
 /// Le serveur de la fenêtre : `bref`, conduit s'il a été lancé pour une fenêtre.
@@ -155,7 +230,7 @@ fn surveiller(handle: &AppHandle, jeton: &str) -> Fin {
         match present(etat.port(), Duration::from_secs(5)) {
             Ok(Present::Axolithe(bref)) if bref.jeton == jeton => {}
             Ok(Present::Muet) => {}
-            Ok(Present::Axolithe(_)) => return Fin::Relance,
+            Ok(Present::Axolithe(_) | Present::SePrepare(_)) => return Fin::Relance,
             // Le serveur conduit par un autre (le terminal d'`axolithe --navigateur`) puis repris : le même jeton.
             Ok(Present::Personne) | Err(_) => return Fin::Perdu,
         }
@@ -197,6 +272,7 @@ fn suivre(handle: &AppHandle) {
                 Ok(Present::Muet) => continue,
                 Ok(Present::Axolithe(bref)) if bref.jeton == jeton => continue,
                 Ok(Present::Axolithe(bref)) => Some(*bref),
+                Ok(Present::SePrepare(_)) => attendre(&etat.cible(), Some(&jeton), RELANCE, None, &abandon).ok(),
                 // Parti proprement sans le dire (un serveur lancé à la main, relancé) : le suivant est attendu un
                 // peu. Planté (axolithe.instance laissé) : la panne.
                 Ok(Present::Personne) | Err(_) if !lanceur::instance_laissee(&etat.cible.donnees) => {
@@ -264,7 +340,13 @@ fn panne(handle: &AppHandle) -> bool {
                 }
                 return true;
             }
-            Err(echec) => raison = echec.texte(),
+            Err(Rate { echec, enfant }) => {
+                if let Some(mut enfant) = enfant {
+                    let _ = enfant.kill();
+                    let _ = enfant.wait();
+                }
+                raison = echec.texte();
+            }
         }
     }
 }
@@ -330,7 +412,7 @@ pub(super) fn fin_du_programme(handle: &AppHandle) {
             demande = match present(port, Duration::from_secs(1)) {
                 Ok(Present::Axolithe(bref)) => lanceur::arreter(port, &bref.jeton),
                 Ok(Present::Personne) => break,
-                Ok(Present::Muet) | Err(_) => false,
+                Ok(Present::Muet | Present::SePrepare(_)) | Err(_) => false,
             };
         } else if !ecoute(port) {
             break;

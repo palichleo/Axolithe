@@ -16,7 +16,7 @@ use futures_util::future::BoxFuture;
 use super::carte::{self, LireCarte, LireMemoire};
 use super::choix;
 use super::constats::Constats;
-use super::{occupee, part};
+use super::{bureau, occupee, part};
 
 /// Ce qu'un lancement reçoit : les réglages du modèle, et ce que la dictée ajoute.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +95,8 @@ pub struct Options {
     pub constats: Arc<Constats>,
     /// Une carte seule ou plusieurs : ce que cet ordinateur a mesuré.
     pub parts: Arc<part::Parts>,
+    /// Ce que les autres programmes tenaient de ses cartes à chaque ouverture.
+    pub bureaux: Arc<bureau::Bureaux>,
     /// Une création est-elle en cours ? Rien : jamais.
     pub creation: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Le dossier de son journal sur le disque ; rien : la page seule le montre.
@@ -130,6 +132,7 @@ impl Options {
             completer: None,
             constats: Arc::new(Constats::new(None)),
             parts: Arc::new(part::Parts::new(None)),
+            bureaux: Arc::new(bureau::Bureaux::new(None)),
             creation: None,
             journaux: None,
             reprise: None,

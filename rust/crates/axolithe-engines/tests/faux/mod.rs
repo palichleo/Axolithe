@@ -12,6 +12,7 @@
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "q8_0": ["CUDA0 7000 1860 300"] }` ; `f16` : sans l'option) ; absente : il ne sait pas le faire ;
+//! - `mesureSeule` : la même, ses calculs en un seul exemplaire (`--override-tensor`) ; absente : comme sans l'option ;
 //! - `mesurePlaces` : la même, à quatre places ; à un autre nombre, la conversation suit ; absente : il ne sait pas le faire ;
 //! - `refusePlaces` : il s'arrête en lisant le modèle quand il doit tenir plusieurs places (« memoire » : la carte n'a plus
 //!   de place). À deux et plus, il écrit ce que llama-server dit de chaque réponse, à la place de `id_slot` ou à la première
@@ -137,7 +138,11 @@ pub const AIDE_DFLASH: &str = "----- common params -----\n\n\
     --spec-draft-sampling [greedy|probabilistic]\n\
     \x20                                       how the drafted tokens are chosen\n\
     --spec-type none,draft-mtp,draft-dflash,draft-dflash2\n\
-    \x20                                       comma-separated list of types of speculative decoding";
+    \x20                                       comma-separated list of types of speculative decoding\n\
+    -ot,   --override-tensor <tensor name pattern>=<buffer type>,...\n\
+    \x20                                       override tensor buffer type\n\
+    --spec-draft-override-tensor, -otd, --override-tensor-draft <tensor name pattern>=<buffer type>,...\n\
+    \x20                                       override tensor buffer type for draft model";
 
 /// Ce que son journal dit après ses poids lus.
 pub const CHARGE: &str = "srv  server_run_i: model loaded";
@@ -203,7 +208,9 @@ pub fn principal() {
             eprintln!("{REFUS_HUIT}");
             std::process::exit(1);
         }
-        let a_une = reglage["mesure"][&genre].as_array();
+        let seule = reglage["mesureSeule"][&genre].as_array();
+        let seule = seule.filter(|_| valeur("--override-tensor").is_some());
+        let a_une = seule.or(reglage["mesure"][&genre].as_array());
         let places: Option<f64> = valeur("--parallel").and_then(|places| places.parse().ok());
         let a_quatre = reglage["mesurePlaces"][&genre].as_array();
         let Some(lignes) = places.map_or(a_une, |_| a_quatre) else {

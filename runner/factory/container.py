@@ -4,6 +4,8 @@ What it says of itself is kept as it is, byte for byte, but for what a version c
 not read one by one to be written again. (The format: ggml/docs/gguf.md of llama.cpp.)
 """
 
+import math
+import os
 import re
 import struct
 from pathlib import Path
@@ -146,6 +148,28 @@ def written(path, marks, tensors):
         for _, numbers in tensors:
             raw = numbers.contiguous().numpy().tobytes()
             out.write(raw + bytes(-len(raw) % ALIGNED))
+
+
+def tensors(path):
+    """Those of a file of the engine: {name: (its shape, its bytes)}."""
+    found = {}
+    for name, sides, number, _ in _read(path)[1]:
+        rows = math.prod(sides[1:])
+        found[name] = tuple(reversed(sides)), rows * name_of(number).row(sides[0])
+    return found
+
+
+def rewritten(path, made):
+    """Writes over some tensors of a file of the engine, each as long as it was: {name: its bytes, a tensor of whole numbers, wherever it
+    is}."""
+    _, tensors, start = _read(path)
+    with open(path, 'r+b') as out:
+        for name, _, _, offset in tensors:
+            if name in made:
+                out.seek(start + offset)
+                out.write(memoryview(made[name].reshape(-1).cpu().numpy()))
+        out.flush()
+        os.fsync(out.fileno())
 
 
 def _head(pairs, tensors, alignment):

@@ -7,6 +7,9 @@
 //! personne ne sait d'avance : Axolithe l'essaie un lancement sur deux, sans jamais en ajouter, et ne la garde que si ses
 //! propres réponses le prouvent. Un modèle dont une part irait au processeur n'essaie ni l'un ni l'autre : cela se
 //! sentirait (`Moteur::lancer`).
+//!
+//! Sur plusieurs cartes, un modèle qui devine calcule en un seul exemplaire (`devineur.rs`) : lire un long message peut y aller moins vite,
+//! écrire va plus vite. Les deux façons sont jugées ainsi, d'après le temps entier de chaque réponse, sur cet ordinateur.
 
 use super::constats::Constat;
 use super::retrait::LENTEUR;

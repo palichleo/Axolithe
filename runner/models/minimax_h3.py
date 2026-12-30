@@ -15,7 +15,7 @@ import math
 import torch
 import torch.nn.functional as F
 
-from runner.models import attention8
+from runner.models import attention8, precision
 
 RENAMES = (
     ('token_refiner.blocks.', 'token_refiner.refiner_blocks.'),
@@ -46,7 +46,7 @@ AUDIO_SHIFT = 3.0
 ADAPTER = 'stepAdapter'
 PIXEL_HEAD = ('dwd_norm_out.', 'dwd_pixel_refiner.')
 # What a layer reads beside its weight (runner.models.pool, BESIDE), and the quantization it says.
-BESIDE_WEIGHT = ('.weight_scale', '.comfy_quant')
+BESIDE_WEIGHT = precision.COMPANIONS
 
 
 def _renamed(key):

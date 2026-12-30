@@ -1,7 +1,8 @@
-"""The rounding of llama.cpp, on the card: the very bytes its library gives, with the notes of the columns or without."""
+"""Rounding without carrying the errors on, on the card, with the notes of the columns or without: the very bytes the library of llama.cpp
+gives, but for the types of `GRIDS`, where every point of the table is tried instead of a few (kernels/snap.cu)."""
 
 from runner.factory.rounding.kernels import kernel, run
-from runner.factory.rounding.types import SOURCES, WEIGHED, WIDE, Type
+from runner.factory.rounding.types import BLOCKS, GRIDS, WEIGHED, Type, grid, small
 
 # Threads of a group, for the kernels where each thread works alone.
 GROUP = 256
@@ -33,14 +34,19 @@ def round_rows(name, rows, notes=None, per_slice=None, first=0, *, into=None, sc
     if not (scales or judged):
         bytes_ = torch.empty(blocks * kind.bytes, dtype=torch.uint8, device=card) if into is None else into
     sums = torch.empty(blocks, 4, dtype=torch.float64, device=card) if judged else None
-    if kind.name in WIDE:
-        small = 16 if kind.name in ('q2_k', 'q3_k', 'q6_k') else 32
-        each = 256 // small
+    if kind.name in BLOCKS:
+        each = 256 // small(kind.name)
         coarse = torch.empty(blocks, 2, device=card) if scales else None
         ranks = torch.empty(blocks, 2 * each, dtype=torch.int8, device=card) if scales else None
-        files = ('arithmetic', 'searches', 'blocks', 'judge', 'wide')
-        group = 8 * each
-        run(kernel(card, 'round_rows', files, **settings), card, blocks * each, group, [rows, notes, bytes_, coarse, ranks, sums, heard, mean, *place])
+        made = [bytes_, coarse, ranks, sums, heard, mean, *place]
+        if kind.name in GRIDS:
+            table = grid(kind.name, card)
+            threads, files = 256 // table.shape[1], ('arithmetic', 'judge', 'lattice', 'snap')
+            at_once = 2 if kind.name == 'iq3_xxs' else 4
+            run(kernel(card, 'round_rows', files, exact=False, **settings), card, blocks * threads, at_once * threads, [rows, notes, table, *made])
+        else:
+            files = ('arithmetic', 'searches', 'blocks', 'judge', 'wide')
+            run(kernel(card, 'round_rows', files, **settings), card, blocks * each, 8 * each, [rows, notes, *made])
         return (coarse, ranks) if scales else (bytes_ if judged is None else sums)
     files = ('arithmetic', 'searches', 'judge', 'narrow')
     energy = None

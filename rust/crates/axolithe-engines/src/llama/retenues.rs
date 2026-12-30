@@ -65,9 +65,12 @@ fn cle_mesure(demande: &AMesurer<'_>) -> Option<String> {
         json!(demande.remplacement),
         json!(demande.cartes),
     ];
-    // Ce qui a été compté à une place le reste.
+    // Ce qui a été compté à une place le reste, et de même comme llama.cpp calcule de lui-même.
     if demande.places > 1 {
         dits.push(json!(demande.places));
+    }
+    if demande.un_exemplaire {
+        dits.push(json!("un exemplaire"));
     }
     Some(Value::from(dits).to_string())
 }
@@ -224,8 +227,14 @@ mod essais {
                 remplacement: "",
                 table: false,
                 cartes: 1,
+                un_exemplaire: false,
             };
             assert_eq!(retenues.mesure_connue(&demande).map(|mesure| mesure.poids), Some(poids));
+            let un_exemplaire = AMesurer {
+                un_exemplaire: true,
+                ..demande
+            };
+            assert_eq!(retenues.mesure_connue(&un_exemplaire), None);
         }
         assert!(!retenues.refuse_les_8_bits(&moteur, &modele));
     }

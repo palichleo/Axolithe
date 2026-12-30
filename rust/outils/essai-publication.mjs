@@ -1,20 +1,22 @@
 // Toute la chaîne d'une mise à jour, avec une clé jetable et rien dehors (Windows, compilation de mise au point) :
 //
 //   node rust/outils/essai-publication.mjs <dossier de installer-axolithe.exe, axolithe-lanceur.exe, axolithe-publier.exe et axolithe.exe>
+//     [--ancienne <dossier>]   une fabrication d'essai de la dernière version de l'ancien nom : paquet, installeur, et son publier-*.exe
 //
 // La clé, deux versions fabriquées, « publiées » par un petit serveur de cet ordinateur, signées par publier.mjs sur la
-// branche `canal` d'un dépôt d'essai (`main` avance jusqu'à la balise de la version) ;
+// branche `canal` d'un dépôt d'essai (`main` avance jusqu'à la balise de la version), une fois passée la porte (porte.mjs) ;
 // une copie installée, ouverte, voit la nouvelle, la télécharge (coupée une fois), la pose, redémarre seule, garde ses
-// données. Puis une version qui ne démarre pas : celle d'avant revient.
+// données. Puis une version qui ne démarre pas : la porte la refuse, et rien n'est envoyé.
 // La « nouvelle » version est le même programme, son numéro réécrit sur place.
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { avant } from '../../public/ancien-nom.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url)),
   depot = resolve(ici, '..', '..'),
@@ -23,28 +25,35 @@ const ici = dirname(fileURLToPath(import.meta.url)),
   attendre = ms => new Promise(suite => setTimeout(suite, ms)),
   debut = performance.now(),
   dit = quoi => console.log('✓', quoi, `(${Math.round((performance.now() - debut) / 1000)} s)`);
-const DE = '0.7.0-dev',
+const COMPILEE = '0.7.0-dev',
   // Même longueur : le numéro se remplace dans le programme sans rien décaler.
+  DE = '0.7.10000',
   VERS = '0.7.10001',
   CASSEE = '0.7.10002';
+const ANCIEN = avant('axolithe'),
+  ancienne = process.argv.includes('--ancienne') ? resolve(process.argv[process.argv.indexOf('--ancienne') + 1]) : '';
 const bac = mkdtempSync(join(tmpdir(), 'publication-')),
   publiees = join(bac, 'publiees'),
   origine = join(bac, 'origine.git'),
   racine = join(bac, 'Chez lui é');
 const commande = (programme, args, options = {}) => execFileSync(programme, args, { encoding: 'utf8', windowsHide: true, ...options });
-const env = { ...process.env, AXOLITHE_COFFRE: 'memoire', AXOLITHE_PUBLIER: exe('axolithe-publier'), AXOLITHE_MAJ_DELAI: '20' };
+const env = { ...process.env, AXOLITHE_COFFRE: 'memoire', AXOLITHE_PUBLIER: exe('axolithe-publier'), AXOLITHE_MAJ_DELAI: '20', CARGO_TARGET_DIR: join(bac, 'cible') };
 
+/** Un programme compilé, sous le numéro `version`. */
+function numeroter(nom, version) {
+  const programme = readFileSync(exe(nom)),
+    ancien = Buffer.from(COMPILEE);
+  for (let i = programme.indexOf(ancien); i >= 0; i = programme.indexOf(ancien, i + 1)) programme.write(version, i);
+  return programme;
+}
 /** Une version telle qu'elle s'installe, son paquet. */
 function fabriquer(version, casser = false) {
   const etage = join(bac, `etage-${version}`);
   mkdirSync(join(etage, 'outils'), { recursive: true });
-  const programme = readFileSync(exe('axolithe')),
-    ancien = Buffer.from(DE),
-    neuf = Buffer.from(version.padEnd(DE.length));
-  for (let i = programme.indexOf(ancien); version !== DE && i >= 0; i = programme.indexOf(ancien, i + 1)) neuf.copy(programme, i);
-  writeFileSync(join(etage, 'axolithe.exe'), casser ? 'pas un programme' : programme);
-  copyFileSync(exe('axolithe-lanceur'), join(etage, 'outils', 'axolithe-lanceur.exe'));
-  copyFileSync(exe('installer-axolithe'), join(etage, 'outils', 'installer-axolithe.exe'));
+  writeFileSync(join(etage, 'axolithe.exe'), casser ? 'pas un programme' : numeroter('axolithe', version));
+  // Le relais des lanceurs d'avant, comme fabriquer.mjs le pose.
+  copyFileSync(exe('axolithe-relais'), join(etage, avant('axolithe.exe')));
+  for (const outil of ['axolithe-lanceur', 'installer-axolithe']) writeFileSync(join(etage, 'outils', `${outil}.exe`), numeroter(outil, version));
   cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });
   mkdirSync(join(etage, 'runner'));
   copyFileSync(join(depot, 'runner', 'downloads.json'), join(etage, 'runner', 'downloads.json'));
@@ -114,7 +123,8 @@ async function mettreAJour(prompt) {
   assert.equal(partie.statut, 202, partie.error);
   const suivant = await jusqu_a('le serveur suivant', async () => {
     const etat = await demander('updates/install').catch(() => null);
-    if (etat) {
+    // (Entre les deux serveurs, qui a la main refuse tout sauf « où en est-on ».)
+    if (etat?.state) {
       const nom = etat.step ? `${etat.state}:${etat.step}` : etat.state;
       if (vus.at(-1)?.nom !== nom) vus.push({ nom, ...etat });
       else Object.assign(vus.at(-1), etat);
@@ -136,11 +146,12 @@ try {
   // (Sans bloquer : c'est ce programme qui lui sert les fichiers publiés.)
   const publier = (...args) => promisify(execFile)(process.execPath, [join(ici, 'publier.mjs'), ...args, '--cle', cle], { env, windowsHide: true });
   await publier('cle', '--publique', publique);
-  env.AXOLITHE_CLE_PUBLIQUE_ESSAI = readFileSync(publique, 'utf8').trim().split('\n').at(-1);
+  // (Une copie d'avant ne lit que l'ancien nom.)
+  env[`${avant('axolithe').toUpperCase()}_CLE_PUBLIQUE_ESSAI`] = env.AXOLITHE_CLE_PUBLIQUE_ESSAI = readFileSync(publique, 'utf8').trim().split('\n').at(-1);
   await assert.rejects(publier('cle', '--publique', publique), 'une clé ne se refait pas');
   dit('la clé, et sa moitié publique');
 
-  // ---------- une version publiée, signée, sur la branche `canal`
+  // ---------- deux versions publiées, signées, sur la branche `canal`
   commande('git', ['init', '--bare', '--quiet', origine]);
   const premier = fabriquer(DE);
   fabriquer(VERS);
@@ -158,12 +169,33 @@ try {
   writeFileSync(join(travail, 'en-cours.txt'), 'x');
   commande('git', ['add', 'en-cours.txt'], { cwd: travail });
   const signer = version => publier('signer', version, '--adresse', adresse, '--distant', origine, '--depot', travail);
-  await signer(VERS);
+  if (ancienne) {
+    // La dernière version de l'ancien nom, telle que le canal l'annonçait.
+    // (Son outil : un installeur d'alors porte son paquet sous une autre marque.)
+    const [paquet, installeur, outil] = [new RegExp(`^${ANCIEN}-(.+)-windows-x86_64\\.zip$`), new RegExp(`^Installer-${ANCIEN}-.+\\.exe$`, 'i'), /^publier-.+\.exe$/].map(nom => readdirSync(ancienne).find(la => nom.test(la))),
+      version = paquet.split('-')[1],
+      dossier = join(publiees, `v${version}`),
+      canal = join(bac, 'canal-d-avant');
+    mkdirSync(dossier, { recursive: true });
+    for (const nom of [paquet, installeur]) linkSync(join(ancienne, nom), join(dossier, nom));
+    commande(join(ancienne, outil), ['canal', '--version', version, '--numero', '1', '--paquet', join(dossier, paquet), '--installeur', join(dossier, installeur), '--adresse', `${adresse}/v${version}`, '--cle', cle, '--vers', canal], { stdio: 'ignore' });
+    const la = (...args) => commande('git', args, { cwd: canal, stdio: ['ignore', 'pipe', 'ignore'] });
+    la('init', '--quiet');
+    mkdirSync(join(canal, 'stable'));
+    for (const nom of ['canal.json', 'canal.json.sig']) renameSync(join(canal, nom), join(canal, 'stable', nom));
+    la('add', 'stable');
+    la('-c', 'user.name=essai', '-c', 'user.email=essai@exemple.invalid', 'commit', '--quiet', '-m', version);
+    la('push', '--quiet', origine, 'HEAD:refs/heads/canal');
+  }
+  for (const version of [DE, VERS]) {
+    const { stdout } = await signer(version);
+    dit(`signée : ${version}\n${stdout.split('\n').filter(ligne => /^✓|rien à essayer/.test(ligne)).join('\n')}`);
+  }
   assert.equal(commande('git', ['status', '--porcelain'], { cwd: travail }).trim(), 'A  en-cours.txt', 'les fichiers de travail ne bougent pas');
   assert.deepEqual(commande('git', ['--git-dir', origine, 'branch', '--format=%(refname:short)']).trim().split('\n'), ['canal', 'main']);
   assert.equal(commande('git', ['--git-dir', origine, 'rev-parse', 'main']).trim(), git('rev-parse', `v${VERS}`), 'main suit la version signée');
   await assert.rejects(signer(VERS), 'la même version ne se signe pas deux fois');
-  dit('publiée et signée');
+  dit('publiées et signées, une fois la porte passée');
 
   // ---------- une copie installée la voit, la prend, redémarre seule
   mkdirSync(racine);
@@ -194,16 +226,14 @@ try {
   assert.equal(readFileSync(join(donnees, 'a-moi.txt'), 'utf8'), 'à moi');
   dit(`mise à jour : ${noms.join(' > ')}, puis ${version} ; le brouillon est revenu`);
 
-  // ---------- une version qui ne démarre pas : celle d'avant revient, avec tout
+  // ---------- une version qui ne démarre pas : la porte la refuse d'une phrase, et le canal ne bouge pas
   fabriquer(CASSEE, true);
-  await signer(CASSEE);
-  await jusqu_a('la version cassée', async () => (await demander('updates?refresh=1')).available);
-  const retour = await mettreAJour('toujours là');
-  assert.equal(retour.version, VERS);
-  const fin = await jusqu_a('le retour', async () => { const e = await demander('updates/install'); return e.state === 'rolled-back' && e; });
-  assert.match(fin.error, /version précédente/);
-  assert.equal((await demander('updates?refresh=1')).available, false, 'elle n’est plus proposée');
-  dit('une version qui ne démarre pas : celle d’avant est revenue, et ne la propose plus');
+  const enPlace = () => commande('git', ['--git-dir', origine, 'rev-parse', 'canal']).trim(),
+    avantElle = enPlace(),
+    refus = await signer(CASSEE).then(() => null, erreur => erreur.stderr);
+  assert.match(refus ?? '', /La 0\.7\.10002 n’est pas envoyée : une copie de la [\d.]+ .+\. Rien n’a changé chez les gens\./);
+  assert.equal(enPlace(), avantElle);
+  dit(`une version qui ne démarre pas n'est pas envoyée : ${refus.trim()}`);
 } catch (erreur) {
   console.error('✗', erreur.message, erreur.vus?.map(v => v.nom).join(' > ') ?? '');
   for (const nom of ['mises-a-jour/relance.log', 'update-status.json']) {

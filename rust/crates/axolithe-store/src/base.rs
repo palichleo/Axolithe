@@ -1,9 +1,12 @@
 //! La base : son ouverture, son format (`PRAGMA user_version`), ses migrations et la sauvegarde qui les précède.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use axolithe_core::{Code, Probleme};
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 /// Une marche du format : le SQL qui fait passer la base au format `version`.
@@ -100,6 +103,26 @@ pub const MIGRATIONS: &[Migration] = &[
 /// Le format que ce programme écrit.
 pub const DERNIER: i64 = 20;
 
+/// Où en est une base d'avant qu'on met au dernier format : des minutes, avec des années de conversations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Avancee {
+    /// La copie qui précède les changements ; sinon, les formats.
+    pub copie: bool,
+    pub fait: u64,
+    pub total: u64,
+    /// Change tant que SQLite travaille, même sans autre nombre à dire.
+    pub battement: u64,
+}
+
+type Dire = Arc<dyn Fn(Avancee) + Send + Sync>;
+
+/// Les pages copiées d'un pas, et les opérations de SQLite entre deux battements : une fraction de seconde sur une machine lente.
+const PAGES: i32 = 256;
+const OPERATIONS: i32 = 200_000;
+/// Une base qu'un autre programme tient se redemande à ce pas, une demi-minute de suite au plus : l'échec est dit ensuite.
+const TENUE: Duration = Duration::from_millis(50);
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
 #[derive(Clone)]
@@ -126,7 +149,16 @@ impl Base {
         Base::ouvrir_avec(chemin, MIGRATIONS)
     }
 
+    /// Comme `ouvrir` ; `dire` suit la mise au dernier format, s'il y en a une à faire.
+    pub fn ouvrir_en_disant(chemin: &Path, dire: impl Fn(Avancee) + Send + Sync + 'static) -> Result<Base, Probleme> {
+        Base::preparer(chemin, MIGRATIONS, &(Arc::new(dire) as Dire))
+    }
+
     fn ouvrir_avec(chemin: &Path, migrations: &[Migration]) -> Result<Base, Probleme> {
+        Base::preparer(chemin, migrations, &(Arc::new(|_| {}) as Dire))
+    }
+
+    fn preparer(chemin: &Path, migrations: &[Migration], dire: &Dire) -> Result<Base, Probleme> {
         let mut connexion = Connection::open_with_flags(
             chemin,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -142,7 +174,7 @@ impl Base {
                  PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;",
             )
             .map_err(|erreur| illisible(chemin, erreur))?;
-        migrer(&mut connexion, chemin, format, migrations)?;
+        migrer(&mut connexion, chemin, format, migrations, dire)?;
         Ok(Base {
             connexion: Arc::new(Mutex::new(connexion)),
             chemin: chemin.to_path_buf(),
@@ -227,7 +259,47 @@ pub(crate) fn vider_le_journal(connexion: &Connection) -> bool {
     }
 }
 
-fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[Migration]) -> Result<(), Probleme> {
+/// La base entière copiée dans `vers`, telle qu'elle est. `patience` : ce qu'elle attend un autre programme qui la tient.
+fn copier(connexion: &Connection, vers: &Path, patience: Duration, dire: &Dire) -> rusqlite::Result<()> {
+    let mut autre = Connection::open(vers)?;
+    let copie = Backup::new(connexion, &mut autre)?;
+    let (mut battement, mut tenue) = (0, None::<Instant>);
+    loop {
+        match copie.step(PAGES)? {
+            StepResult::Done => return Ok(()),
+            StepResult::More => tenue = None,
+            // Un autre programme la tient (une sauvegarde, un antivirus) : l'attendre n'est pas avancer, et ne se dit pas.
+            StepResult::Busy | StepResult::Locked | _ => {
+                if tenue.get_or_insert_with(Instant::now).elapsed() >= patience {
+                    let occupee = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+                    return Err(rusqlite::Error::SqliteFailure(occupee, None));
+                }
+                std::thread::sleep(TENUE);
+                continue;
+            }
+        }
+        let ou = copie.progress();
+        let (total, reste) = (
+            u64::from(ou.pagecount.unsigned_abs()),
+            u64::from(ou.remaining.unsigned_abs()),
+        );
+        battement += 1;
+        dire(Avancee {
+            copie: true,
+            fait: total.saturating_sub(reste),
+            total,
+            battement,
+        });
+    }
+}
+
+fn migrer(
+    connexion: &mut Connection,
+    chemin: &Path,
+    format: i64,
+    migrations: &[Migration],
+    dire: &Dire,
+) -> Result<(), Probleme> {
     let connu = migrations.last().map_or(0, |migration| migration.version);
     if format > connu {
         return Err(Probleme::new(Code::BaseTropRecente)
@@ -244,11 +316,26 @@ fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[
     // Une base qui a déjà un format est copiée telle quelle avant d'être changée ; une base neuve n'a rien à garder.
     if format > 0 {
         let sauvegarde = crate::effacement::avant_le_format(chemin, format);
-        connexion
-            .backup(rusqlite::MAIN_DB, &sauvegarde, None::<fn(rusqlite::backup::Progress)>)
+        copier(connexion, &sauvegarde, PATIENCE, dire)
             .map_err(|erreur| Probleme::new(Code::SauvegardeBaseImpossible).cause(erreur))?;
         tracing::info!("base sauvegardée avant migration : {}", sauvegarde.display());
     }
+    let (total, faits) = (a_faire.len() as u64, Arc::new(AtomicU64::new(0)));
+    let (compte, suivre) = (faits.clone(), dire.clone());
+    let mut battement = 0;
+    let battre = move || {
+        battement += 1;
+        suivre(Avancee {
+            copie: false,
+            fait: compte.load(Ordering::Relaxed),
+            total,
+            battement,
+        });
+        false
+    };
+    connexion
+        .progress_handler(OPERATIONS, Some(battre))
+        .map_err(Probleme::interne)?;
     for migration in a_faire {
         let transaction = connexion.transaction().map_err(Probleme::interne)?;
         transaction
@@ -259,10 +346,13 @@ fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[
                 Probleme::interne(format!("migration vers le format {} : {erreur}", migration.version))
             })?;
         tracing::info!("base au format {}", migration.version);
+        faits.fetch_add(1, Ordering::Relaxed);
     }
     // Ce qu'un format a retiré quitte aussi le journal de SQLite.
     vider_le_journal(connexion);
-    Ok(())
+    connexion
+        .progress_handler(0, None::<fn() -> bool>)
+        .map_err(Probleme::interne)
 }
 
 #[cfg(test)]
@@ -279,6 +369,32 @@ mod essais {
             .expect("tables")
             .map(|nom| nom.expect("nom"))
             .collect()
+    }
+
+    /// Une mise à jour attend tant que la base avance : la copie se compte, puis les formats, et SQLite bat entre deux nombres.
+    #[test]
+    fn la_mise_au_dernier_format_dit_ou_elle_en_est() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("axolithe.sqlite");
+        let base = Base::ouvrir_avec(&chemin, &MIGRATIONS[..12]).unwrap();
+        base.tenir()
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) \
+                 INSERT INTO reglages (cle, json) SELECT 'essai-' || i, printf('%.2000c', 'x') FROM n;",
+            )
+            .unwrap();
+        drop(base);
+        let dites = Arc::new(Mutex::new(Vec::new()));
+        let vues = dites.clone();
+        drop(Base::ouvrir_en_disant(&chemin, move |a| vues.lock().unwrap().push(a)).unwrap());
+        let dites = dites.lock().unwrap();
+        let copie: Vec<_> = dites.iter().filter(|a| a.copie).collect();
+        assert!(copie.len() > 2 && copie.is_sorted_by_key(|a| a.fait), "{copie:?}");
+        assert!(copie.last().is_some_and(|a| a.fait <= a.total && a.fait * 2 > a.total));
+        assert!(
+            dites.windows(2).all(|deux| deux[0] != deux[1]),
+            "chaque signe diffère du précédent"
+        );
     }
 
     #[tokio::test]
@@ -344,6 +460,30 @@ mod essais {
         let base = Base::ouvrir(&chemin).unwrap();
         assert_eq!(base.format().await.unwrap(), DERNIER);
         assert!(!sauvegarde_de(&chemin, DERNIER).exists());
+    }
+
+    /// Un autre programme tient la base : la copie patiente sans se dire avancée, puis échoue. Rendue, elle se fait.
+    #[test]
+    fn une_base_tenue_par_un_autre_programme_finit_par_se_dire() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("axolithe.sqlite");
+        let base = Connection::open(&chemin).unwrap();
+        base.execute_batch("CREATE TABLE a (x INTEGER); INSERT INTO a VALUES (7);")
+            .unwrap();
+        base.busy_timeout(Duration::ZERO).unwrap();
+        let autre = Connection::open(&chemin).unwrap();
+        autre.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+        let signes = Arc::new(AtomicU64::new(0));
+        let comptes = signes.clone();
+        let dire: Dire = Arc::new(move |_| {
+            comptes.fetch_add(1, Ordering::SeqCst);
+        });
+        let copie = |nom: &str, patience| copier(&base, &dossier.path().join(nom), patience, &dire);
+        let ratee = copie("tenue.sqlite", Duration::from_millis(200)).unwrap_err();
+        assert_eq!(ratee.sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
+        assert_eq!(signes.load(Ordering::SeqCst), 0);
+        autre.execute_batch("ROLLBACK;").unwrap();
+        copie("rendue.sqlite", Duration::ZERO).unwrap();
     }
 
     #[tokio::test]

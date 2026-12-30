@@ -11,6 +11,7 @@ use axolithe_core::file::{Acces, Conversation, Demande, File, Genre, Lieu, Polit
 use axolithe_core::{Code, Probleme};
 use axolithe_engines::dictee::{self, Dictee};
 use axolithe_engines::etat::EtatModele;
+use axolithe_engines::llama::bureau::Bureaux;
 use axolithe_engines::llama::choix::Systeme;
 use axolithe_engines::llama::constats::Constats;
 use axolithe_engines::llama::part::Parts;
@@ -123,6 +124,7 @@ impl Moteurs {
         let constats = dossiers.donnees.join("moteur-constats.json");
         let reponses = dossiers.donnees.join("moteur-reponses.json");
         let parts = dossiers.donnees.join("moteur-cartes.json");
+        let bureaux = dossiers.donnees.join("moteur-bureau.json");
         let journaux = dossiers.journaux();
         let reprise = dossiers.donnees.join("conversation-gardee");
         let moteur = |qui: Qui| {
@@ -167,6 +169,7 @@ impl Moteurs {
                 // Ce que le chat a montré aussi, et son journal, sur le disque.
                 constats: Arc::new(Constats::new(chat.then(|| constats.clone()))),
                 parts: Arc::new(Parts::new(chat.then(|| parts.clone()))),
+                bureaux: Arc::new(Bureaux::new(chat.then(|| bureaux.clone()))),
                 creation: chat.then(|| {
                     let file = file.clone();
                     Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>

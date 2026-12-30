@@ -89,7 +89,9 @@ async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
     let cle = cle(&lance);
     let entetes = [("Authorization", cle.as_str()), ("Content-Type", "application/json")];
     let offre = demander(&lance, "GET /api/updates?refresh=1", &entetes, "").await;
-    assert_eq!((offre.statut, offre.json()), (200, json!({ "available": false })));
+    // Jamais « à jour » : elle n'a rien demandé à personne.
+    let seule = json!({ "available": false, "standalone": true });
+    assert_eq!((offre.statut, offre.json()), (200, seule));
     let etat = demander(&lance, "GET /api/updates/install", &entetes, "").await;
     assert_eq!(etat.json(), json!({ "state": "idle", "error": "" }));
     let installer = demander(&lance, "POST /api/updates/install", &entetes, r#"{"session":{}}"#).await;

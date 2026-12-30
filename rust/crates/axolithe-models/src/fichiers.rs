@@ -19,6 +19,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
+use crate::etroits;
 use crate::gguf::lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
 use crate::rangement;
 use crate::torchao;
@@ -101,7 +102,7 @@ fn note_connue(schema: &str) -> Option<&'static str> {
 }
 
 /// Les formats que le moteur lit tels quels (`runner/models/precision.py`), quel que soit le modèle.
-pub const LUS: [&str; 5] = ["INT8", "FP8", "BF16", "FP16", "FP32"];
+pub const LUS: [&str; 7] = ["INT8", "W4A8", "W6A8", "FP8", "BF16", "FP16", "FP32"];
 
 const PLUS_LONG_ENTETE: u64 = 256 * 1024 * 1024;
 
@@ -187,7 +188,8 @@ fn safetensors(fichier: &mut File) -> Result<Entete, Refus> {
         .values()
         .filter_map(|tenseur| tenseur.pointer("/data_offsets/1")?.as_u64());
     let fin = fins.max().unwrap_or(0).saturating_add(8 + longueur);
-    let entete = torchao::arranger(entete).map_err(refus)?;
+    let mut entete = torchao::arranger(entete).map_err(refus)?;
+    etroits::deplier(&mut entete);
     let metadonnees: Map<String, Value> = entete
         .get("__metadata__")
         .and_then(Value::as_object)
@@ -468,6 +470,26 @@ struct Quantifie {
     format: String,
 }
 
+/// Le format d'un fichier qui a des poids de 4 ou 6 bits, quoi que disent ses autres couches : c'est ce que le moteur
+/// doit savoir lire. « W4A8 » dès qu'une couche est en 4 bits. Des codes décalés (`.weight_correction`) ou des pas écrits en
+/// entiers, comme dans un fichier public de Qwen-Image-Edit, ne sont pas lus.
+fn serres(tenseurs: &[(String, Tenseur)]) -> Option<&'static str> {
+    let tient = |fin: &str| tenseurs.iter().any(|(nom, _)| nom.ends_with(fin));
+    if !tient(etroits::PAS) {
+        return None;
+    }
+    let pas_entiers = tenseurs
+        .iter()
+        .any(|(nom, tenseur)| nom.ends_with(etroits::PAS) && !matches!(tenseur.genre.as_str(), "F8_E4M3" | "F32"));
+    Some(if tient(".weight_correction") || pas_entiers {
+        "W4A8 non lu"
+    } else if tient(etroits::NIVEAUX) {
+        "W4A8"
+    } else {
+        "W6A8"
+    })
+}
+
 /// `couches` : les notes de l'en-tête ; `lire` : celle rangée à côté d'un poids.
 fn quantifie(
     tenseurs: &[(String, Tenseur)],
@@ -497,7 +519,9 @@ fn quantifie(
         .and_then(Value::as_str)
         .map(|format| tronquer_utf16(format, 64))
         .unwrap_or_default();
-    let format = if schema.is_empty() {
+    let format = if let Some(serre) = serres(tenseurs) {
+        serre.to_string()
+    } else if schema.is_empty() {
         simple(&principal).map_or(principal, str::to_string)
     } else {
         note_connue(&schema).map_or_else(|| schema.to_uppercase(), str::to_string)

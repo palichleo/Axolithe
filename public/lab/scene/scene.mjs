@@ -97,7 +97,7 @@ export class Scene {
     this.reperes.batir(this.tours);
     this.#change = true;
   }
-  /** Ce que devient une tour : `{ bits, lumiere, retard }`. Une tour qui ne change pas ne coûte rien. */
+  /** Ce que devient une tour : `{ bits, lumiere, teinte, retard }`. Une tour qui ne change pas ne coûte rien. */
   regler(k, neuf) {
     const fin = this.tours.regler(k, neuf, this.heure, this.calme);
     if (!fin) return;

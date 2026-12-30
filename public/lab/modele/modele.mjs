@@ -13,8 +13,9 @@
  *     connues,                      les versions ordinaires, de la plus fidèle à la moins fidèle ; vide : rien à comparer
  *                                   (`porte`, `card` : ce que la carte en tient ; une grande table peut rester sur le disque)
  *     sortes,                       « au code », par sorte de texte
- *     tailles(contexte),            [{ go, tient, entier, octets, porte, table, hauteur, faite, juste, vive, qualite, rang, vaut, nom, dit, secondes, manque }]
- *                                   (`table` : ce qui s'en lit sur le disque au fil des mots)
+ *     tailles(contexte),            [{ go, tient, entier, octets, porte, table, hauteur, faite, juste, appris, vive, qualite, rang, vaut, nom, dit, secondes, manque }]
+ *                                   (`table` : ce qui s'en lit sur le disque au fil des mots ; `appris` : de combien, de 0 à 1, la
+ *                                   version faite s'est rapprochée de l'original en apprenant de lui)
  *     bits(place, partie), pese(place, partie), surLaCarte(place, partie), ecrites(travail) }
  */
 import { unChat } from './chat.mjs';

@@ -6,7 +6,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axolithe_core::ancien_nom::peut_passer;
 use axolithe_core::chemins::Dossiers;
@@ -16,6 +16,7 @@ use axolithe_core::file::{Acces, Demande, File, Genre, Lieu, Politique};
 use axolithe_core::verrous::{self, Verrous};
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_setup::disposition::Disposition;
+use axolithe_setup::en_attendant::{Attendu, Dit, EnAttendant};
 use axolithe_store::Base;
 use axum::Router;
 use axum::http::Request;
@@ -88,6 +89,9 @@ fn prendre_verrou(dossiers: &Dossiers) -> Result<Verrous, Probleme> {
 /// rouvert aussitôt, Axolithe trouvait le précédent en train de ranger ses moteurs (il ferme son port d'abord et rend
 /// le verrou en dernier) et disait « déjà ouvert ».
 const VERROU_RENDU_EN: Duration = Duration::from_secs(10);
+/// Les lanceurs d'avant donnent une minute à une version neuve, sans lire qu'elle prépare ses données : passé ce temps, elle se dit
+/// prête à eux seuls. Un échec d'ici là ramène encore la version d'avant.
+const LANCEURS_D_AVANT: Duration = Duration::from_secs(40);
 
 /// Le verrou du dossier des données, attendu au plus `delai` tant que le serveur qui le tient ne répond plus sur son
 /// port (il s'arrête). Un Axolithe qui répond, ou qui le tient encore au bout du délai : « déjà ouvert ».
@@ -165,6 +169,15 @@ pub fn identite(dossiers: &Dossiers) -> Result<(String, String), Probleme> {
     Ok((installation(&dossiers.donnees), revision(&Page::lire(&dossiers.page)?)))
 }
 
+/// Cet Axolithe posé par l'installeur : le lanceur de sa racine, et la version où revenir tant que celle-ci n'a pas été vue marcher.
+pub fn installation_posee() -> (Option<std::path::PathBuf>, Option<String>) {
+    let programme = std::env::current_exe().ok();
+    match programme.and_then(|programme| Disposition::du_programme(&programme)) {
+        Some(la) => (Some(la.lanceur()), axolithe_setup::mise_a_jour::a_l_essai(&la)),
+        None => (None, None),
+    }
+}
+
 /// Des données d'avant le changement de nom (`axolithe_core::ancien_nom`) le prennent, si c'est le moment. La version d'avant ne
 /// les lirait plus : d'abord, plus rien n'y ramène.
 fn passer_les_donnees(dossiers: &Dossiers) {
@@ -184,15 +197,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     fs::create_dir_all(&dossiers.donnees).map_err(donnees_inaccessibles(&dossiers))?;
     let verrou = prendre_verrou_a_temps(&dossiers, VERROU_RENDU_EN).await?;
     let page = Page::lire(&dossiers.page)?;
-    let a_ouvrir = dossiers.clone();
-    let base = tokio::task::spawn_blocking(move || {
-        passer_les_donnees(&a_ouvrir);
-        Base::ouvrir(&a_ouvrir.base())
-    })
-    .await
-    .map_err(Probleme::interne)??;
-    let secret_medias = secret_medias(&dossiers.secret_medias())?;
-    let ecoute = TcpListener::bind(("127.0.0.1", options.port)).await.map_err(|erreur| {
+    let ecoute = std::net::TcpListener::bind(("127.0.0.1", options.port)).map_err(|erreur| {
         // Windows refuse aussi un port qu'il réserve (Hyper-V, WSL, Docker), sans dire qu'il est pris.
         if matches!(
             erreur.kind(),
@@ -204,6 +209,40 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         }
     })?;
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
+    // Des années de conversations se préparent en plusieurs minutes : d'ici là, qui attend ce serveur lit où il en est.
+    let jeton = hex::encode(rand::random::<[u8; 32]>());
+    let dit = Dit::default();
+    let identite = {
+        let (jeton, debut) = (jeton.clone(), Instant::now());
+        move || {
+            let relance = routes::installation::jeton_de_relance();
+            json!({
+                "starting": true,
+                "token": jeton,
+                "version": axolithe_core::VERSION,
+                "updateNonce": (debut.elapsed() >= LANCEURS_D_AVANT).then(|| relance.clone()),
+                "startingNonce": relance,
+                "pid": std::process::id(),
+            })
+        }
+    };
+    let en_attendant = EnAttendant::sur(ecoute, identite, &dossiers.donnees, &dit).map_err(Probleme::interne)?;
+    let (a_ouvrir, avancee_dite) = (dossiers.clone(), dit.clone());
+    let base = tokio::task::spawn_blocking(move || {
+        passer_les_donnees(&a_ouvrir);
+        Base::ouvrir_en_disant(&a_ouvrir.base(), move |avancee| {
+            avancee_dite.dire(Attendu {
+                fait: avancee.fait,
+                total: avancee.total,
+                battement: avancee.battement,
+                ..Attendu::de(if avancee.copie { "copie" } else { "base" })
+            });
+        })
+    })
+    .await
+    .map_err(Probleme::interne)??;
+    dit.dire(Attendu::default());
+    let secret_medias = secret_medias(&dossiers.secret_medias())?;
     let donnees = dossiers.donnees.clone();
     let choix = options.coffre;
     let coffre = tokio::task::spawn_blocking(move || choix.ouvrir(&donnees))
@@ -268,7 +307,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers.donnees),
         revision: revision(&page),
-        jeton: hex::encode(rand::random::<[u8; 32]>()),
+        jeton,
         secret_medias,
         port: adresse.port(),
         films: std::sync::Arc::new(axolithe_media::film::gardes::Gardes::new(
@@ -355,6 +394,8 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
+    let rendue: io::Result<_> = en_attendant.rendre().ok_or(io::ErrorKind::NotConnected.into());
+    let ecoute = rendue.and_then(TcpListener::from_std).map_err(Probleme::interne)?;
     let fini = tokio::spawn(servir(ecoute, adresse, routeur, etat.clone()));
     tracing::info!("Axolithe — http://{adresse}");
     Ok(Lance {
@@ -468,7 +509,17 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
             () = etat.arret.annulee() => break,
         }
     }
-    drop(ecoute);
+    // Une mise à jour : la page lit ici ce qui se ferme encore, et peut l'annuler.
+    let en_attendant = if routes::installation::en_cours(&etat) {
+        let dit = etat.mises_a_jour.fermeture();
+        let ecoute = ecoute.into_std();
+        ecoute
+            .and_then(|ecoute| EnAttendant::sur(ecoute, || json!({}), &etat.dossiers.donnees, dit))
+            .ok()
+    } else {
+        drop(ecoute);
+        None
+    };
     arreter_le_travail(&etat, &taches).await;
     // Tout est fermé : qui conduisait le serveur l'apprend (« stopped », ou « restarting » pour une relance), avant
     // que les connexions ne se ferment.
@@ -479,6 +530,7 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
     {
         tracing::warn!("des connexions étaient encore ouvertes à l'arrêt");
     }
+    drop(en_attendant);
     if let Err(erreur) = fs::remove_file(etat.dossiers.instance()) {
         tracing::debug!("axolithe.instance : {erreur}");
     }
@@ -488,6 +540,8 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
 /// L'arrêt propre : ce qui peut s'arrêter reçoit son signal, ce qui tourne est attendu (au plus `FIN_DU_TRAVAIL`),
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
+    let dire = |quoi| etat.mises_a_jour.fermeture().dire(Attendu::de(quoi));
+    dire("travail");
     // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour. Et les
     // programmes de l'agent, ses extensions comprises : aucun ne tourne encore quand un autre serveur, qui ne le reconnaîtrait pas,
     // prend la place.
@@ -507,9 +561,11 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();
     // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
+    dire("telechargement");
     etat.modeles.telechargements.arreter();
     etat.modeles.telechargements.attendre().await;
     etat.llama.fermer().await;
+    dire("travail");
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
     if place.is_err() {
@@ -521,7 +577,9 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     etat.bobines.fermer().await;
     etat.createur.fermer().await;
     etat.a_creer.fermer().await;
+    dire("moteurs");
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
+    dire("travail");
     // Les demandes reçues vont au bout, même lâchées par leur page : attendues (au plus `FIN_DU_TRAVAIL`), ce qu'elles
     // ont à écrire passe avant la fermeture de la base. Leur travail est arrêté ou fini, elles n'en ont plus pour long.
     demandes.close();
@@ -614,6 +672,43 @@ mod essais {
         taches.close();
         tokio::time::timeout(AU_PLUS, taches.wait()).await.unwrap();
         assert!(finie.load(Ordering::SeqCst), "la demande lâchée va au bout");
+    }
+
+    /// Axolithe se ferme pour une mise à jour : son port dit ce qui finit encore, et « Annuler » y arrive. Puis il est libre.
+    #[tokio::test]
+    async fn en_redemarrant_pour_une_mise_a_jour_il_dit_ce_qui_finit() {
+        let donnees = axolithe_essais::dossier().unwrap();
+        let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../public");
+        let options = Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, page),
+            coffre: ChoixCoffre::Memoire,
+            controle: ReglesControle::default(),
+        };
+        let lance = lancer(options).await.unwrap();
+        // Une création tient encore la carte : l'arrêt l'attend.
+        let creation = Demande::new(Genre::Creation, &[(Lieu::Carte(0), Acces::Seul)], true);
+        let place = lance.etat.file.prendre(creation, Politique::SiLibre).await.unwrap();
+        lance.etat.mises_a_jour.redemarre();
+        lance.etat.arret.annuler();
+        let port = lance.adresse.port();
+        attendre_que("ce qui finit encore", async || {
+            let dit = tokio::task::spawn_blocking(move || axolithe_setup::local::bootstrap(port)).await;
+            match dit.unwrap() {
+                Some(dit) if dit["update"]["what"] == "travail" && dit["token"].is_null() => Ok(()),
+                autre => Err(format!("{autre:?}")),
+            }
+        })
+        .await;
+        let annuler = move || {
+            axolithe_setup::local::demander(port, "POST", "/api/updates/cancel", None, "{}", Duration::from_secs(5))
+        };
+        let reponse = tokio::task::spawn_blocking(annuler).await.unwrap();
+        assert_eq!(reponse.unwrap().statut, 200);
+        assert!(axolithe_setup::en_attendant::annulee(donnees.path()));
+        drop(place);
+        tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
     }
 
     /// Le verrou du dossier tenu par un autre (un serveur qui s'arrête) : rendu un peu après, il est pris ; tenu par

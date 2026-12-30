@@ -7,17 +7,19 @@
  * s'allume. `aussi` : ce morceau en une phrase, pour la bulle où il passe quand la ligne est trop longue (`replier`). `geste` : son nom dans
  * tete.mjs, `avec` : ce qu'il règle.
  */
-import { contexteDit, duree, enGo, INSECABLE, avec, minuscule, pourcent } from './mots.mjs';
+import { contexteDit, duree, enGo, gagnee, INSECABLE, avec, minuscule, pourcent } from './mots.mjs';
 
 const QUALITES = ['Trop loin de l’original', 'La différence se voit', 'Très proche de l’original', 'Comme l’original'],
   /** L'étape de l'étude (routes/lab_etude/vue.rs), en mots ; les autres regardent ses poids. */
   ETAPES = { whole: 'Je prépare la lecture', light: 'Je prépare la lecture', texts: 'Il lit nos textes', parts: 'J’essaie chaque partie', sizes: 'Je compare des versions entières' },
   PREMIERE = 'Je regarde ses poids',
+  /** Un gain plus petit s'écrirait « 0 % ». */
+  VISIBLE = 0.005,
   SUR = 'Un token est sûr quand l’original lui donnait plus de 90 %.',
   sansPoint = phrase => phrase.replace(/\.$/, '');
 
 /** Ce qu'il reste de l'original : ses tokens sûrs, comptés ou prévus, jamais plus précis que ce que le serveur sait. */
-function fidelite({ juste, qualite }) {
+function fidelite({ juste, qualite, appris }) {
   if (!juste)
     return qualite === null
       ? { mot: 'Estimation', bulle: 'Personne n’a encore comparé ses réponses.' }
@@ -26,7 +28,7 @@ function fidelite({ juste, qualite }) {
     combien = over ? `Plus de ${over}` : under ? `Moins de ${under}` : counted ? String(about) : `Environ ${about}`;
   return {
     mot: `${combien} tokens sûrs sur 1${INSECABLE}000 identiques à l’original`,
-    bulle: `${counted ? 'Compté sur de vrais textes, une fois la version faite.' : 'Prévu d’après l’analyse.'} ${SUR}`,
+    bulle: `${counted ? 'Compté sur de vrais textes, une fois la version faite.' : 'Prévu d’après l’analyse.'} ${SUR}${appris >= VISIBLE ? ` Apprendre l’a rapprochée de l’original de ${gagnee(appris)}.` : ''}`,
   };
 }
 
@@ -62,8 +64,22 @@ function pendantLEtude({ etude, arrive, part, modele }) {
   const mot = etude.state === 'waiting' && etude.why ? sansPoint(etude.why) : (ETAPES[etude.step] ?? PREMIERE);
   return { dit: [{ mot }], avance: pourcent(part), gestes: [arreter('arreterLEtude')] };
 }
+function pendantLaLecon({ lecon, apprend }) {
+  // (Elle relit une dernière fois ce qu'elle a gagné, puis s'enregistre.)
+  if (!apprend) return { dit: [{ mot: 'Elle garde ce qu’elle a appris' }], gestes: [] };
+  return {
+    dit: [
+      { mot: 'Elle apprend de l’original', bulle: 'L’original a répondu à de vrais textes. Votre version y répond aussi, et se corrige un peu à chaque fois.' },
+      lecon.proche >= VISIBLE && { mot: `${gagnee(lecon.proche)} plus proche`, bulle: 'Mesuré à l’instant, sur des textes qu’elle n’apprend pas.' },
+    ],
+    // (Avant le premier pas, personne ne sait ce que dure un autre.)
+    avance: lecon.allure ? duree(lecon.secondes) : '',
+    gestes: [{ mot: 'S’arrêter là', geste: 'arreterDApprendre' }],
+  };
+}
 function pendantLaReduction(etat) {
-  const { travail, place, part } = etat;
+  const { travail, place, part, lecon } = etat;
+  if (lecon && !travail.why) return pendantLaLecon(etat);
   return { dit: travail.why ? [{ mot: sansPoint(travail.why) }] : [fidelite(place), deplus(etat)], avance: pourcent(part), gestes: [arreter('arreterLaReduction')] };
 }
 function reduite(etat) {

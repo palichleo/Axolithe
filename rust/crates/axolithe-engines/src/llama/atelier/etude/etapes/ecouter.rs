@@ -63,6 +63,7 @@ impl Avancee {
             Fait::Sonde(essai) => (Travail::Parts, vec![Pas::Essai(essai)], (0, tous)),
             Fait::Entieres(lus, morceaux) => (Travail::Sizes, Vec::new(), (lus, morceaux)),
             Fait::Ecrit(..)
+            | Fait::Apprend(..)
             | Fait::Compare(_)
             | Fait::Compte(_)
             | Fait::Entiere

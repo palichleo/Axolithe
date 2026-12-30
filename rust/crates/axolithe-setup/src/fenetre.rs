@@ -95,6 +95,8 @@ enum DeLaPage {
     Annuler,
     Ouvrir,
     Console,
+    /// Les conditions d'utilisation, lues avant d'installer.
+    Conditions,
     Reparer,
     Desinstaller {
         donnees: bool,
@@ -248,7 +250,8 @@ fn construire(
     contexte: &mut WebContext,
     proxy: EventLoopProxy<Message>,
 ) -> Result<WebView, wry::Error> {
-    let constructeur = WebViewBuilder::new_with_web_context(contexte)
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut constructeur = WebViewBuilder::new_with_web_context(contexte)
         .with_custom_protocol("axolithe".into(), move |_, requete| page::servir(&requete))
         .with_url("axolithe://localhost/")
         .with_background_color((5, 5, 5, 255))
@@ -256,6 +259,12 @@ fn construire(
         .with_ipc_handler(move |requete: Request<String>| {
             let _ = proxy.send_event(Message::Page(requete.into_body()));
         });
+    // Mise au point : un script lancé dans la page, pour la photographier dans un état choisi là où rien ne la conduit de
+    // l'extérieur (Linux, Mac : rust/outils/photos-installeur.mjs).
+    #[cfg(debug_assertions)]
+    if let Some(fichier) = axolithe_core::ancien_nom::variable("AXOLITHE_INSTALLEUR_SCRIPT") {
+        constructeur = constructeur.with_initialization_script(std::fs::read_to_string(fichier).unwrap_or_default());
+    }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         use tao::platform::unix::WindowExtUnix;
@@ -587,6 +596,7 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
         }
         DeLaPage::Renoncer => etat.attend.store(false, Ordering::SeqCst),
         DeLaPage::Console => systeme::ouvrir_lien("https://console.anthropic.com/settings/keys"),
+        DeLaPage::Conditions => systeme::ouvrir_lien(&crate::canal::conditions()),
         DeLaPage::Reparer => soin::reparer(etat),
         DeLaPage::Desinstaller { donnees, modeles } => soin::desinstaller(etat, donnees, modeles),
         DeLaPage::Webkit => {

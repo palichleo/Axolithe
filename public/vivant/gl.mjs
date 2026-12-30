@@ -1,5 +1,5 @@
 /**
- * Ce que les dessins de la carte graphique partagent (vif.mjs, eclipse.mjs, essence.mjs) : les couleurs du métal, le
+ * Ce que les dessins de la carte graphique partagent (vif.mjs, essence.mjs) : les couleurs du métal, le
  * bruit, et un seul triangle qui couvre la toile.
  */
 // Titane anodisé, essence sur l'eau : bleus, violets, magentas, verts d'eau, des creux presque noirs. Ni or, ni ambre.

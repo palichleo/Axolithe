@@ -17,7 +17,6 @@ use axolithe_models::visual_cpp::Pas;
 use tokio::sync::watch;
 
 use super::choix;
-use super::comptes::Comptes;
 use super::devineur::{a_part, tete_mtp};
 use super::environnement::Variables;
 use super::{
@@ -331,6 +330,11 @@ impl Moteur {
             && (choix == Mtp::Always
                 || (self.options.mtp_essaye && disposition.as_ref().is_some_and(axolithe_models::gguf::mtp::present)));
         let sur_carte = lancement.couches_gpu > 0;
+        let seize = lancement.seize
+            || self
+                .options
+                .sondes
+                .refuse_les_8_bits(Path::new(&lancement.moteur), Path::new(&modele));
         let aide = if mtp_voulu || (sur_carte && (lancement.chat || compte.is_some())) {
             tokio::select! {
                 aide = self.options.sondes.aide(Path::new(&lancement.moteur), &variables) => aide,
@@ -356,7 +360,7 @@ impl Moteur {
         let pose = pose.filter(|_| sur_carte && sait == Some(true));
         let (devineur, sans) = match pose {
             Some(pose) => (Some(pose), None),
-            None if mtp_voulu => tete_mtp(disposition.as_ref(), aide.as_deref(), lancement.contexte),
+            None if mtp_voulu => tete_mtp(disposition.as_ref(), aide.as_deref(), lancement.contexte, seize),
             None => (None, None),
         };
         // Automatique : ce qu'Axolithe essaie de lui-même ne se dit pas.
@@ -392,11 +396,6 @@ impl Moteur {
                 allege,
             }
         });
-        let seize = lancement.seize
-            || self
-                .options
-                .sondes
-                .refuse_les_8_bits(Path::new(&lancement.moteur), Path::new(&modele));
         let mut contexte = Contexte {
             lancement,
             reglage,
@@ -412,7 +411,7 @@ impl Moteur {
             blocs,
             seize,
             plusieurs_places,
-            comptes: Comptes::default(),
+            comptes: Default::default(),
             devineur,
             retires: Vec::new(),
             avis_moteur,
@@ -428,7 +427,7 @@ impl Moteur {
         contexte.comptes = self.faire_compter(&contexte).await?;
         // Ses cartes ont été choisies d'après une estimation, trop large ou trop juste : elles le sont de nouveau, d'après
         // ce compte.
-        if !deja && contexte.comptes.a(1).is_some() {
+        if !deja && contexte.comptes(false).a(1).is_some() {
             let revues = self.ses_cartes().await.filter(|p| !p.cpu && !p.cards.is_empty());
             if let Some(revues) = revues.filter(|p| Some(p) != contexte.peripheriques.as_ref()) {
                 contexte.variables = sans_ses_cartes;

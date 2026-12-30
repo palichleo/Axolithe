@@ -48,6 +48,8 @@ pub(super) struct Ouvert {
     pub modele: String,
     /// La place d'un jeton, en octets.
     pub par_jeton: f64,
+    /// Ce qui devine ses mots suivants est ouvert avec lui : sans lui, ou avec lui en plus, le moteur refuse la conversation.
+    pub devine: bool,
 }
 
 /// Une conversation gardée, et ce que la relire aurait pris.
@@ -55,6 +57,7 @@ pub(super) struct Ouvert {
 struct Gardee {
     elle: Conversation,
     cle: String,
+    devine: bool,
     relire: Duration,
 }
 
@@ -129,6 +132,11 @@ impl Reprise {
     pub(super) fn dossier(&self) -> Option<&Path> {
         std::fs::create_dir_all(&self.dossier).ok()?;
         Some(&self.dossier)
+    }
+
+    /// Une conversation attend : le modèle qui la tenait avait-il de quoi deviner ses mots suivants ?
+    pub(super) fn devinait(&self) -> Option<bool> {
+        verrou(&self.gardee).as_ref().map(|gardee| gardee.devine)
     }
 
     /// Plus rien n'est gardé, ni sur le disque.
@@ -240,6 +248,7 @@ impl Reprise {
         *verrou(&self.gardee) = Some(Gardee {
             elle,
             cle: ouvert.cle.clone(),
+            devine: ouvert.devine,
             relire,
         });
         Ok(format!(
@@ -403,6 +412,7 @@ mod essais {
             cle: "qwen".to_string(),
             modele: String::new(),
             par_jeton: 40_000.0,
+            devine: false,
         };
         let (lecture, arret) = (12_000.0, Annulation::new());
         let elle = Conversation {

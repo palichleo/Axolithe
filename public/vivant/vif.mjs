@@ -1,11 +1,10 @@
 /**
- * Ce qui vit : le logo, l'attente des créations, la voix, l'éclipse. Une seule petite nappe de métal liquide
+ * Ce qui vit : le logo, l'attente des créations, la voix. Une seule petite nappe de métal liquide
  * (640 × 400, WebGL), calculée une fois par image, sert à tous les signes de la page : chacun en recopie un morceau
  * dans sa propre toile. Jamais un contexte WebGL par signe.
  *
  *   const trait = vif('filet');                      // un <canvas>, à poser où l'on veut ; sa taille vient du style
  *   const attente = vif('attente', { graine: 7 });   // une création en cours ; `animer(attente, 'avance', { fraction: 0.4 })`, carres.mjs
- *   const astre = vif('eclipse');                    // entière ; `avancer(astre, 0.4)`, `avancer(astre, null, { lumiere: 0 })`
  *   const logo = vif('logo', { etat: 'travaille' }); // le logo ; `animer(logo, 'ecrit', { vitesse: 58 })`, ses états : logo.mjs
  *
  * Rien à arrêter ni à défaire : une toile retirée de la page, cachée ou hors de l'écran n'est plus dessinée, et quand
@@ -17,8 +16,7 @@
  */
 import { attenteDe, creneau, maintenant } from './cadence.mjs';
 import * as carres from './carres.mjs';
-import * as astre from './eclipse.mjs';
-import { BRUIT, ajouter, preparer } from './gl.mjs';
+import { BRUIT, preparer } from './gl.mjs';
 import * as dessins from './formes.mjs';
 import * as logos from './logo.mjs';
 
@@ -37,7 +35,7 @@ vec3 c=texture2D(C,vec2(fract(k),.5)).rgb;c*=c;float o=clamp(.70+1.2*b(vec3(v*1.
 c*=.38+.92*o*o;
 gl_FragColor=vec4(en(c*1.35),1.);}`;
 
-const formes = new Map(Object.entries({ filet: dessins.filet, voix: dessins.voix, lune: dessins.lune, attente: null, eclipse: null, logo: null })),
+const formes = new Map(Object.entries({ filet: dessins.filet, voix: dessins.voix, lune: dessins.lune, attente: null, logo: null })),
   // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
   VITESSE = { voix: 16, lune: 60 };
 
@@ -48,9 +46,8 @@ export function creerMoteur(vue = globalThis) {
     // Chaque toile : sa forme, sa graine, son avancée voulue et montrée.
     etats = new WeakMap(),
     visibles = new Set();
-  let nappe = null, // { toile, gl, programme, u }, et `eclipse`, son second dessin, à la première éclipse
+  let nappe = null, // { toile, gl, programme, u }
     image = null, // la matière fixe
-    couronne = null, // celle de l'éclipse, fixe
     demandee = false,
     essaye = false,
     demande = 0,
@@ -112,42 +109,6 @@ export function creerMoteur(vue = globalThis) {
   }
   const bouge = () => !calme.matches && Boolean(nappe);
 
-  /** L'éclipse a son propre dessin et son propre état (eclipse.mjs) : au milieu de sa case, plus fine que l'écran. */
-  function dessinerEclipse(toile, e, etat, dt) {
-    const large = toile.clientWidth,
-      haut = toile.clientHeight;
-    if (large < 2 || haut < 2) return;
-    const fin = Math.min(3, LARGE / large, HAUT / haut, Math.max(2, vue.devicePixelRatio || 1)),
-      l = Math.round(large * fin),
-      h = Math.round(haut * fin);
-    if (toile.width !== l || toile.height !== h) {
-      toile.width = l;
-      toile.height = h;
-    }
-    if (nappe && nappe.eclipse === undefined) {
-      const celle = nappe;
-      celle.eclipse = null;
-      ajouter(celle.gl, astre.ENTIERE.fragment, astre.ENTIERE.valeurs, prete => ((celle.eclipse = prete ?? false), reveiller()), vue);
-    }
-    const c = (etat.c ??= toile.getContext('2d')),
-      dessin = nappe?.eclipse;
-    astre.placer(e, large / 2, haut / 2, haut * astre.DISQUE, { net: true });
-    if (dessin && bouge()) astre.pas(e, dt);
-    // (Pendant que la carte se prépare : l'anneau seul, et la lumière monte ensuite.)
-    else if (calme.matches || !nappe || dessin === false) astre.poser(e);
-    c.clearRect(0, 0, l, h);
-    if (dessin) {
-      dessin.gl.clear(dessin.gl.COLOR_BUFFER_BIT);
-      astre.tracer(dessin, e, fin, h);
-      return c.drawImage(nappe.toile, 0, HAUT - h, l, h, 0, 0, l, h);
-    }
-    if (!couronne && e.b > 0) {
-      couronne = new vue.Image();
-      couronne.onload = () => ((couronne.prete = true), reveiller());
-      couronne.src = astre.IMAGE;
-    }
-    astre.peindre(c, e, fin, couronne?.prete ? couronne : null, (large, haut) => brouillon(etat, large, haut));
-  }
   function brouillon(etat, large, haut) {
     const b = (etat.brouillon ??= page.createElement('canvas'));
     if (b.width !== large || b.height !== haut) {
@@ -182,7 +143,6 @@ export function creerMoteur(vue = globalThis) {
   }
 
   function dessinerUne(toile, etat, dt, px) {
-    if (etat.astre) return dessinerEclipse(toile, etat.astre, etat, dt);
     const l = Math.round(toile.clientWidth * px),
       h = Math.round(toile.clientHeight * px);
     if (l < 2 || h < 2) return;
@@ -203,20 +163,19 @@ export function creerMoteur(vue = globalThis) {
   }
   function dessiner(dt, passees) {
     const px = Math.min(2, vue.devicePixelRatio || 1),
-      seules = [],
       autres = [];
     for (const toile of visibles) {
       const etat = etats.get(toile);
       if (etat?.logo) dessinerLogo(toile, etat, dt, passees);
       else if (etat?.carres) dessinerAttente(toile, etat, dt, px);
-      else if (etat) (formes.get(etat.forme) ? autres : seules).push([toile, etat]);
+      else if (etat) autres.push([toile, etat]);
     }
-    if (!seules.length && !autres.length) return;
+    if (!autres.length) return;
     if (!essaye) ouvrir();
     if (!nappe && !image) return void chargerImage();
-    // La matière commune une fois pour tous les signes ; puis chaque éclipse, qui a la sienne.
-    if (autres.length && nappe) passe();
-    for (const [toile, etat] of [...autres, ...seules]) dessinerUne(toile, etat, dt, px);
+    // La matière commune, une fois pour tous les signes.
+    if (nappe) passe();
+    for (const [toile, etat] of autres) dessinerUne(toile, etat, dt, px);
   }
   /** Dans combien de secondes l'écran change tout seul : 0, à la prochaine image ; Infinity, une image suffit. */
   function prochaine() {
@@ -285,7 +244,6 @@ export function creerMoteur(vue = globalThis) {
       toile.setAttribute('aria-hidden', 'true');
       const etat = { forme, graine: ++compte * 1.7, but: p, p };
       if (forme === 'attente') etat.carres = carres.creer({ toile: () => page.createElement('canvas'), graine, ajuster });
-      if (forme === 'eclipse') etat.astre = astre.eclipse({ loin: astre.LOIN.case });
       if (forme === 'logo') {
         etat.logo = logos.creer({ etat: fait, uni });
         toile.setAttribute('data-etat', etat.logo.veut);
@@ -301,19 +259,12 @@ export function creerMoteur(vue = globalThis) {
       taille?.observe(toile);
       return toile;
     },
-    /**
-     * L'avancée d'un filet, d'une nuit ou de l'éclipse, de 0 à 1 : elle y glisse. `net` : tout de suite. L'éclipse : null, elle
-     * est entière ; `lumiere` (eclipse.mjs, `eclairer`) : 1, 'attend' ou 0.
-     */
-    avancer(toile, p, { net = false, lumiere } = {}) {
+    /** L'avancée d'un filet ou d'une nuit, de 0 à 1 : elle y glisse. `net` : tout de suite. */
+    avancer(toile, p, { net = false } = {}) {
       const etat = etats.get(toile);
       if (!etat) return;
       etat.but = Math.min(1, Math.max(0, Number(p) || 0));
       if (net) etat.p = etat.but;
-      if (etat.astre) {
-        astre.avancer(etat.astre, p, { net });
-        if (lumiere !== undefined) astre.eclairer(etat.astre, lumiere);
-      }
       if (visibles.has(toile)) reveiller();
     },
     /** Ce que fait un logo maintenant, et à quelle vitesse (logo.mjs, `dire`) ; ce que montre une attente (carres.mjs, `dire`). */

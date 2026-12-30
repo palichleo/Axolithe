@@ -238,6 +238,8 @@ export function axolitheAilleurs(axolithe) {
     sayPill();
   }
   const coin = {
+    // Les mots prêts du petit chat (« Et l’image 183 ? ») tant qu'ils sont à l'écran : la saisie les prend avec Tab.
+    motsPrets: () => (lookedShown && looked && windowWords && $('prompt').placeholder === windowWords ? windowWords : null),
     made: madeNow,
     looked: lookedNow,
     removed: lookedGone,

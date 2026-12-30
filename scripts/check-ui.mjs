@@ -61,6 +61,9 @@ const pause = ms => {
 /** La hauteur du petit chat au-dessus de la boule : 560, moins quand une barre de la page se tient sous les onglets. */
 const HAUTEUR_DU_PETIT_CHAT = `Math.round(Math.min(560, document.getElementById('agent-open').getBoundingClientRect().top - 16 - 8 -
   Math.max(...[document.getElementById('window-bar'), ...document.querySelectorAll('[data-sous-onglets]')].map(e => e.getBoundingClientRect().bottom))))`;
+// Les Paramètres rouverts dix minutes plus tard cherchent une mise à jour d'eux-mêmes (public/fenetre/mise-a-jour.mjs, ouverts).
+const CHERCHER_LA_MAJ = `(() => { const now = Date.now; Date.now = () => now() + 660000; document.getElementById('settings').close();
+  document.getElementById('settings-open').click(); Date.now = now; return true; })()`;
 // (0.6.742) Whether the bubble of the page is on the screen (public/help-tips.mjs, seenNow): then only it takes the
 // first Échap.
 const BUBBLE_SEEN = `(() => { const b = document.getElementById('help-bubble');
@@ -3950,7 +3953,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           window.fetch = (url, options) => { const ou = String(url?.url ?? url);
             if (/\\/api\\/updates\\/(install|cancel|restart)$/.test(ou)) { if (options?.method === 'POST') window.__maj.push(ou.split('/').at(-1)); return dire({ state: 'ready', version: '9.9.999' }); }
             return /\\/api\\/updates(\\?|$)/.test(ou) ? dire({ available: true, version: '9.9.999', date: '2026-12-21', size: 84 * 1024 ** 2 }) : vrai(url, options); };
-          document.querySelector('#settings-update .bouton-icone')?.click(); return true; })()`);
+          return true; })()`);
+        await js(CHERCHER_LA_MAJ);
         if (!(await until(async () => (await bloc()) === 'disponible', 4000)) || !(await installer())) return false;
         if (!(await until(async () => (await majQuestion()) !== '', 4000))) return false;
         vu = await majQuestion();
@@ -10408,6 +10412,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           // dessus exprès.)
           const FRAMES = '.creation-cadre, .film-cadre', IMAGES = '.creation-image, .film-voir', frame = one.element.closest(FRAMES);
           if (frame && frame === two.element.closest(FRAMES) && (one.element.closest(IMAGES) || two.element.closest(IMAGES))) continue;
+          // (Sur la zone de saisie vide : ce que Tab y écrirait, posé dessus exprès.)
+          const proposed = (zone, said) => zone.element.id === 'prompt' && !zone.element.value && Boolean(said.element.closest('.prompt-suite'));
+          if (proposed(one, two) || proposed(two, one)) continue;
           // (Ce qui défile passe sous l'en-tête et le pied, qui ne défilent pas : ce n'est pas posé dessus.)
           const scrolls = item => Boolean(item.element.closest('.chat-area'));
           if (scrolls(one) !== scrolls(two)) continue;
@@ -12296,13 +12303,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           box = document.getElementById('settings-update'),
           frame = document.getElementById('settings').getBoundingClientRect(),
           at = box.getBoundingClientRect(),
-          check = box.querySelector('button');
+          // (Le serveur d'ici n'a pas été posé par l'installateur : il ne se met pas à jour, et le dit.)
+          check = box.querySelector('a');
         return names.join('|') === 'Axolithe|Création|Lab|Cloud|Interface|Application' &&
           document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
           document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
           !document.querySelector('[data-settings-tab="update"]') && at.left >= side.left && at.right <= side.right &&
           at.bottom <= frame.bottom && at.bottom > frame.bottom - 40 && !/llama/i.test(box.textContent) &&
-          check.getAttribute('aria-label') === 'Chercher une mise à jour d’Axolithe' && !/prête/.test(box.textContent);
+          check.textContent === 'Télécharger l’installateur' && /releases\\/latest$/.test(check.href) && !/prête/.test(box.textContent);
       })()`), { within: 2500 });
     const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`);
     const found = `[...document.querySelectorAll('#settings-found .settings-found-row')]`;
@@ -12390,7 +12398,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             if (/\\/api\\/updates\\/(install|cancel)$/.test(at)) return Promise.resolve(say(install));
             if (!/\\/api\\/updates(\\?|$)/.test(at)) return reach(address, options);
             if (updates === 'fail') return Promise.reject(new TypeError('hors ligne'));
-            return updates ? Promise.resolve(say(updates)) : new Promise(done => (window.__updatesSay = body => done(say(body))));
+            // (La page redemande pendant qu'elle cherche : toutes ses questions ont leur réponse.)
+            const before = window.__updatesSay;
+            return updates ? Promise.resolve(say(updates)) : new Promise(done => (window.__updatesSay = body => (before?.(body), done(say(body)))));
           };
           return true;
         })()`),
@@ -12398,12 +12408,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         look = () => js(`(() => {
           const round = document.querySelector('#settings-update .bouton-icone');
           if (round) return round.click(), true;
-          const now = Date.now;
-          Date.now = () => now() + 660000;
-          document.getElementById('settings').close();
-          document.getElementById('settings-open').click();
-          Date.now = now;
-          return true;
+          return ${CHERCHER_LA_MAJ};
         })()`),
         press = word => js(`(() => { const button = [...document.querySelectorAll('#settings-update button')].find(item => item.textContent === '${word}'); button?.click(); return Boolean(button); })()`),
         MO = 1024 ** 2,
@@ -12452,13 +12457,13 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           return all.length === 6 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
             /À jour · vérifié à /.test(said('à jour')) && /Vérification impossible/.test(said('échec')) && /Recherche…/.test(said('recherche')) &&
             said('disponible') === 'Axolithe 9.9.999 est disponible 21 décembre · 84 Mo Mettre à jour' &&
-            said('téléchargement') === 'Axolithe 9.9.999 Téléchargement, 52 Mo sur 84 Annuler' && seen['téléchargement'].bar === 'Téléchargement, 52 Mo sur 84' &&
-            /^Le téléchargement s’est coupé\. Axolithe \S+ continue de fonctionner\. Réessayer Plus tard$/.test(said('coupée')) && !seen['disponible'].bar;
+            said('téléchargement') === 'Axolithe 9.9.999 52 Mo sur 84 Annuler' && seen['téléchargement'].bar === '52 Mo sur 84' &&
+            /^Axolithe \S+ Le téléchargement s’est coupé : rien n’a changé Réessayer Plus tard$/.test(said('coupée')) && !seen['disponible'].bar;
         });
       // As it was: the real answer of the server again, the window at its size.
       await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach; return true; })()`);
       await look();
-      await until(() => js(`${stateOf} === 'repos'`), 4000);
+      await until(() => js(`${stateOf} === 'sans-installateur'`), 4000);
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     }
     await settingsInterface();

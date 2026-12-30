@@ -9,10 +9,12 @@
 //! - `installation`, `entretien`, `reprise`, `moteurs`, `integration` : installer (reprenable, défait s'il échoue),
 //!   réparer, désinstaller, reprendre une ancienne version (en Node), les moteurs utiles à la machine, le système.
 //! - `mise_a_jour` : la nouvelle version installée à côté, la bascule, le retour à celle d'avant.
-//! - `source` : d'où vient le paquet (porté par l'installeur, posé à côté, ou téléchargé).
+//! - `source`, `insistance` : d'où vient le paquet (porté par l'installeur, posé à côté, ou téléchargé), et les nouveaux essais
+//!   quand la source se tait, refuse ou coupe.
 //! - `suite`, `souvenirs` : ce qu'il reste à installer après une coupure, et où sont les créations gardées par une
 //!   désinstallation : un installeur rouvert le sait sans demander.
 //! - `avant` : ce qui était là avant une installation ; sa désinstallation ne le retire pas.
+//! - `en_attendant` : ce que la page lit pendant qu'une mise à jour redémarre Axolithe, et « Annuler ».
 //! - `ouvert`, `local` : Axolithe ouvert, ce qu'il fait, le fermer proprement. `verrou` : une seule écriture à la fois.
 //!
 //! Les programmes : `installer-axolithe` (la fenêtre, ou le terminal), `axolithe-lanceur` (posé à la racine de
@@ -25,9 +27,11 @@ pub mod chemins_longs;
 pub mod configuration;
 pub mod disposition;
 pub mod emplacements;
+pub mod en_attendant;
 pub mod entretien;
 #[cfg(feature = "fenetre")]
 pub mod fenetre;
+pub mod insistance;
 pub mod installation;
 pub mod local;
 

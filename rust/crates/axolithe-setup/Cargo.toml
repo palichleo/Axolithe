@@ -71,6 +71,7 @@ tempfile.workspace = true
 [dev-dependencies]
 axolithe-essais.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

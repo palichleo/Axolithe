@@ -58,8 +58,6 @@ Il vous manque un composant : dites-le à la coordination, n'en faites pas un se
 ```js
 import { vif, avancer, animer } from '../vivant/vif.mjs';
 vif('filet');                             // le trait d'une étape en cours, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
-const astre = vif('eclipse');             // la couronne : une avancée de 0 à 1
-avancer(astre, null, { lumiere: 'attend' });   // l'éclipse entière, qui couve ; lumiere 0 : éteinte. Sa case fait sa taille
 const logo = vif('logo', { etat: 'travaille' });   // le logo d'Axolithe ; { uni: true } : en aplat, un petit signe ; { souris: element } : un reflet la suit
 animer(logo, 'ecrit', { vitesse: 58 });   // ses états : vivant/logo.mjs ; 'parti' : son coup de queue, puis il s'efface
 ```
@@ -74,7 +72,6 @@ mouvement sans fin en continu : sur un écran rapide, il fait redessiner toute l
 
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
-La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`axolithe-setup/interface/couronne.mjs`).
 Le logo a le sien, `vivant/axo.js`, sans WebGL, le même à l'ouverture du programme ; ses tailles : 16, 20, 24, 32, 40, 48, ou plus de 60.
 Rien d'autre n'ouvre un WebGL, sauf le fond, le plateau 3D et la ville du Lab (`lab/scene/`), qui le rend dès que sa page se cache. Le fond suit la page tout seul (`vivant/fond.mjs`).
 

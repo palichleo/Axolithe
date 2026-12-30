@@ -11,7 +11,10 @@
 // 2. pose la version telle qu'elle sera installée : `axolithe` (et son relais sous l'ancien nom), la page `public/`, le moteur `runner/` (sans ses
 //    essais), `outils/` (le lanceur, l'installeur, l'icône du Mac), la licence d'Axolithe et les mentions de ce qu'il embarque ;
 // 3. en fait le paquet (`axolithe-<version>-<système>-<processeur>.zip`, manifeste : tailles et empreintes) et
-//    l'installeur complet (l'installeur et le paquet collés) ; sur Mac, `Installer Axolithe.app` autour de lui.
+//    l'installeur complet (l'installeur et le paquet collés) ;
+// 4. ce qu'on télécharge sous Linux et Mac. Linux : une archive, qui garde le droit d'exécution, avec un script qui dit ce
+//    qui manque au lieu de ne rien faire. Mac : `Installer Axolithe.app` (l'installeur et le paquet à part, pour que sa
+//    signature locale reste bonne) dans une image .dmg ; jamais ouvert par nous.
 //
 // Rien de ce qui est fabriqué n'entre dans git (rust/target/ est ignoré). La signature du manifeste du canal est
 // une étape à part, faite par qui garde la clé (rust/outils/CLES.md).
@@ -125,8 +128,8 @@ copyFileSync(programme, join(etage, 'axolithe' + exe));
 const RELAIS = avant('axolithe');
 if (RELAIS !== 'axolithe') copyFileSync(binaire('axolithe-relais'), join(etage, RELAIS + exe));
 if (bibliotheques) copyFileSync(bibliotheques, join(etage, 'BIBLIOTHEQUES.txt'));
-// Leurs licences demandent que ces textes partent avec chaque copie.
-for (const nom of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) copyFileSync(join(depot, nom), join(etage, nom));
+// Les licences demandent que les leurs partent avec chaque copie ; les conditions d'utilisation, qu'elles y renvoient.
+for (const nom of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'TERMS.md', 'TERMS.fr.md']) copyFileSync(join(depot, nom), join(etage, nom));
 copyFileSync(binaire('axolithe-lanceur'), join(etage, 'outils', 'axolithe-lanceur' + exe));
 copyFileSync(binaire('installer-axolithe'), join(etage, 'outils', 'installer-axolithe' + exe));
 cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });
@@ -134,8 +137,9 @@ cpSync(join(depot, 'runner'), join(etage, 'runner'), {
   recursive: true,
   filter: source => !/[\\/](tests|__pycache__)([\\/]|$)/.test(source.slice(join(depot, 'runner').length)),
 });
-const icns = join(rust, 'crates', 'axolithe-setup', 'interface', 'axolithe.icns');
-if (systeme === 'macos' && existsSync(icns)) copyFileSync(icns, join(etage, 'outils', 'axolithe.icns'));
+// L'icône du Mac, tirée de celle d'Axolithe (l'installeur la pose dans l'application).
+const icns = join(etage, 'outils', 'axolithe.icns');
+if (systeme === 'macos') lancer('sips', ['-s', 'format', 'icns', join(rust, 'crates', 'axolithe-app', 'icons', 'icon.png'), '--out', icns]);
 if (exe === '') for (const nom of ['axolithe', RELAIS, 'outils/axolithe-lanceur', 'outils/installer-axolithe']) chmodSync(join(etage, nom), 0o755);
 
 // 3. Le paquet et l'installeur complet.
@@ -147,13 +151,29 @@ const complet = join(sortie, `Installer-Axolithe-${version}-${systeme}-${process
 rmSync(complet, { force: true });
 lancer(binaire('axolithe-publier'), ['complet', '--installeur', binaire('installer-axolithe'), '--paquet', paquet, '--vers', complet]);
 if (exe === '') chmodSync(complet, 0o755);
+let telechargement = complet;
+if (systeme === 'linux') {
+  const dossier = join(sortie, `Installer-Axolithe-${version}`);
+  telechargement = `${dossier}-linux-${processeur}.tar.gz`;
+  rmSync(dossier, { recursive: true, force: true });
+  mkdirSync(dossier);
+  copyFileSync(complet, join(dossier, 'installer-axolithe'));
+  chmodSync(join(dossier, 'installer-axolithe'), 0o755);
+  writeFileSync(join(dossier, 'Installer Axolithe.sh'), SCRIPT_LINUX());
+  chmodSync(join(dossier, 'Installer Axolithe.sh'), 0o755);
+  lancer('tar', ['-C', sortie, '-czf', telechargement, `Installer-Axolithe-${version}`]);
+}
 if (systeme === 'macos') {
-  // Le Mac ouvre un .app : l'installeur complet dedans, sous le nom de son exécutable. Écrit, jamais essayé.
-  const app = join(sortie, `Installer Axolithe ${version}.app`);
+  const app = join(sortie, 'Installer Axolithe.app'),
+    macos = join(app, 'Contents', 'MacOS'),
+    ressources = join(app, 'Contents', 'Resources');
   rmSync(app, { recursive: true, force: true });
-  mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
-  copyFileSync(complet, join(app, 'Contents', 'MacOS', 'installer-axolithe'));
-  chmodSync(join(app, 'Contents', 'MacOS', 'installer-axolithe'), 0o755);
+  mkdirSync(macos, { recursive: true });
+  mkdirSync(ressources);
+  copyFileSync(binaire('installer-axolithe'), join(macos, 'installer-axolithe'));
+  copyFileSync(paquet, join(ressources, nomPaquet));
+  chmodSync(join(macos, 'installer-axolithe'), 0o755);
+  copyFileSync(icns, join(ressources, 'axolithe.icns'));
   writeFileSync(
     join(app, 'Contents', 'Info.plist'),
     `<?xml version="1.0" encoding="UTF-8"?>
@@ -162,6 +182,7 @@ if (systeme === 'macos') {
   <key>CFBundleName</key><string>Installer Axolithe</string>
   <key>CFBundleIdentifier</key><string>app.axolithe.Installer</string>
   <key>CFBundleExecutable</key><string>installer-axolithe</string>
+  <key>CFBundleIconFile</key><string>axolithe</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version.split('-')[0]}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
@@ -169,5 +190,32 @@ if (systeme === 'macos') {
 </dict></plist>
 `,
   );
+  // Sans certificat Apple : une signature locale, sans laquelle un Mac à puce Apple dit l'application « endommagée ».
+  lancer('codesign', ['--force', '--deep', '--sign', '-', app]);
+  telechargement = join(sortie, `Installer-Axolithe-${version}-macos-${processeur}.dmg`);
+  lancer('hdiutil', ['create', '-volname', 'Axolithe', '-srcfolder', app, '-format', 'UDZO', '-ov', telechargement]);
 }
-console.log(JSON.stringify({ version, paquet, installeur: complet }));
+console.log(JSON.stringify({ version, paquet, installeur: complet, telechargement }));
+
+/** Ce qu'un double-clic ouvre sous Linux : sans WebKitGTK, le programme ne démarrerait pas et ne dirait rien. */
+function SCRIPT_LINUX() {
+  return `#!/bin/sh
+# Installe Axolithe. Il faut WebKitGTK 4.1 : s'il manque, une phrase le dit.
+ici=$(dirname "$(readlink -f "$0")")
+if ! "$ici/installer-axolithe" --version >/dev/null 2>&1; then
+  . /etc/os-release 2>/dev/null
+  case "$ID $ID_LIKE" in
+    *debian*|*ubuntu*) commande='sudo apt install libwebkit2gtk-4.1-0' ;;
+    *fedora*|*rhel*) commande='sudo dnf install webkit2gtk4.1' ;;
+    *arch*) commande='sudo pacman -S webkit2gtk-4.1' ;;
+    *suse*) commande='sudo zypper install libwebkit2gtk-4_1-0' ;;
+    *) commande='libwebkit2gtk-4.1' ;;
+  esac
+  phrase="Axolithe a besoin de WebKitGTK. Lancez dans un terminal : $commande"
+  echo "$phrase" >&2
+  zenity --error --no-wrap --text="$phrase" 2>/dev/null || kdialog --error "$phrase" 2>/dev/null || notify-send Axolithe "$phrase" 2>/dev/null || xmessage "$phrase" 2>/dev/null
+  exit 1
+fi
+exec "$ici/installer-axolithe" "$@"
+`;
+}

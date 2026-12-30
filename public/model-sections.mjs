@@ -1,6 +1,6 @@
 /**
  * (0.6.481) The page « Modèles » in sections (27/11): « omni, de base, et pi-h3 doivent etre une sous section de
- * Minimax H3 », and the same for Wan 2.2 (its own and Caméra) and LTX 2.5 (Distillé, Uncensored). A section is a
+ * Minimax H3 », and the same for Wan 2.2 (its own and Caméra) and LTX 2.5 (its versions). A section is a
  * model as the user names it; its parts are the models it holds, each with its own « Télécharger », « Proposé à
  * Axolithe » and « Réglages ». A family joins the section of another by its manifest (`model.section`,
  * runner/families); the versions of a model on this computer are parts of its section, and so are those Axolithe

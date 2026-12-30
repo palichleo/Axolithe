@@ -93,6 +93,9 @@ pub enum Present {
     Personne,
     /// Le port est tenu, mais rien n'a répondu à temps : jamais la même chose que personne.
     Muet,
+    /// Aucun serveur n'est encore prêt, et qui a la main dit ce qu'il fait (axolithe-setup, `en_attendant`) : il prépare ses
+    /// données, ou une mise à jour se fait.
+    SePrepare(Value),
     Axolithe(Box<Bref>),
 }
 
@@ -104,7 +107,12 @@ pub fn present(port: u16, attente: Duration) -> Result<Present, Echec> {
         Err(Silence::Muet) => return Ok(Present::Muet),
     };
     let autre = || Echec::from(Probleme::new(Code::PortAutreService).avec("port", port));
-    let valeur: Value = serde_json::from_str(&reponse.corps).map_err(|_| autre())?;
+    let mut valeur: Value = serde_json::from_str(&reponse.corps).map_err(|_| autre())?;
+    let en_route = valeur["starting"].as_bool() == Some(true) || valeur["token"].is_null();
+    if valeur["application"].as_str() == Some("atelier-local") && valeur["updating"].as_bool() == Some(true) && en_route
+    {
+        return Ok(Present::SePrepare(valeur["update"].take()));
+    }
     let jeton = valeur["token"].as_str();
     if reponse.statut != 200 || valeur["application"].as_str() != Some("atelier-local") || jeton.is_none() {
         return Err(autre());
@@ -303,7 +311,8 @@ fn derniere_ligne(cible: &Cible) -> Option<String> {
 
 /// Attend qu'un serveur d'Axolithe réponde sur `port`, avec un autre jeton que `precedent` (le serveur qui
 /// s'arrête). `enfant` : le serveur lancé, dont l'arrêt au lancement est dit avec sa dernière ligne ; c'est lui qui est
-/// attendu, pas ce qui a pris son port avant lui. `abandon` : l'attente n'a plus de sens (la fenêtre se ferme).
+/// attendu, pas ce qui a pris son port avant lui. `delai` se compte depuis son dernier signe de vie : des années de
+/// conversations se préparent en plusieurs minutes. `abandon` : l'attente n'a plus de sens (la fenêtre se ferme).
 pub fn attendre(
     cible: &Cible,
     precedent: Option<&str>,
@@ -311,7 +320,7 @@ pub fn attendre(
     mut enfant: Option<&mut Child>,
     abandon: &dyn Fn() -> bool,
 ) -> Result<Bref, Echec> {
-    let fin = Instant::now() + delai;
+    let (mut fin, mut signe) = (Instant::now() + delai, Value::Null);
     while Instant::now() < fin {
         if abandon() {
             return Err(Code::DemarrageNonConfirme.into());
@@ -326,6 +335,7 @@ pub fn attendre(
                 {
                     return Ok(*bref);
                 }
+                Ok(Present::SePrepare(dit)) if dit != signe => (fin, signe) = (Instant::now() + delai, dit),
                 Err(echec) if lance.is_none() => return Err(echec),
                 Ok(_) | Err(_) => {}
             }
@@ -343,6 +353,31 @@ pub fn attendre(
     Err(Code::DemarrageNonConfirme.into())
 }
 
+/// Un serveur lancé qui n'a pas répondu : la raison, et lui s'il vit encore (sourd, il tient toujours les données).
+#[derive(Debug)]
+pub struct Rate {
+    pub echec: Echec,
+    pub enfant: Option<Child>,
+}
+
+impl Rate {
+    pub fn texte(&self) -> String {
+        self.echec.texte()
+    }
+}
+
+impl From<Rate> for Echec {
+    fn from(rate: Rate) -> Self {
+        rate.echec
+    }
+}
+
+impl From<Echec> for Rate {
+    fn from(echec: Echec) -> Self {
+        Rate { echec, enfant: None }
+    }
+}
+
 /// Lance le serveur (ou reprend `lance`, qui vient de l'être) et l'attend. Son port pris par un autre programme entre le
 /// choix et l'écoute : il est lancé sur un autre des siens, que `Bref::port` dit.
 pub fn lancer_et_attendre(
@@ -351,21 +386,25 @@ pub fn lancer_et_attendre(
     controle: bool,
     delai: Duration,
     abandon: &dyn Fn() -> bool,
-) -> Result<(Bref, Child), Echec> {
+) -> Result<(Bref, Child), Rate> {
     let mut cible = cible.clone();
     loop {
         let mut enfant = match lance.take() {
             Some(enfant) => enfant,
-            None => cible.lancer(controle)?,
+            None => cible.lancer(controle).map_err(Echec::from)?,
         };
         let echec = match attendre(&cible, None, delai, Some(&mut enfant), abandon) {
             Ok(bref) => return Ok((bref, enfant)),
             Err(echec) => echec,
         };
-        let pris = matches!(enfant.try_wait(), Ok(Some(fin)) if fin.code() == Some(i32::from(port::PORT_PRIS)));
+        let fin = enfant.try_wait().ok().flatten();
+        let pris = fin.is_some_and(|fin| fin.code() == Some(i32::from(port::PORT_PRIS)));
         cible = match pris.then(|| port::suivante(&cible)).flatten() {
             Some(suivante) => suivante,
-            None => return Err(echec),
+            None => {
+                let enfant = fin.is_none().then_some(enfant);
+                return Err(Rate { echec, enfant });
+            }
         };
     }
 }
@@ -387,8 +426,23 @@ pub fn trouver_ou_lancer(
     identite: &dyn Fn() -> Result<Identite, Probleme>,
     controle: bool,
     abandon: &dyn Fn() -> bool,
-) -> Result<Trouve, Echec> {
+) -> Result<Trouve, Rate> {
+    if let Some(bref) = trouver(cible, identite, abandon)? {
+        return Ok(Trouve::Ouvert(bref));
+    }
+    let (bref, enfant) = lancer_et_attendre(cible, None, controle, DEMARRAGE, abandon)?;
+    Ok(Trouve::Lance(bref, enfant))
+}
+
+/// Le serveur de ce dossier qui tourne et qu'il n'y a pas à remplacer ; rien : la place est libre.
+fn trouver(
+    cible: &Cible,
+    identite: &dyn Fn() -> Result<Identite, Probleme>,
+    abandon: &dyn Fn() -> bool,
+) -> Result<Option<Bref>, Echec> {
     match present(cible.port, REPONSE)? {
+        // Un autre l'a lancé, et il arrive.
+        Present::SePrepare(_) => return attendre(cible, None, DEMARRAGE, None, abandon).map(Some),
         Present::Muet => return Err(Probleme::new(Code::PortSansReponse).avec("port", cible.port).into()),
         Present::Axolithe(bref) => {
             let (Some(installation), Some(revision)) = (&bref.installation, &bref.revision) else {
@@ -407,14 +461,13 @@ pub fn trouver_ou_lancer(
                 return Err(Code::AxolitheAutreDossier.into());
             }
             if *revision == identite.revision && bref.version == identite.version {
-                return Ok(Trouve::Ouvert(*bref));
+                return Ok(Some(*bref));
             }
             remplacer(cible.port, *bref, Duration::ZERO)?;
         }
         Present::Personne => {}
     }
-    let (bref, enfant) = lancer_et_attendre(cible, None, controle, DEMARRAGE, abandon)?;
-    Ok(Trouve::Lance(bref, enfant))
+    Ok(None)
 }
 
 /// Arrête le serveur `bref` quand il ne fait plus rien (au plus `attente_libre`), puis attend que son port soit
@@ -446,7 +499,7 @@ pub fn remplacer(port: u16, mut bref: Bref, attente_libre: Duration) -> Result<(
         std::thread::sleep(Duration::from_millis(500));
         match present(port, Duration::from_millis(1500))? {
             // Lente à répondre : toujours la même, demandée de nouveau au tour suivant.
-            Present::Muet => {}
+            Present::Muet | Present::SePrepare(_) => {}
             Present::Axolithe(encore) if encore.jeton == bref.jeton => bref = *encore,
             Present::Axolithe(_) | Present::Personne => return Err(Code::InstanceChangeePendantRelance.into()),
         }
@@ -463,7 +516,7 @@ pub fn remplacer(port: u16, mut bref: Bref, attente_libre: Duration) -> Result<(
         match present(port, Duration::from_secs(1))? {
             Present::Personne => break,
             Present::Axolithe(vu) if vu.jeton != bref.jeton => return Err(Code::AutreInstancePendantRelance.into()),
-            Present::Axolithe(_) | Present::Muet => {}
+            Present::Axolithe(_) | Present::Muet | Present::SePrepare(_) => {}
         }
         if Instant::now() >= fin {
             return Err(Code::AncienneInstanceSeFerme.into());

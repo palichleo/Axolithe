@@ -40,9 +40,33 @@ impl Vive {
 /// Ce que llama.cpp garde de conversations en mémoire vive quand personne ne lui dit rien (`--cache-ram`), en Mio.
 const D_ORDINAIRE: u32 = 8192;
 
+/// Les octets de conversations que ce lancement peut ranger : `--cache-ram` de ses arguments, sinon la variable de
+/// l'utilisateur, sinon les 8 Gio d'ordinaire ; négatif : sans limite.
+pub fn rangeables(args: &[String], variable: Option<&str>) -> f64 {
+    let dit = args
+        .iter()
+        .rposition(|arg| arg == "--cache-ram")
+        .and_then(|rang| args.get(rang + 1));
+    let mio = dit.map(String::as_str).or(variable);
+    match mio.and_then(|mio| mio.trim().parse::<i64>().ok()) {
+        Some(mio) if mio < 0 => f64::INFINITY,
+        Some(mio) => mio as f64 * MIO,
+        None => f64::from(D_ORDINAIRE) * MIO,
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn ce_que_le_moteur_peut_ranger() {
+        let args = |mots: &str| mots.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(rangeables(&args("--cache-ram 1024"), Some("0")), 1024.0 * MIO);
+        assert_eq!(rangeables(&args("-m x"), Some("0")), 0.0);
+        assert_eq!(rangeables(&args("-m x"), Some("-1")), f64::INFINITY);
+        assert_eq!(rangeables(&args("-m x"), None), 8192.0 * MIO);
+    }
 
     /// Ce que le modèle met en mémoire vive, entier sans carte ou pour la part qui n'y tient pas, est retiré d'abord.
     #[test]

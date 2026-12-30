@@ -9,6 +9,7 @@ pub mod maquette;
 pub mod memoire;
 pub mod orbite;
 pub mod plan;
+pub mod proposition;
 pub mod refaire;
 pub mod refilm;
 pub mod scene;

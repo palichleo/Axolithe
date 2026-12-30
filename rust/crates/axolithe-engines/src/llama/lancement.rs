@@ -22,9 +22,9 @@ use super::lecture::Facon;
 use super::partage::limiter_les_conversations;
 use super::places::{self, EnCours};
 use super::reprise::Reprise;
-use super::reserve::Vive;
+use super::reserve::{Vive, rangeables};
 use super::veille::Veille;
-use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, joindre, occupee, vitesses};
+use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, bureau, cle_placee, joindre, occupee, vitesses};
 use crate::etat::EtatModele;
 
 // Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
@@ -115,6 +115,9 @@ impl Moteur {
             None => ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect(),
         };
         let non_mesure = vues.is_empty();
+        if let Some(tenue) = self.options.lire_tenue.as_ref().filter(|_| essai == 0 && veiller) {
+            bureau::noter(&self.options.bureaux, &vues, tenue);
+        }
         let demander = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
             let prise = devineur.map_or(0.0, |devineur| devineur.prise(places));
             let (mut cartes, mut carte) = (mesurees.clone(), carte);
@@ -141,7 +144,7 @@ impl Moteur {
                 tete: prise,
                 dense: contexte.dense,
                 savoir: contexte.savoir,
-                mesure: contexte.comptes.a(places),
+                mesure: contexte.comptes(devineur.is_some()).a(places),
             };
             (cartes, demande)
         };
@@ -199,12 +202,13 @@ impl Moteur {
         let constat = if devine { avec } else { sans };
         // Ce qui reste encore sur ses cartes devient des places ; une carte qui a débordé garde d'abord la sienne.
         let cle_des_places = places::cle(&constat);
-        let refusees = contexte.comptes.a_plusieurs() && self.places_retirees(&cle_des_places, &mut laisses);
+        let a_plusieurs = contexte.comptes(devine).a_plusieurs();
+        let refusees = a_plusieurs && self.places_retirees(&cle_des_places, &mut laisses);
         // Un autre programme tient une bonne part d'une carte : ses vitesses ne seront pas celles de ce réglage.
         let partagee = lancement.chat && occupee::partagee(&vues, self.options.lire_tenue.as_ref());
         // Ce que ses cartes ont de libre pour lui : le reste de ses fichiers va en mémoire vive.
         let sur_cartes: f64 = vues.iter().map(|(_, carte)| carte.libre).sum();
-        let (places, reserve, mut placement) = if contexte.comptes.a_plusieurs() && crans == 0.0 && !refusees {
+        let (places, reserve, mut placement) = if a_plusieurs && crans == 0.0 && !refusees {
             let a_tant = |places, reserve: Option<u32>| {
                 let (cartes, demande) = demander(places, devineur, None);
                 let demande = reserve.map_or(demande, |reserve| places::a_reserve(demande, reserve));
@@ -252,7 +256,7 @@ impl Moteur {
             };
             let ordinaire = Ordinaire {
                 fichiers: contexte.fichiers,
-                mesure: contexte.comptes.a(1),
+                mesure: contexte.comptes(devine).a(1),
                 ou: if placement.ajuste {
                     Ou::Ajuste {
                         cartes: &vues,
@@ -306,7 +310,14 @@ impl Moteur {
             vive: vive.en_mio(),
             cache_regle: super::lire_variable("LLAMA_ARG_CACHE_RAM").is_some(),
         });
-        args.extend(devineur.iter().flat_map(|devineur| devineur.args.iter().cloned()));
+        args.extend(
+            devineur
+                .iter()
+                .flat_map(|devineur| devineur.arguments(cartes.len(), placement.ajuste)),
+        );
+        let variable = super::lire_variable("LLAMA_ARG_CACHE_RAM");
+        self.reserve
+            .noter_la_place(rangeables(&args, variable.as_deref().and_then(|v| v.to_str())));
         if let Some(dossier) = self
             .reprise
             .as_ref()

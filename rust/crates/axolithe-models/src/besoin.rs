@@ -40,10 +40,6 @@ impl Mesure {
         trouvee
     }
 
-    pub fn total(self) -> f64 {
-        self.poids + self.contexte + self.calcul
-    }
-
     /// La même pour une conversation de `vers` jetons au lieu de `de` : sa place suit sa longueur ; les tampons sont comptés
     /// aussi grands.
     pub fn pour(self, de: u32, vers: u32) -> Self {

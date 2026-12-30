@@ -10,7 +10,7 @@ measured apart (runner.factory.probing).
 import threading
 
 from runner.factory.rounding.plain import round_rows
-from runner.factory.rounding.types import NARROW, WIDE, Type
+from runner.factory.rounding.types import BLOCKS, NARROW, Type
 
 
 # The bars of a bell, and how far its sides go, in standard deviations (axolithe_models::lab::chat::notes::cloches).
@@ -19,7 +19,7 @@ BARS, WIDE_AS = 33, 3.6
 
 def candidates(columns):
     """The types a row of this length can be rounded to by a card: those of big blocks and 8 bits, or those that stand for them."""
-    return [Type(name) for name in ((*WIDE, 'q8_0') if columns % 256 == 0 else NARROW if columns % 32 == 0 else ())]
+    return [Type(name) for name in ((*BLOCKS, 'q8_0') if columns % 256 == 0 else NARROW if columns % 32 == 0 else ())]
 
 
 class Judge:

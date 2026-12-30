@@ -12,17 +12,15 @@
 use crate::besoin::Mesure;
 use crate::gguf::Disposition;
 use crate::leger;
-use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, arrondi, marge_de_carte, milliers};
+use crate::placement::carte::{Avec, MOTEUR, octets_projecteur};
+use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, arrondi, milliers};
 use axolithe_core::{Code, Probleme};
 use conversation::Gardee;
 
 /// Les octets d'une valeur du contexte, toujours gardé en 8 bits (llama.cpp : un bloc de 32 valeurs et son échelle). Mesuré le
 /// 26/12 avec Glimmer INT4 et 80 000 jetons : autant de réponses justes qu'en 16 bits, une lecture aussi rapide, l'écriture 5 %
 /// plus lente, et deux fois plus de conversations dans la même place.
-const PAR_VALEUR: f64 = 34.0 / 32.0;
-
-/// Ce que le moteur prend sur la carte à côté du modèle ; mesuré de 100 à 210 Mio avec CUDA.
-pub(crate) const MOTEUR: f64 = 256.0 * MIO;
+pub(crate) const PAR_VALEUR: f64 = 34.0 / 32.0;
 
 /// Les parties du modèle, en octets.
 #[derive(Debug, Clone, PartialEq)]
@@ -253,16 +251,6 @@ pub fn tampons(largeur: f64, jetons: f64) -> f64 {
     largeur / 2048.0 * 507.0 * MIO + jetons * 293.0
 }
 
-/// Le projecteur sur la carte : son fichier et le tampon où il voit une image, qui grandit avec lui (248 Mio mesurés
-/// pour un projecteur de 858 Mio, 813 pour un de 3 219 Mio).
-pub fn octets_projecteur(taille: f64) -> f64 {
-    if taille > 0.0 {
-        taille + (256.0 * MIO).max(taille / 4.0)
-    } else {
-        0.0
-    }
-}
-
 fn gigaoctets(octets: f64) -> f64 {
     arrondi(octets / GIO).max(1.0)
 }
@@ -367,8 +355,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
 }
 
 fn sur_une_carte(parties: &Parties, materiel: &Materiel, carte: Memoire) -> Option<Plan> {
-    let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
-    conversation::choisir(|gardee| poser(parties, materiel, budget, gardee))
+    conversation::choisir(|gardee| poser(parties, materiel, carte, gardee))
 }
 
 /// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
@@ -430,30 +417,40 @@ fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
     }
 }
 
-/// Le modèle sur une carte qui a `budget` octets pour lui ; rien quand elle ne le tient pas, même sans ses experts.
-fn poser(parties: &Parties, materiel: &Materiel, budget: f64, conversation: Gardee) -> Option<Plan> {
+/// Le modèle sur cette carte ; rien quand elle ne le tient pas, même sans ses experts.
+fn poser(parties: &Parties, materiel: &Materiel, carte: Memoire, conversation: Gardee) -> Option<Plan> {
     let jetons = f64::from(materiel.contexte);
-    let fixe = parties.base + conversation.sur_carte(parties, jetons) + conversation.calcul(parties, jetons);
-    if fixe > budget {
+    let calcul = conversation.calcul(parties, jetons);
+    let fixe = parties.base + conversation.sur_carte(parties, jetons);
+    let aux_experts = |projecteur: f64| {
+        let avec = Avec {
+            calcul,
+            projecteur,
+            ..Avec::default()
+        };
+        carte.aux_couches(1.0, avec) - fixe
+    };
+    if aux_experts(0.0) < 0.0 {
         return None;
     }
     let sortants = parties.sortants();
     let experts: f64 = sortants.iter().sum();
     let projecteur = octets_projecteur(materiel.projecteur);
-    let vu = projecteur > 0.0 && materiel.essai < 2 && budget - fixe - projecteur >= projecteur;
+    // La vision sur la carte, quand elle y laisse leur place à tous les experts, ou autant qu'à elle.
+    let vu = projecteur > 0.0 && materiel.essai < 2 && aux_experts(materiel.projecteur) >= projecteur.min(experts);
     let place_projecteur = if vu { projecteur } else { 0.0 };
     let part = match materiel.essai {
         0 => 1.0,
         1 => 0.5,
         _ => 0.0,
     };
-    let reste = ((budget - fixe - place_projecteur) * part).max(0.0);
+    let reste = (aux_experts(if vu { materiel.projecteur } else { 0.0 }) * part).max(0.0);
     let autre = parties.jetons + conversation.sur_hote(parties, jetons) + if vu { 0.0 } else { materiel.projecteur };
     // `en_vive` : les experts en mémoire vive ; `tenus` : ceux d'entre eux que la carte garde aussi.
     let plan = |voie: Voie, en_vive: f64, tenus: f64| Plan {
         conversation,
         vu,
-        sur_carte: fixe + place_projecteur + MOTEUR + experts - en_vive + tenus,
+        sur_carte: fixe + calcul + place_projecteur + MOTEUR + experts - en_vive + tenus,
         voie,
         hote: en_vive + autre,
         hors: en_vive - tenus,

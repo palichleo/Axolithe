@@ -6,7 +6,7 @@ import gc
 def encode(job, headers, progress):
     import torch
     from tokenizers import Tokenizer
-    from runner.models import forgotten
+    from runner.models import forgotten, precision
     from runner.models.residency import open_store, prefetch, use_order
     from runner.models.ltx25 import architectures, mappings
     from runner.models.pool import WeightPool, load_streamed
@@ -33,7 +33,7 @@ def encode(job, headers, progress):
             # The disk reads the encoder's weights in sequence while its layers run: by the store
             # itself when the file is not kept in RAM, else through the system's cache.
             stems = [key.removesuffix('.weight') for _role, key, _part in pool.order]
-            layers = [stem + suffix for stem in stems for suffix in ('.weight', '.weight_scale', '.bias')]
+            layers = [stem + suffix for stem in stems for suffix in ('.weight', *precision.COMPANIONS, '.bias')]
             if not source.follow(layers):
                 ahead = prefetch(job['components'], {'textEncoder': source}, use_order(names), lead=pool.used)
             progress(stage='encoding video prompt')

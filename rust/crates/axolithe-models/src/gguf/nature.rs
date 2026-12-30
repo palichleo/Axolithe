@@ -58,6 +58,13 @@ fn mot<'a>(metadonnees: &'a Map<String, Value>, cle: &str) -> &'a str {
     metadonnees.get(cle).and_then(Value::as_str).unwrap_or_default()
 }
 
+impl Fiche {
+    /// Un fichier fait pour deviner les mots d'un autre modèle : une tête MTP livrée à part, un DFLASH.
+    pub fn devine_pour_un_autre(&self) -> bool {
+        self.tete || self.architecture == dflash::ARCHITECTURE
+    }
+}
+
 /// Les couches qui devinent qu'un en-tête annonce (`nextn_predict_layers`).
 fn annoncees(architecture: &str, metadonnees: &Map<String, Value>) -> u64 {
     nombre(metadonnees, &format!("{architecture}.nextn_predict_layers")).unwrap_or(0)

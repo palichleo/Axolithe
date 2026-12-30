@@ -16,11 +16,10 @@ GGUF = Path(__file__).parents[1] / 'llama_cpp' / 'gguf-py'
 
 def main(arguments):
     sys.path.insert(1, str(GGUF))
-    import torch
     from runner.factory import assembly, container, room, saying
     from runner.factory import study as studying
 
-    cards = [torch.device('cuda', index) for index in range(torch.cuda.device_count())]
+    cards = room.cards()
     with saying.Saying() as say, room.telling(say):
         match arguments:
             case [original, target, '--plan', plan]:
