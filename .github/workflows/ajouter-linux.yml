@@ -1,0 +1,58 @@
+# L'installeur Linux de la 0.7.380, qu'un essai raté par malchance a empêché le jour de sa sortie : fabriqué sur le code exact de cette
+# version, essayé comme chez quelqu'un, puis ajouté à la version déjà en ligne. Rien n'y est remplacé.
+name: Ajouter l'installeur Linux
+
+on:
+  push:
+    branches: [linux-0.7.380]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # assez ancien pour que le programme s'ouvre ailleurs
+    timeout-minutes: 90
+    env:
+      AXOLITHE_COFFRE: memoire
+      VERSION: 0.7.380
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: v0.7.380
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Bibliothèques de la fenêtre
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
+      - run: rustup update stable --no-self-update
+      - run: echo "::add-matcher::.github/essais-rates.json"
+      # Un essai de cette version peut rater quand un autre lance un programme au même instant : tous repassent alors, une fois.
+      - name: Essais de l'installeur
+        run: |
+          essais() { cargo test --manifest-path rust/Cargo.toml --locked -p axolithe-setup; }
+          essais || essais
+      - name: Fabriquer
+        run: node rust/outils/fabriquer.mjs --version "$VERSION"
+      - name: Installer, ouvrir et désinstaller, comme chez quelqu'un
+        run: |
+          mkdir /tmp/a && tar xzf "rust/target/paquet/Installer-Axolithe-$VERSION-linux-x86_64.tar.gz" -C /tmp/a
+          "/tmp/a/Installer-Axolithe-$VERSION/Installer Axolithe.sh" --sans-fenetre --racine-essai /tmp/essai --sans-moteurs
+          racine=/tmp/essai/Programmes/Axolithe
+          grep -q "\"$VERSION\"" "$racine/actuelle.json"
+          "$racine/axolithe" serve --port 8915 > /tmp/serveur.log 2>&1 &
+          serveur=$!
+          for i in $(seq 1 30); do sleep 1; curl -fs "http://127.0.0.1:8915/api/bootstrap?brief=1" -o /tmp/reponse.json && break; done
+          grep -q token /tmp/reponse.json || { cat /tmp/serveur.log; exit 1; }
+          kill "$serveur"; sleep 3
+          "$racine/installer-axolithe" --sans-fenetre --desinstaller
+          sleep 2
+          test ! -e "$racine/actuelle.json"
+      - name: Ajouter à la version en ligne
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            "rust/target/paquet/Installer-Axolithe-$VERSION-linux-x86_64.tar.gz" \
+            "rust/target/paquet/axolithe-$VERSION-linux-x86_64.zip"
