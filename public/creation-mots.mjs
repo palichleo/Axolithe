@@ -17,6 +17,8 @@ export const HELD_WORDS = 'La carte graphique est restée prise par la dernière
 // (0.6.456) What the server adds to the reason of a take that failed when the card stays held after it
 // (axolithe-create/execution.rs).
 export const UNRELEASED = 'Libération du moteur de création non confirmée';
+// (Jusqu’à la 0.7.380, « moteur de génération » : d’anciennes conversations le gardent.)
+const LIBERATION = /Libération du moteur de (?:création|génération) non confirmée/;
 /**
  * Why a take failed, without what the server added when the card stayed held after it: said with « ÉCHEC »
  * while the card is held (« Arrêtée » and HELD_WORDS alone hid it), and alone once the card is free again,
@@ -24,7 +26,7 @@ export const UNRELEASED = 'Libération du moteur de création non confirmée';
  */
 export function heldCause(message = '') {
   const text = String(message ?? '').trim(),
-    at = text.indexOf(UNRELEASED);
+    at = text.search(LIBERATION);
   return (at < 0 ? text : text.slice(0, at)).trim();
 }
 /**
@@ -35,5 +37,5 @@ export function heldCause(message = '') {
 export const MADE_HELD = HELD_WORDS + ' La prise est faite.';
 export function madeHeld(message = '') {
   const text = String(message ?? '');
-  return text.includes(UNRELEASED) && !heldCause(text) ? MADE_HELD : '';
+  return LIBERATION.test(text) && !heldCause(text) ? MADE_HELD : '';
 }

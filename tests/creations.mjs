@@ -1440,6 +1440,10 @@ test('la forme d’une prise, avant que son fichier soit lu, et le titre d’une
 test('(0.6.456) pourquoi une prise a échoué, sans ce que le serveur ajoute quand la carte reste prise', () => {
   assert.equal(heldCause(`Mémoire épuisée. ${UNRELEASED} : 0.008 GiB`), 'Mémoire épuisée.');
   assert.equal(heldCause('  Plus de place.  '), 'Plus de place.');
+  // Une conversation d’avant la 0.7.390 dit encore « génération ».
+  const AVANT = 'Libération du moteur de génération non confirmée : GPU cleanup incomplete: 0.008 GiB still allocated';
+  assert.equal(heldCause(`Mémoire épuisée. ${AVANT}`), 'Mémoire épuisée.');
+  assert.equal(madeHeld(AVANT), MADE_HELD);
   assert.equal(heldCause(undefined), '');
   assert.equal(madeHeld(`${UNRELEASED} : 0.008 GiB`), MADE_HELD);
   assert.equal(madeHeld(`Mémoire épuisée. ${UNRELEASED}`), '');
