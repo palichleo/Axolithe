@@ -220,6 +220,8 @@ impl Moteur for MoteurFaux {
                     Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
                 }
                 Conduite::EcritPuisSeTait => {
+                    // (Une vraie création prend du temps ; à zéro milliseconde, sa durée ne se dirait pas.)
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                     self.ecrire(&travail);
                     arret.annulee().await;
                     Err(Probleme::new(Code::GenerationArretee))

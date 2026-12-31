@@ -108,6 +108,8 @@ mod essais {
         let projet = projet["id"].as_str().unwrap();
         assert!(choisir(&connexion, INBOX, UNE, Some(" F:\\recettes ")).unwrap());
         assert!(!choisir(&connexion, INBOX, UNE, Some("F:\\recettes")).unwrap());
+        // (Dans la même milliseconde, aucun des deux ne serait le dernier.)
+        std::thread::sleep(std::time::Duration::from_millis(5));
         assert!(choisir(&connexion, INBOX, AUTRE, Some("F:\\site")).unwrap());
         assert!(choisir(&connexion, projet, UNE, Some("F:\\film")).unwrap());
         let lu = |projet: &str, conversation: &str| choisi(&connexion, projet, conversation).unwrap();
