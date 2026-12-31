@@ -8,7 +8,7 @@ use std::sync::PoisonError;
 
 use axolithe_core::Probleme;
 
-use super::{GARDE, Origine, Version, copies, dossier, images, liste, nom_de_l_image, nom_du_voisin, versions};
+use super::{GARDE, Origine, Version, copies, dossier, images, liste, nom_de_l_image, nom_du_voisin, notes, versions};
 
 /// Retire les versions gardées aux instants qui répondent à `entre` : celles d'une réponse qui n'est plus là. Ce que l'utilisateur
 /// avait lui-même fait du fichier (`Remplacee`, `Retouchee`) reste. Faux : un fichier est tenu, à reprendre plus tard.
@@ -52,6 +52,7 @@ pub(super) fn retirer(
         let siennes = images.iter().filter(|(numero, _)| *numero == version.numero);
         let mut noms: Vec<String> = siennes.map(|(numero, ecran)| nom_de_l_image(*numero, *ecran)).collect();
         noms.extend(copies::noms(version.numero));
+        noms.push(notes::nom(version.numero));
         let seuls = version.voisins.values().filter(|voisin| !gardes.contains(voisin));
         noms.extend(seuls.map(|voisin| nom_du_voisin(voisin)));
         // Sa fiche en dernier : sans elle, plus rien ne dirait ce qui reste à retirer.

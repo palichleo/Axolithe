@@ -78,6 +78,11 @@ impl Eveil {
         }
         Garde(self.0.clone())
     }
+
+    /// Une création se fait, ou partira seule.
+    pub fn garde(&self) -> bool {
+        self.0.compte().gardes > 0
+    }
 }
 
 impl Default for Eveil {

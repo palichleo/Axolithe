@@ -10,9 +10,11 @@ pub enum Raison {
     AutreModele,
     ModeleEnLigne,
     AutreContexte,
+    AutresLoras,
     AutreMoteur,
     Creation,
     Studio,
+    AutreProgramme,
     Fermeture,
 }
 
@@ -23,9 +25,11 @@ impl Raison {
             Raison::AutreModele => "un autre modèle a été choisi",
             Raison::ModeleEnLigne => "un modèle en ligne a été choisi",
             Raison::AutreContexte => "il se rouvre avec un autre contexte",
+            Raison::AutresLoras => "il se rouvrira avec ses LoRA",
             Raison::AutreMoteur => "llama.cpp change de version",
             Raison::Creation => "une création prend sa carte",
             Raison::Studio => "le Studio prend sa carte",
+            Raison::AutreProgramme => "un autre programme a besoin de sa carte",
             Raison::Fermeture => "Axolithe se ferme",
         }
     }

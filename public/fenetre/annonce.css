@@ -29,6 +29,13 @@
   padding: 4px 0;
   overflow-wrap: anywhere;
 }
+.avis > #notice-geste {
+  flex: none;
+  padding: 0;
+}
+.avis > #notice-geste:empty {
+  display: none;
+}
 
 /* L'annonce d'une création finie : une bulle sortie de la boule (annonce.mjs). Elle suit la boule, et se cache avec elle. */
 .annonce {

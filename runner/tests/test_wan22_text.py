@@ -209,6 +209,7 @@ class GenerationTests(unittest.TestCase):
             pipeline='wan22_text',
             parameters=dict(width=64, height=32, frames=5, steps=2, seed=6, cfg=1, prompt='sky', fps=16),
             components=paths,
+            loras=[],
             references=[],
         )
         mocks = {

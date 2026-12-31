@@ -54,7 +54,7 @@ fn dit(familles: &Familles, workflows: &[Value]) -> String {
     serde_json::to_string(&json!([
         studio,
         catalogue.actions(),
-        catalogue.modeles_video(true),
+        catalogue.modeles_video(true, &serde_json::Map::new()),
         chat
     ]))
     .unwrap()

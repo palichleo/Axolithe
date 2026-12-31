@@ -7,6 +7,7 @@
 //! clés de chaque schéma.
 
 mod entrees;
+mod faits;
 mod offerts;
 mod route;
 mod studio;
@@ -15,6 +16,7 @@ pub use entrees::{
     Fournies, Laissee, NonPlacee, Placee, Placement, et_liste, nom_de_place, note_des_tenues, ou_liste, reference_de,
     sujets_pris,
 };
+pub use faits::deja_dit;
 pub use offerts::ModeleOffert;
 pub use route::{EntreeLaissee, OptionsRoute, Origine, Route};
 pub use studio::ContexteStudio;
@@ -25,9 +27,11 @@ use serde_json::{Map, Value, json};
 
 use crate::formulation::Formulation;
 use crate::politiques::{
-    famille, loras_du_schema, mene_le_chat, politique_faite, prompt_de_famille, roles_seulement, schema_du_reglage,
+    famille, loras_du_schema, politique_faite, prompt_de_famille, roles_seulement, schema_du_reglage,
 };
+use crate::regle::Candidat;
 use crate::textes::{taches, taches_capables};
+use crate::usages::{Usage, usage_du_verbe, usages};
 use crate::valeur::{champ, contient, defini, entier, fini, liste, possede, texte, vaut, vrai};
 use axolithe_models::familles::Familles;
 
@@ -51,8 +55,9 @@ pub(crate) const REGLAGES_CAPABLES: [(&str, &str); 3] = [
 ];
 
 /// Ce que le serveur lit d'un appel et que les workflows ne lisent jamais.
-pub(crate) const RESERVES: [&str; 10] = [
+pub(crate) const RESERVES: [&str; 11] = [
     "workflow",
+    "use",
     "prompt",
     "intention",
     "question",
@@ -437,40 +442,82 @@ impl Catalogue<'_> {
             .collect()
     }
 
-    pub(crate) fn choisi_pour(&self, workflow: &Value) -> bool {
-        vrai(champ(self.famille(workflow), "chooseFor"))
+    /// Il fait une vidéo avec son son.
+    pub(crate) fn fait_le_son(&self, workflow: &Value) -> bool {
+        vrai(champ(champ(self.famille(workflow), "parameters"), "audio"))
     }
 
-    /// `#offeredFor`.
-    fn offerts<'w>(&'w self, nom: &str, servants: Vec<&'w Value>) -> Vec<&'w Value> {
-        if servants.is_empty() {
-            return servants;
-        }
-        if nom == "create_video" || nom == "extend_video" {
-            let ajoutes: Vec<&Value> = self
-                .a_telecharger(nom)
-                .into_iter()
-                .filter(|workflow| {
-                    champ(Some(workflow), "enabled") != Some(&Value::Bool(false))
-                        && mene_le_chat(self.familles, Self::pipeline(workflow), nom)
-                        && !Self::requiert(workflow)
-                        && !servants
-                            .iter()
-                            .any(|autre| Self::pipeline(autre) == Self::pipeline(workflow))
-                })
-                .collect();
-            return servants.into_iter().chain(ajoutes).collect();
-        }
-        if !servants.iter().all(|workflow| self.choisi_pour(workflow)) {
-            return servants;
-        }
-        let faits: HashSet<&str> = servants.iter().map(|workflow| Self::pipeline(workflow)).collect();
-        let voulus: Vec<&Value> = self
-            .a_telecharger(nom)
-            .into_iter()
-            .filter(|workflow| self.choisi_pour(workflow) && !faits.contains(Self::pipeline(workflow)))
+    /// Les usages entre lesquels le modèle de chat choisit (`use`) : ceux des mêmes entrées, quand ils n'ont pas tous le même
+    /// meilleur modèle ; le plus précis d'abord.
+    fn usages_a_dire(&self, nom: &str, servants: &[&Value]) -> Vec<&'static Usage> {
+        let sert = |workflow: &Value| crate::table::usages_du_workflow(self, workflow, nom).unwrap_or_default();
+        let siens: Vec<(&Value, Vec<&Usage>)> = servants.iter().map(|workflow| (*workflow, sert(workflow))).collect();
+        let mut dits: Vec<(&'static Usage, &Value)> = usages()
+            .iter()
+            .filter(|usage| usage.verb == nom && usage.when.is_some())
+            .filter_map(|usage| {
+                let faiseurs = siens.iter().filter(|(_, s)| s.contains(&usage)).map(|(w, _)| *w);
+                let meilleur = self.du_meilleur(faiseurs.collect(), Some(usage));
+                meilleur.first().map(|premier| (usage, *premier))
+            })
             .collect();
-        servants.into_iter().chain(voulus).collect()
+        dits.sort_by_key(|(usage, _)| usage.dans.is_none());
+        if dits.windows(2).all(|deux| std::ptr::eq(deux[0].1, deux[1].1)) {
+            return Vec::new();
+        }
+        dits.into_iter().map(|(usage, _)| usage).collect()
+    }
+
+    /// Ce que la règle lit d'un workflow pour un usage.
+    pub(crate) fn candidat(&self, workflow: &Value, usage: Option<&Usage>) -> Candidat {
+        Candidat::nouveau(workflow, self.famille(workflow), usage)
+    }
+
+    /// Du meilleur au moins bon pour un verbe, sans rien de donné (`regle`) ; à égalité, l'ordre de `liste`.
+    pub(crate) fn du_meilleur<'w>(&self, mut liste: Vec<&'w Value>, usage: Option<&Usage>) -> Vec<&'w Value> {
+        liste.sort_by(|a, b| self.candidat(a, usage).comparer(&self.candidat(b, usage)));
+        liste
+    }
+
+    /// Ceux qu'Axolithe propose de lui-même au téléchargement pour ce verbe : allumés, et libres.
+    pub(crate) fn a_proposer(&self, nom: &str) -> Vec<&Value> {
+        self.a_telecharger(nom)
+            .into_iter()
+            .filter(|w| champ(Some(w), "enabled") != Some(&Value::Bool(false)) && self.candidat(w, None).proposable())
+            .collect()
+    }
+
+    /// Ceux qu'un outil dit au modèle : les prêts, et, pour un usage qu'aucun d'eux ne sert, ceux à télécharger. Sans aucun de
+    /// prêt, tous ceux à télécharger qu'Axolithe propose ; sans aucun de ceux-là, les autres.
+    fn offerts<'w>(&'w self, nom: &str, prets: Vec<&'w Value>) -> Vec<&'w Value> {
+        let proposes = self.a_proposer(nom);
+        if prets.is_empty() {
+            return if proposes.is_empty() {
+                self.a_telecharger(nom)
+            } else {
+                proposes
+            };
+        }
+        let sert = |workflow: &Value| crate::table::usages_du_workflow(self, workflow, nom).unwrap_or_default();
+        let mut servis: Vec<&Usage> = prets.iter().flat_map(|workflow| sert(workflow)).collect();
+        let mut offerts = prets;
+        if usages()
+            .iter()
+            .all(|usage| usage.verb != nom || usage.dans.is_some() || servis.contains(&usage))
+        {
+            return offerts;
+        }
+        for workflow in self.du_meilleur(proposes, usage_du_verbe(nom)) {
+            let siens = sert(workflow);
+            if siens
+                .iter()
+                .any(|usage| usage.dans.is_none() && !servis.contains(usage))
+            {
+                servis.extend(siens);
+                offerts.push(workflow);
+            }
+        }
+        offerts
     }
 
     pub(crate) fn chronometre(workflow: &Value) -> bool {
@@ -545,20 +592,6 @@ impl Catalogue<'_> {
         ))
     }
 
-    /// `leadsChat`.
-    pub(crate) fn mene(&self, workflow: &Value, nom: &str) -> bool {
-        mene_le_chat(self.familles, Self::pipeline(workflow), nom)
-            && (champ(Some(workflow), "ready") != Some(&Value::Bool(false))
-                || vaut(Some(workflow), "unavailableKind", "engine")
-                || !Self::requiert(workflow))
-    }
-
-    pub(crate) fn preference(&self, workflow: &Value) -> f64 {
-        defini(self.famille(workflow), "preference")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-    }
-
     /// `clipsOf`.
     pub(crate) fn clips_de(&self, servants: &[&Value]) -> Option<Clips> {
         let faiseurs: Vec<(&Value, f64)> = servants
@@ -575,26 +608,12 @@ impl Catalogue<'_> {
             .filter(|(workflow, _)| !Self::requiert(workflow))
             .copied()
             .collect();
-        let rang = |workflow: &Value| {
-            [
-                f64::from(u8::from(self.mene(workflow, "create_video"))),
-                if champ(Some(workflow), "ready") == Some(&Value::Bool(false)) {
-                    0.0
-                } else {
-                    1.0
-                },
-                self.preference(workflow),
-                -(liste(Some(workflow), "references").len() as f64),
-            ]
+        let candidat = |workflow: &Value| Candidat {
+            vides: liste(Some(workflow), "references").len(),
+            ..self.candidat(workflow, usage_du_verbe("create_video"))
         };
         let mut tries = if libres.is_empty() { faiseurs.clone() } else { libres };
-        tries.sort_by(|a, b| {
-            let (x, y) = (rang(a.0), rang(b.0));
-            match x.iter().zip(y.iter()).find(|(u, v)| u != v) {
-                Some((u, v)) => v.partial_cmp(u).unwrap_or(std::cmp::Ordering::Equal),
-                None => std::cmp::Ordering::Equal,
-            }
-        });
+        tries.sort_by(|a, b| candidat(a.0).comparer(&candidat(b.0)));
         let (habituel, plus_long) = *tries.first()?;
         Some(Clips {
             name: texte(Some(habituel), "name").unwrap_or_default().to_string(),
@@ -628,11 +647,7 @@ impl Catalogue<'_> {
                 .copied()
                 .filter(|workflow| self.sert(workflow, nom))
                 .collect();
-            let servants = if servants.is_empty() {
-                self.a_telecharger(nom)
-            } else {
-                self.offerts(nom, servants)
-            };
+            let servants = self.offerts(nom, servants);
             if nom == "create_video" {
                 clips = self.clips_de(&servants);
             }
@@ -792,34 +807,32 @@ impl Catalogue<'_> {
             }
         }
         if servants.len() > 1 {
-            let special: String = servants
-                .iter()
-                .filter(|workflow| self.choisi_pour(workflow))
-                .map(|workflow| {
-                    format!(
-                        " Pass {} for {}.",
-                        nomme(workflow),
-                        crate::valeur::dit(champ(self.famille(workflow), "chooseFor"))
-                    )
-                })
-                .collect();
-            let pipelines: HashSet<&str> = servants.iter().map(|workflow| Self::pipeline(workflow)).collect();
-            let choisir = servants.iter().all(|workflow| self.choisi_pour(workflow)) && pipelines.len() > 1;
-            let debut = if choisir {
-                "The workflow that makes what the user asked for."
-            } else if capable {
+            let dits = self.usages_a_dire(nom, servants);
+            if !dits.is_empty() {
+                let ids: Vec<&str> = dits.iter().map(|usage| usage.id.as_str()).collect();
+                let quand: String = dits
+                    .iter()
+                    .map(|usage| format!(" {}: {}.", usage.id, usage.when.as_deref().unwrap_or_default()))
+                    .collect();
+                proprietes.insert(
+                    "use".into(),
+                    json!({"type": "string", "enum": ids, "description": format!("What is made.{quand}")}),
+                );
+                // Sans usage plus large, aucun ne va de soi.
+                if dits.iter().all(|usage| usage.dans.is_none()) {
+                    requis.push("use".into());
+                }
+            }
+            let noms: Vec<String> = servants.iter().map(|workflow| nomme(workflow)).collect();
+            let quand = if capable {
                 "Only when the user names one of the workflows listed above. Omit it otherwise: the application picks the one that takes what you pass."
             } else {
                 "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
             };
-            let noms: Vec<String> = servants.iter().map(|workflow| nomme(workflow)).collect();
             proprietes.insert(
                 "workflow".into(),
-                json!({"type": "string", "enum": noms, "description": format!("{debut}{special}")}),
+                json!({"type": "string", "enum": noms, "description": quand}),
             );
-            if choisir {
-                requis.push("workflow".into());
-            }
         }
         let sortie = texte(tache, "output");
         let durees: Vec<&&Value> = servants.iter().filter(|workflow| Self::chronometre(workflow)).collect();

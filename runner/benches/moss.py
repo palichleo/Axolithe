@@ -1,12 +1,13 @@
 """MOSS Image on the bench (runner.bench).
 
     python -s -m runner.bench moss --model M.safetensors --text-encoder T.safetensors \\
-        --vae V.safetensors --tokenizer TOKENIZER_FOLDER --out FOLDER [--cfg 3] [--negative "..."]
+        --vae V.safetensors --tokenizer TOKENIZER_FOLDER --out FOLDER [--cfg 3] [--negative "..."] \\
+        [--lora FILE:STRENGTH]
 """
 
 import uuid
 
-from runner.benches import _need, _prompt, _size
+from runner.benches import _loras, _need, _prompt, _size
 
 
 def arguments(parser):
@@ -31,7 +32,7 @@ def moss_job(args, run):
             cfg=args.cfg,
         ),
         components=dict(model=args.model, textEncoder=args.text_encoder, vae=args.vae, tokenizer=args.tokenizer),
-        loras=[],
+        loras=_loras(args),
         references=[],
     )
 

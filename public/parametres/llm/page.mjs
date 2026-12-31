@@ -9,7 +9,7 @@ import { memoryOf } from './modele.mjs';
 
 /** Ce que s'envoie pour rendre un réglage à l'automatique. */
 export const AUTOMATIQUE = Object.freeze({
-  maxOutputTokens: null, gpuLayers: 999, mtp: 'auto', temperature: 'auto', topP: 'auto', topK: 'auto', dflash: 'auto',
+  maxOutputTokens: null, gpuLayers: 999, mtp: 'auto', temperature: 'auto', topP: 'auto', topK: 'auto', dflash: 'auto', loras: [],
 });
 const AIDE_DEVINEUR = 'Il devine les mots suivants, pour écrire plus vite.';
 /** Pourquoi ce qui devine est mis de côté, dit dans la bulle de sa ligne. */
@@ -102,6 +102,7 @@ export function pageDUnLLM(axolithe) {
       'Ce qu’il garde en tête pendant une conversation.' +
       (contextMax < 1048576 ? ` Ce modèle s’arrête à ${short(Math.max(32768, contextMax))}.` : '');
     paintChosen(values, facts?.draft);
+    axolithe.peindreLesLoras(llmServerId(item), values.loras ?? []);
     $('remove-llm').hidden = !item || item.id === 'current';
     updateControls();
   }
@@ -121,6 +122,7 @@ export function pageDUnLLM(axolithe) {
     if (!item) return false;
     // (A field of the page left meanwhile is kept by its own part, before this one shows: nothing to ask.)
     if (state.llmPageId !== id) loadModelDraft(item);
+    axolithe.relireAuProchainDessin();
     paintLLMPage();
     $('model-paths').open = true;
     axolithe.settingsPages?.open?.('ai', 'llm', { focus: true });
@@ -170,6 +172,7 @@ export function pageDUnLLM(axolithe) {
     paintDraft(values, draft);
     paintChosen(values, draft);
     showPathEnds();
+    void axolithe.lireLesLoras();
   }
   async function saveLLMMemory() {
     const llms = Object.fromEntries(Object.entries(state.llmDrafts || {}).map(([id, draft]) => [id, { ...draft }]));

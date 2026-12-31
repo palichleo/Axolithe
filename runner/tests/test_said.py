@@ -75,6 +75,13 @@ class SaidTest(unittest.TestCase):
             said(ValueError(lora), 'preflight', job()),
             'Le LoRA « neige.safetensors » n’est pas fait pour Wan 2.2 : retirez-le, ou choisissez-en un autre.',
         )
+        for text, told in (
+            ('Unsupported LoRA kind (set_weight)', 'est d’un type qu’Axolithe ne lit pas (set_weight)'),
+            ('Unsupported LoRA part (projector.0)', 'contient une partie que Wan 2.2 ne sait pas lire (projector.0)'),
+            ('Incomplete LoRA: blocks.0.q has no « up »', 'est incomplet'),
+            ('Not a LoRA: none of its tensors is one of an adapter', 'n’est pas un LoRA'),
+        ):
+            self.assertIn(told, said(ValueError(text), 'preflight', job()))
         # Two LoRAs, and nothing says which: none is accused.
         two = job(loras=[dict(id=name, path=f'D:/{name}.safetensors', strength=1) for name in ('a1', 'b2')])
         self.assertIn('Le LoRA choisi n’est pas fait', said(ValueError(lora), 'preflight', two))

@@ -1,5 +1,5 @@
 /** « Infos » d'une maquette, au même endroit que pour une prise : ce qu'Axolithe y a relevé, son écran, sa date, son chemin. */
-import { RETOUCHE } from '../chat/apercu/mots.mjs';
+import { NOTES, RETOUCHE } from '../chat/apercu/mots.mjs';
 import { noeud } from '../composants/noeud.mjs';
 import { dateWord } from '../media-details.mjs';
 import { formeDe } from './maquette-gestes.mjs';
@@ -41,6 +41,7 @@ export function infosDeLaMaquette({ corps }) {
           { classe: 'media-facts' },
           ligne('Écran', formeDe(ecran), noeud('span', { texte: tailleDite(ecran) })),
           ligne('Date', noeud('span', { texte: dateWord(creeLe) })),
+          maquette.notes > 0 && ligne('Notes', noeud('span', { texte: NOTES.nombre(maquette.notes) })),
           noeud('div', { classe: 'maquette-chemin' }, noeud('dt', { texte: 'Fichier' }), noeud('dd', { classe: 'mono', texte: chemin })),
         ),
       );

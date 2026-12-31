@@ -19,6 +19,19 @@ pub fn devineurs(modeles: &[&Path]) -> Vec<PathBuf> {
     dossiers
 }
 
+/// Les dossiers `loras` de ces dossiers de modèles, sous chacun de leurs noms, chacun une fois.
+pub fn loras(modeles: &[&Path]) -> Vec<PathBuf> {
+    let mut dossiers: Vec<PathBuf> = Vec::new();
+    for modeles in modeles {
+        for dossier in noms_pour("loras").iter().map(|nom| modeles.join(nom)) {
+            if !dossiers.contains(&dossier) {
+                dossiers.push(dossier);
+            }
+        }
+    }
+    dossiers
+}
+
 /// Les dossiers qu'un dossier de modèles tient, un par sorte de fichier lue. Seul `DEVINEURS` est fait d'avance : pour les
 /// autres, un téléchargement fait celui qu'il remplit.
 pub const ARBRE: &[&str] = &[

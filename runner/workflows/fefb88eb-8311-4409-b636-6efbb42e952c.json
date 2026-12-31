@@ -5,7 +5,7 @@
   "pipeline": "krea2",
   "mediaType": "image",
   "name": "Krea 2",
-  "description": "Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide.",
+  "description": "Créer une image : photo, illustration, ou retouche d’une image existante.",
   "components": {
     "model": {
       "policy": "fixed",

@@ -68,12 +68,8 @@
 #settings #workflow-editor .set-group {
   margin-top: 28px;
 }
-#settings #workflow-editor .model-group-title {
-  margin: 0 0 8px 12px;
-  color: var(--text-3);
-  font: 500 10.5px / 10.5px var(--sans);
-  letter-spacing: 3.15px;
-  text-transform: uppercase;
+#settings #workflow-editor .set-line + .set-line {
+  box-shadow: inset 0 1px var(--fil);
 }
 
 #settings #workflow-editor .set-file {
@@ -83,7 +79,7 @@
   align-items: center;
   column-gap: 8px;
   min-height: 46px;
-  padding: 0 4px 0 12px;
+  padding: 0 13px 0 18px;
 }
 #settings #workflow-editor .set-file.is-optional {
   grid-template-columns: 212px minmax(0, 1fr) auto auto auto 30px;

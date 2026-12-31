@@ -278,9 +278,9 @@ fn un_plan_ecrit_se_pose_au_bout() {
     );
 }
 
-/// Des modèles que le programme ne connaît pas : leur place dans l'ordre des fiches, et ce qu'ils demandent.
-fn inconnu(famille: &str, ordre: f64, pret: bool, image_obligatoire: bool) -> Value {
-    let mut modele = json!({ "family": famille, "name": famille, "order": ordre,
+/// Des modèles que le programme ne connaît pas : leur rang dans leur fiche, et ce qu'ils demandent.
+fn inconnu(famille: &str, rang: f64, pret: bool, image_obligatoire: bool) -> Value {
+    let mut modele = json!({ "family": famille, "name": famille, "rule": { "open": true, "usages": { "video": { "rang": rang } } },
         "create_video": { "id": format!("{famille}-creer"), "longest": 20,
             "roles": { "start_image": { "count": 1, "required": image_obligatoire } } },
         "extend_video": null });
@@ -296,11 +296,11 @@ fn choisi(modeles: &[Value], plan: &Value) -> Option<String> {
 }
 
 #[test]
-fn un_plan_sans_modele_prend_le_premier_dans_l_ordre_des_fiches() {
+fn un_plan_sans_modele_prend_le_meilleur_rang() {
     let plan = a_creer_ici("p1", 0.0, 5.0, "Une barque");
     let pose = |famille: &str, pret: bool, image: bool| {
-        let ordre = if famille == "premier" { 1.0 } else { 2.0 };
-        inconnu(famille, ordre, pret, image)
+        let rang = if famille == "premier" { 20.0 } else { 10.0 };
+        inconnu(famille, rang, pret, image)
     };
     // Prêt, il passe devant un autre prêt, où qu'il soit dans la liste.
     let deux = [pose("second", true, false), pose("premier", true, false)];

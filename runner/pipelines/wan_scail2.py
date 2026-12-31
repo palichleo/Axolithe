@@ -194,6 +194,13 @@ def loras_of(job):
     return [item for item in own + list(job['loras']) if item['strength']]
 
 
+def check_lora(entries, model):
+    """Refuses a LoRA that is not for this model, from the headers of the two files."""
+    from runner.models import adapters, wan_scail2
+
+    adapters.check(entries, model, wan_scail2.called)
+
+
 def preflight(job, config):
     from runner.models import wan_scail2
     from runner.models.headers import header
@@ -204,7 +211,7 @@ def preflight(job, config):
     wan_scail2.validate_layout(model)
     for item in loras_of(job):
         with about(item['path']):
-            wan_scail2.validate_lora(header(item['path']), model)
+            check_lora(header(item['path']), model)
     # A driving video that cannot be read or is too short is refused here, before the chat
     # model is unloaded.
     count = clip(job)[0]
@@ -480,21 +487,15 @@ class _Model:
     def open(self, budget):
         from contextlib import ExitStack
 
-        from runner.models import wan_block, wan_scail2
+        from runner.models import adapters, wan_block, wan_scail2
         from runner.models.pool import WeightPool, load_streamed
         from runner.models.residency import open_store
 
         self.stack = ExitStack()
         stores = {'model': self.stack.enter_context(open_store(self.paths['model']))}
-        adapters = []
-        for index, item in enumerate(self.loras):
-            stores[f'lora-{index}'] = self.stack.enter_context(open_store(item['path']))
-            adapters.append((f'lora-{index}', item['strength']))
-        self.pool = WeightPool(stores, budget, adapters=adapters, ahead_gib=AHEAD_GIB)
+        loras = adapters.opened(self.stack, stores, self.loras)
+        self.pool = WeightPool(stores, budget, adapters=loras, ahead_gib=AHEAD_GIB, called=wan_scail2.called)
         self.model = load_streamed(wan_scail2.architecture(), self.names, self.pool)
-        differences = sum(
-            wan_scail2.add_differences(self.model, self.pool, source, strength) for source, strength in adapters
-        )
         fused, fast = wan_block.fuse(self.model)
         if not fused:
             fast = wan_scail2.use_int8_attention(self.model)
@@ -508,7 +509,6 @@ class _Model:
             fused_blocks=fused,
             attention='int8' if fast else 'pytorch',
             lora_layers=self.pool.applied(),
-            lora_differences=differences,
         )
         return self
 

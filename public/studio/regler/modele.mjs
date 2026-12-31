@@ -4,13 +4,14 @@
 import { icone } from '../../composants/noeud.mjs';
 import { formatOf } from '../../formats.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
-import { ICONES, MODES } from '../mots.mjs';
+import { ICONES, MODES, ROLES } from '../mots.mjs';
 import { mediaOf, modeOf } from '../valeurs.mjs';
 import { noterLArrivee, rendreLesSiens, retenir } from './par-modele.mjs';
 
 export function modeleEnMain(studio) {
   const {
-    etat, $, node, openStudio, boundModels, soundTool, toolOfFamily, drafts, soundLength, render, aiTarget, locked,
+    etat, $, node, notice, openStudio, boundModels, soundTool, toolOfFamily, drafts, soundLength, render, aiTarget, locked, retenirLeChoix,
+    takesImages,
   } = studio;
   // (0.6.480) The models not on this computer the user chose in the list (current keeps them in hand).
   let pickedAbsent = new Set();
@@ -22,7 +23,7 @@ export function modeleEnMain(studio) {
    * own inputs).
    */
   /** (0.6.240) The clip in hand has its camera changed (« Changer la caméra »), it is not continued. */
-  const refilming = () => etat.mode === 'video' && Boolean(etat.extending) && etat.refilmId !== null && etat.extending.id === etat.refilmId;
+  const refilming = () => etat.mode === 'video' && Boolean(etat.vue) && etat.extending === etat.vue.record;
   /**
    * (0.6.256) The take of the page Agrandir or Interpoler, when it is the page in hand (its kind's). A clip continued
    * or filmed again, or a proposal of Axolithe in this page, comes first.
@@ -49,6 +50,25 @@ export function modeleEnMain(studio) {
           ? 'refilm_video'
           : 'extend_video'
         : (current()?.verb ?? modeOf(etat.mode).verb);
+  const prendTout = (item, draft) =>
+    Object.entries(draft.inputs ?? {}).every(([role, donnees]) => !donnees?.some(Boolean) || (item.roles?.[role]?.count ?? 0) > 0);
+  /**
+   * Aucun modèle n'est choisi, et un autre que celui en main prend une image dans ce rôle : sa place se montre, et l'image posée
+   * amène ce modèle (current).
+   */
+  function autrePrend(role) {
+    if (etat.bound ? etat.bound.element.own : drafts[etat.mode].workflow) return false;
+    const list = offered(),
+      ici = list.filter(item => !item.unavailable);
+    return (ici.length ? ici : list.filter(item => item.missing)).some(item => takesImages(item, role));
+  }
+  /** Une image posée (`poser`) amène parfois un autre modèle : c'est dit. */
+  function avecLImage(poser) {
+    const avant = current()?.id;
+    poser();
+    const la = current();
+    if (!etat.bound && avant && la && la.id !== avant) notice(`Avec cette image : ${la.name}.`);
+  }
   function current() {
     // (0.6.600, lot 4) A take of the bobine set here: the model of its family, for its verb.
     if (etat.bound)
@@ -63,7 +83,9 @@ export function modeleEnMain(studio) {
       // (0.6.480) Not on this computer, downloaded from here (`missing`): in hand when no model is ready, before one
       // this computer cannot run; and the one the user chose in the list, until it is there.
       absent = list.filter(item => item.missing),
-      first = usable[0] ?? absent[0] ?? list[0] ?? null;
+      // Tant que l'utilisateur n'en a pas choisi un : le premier qui prend ce qui est donné.
+      premier = parmi => parmi.find(item => prendTout(item, draft)) ?? parmi[0],
+      first = premier(usable) ?? premier(absent) ?? list[0] ?? null;
     // A continuation stays with the workflow that made the clip when it can. A clip of the disk was
     // made by none of them: the one chosen here (in the list, or by the proposal just answered).
     // (0.6.240) A clip filmed again is filmed by the model made for it, whatever made the clip.
@@ -140,6 +162,21 @@ export function modeleEnMain(studio) {
     }
     render();
   }
+  /** Le même, pris par l'utilisateur dans une liste : gardé pour ses prochaines créations du même usage, une fois celle-ci partie. */
+  function prendre(id) {
+    choose(id);
+    if (!etat.bound) (finishOn() ?? drafts[etat.mode]).pris = id;
+  }
+  /** Une création part (`wanted`) avec un modèle pris à la main : le serveur le garde. */
+  function garderLeModele(wanted) {
+    const tenu = finishOn() ?? drafts[etat.mode],
+      modele = tenu.pris;
+    tenu.pris = null;
+    if (!modele || modele !== current()?.id) return;
+    const verbe = wanted.finish?.verb ?? wanted.verb,
+      roles = Object.keys(wanted.args ?? {}).filter(cle => cle in ROLES);
+    void retenirLeChoix?.({ verbe, roles, modele }).catch(() => {});
+  }
   /** L'image de début a pu changer depuis : un format jamais choisi à la main la suit toujours. */
   function suivreLImage(draft) {
     const image = draft.inputs.start_image?.[0];
@@ -214,6 +251,8 @@ export function modeleEnMain(studio) {
   }
   function chooseMode(id) {
     if (locked() || etat.aiWorking) return;
+    // (Une prise vue d'ailleurs : le formulaire revient d'abord.)
+    studio.rangerLaCamera();
     if (etat.proposal && id !== etat.mode) etat.proposal.bougee = true;
     // (0.6.909) Another type than Image: the place of the track asked there is let go.
     if (id !== 'image') etat.slotFor = null;
@@ -240,7 +279,7 @@ export function modeleEnMain(studio) {
     if (next !== etat.mode) studio.telechargement.oublierErreur();
     etat.mode = next;
     etat.failure = '';
-    etat.cameraOpen = false;
+    studio.rangerLaCamera();
     etat.pieceOpen = null;
     if (next !== 'video') etat.extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
@@ -251,7 +290,7 @@ export function modeleEnMain(studio) {
     render();
   }
   return {
-    refilming, finishOn, offered, verbOf, current, enChemin, choose, kindsBar, modeleQui, kinds, keepKinds, chooseMode,
+    refilming, finishOn, offered, verbOf, current, enChemin, choose, prendre, garderLeModele, autrePrend, avecLImage, kindsBar, modeleQui, kinds, keepKinds, chooseMode,
     setMode, noterLeModele,
   };
 }

@@ -10,9 +10,9 @@ export function formulaire(studio) {
   const {
     etat, node, notice, gpuBlocked, telechargement, offered, current, message, engineStarts, engineWait, engineDown, engineAction,
     presetShown, answering, applyPreset, goControl, goGroup, sayUnder, showTable, grained, montage, locked, baselines,
-    snapshot, paintSave, drafts, finishOn, textarea, refilming, animatedStart, syncSoon, improvable, goable, sayBlank,
+    snapshot, paintSave, drafts, finishOn, textarea, animatedStart, syncSoon, improvable, goable, sayBlank,
     aiTarget, distribution, castMembers, enrichRow, placeImage, placeVideo, lyricsOf, shownModel, finishPiece,
-    soundLine, inputs, unavailableNote, finishBlock, refilmBlock, shapeBlock, loraBlock, rareLines, boxesLine,
+    soundLine, inputs, unavailableNote, finishBlock, colonneDeLaVue, shapeBlock, loraBlock, rareLines, boxesLine,
     rareBlock, modelLine, kindsBar, screenKeys, stage, elseHeld, pageHeld, litShown, screenMode, railTake, takeActions,
     loupe, objectTools, mediaTransport, screenTools,
   } = studio;
@@ -52,7 +52,7 @@ export function formulaire(studio) {
       if (!answering() && !etat.extending) applyPreset(workflow);
     }
     const desk = node('div', 'studio-desk'),
-      { write, promptField, foot, finish } = writeColumn(workflow, list),
+      { write, promptField, foot, finish } = etat.vue ? vueColumn(workflow) : writeColumn(workflow, list),
       seen = screenBlock(workflow, finish),
       { preview, screen, bar, transport } = seen,
       made = goControl(workflow, finish, seen),
@@ -60,7 +60,7 @@ export function formulaire(studio) {
     // Le format et la taille de la prochaine création, sous « Créer » (colonne.css) ; la durée suit, avec les pièces.
     if (seen.picker) foot.append(seen.picker);
     preview.append(sayUnder(promptField, absent, seen.heldGpu), transport.line, bar);
-    showTable(preview, workflow, made.go);
+    showTable({ preview, ecran: screen, barre: bar }, workflow);
 
     write.classList.add('neuf', 'colonne');
     preview.classList.add('neuf', 'scene');
@@ -74,6 +74,18 @@ export function formulaire(studio) {
     baselines[workflow.id] ??= canonical(snapshot(workflow));
     paintSave();
     return desk;
+  }
+  /** La colonne d'une prise vue d'ailleurs, à la place du formulaire (camera/refilmer.mjs). */
+  function vueColumn(workflow) {
+    const write = node('section', 'studio-block is-input studio-write est-vue'),
+      foot = node('div', 'studio-prompt-foot');
+    write.setAttribute('aria-label', 'Changer d’angle');
+    write.style.setProperty?.('--pied', etat.vue.pied + 'px');
+    const { dessus, dessous } = colonneDeLaVue(workflow),
+      pied = node('div', 'vue-pied');
+    pied.append(...dessous);
+    write.append(...[kindsBar(), ...dessus, foot, pied].filter(Boolean));
+    return { write, promptField: foot, foot, finish: null };
   }
   /** Entrée: the column of what the user writes and hands over, and its settings. */
   function writeColumn(workflow, list) {
@@ -109,14 +121,10 @@ export function formulaire(studio) {
       write.append(named);
       const needless = finish ? FINISH[finish.verb].needless : '';
       const prompt = textarea(
-        // (0.6.240) A clip filmed again: the clip says what is filmed. Its field is empty and closed meanwhile; the
-        // prompt of the video being written stays in its draft, neither shown nor sent.
-        refilming() || needless ? '' : draft.prompt,
+        needless ? '' : draft.prompt,
         8,
         needless
           ? ''
-          : refilming()
-          ? 'Rien à écrire : seule la caméra change.'
           : etat.extending
             ? 'Ce qui se passe ensuite…'
           : etat.mode === 'image'
@@ -140,7 +148,7 @@ export function formulaire(studio) {
         },
       );
       prompt.id = 'studio-prompt';
-      if (refilming() || needless) prompt.disabled = true;
+      if (needless) prompt.disabled = true;
       prompt.maxLength = 4000;
       aiTarget(prompt, 'prompt');
       promptField.append(prompt);
@@ -149,7 +157,7 @@ export function formulaire(studio) {
       if (needless) {
         promptField.className += ' is-needless';
         promptField.title = prompt.title = needless;
-      } else if (!refilming()) {
+      } else {
         promptField.className += ' has-enrich';
         foot.append(enrichRow());
       }
@@ -202,8 +210,7 @@ export function formulaire(studio) {
       // (0.6.256) Agrandir, Interpoler: the model, then its factor and what it makes; nothing else (its settings are in
       // its page of Paramètres › Modèles).
       finishSize = finish ? finishBlock(workflow, finish) : null,
-      // (0.6.250) A clip filmed again: the size it is brought to, in the place of the length.
-      shape = finish ? null : refilming() ? refilmBlock(workflow) : shapeBlock(workflow),
+      shape = finish ? null : shapeBlock(workflow),
       // Those of the user show on a proposal of Axolithe too: it is made with them (edits).
       styled = workflow.styled && etat.mode !== 'audio' && !etat.extending,
       loras = finish ? null : loraBlock(workflow, styled),

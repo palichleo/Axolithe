@@ -36,9 +36,10 @@ export function brouillons(axolithe) {
    * (21/12) Ce que vous aviez écrit, remis dans la saisie avant ce qui y est déjà : celle à l'écran (`ici`), sinon le
    * brouillon de la conversation `talkId`, qui revient avec elle.
    */
-  function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [], colles = [] }, ici = shownHere(talkId)) {
-    // Ce qui y avait été collé le reste.
+  function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [], colles = [], notes = null }, ici = shownHere(talkId)) {
+    // Ce qui y avait été collé le reste, et les notes d'une maquette reviennent avec.
     axolithe.colles?.reprendre(colles);
+    axolithe.notesJointes?.reprendre(talkId, notes);
     const avant = typed => [text, typed].filter(Boolean).join('\n\n');
     if (ici) {
       $('prompt').value = avant($('prompt').value);
@@ -67,6 +68,7 @@ export function brouillons(axolithe) {
         images: rendus.flatMap(asked => asked.images),
         videos: rendus.flatMap(asked => asked.videos ?? []),
         colles: rendus.flatMap(asked => asked.colles ?? []),
+        notes: rendus.find(asked => asked.notes)?.notes,
       },
       ici,
     );

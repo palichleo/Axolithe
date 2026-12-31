@@ -45,3 +45,23 @@ fn les_outils_de_lecture_disent_les_memes_mots_quoi_qu_il_y_ait_a_lire() {
     );
     assert_eq!(vide["function"]["parameters"]["required"], json!(["takes"]));
 }
+
+#[test]
+fn les_notes_d_une_maquette_se_lisent_apres_les_mots_de_l_utilisateur() {
+    let notes = json!({"numero": 1, "version": 1, "nom": "a.html", "liste": [{"ligne": 2, "balise": "h1", "texte": "Un", "mots": "plus grand"}]});
+    let image = "data:image/png;base64,iVBORw0KGgo=";
+    let demande = json!({"messages": [
+        {"role": "user", "content": "Voilà.", "notes": notes},
+        {"role": "assistant", "content": "Fait."},
+        {"role": "user", "content": "", "notes": notes},
+        {"role": "assistant", "content": "Fait."},
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": image}}], "notes": notes},
+    ]});
+    let lue = charge(&demande, true, &json!(4096), false).expect("demande valable");
+    let dites = "Notes the user left on a.html (version 1):\n1. line 2, <h1> \"Un\": plus grand";
+    assert_eq!(lue["messages"][0]["content"], format!("Voilà.\n\n{dites}"));
+    assert_eq!(lue["messages"][2]["content"], dites);
+    assert_eq!(lue["messages"][4]["content"][1], json!({"type": "text", "text": dites}));
+    // Le champ de la page n'est pas envoyé au modèle.
+    assert!(lue["messages"][0].get("notes").is_none());
+}

@@ -57,11 +57,7 @@ impl Lu {
         prises.extend(d_ailleurs.into_iter().map(|citee| citee.vue_de(projet)));
         let workflows = catalogue::liste_actuelle(etat).await?;
         Ok(Lu {
-            modeles: Catalogue {
-                workflows: &workflows,
-                familles: &etat.catalogue.familles,
-            }
-            .modeles_video(false),
+            modeles: catalogue::modeles_video(etat).await,
             prises,
             membres: tours::membres_du_projet(etat, projet).await,
             file: en_file(etat, id).await?,

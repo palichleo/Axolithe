@@ -58,7 +58,7 @@ impl Lu {
             workflows: &workflows,
             familles: &banc.monde.familles,
         }
-        .modeles_video(false);
+        .modeles_video(false, &serde_json::Map::new());
         Lu {
             banc,
             workflows,

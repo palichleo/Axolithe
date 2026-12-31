@@ -117,7 +117,7 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 - **Create by chatting.** Say what you want. Axolithe picks a model, a format and a length, you change what you like, then hit go. A failed creation keeps its settings.
 - **Create by hand in the Studio.** Video, image, sound or 3D, with your own start images and a queue. Edit a take, animate it, upscale it, or smooth out a video.
 - **Make a film shot by shot.** Redo one bad shot without touching the rest. Play the timeline, export it.
-- **Move the camera** on a virtual set with the mouse or arrow keys, for models that support it.
+- **Move the camera** around the subject with the mouse or the keyboard, for models that support it.
 - **Hand work to agents.** They read, search, write and edit files, run commands, search the web, and split the job between sub-agents while you keep chatting. They read Word, Excel, PowerPoint and PDF, and follow `AGENTS.md` or `CLAUDE.md`. You can review every step, and one click restores your files.
 - **Plug in your tools.** **MCP** servers and **skills** (`SKILL.md`, the open format).
 - **Mock up a page or a screen.** Live HTML, right in the chat, with every version kept.

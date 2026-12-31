@@ -464,7 +464,11 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
     vue.insert("call".into(), proposition.appel.clone());
     vue.insert("tool".into(), json!(proposition.verbe()));
     vue.insert("workflowName".into(), json!(nom_du_workflow));
+    vue.insert("workflowId".into(), json!(proposition.workflow.id()));
     vue.insert("args".into(), Value::Object(proposition.arguments_accord.clone()));
+    if let Some(secondes) = proposition.carte.duree {
+        vue.insert("expected".into(), axolithe_core::json::nombre(secondes));
+    }
     if !notes.is_empty() {
         vue.insert("notes".into(), json!(notes));
     }
@@ -686,6 +690,7 @@ pub fn vue_suivie(proposition: &Proposition, monde: &dyn Monde, familles: &Famil
     vue.insert("call".into(), proposition.appel.clone());
     vue.insert("tool".into(), json!(proposition.verbe()));
     vue.insert("workflowName".into(), json!(proposition.workflow.nom()));
+    vue.insert("workflowId".into(), json!(proposition.workflow.id()));
     if proposition.media != Media::Image {
         vue.insert("mediaType".into(), json!(proposition.media.nom()));
     }

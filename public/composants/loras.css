@@ -1,0 +1,16 @@
+/* Les lignes des LoRA : le nom, coupé s'il est long, la force, l'interrupteur, « Retirer ». */
+.loras-ligne {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.loras-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.loras-ligne.is-refused .loras-nom {
+  color: var(--gris-2);
+  opacity: 0.45;
+}

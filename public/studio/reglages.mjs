@@ -69,7 +69,7 @@ export const rareSetting = setting =>
   !(WHO[setting.key] && setting.type === 'string') &&
   !(setting.key === 'seconds' && setting.type === 'number');
 export const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
-export const strengthText = value => (Math.round(value * 100) / 100).toFixed(2).replace('.', ',');
+export { strengthText } from '../composants/loras.mjs';
 /**
  * A decimal setting between two close bounds (the denoise of Krea 2, 0.6 to 0.7): the Studio shows
  * it on a bar, by hundredths. A wider one, or a whole number, keeps its field.

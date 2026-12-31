@@ -126,8 +126,18 @@ FAILED = {
 RULES = [
     # LoRAs.
     (
-        r'^Unsupported LoRA kind \((\w+)\)',
+        r'^Unsupported LoRA kind \(([^)]+)\)',
         'Le LoRA {file} est d’un type qu’Axolithe ne lit pas ({1}) : retirez-le, ou choisissez-en un autre.',
+    ),
+    (r'^Not a LoRA', 'Le fichier {file} n’est pas un LoRA : retirez-le, ou choisissez-en un autre.'),
+    (
+        r'^Incomplete LoRA',
+        'Le LoRA {file} est incomplet, il y manque une partie de ses couches : téléchargez-le à nouveau, ou '
+        'choisissez-en un autre.',
+    ),
+    (
+        r'^Unsupported LoRA part \(([^)]+)\)',
+        'Le LoRA {file} contient une partie que {family} ne sait pas lire ({1}) : retirez-le, ou choisissez-en un autre.',
     ),
     (
         r'^Incompatible LoRA|^Invalid LoRA alpha|MSR (?:LoRA pair|LoRA tensors|slot)|(?:Invalid|Unsupported) IC-LoRA',

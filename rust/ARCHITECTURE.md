@@ -1113,6 +1113,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (un texte de script, s'il n'est qu'une fois et entre guillemets), refuse pendant une réponse ou si le disque n'est ni comme elle ni comme la
   séance, et garde une version `retouchee`, une seule par séance, qui ne part pas avec une réponse. Close, une note le dit à l'agent ; son
   `edit` relit le fichier, qu'on ne lui note pas comme connu. La maquette n'a jamais le port par lequel la page la commande.
+- Des notes sur une maquette (30/12, `apercus/notes.rs`, `routes/apercus/annoter.rs`, `public/prises/maquette-notes.mjs`) : un module à
+  part de la retouche, qui n'en sait rien ; le même port (`routes/apercus/port.js`) sert aux deux, et `apercus/notes/notes.js` ne fait
+  que dire où sont les éléments (`&notes=1` à la copie d'une version annotée). Une note vit avec la version (`N.notes`), jamais dans le
+  fichier : l'endroit est le rang de sa balise, qu'une retouche ne change pas, et ses notes suivent la version qu'une retouche laisse.
+  La retouche close, elles attendent dans la saisie (`public/chat/saisie/notes.mjs`) ; parties avec un message (champ `notes`,
+  `axolithe_store::annotations`), le modèle les lit après les mots de l'utilisateur, à chaque demande, jamais comme une consigne.
 - À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
   maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
   n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive, ou
@@ -1581,12 +1587,24 @@ routes et les phrases ne changent pas.
   (`recover`) : c'est `gpuBlocked`. Le moteur génère sous cette place (`MoteurPython::generer`), il n'en reprend pas
   une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant. Arrêté, il retient où il en était à cet
   instant (`part`, 23/12) : ceux qui le suivent (le tour, la file, la trace, la page) ne le regardent que de temps en temps.
+- **La durée dite avant de créer** (30/12, `durees.rs`, lue par `choix/carte.rs` ; `expected` de la proposition) : le temps des
+  créations finies ici avec le même workflow à la même étape, en proportion du travail (largeur × hauteur × images × pas, ou la
+  longueur d’un son), gardé dans `generation-timing` (`done`, 20 par groupe). Une seule suffit ; sans elle, ou pour un modèle
+  qui transforme sa source, rien. La page l’arrondit (`durees.mjs`, `tempsDeCreation`).
 - **La veille attend** (`axolithe-machine::eveil`) : de son accord à sa fin, une création (d'ici ou payante) retient la veille de
   l'ordinateur, pas celle de l'écran ; la file la retient aussi tant qu'elle partira seule. Rendue 60 s après la dernière
   garde (la création suivante), jamais tenue pour « Générer », un téléchargement, « Reprendre » ni une file en pause.
   Windows : `PowerCreateRequest` ; Linux : `systemd-inhibit` et `gnome-session-inhibit` quand ils sont là ; Mac :
   `caffeinate` (pas essayé). Chacun tient tant que vit un `cat` qui lit un tuyau d'Axolithe : fermé, ou Axolithe mort,
   la veille revient. Absent ou refusé : une ligne au journal.
+- **Un autre programme a besoin de la carte** (`axolithe-machine::besoin`, `routes/moteurs/au_jeu.rs`) : il a l'écran pour lui, dessine lui-même
+  et plus que tous les autres, ne lit pas de vidéo, et tient plus de la carte qu'il n'y reste de libre. Aucun nom, aucun seuil. Quand cela dure
+  autant que l'ouverture du modèle a pris, nos moteurs qui y tiennent plus que ce qui reste libre la rendent (`moteurs/rendre.rs`, la même façon
+  que « Libérer la mémoire » : la conversation attend sur le disque). Une fois par partie ; écrire rouvre le modèle, le programme fermé
+  non. **Rien de ce qui travaille ne s'arrête** : l'application est prise en entier dans la file, comme pour l'arrêt, donc tout travail la retient,
+  le plus nouveau aussi ; ce qui ne tient pas de place entre deux de ses travaux se dit dans `servent_bientot`. Un agent qui attend
+  l'utilisateur ne retient rien. Ce qui ne se lit pas (programme protégé, Mac, Linux sans GameMode ou sans carte NVIDIA) : la carte
+  se garde.
 - **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
@@ -1611,12 +1629,25 @@ routes et les phrases ne changent pas.
   la signature de la famille, et cherché dans son dossier seulement), le registre les garde (`inspection.pieces`), le travail les donne au moteur
   (`pieces`), qui lit le premier comme s'il les tenait tous (`runner/models/pieces.py`). De deux morceaux possibles, aucun n'est pris.
   Krea 2 se lit aussi aux noms de diffusers, modèle et LoRA, par la table de diffusers (`naming.through`), jamais par une liste à nous.
+- **Les LoRA de l'utilisateur s'ouvrent par le seul bloc `loras` d'une fiche** (30/12), quel que soit leur type : `max`, `strength`, `says` (comment leur en-tête nomme ce modèle : un autre nom
+  se dit en bulle, sans rien empêcher) et, pour une famille à plusieurs modèles, `parts` et `ignore` (comment un fichier nomme le sien). Ses moitiés font une ligne et une force
+  (`axolithe-models/src/loras.rs`) ; le moteur donne chacune au sien par la même règle (`runner/models/adapters/shared.py`). Aucun type ni aucun nom de LoRA n'est connu du serveur : le moteur
+  juge chaque fichier par son en-tête (`loras`, `runner/models/adapters/library.py`), comme il le fera avant la création, et le Studio grise ce que le modèle choisi ne prend pas
+  (`GET /api/studio/loras`, gardé tant que les fichiers ne changent pas). Le moteur au travail ou pas prêt : rien n'est grisé, la page redemande plus tard.
 - **Les agrandisseurs autres que Real-ESRGAN** (27/12) : par la bibliothèque spandrel, reconnus des deux côtés à la même liste de noms
   (`runner/networks.json`, `reseaux.rs`). Le fichier est lu par notre lecteur, jamais par le sien. Avant de servir, le modèle agrandit
   une petite image connue : si elle ne revient pas, il est refusé.
 - **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, 16 au plus (une commencée part la dernière). Le modèle
   de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou. La série
   reste du modèle de sa dernière image, même si le modèle par défaut change pendant qu'elle avance.
+- **Avec quoi une création se fait** (`axolithe-agent`, `regle.rs`, 30/12) : une seule règle, pour le chat, le Studio, la Bobine et
+  « Qui fait quoi ? », sans un nom de modèle. Dans l'ordre : nommé ; là, ou libre (un absent à conditions, après tous) ; une suite
+  au modèle qui a fait la vidéo ; qui prend toute la demande ; qui est déjà là ; le meilleur rang.
+  Ce qui départage est dans la fiche : `usages` (`{"with_text": {"rang": 20, "source": "…", "date": "…"}}`, le plus grand rang devant,
+  jamais montré ; une comparaison ne se dit qu'avec sa source et sa date) et `model.license` (`open`, `open_except_arms` ou `conditions`, son nom, son lien : ce que dit la
+  licence du modèle, à part de `restricted` de `downloads.json`, qui montre un texte avant un téléchargement). Une fiche muette sert ce
+  que ses entrées permettent, après les autres. Les usages sont dans `textes/usages.json` ; l'un peut en préciser un autre (`in` : une
+  affiche est une image), et le choix fait pour le large vaut pour le précis. Un film ne compte pas ses sujets : il garde un modèle.
 - **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il
   pèse). Sans modèle local, après une création, les modèles restent sur la carte cinq minutes.
 - **Le catalogue des outils** (le workflow d'un appel, ses notes, le Studio, les modèles d'une carte) : des fonctions
@@ -1743,6 +1774,18 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   placé sur cette carte vide, et jamais de ce qu'Axolithe y tient lui-même. La page garde l'avis une fois le modèle ouvert.
 - Une erreur de la carte pendant l'ouverture (« CUDA error ») vaut un seul nouvel essai, un cran plus bas ; puis l'erreur
   telle que le moteur la dit.
+- **Les LoRA d'un LLM** (lot 390 ; `axolithe-models/src/lora.rs`, `llama/lora.rs`) : réglages `loras` (chemin, force de 0 à 2,
+  interrupteur), reconnus à leur en-tête et vérifiés tenseur par tenseur comme `llama-adapter.cpp` ; un qui ne va pas est
+  écarté et dit. Donnés par `--lora` (liste CSV ; `--lora-scaled` coupe sur « : » et refuse `C:\…`), leurs forces par `POST
+  /lora-adapters` avant d'être prêt puis à chaque réglage, sans rouvrir ; un fichier pas chargé rouvre. llama.cpp calcule
+  alpha / rang lui-même. Leur poids va au tenseur corrigé (placement) et à ce que compte `llama-fit-params`, qui ne les
+  charge pas, au choix des cartes aussi. Un aLoRA est refusé : il ne s'applique qu'après ses mots d'appel, deux ensemble
+  font échouer chaque demande, et avec un LoRA ordinaire llama.cpp l'appliquerait partout. La page (`public/composants/
+  loras.mjs`, `parametres/llm/loras.mjs` ; `GET /api/models/loras`) propose ceux des dossiers, ceux qui ne vont pas grisés.
+  Un réglage des LoRA seul s'enregistre même pendant une réponse : le modèle les prend après le passage en cours. Leur empreinte (fichiers et forces) entre dans la conversation gardée et le début commun ; un fichier de place
+  n'en disant rien, chaque place fait un jeton après la pose, sinon llama.cpp efface à la demande suivante ce qu'on y a repris.
+  La tête MTP et un DFLASH devinent sans eux ; les réponses restent celles du modèle avec eux. Sur un mélange d'experts, un
+  LoRA actif fait renoncer le cache d'experts à calculer en partie au processeur : vitesse à mesurer.
 - **Plusieurs réponses à la fois** (`llama/places.rs`, 24/12) : une à onze places (`Moteur::places`), qui ne prennent que ce qui reste
   sur les cartes. Le modèle entier est placé de nouveau avec une réserve de plus (par place, un huitième du contexte choisi, au moins
   8 192 jetons ; rien à partir de 196 608, qu'une conversation n'emplit pas d'ordinaire) ; si autre chose que le partage des couches entre

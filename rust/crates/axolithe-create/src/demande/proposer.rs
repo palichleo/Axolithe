@@ -23,6 +23,28 @@ use crate::createur::{Createur, Serie};
 use crate::proposition::{self, Depart, Maquette, Proposition, Vie, verbe_de_regle};
 
 impl Createur {
+    /// Aucun modèle de cet ordinateur ne prolonge une vidéo, mais l'un d'eux, ou un modèle libre, anime une image : la suite repart
+    /// de la dernière. Les arguments deviennent ceux d'une vidéo neuve ; faux, ils ne changent pas.
+    async fn suite_a_part(&self, arguments: &mut Map<String, Value>) -> Result<bool, Probleme> {
+        let Some(source) = arguments.get("source").and_then(Value::as_object).cloned() else {
+            return Ok(false);
+        };
+        let workflows = self.monde().workflows().await?;
+        let familles = self.monde().familles();
+        let catalogue = Catalogue {
+            workflows: &workflows,
+            familles: &familles,
+        };
+        if arguments.contains_key("reuse_output") || !catalogue.suite_en_animant() {
+            return Ok(false);
+        }
+        arguments.shift_remove("source");
+        let mut debut = source;
+        debut.insert("frame".into(), json!("last"));
+        arguments.insert("start_image".into(), Value::Object(debut));
+        Ok(true)
+    }
+
     pub(super) async fn proposer_dedans(
         &self,
         appels: &[Value],
@@ -41,7 +63,7 @@ impl Createur {
         if !est_uuid(&contexte.conversation) || !est_uuid(&contexte.tour) {
             return Err(Probleme::new(Code::IdentifiantConversationInvalide));
         }
-        let nom = appels
+        let mut nom = appels
             .first()
             .and_then(|a| a.get("function"))
             .and_then(|f| f.get("name"))
@@ -104,6 +126,12 @@ impl Createur {
         }
         let mut arguments = Self::arguments_de(&appel)?;
         let refaire = contexte.refaite.clone().filter(|_| arguments.contains_key("remake"));
+        let a_part = nom == "extend_video" && self.suite_a_part(&mut arguments).await?;
+        if a_part {
+            nom = "create_video".into();
+            appel["function"]["name"] = json!(nom);
+            appel["function"]["arguments"] = json!(axolithe_core::json::ecrire(&Value::Object(arguments.clone())));
+        }
         if arguments.contains_key("remake") && refaire.is_none() {
             return Err(Probleme::new(Code::RefaireALaMain));
         }
@@ -149,6 +177,9 @@ impl Createur {
             Choix::Dit(vue) => return Ok(vue),
             Choix::Fait(choisi) => *choisi,
         };
+        if a_part {
+            notes.push(axolithe_core::textes::texte(Code::SuiteAPart, &[]));
+        }
         let familles = self.monde().familles();
         let workflow_id = axolithe_agent::valeur::dit(args.get("workflow_id"));
         let workflow = self.monde().lire_workflow(workflow_id.clone()).await?;

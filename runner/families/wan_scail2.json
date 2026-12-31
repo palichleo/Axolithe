@@ -6,10 +6,18 @@
     "name": "Wan 2.1 SCAIL-2",
     "does": "Remplacer un personnage dans une vidéo.",
     "group": "video",
+    "license": {
+      "kind": "open_except_arms",
+      "name": "SAM License",
+      "url": "https://huggingface.co/Comfy-Org/sam3.1/blob/main/LICENSE"
+    },
     "order": 3,
     "names": [
       { "match": "scail", "name": "De base" }
     ]
+  },
+  "usages": {
+    "replace": { "rang": 10 }
   },
   "tasks": ["replace_character"],
   "shown": ["steps", "shift", "subject", "reference_subject", "audio"],
@@ -235,6 +243,11 @@
       "given": "Personnage",
       "label": "Personnage"
     }
+  },
+  "loras": {
+    "max": 8,
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["wan[-_ ]?2[._]?1", "^wan$"]
   },
   "template": {
     "name": "Wan 2.1 SCAIL-2 character replacement",

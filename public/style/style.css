@@ -34,11 +34,12 @@
 @import url('../composants/question-prise.css') layer(composants);
 @import url('../composants/dictee.css') layer(composants);
 @import url('../composants/liste.css') layer(composants);
+@import url('../composants/loras.css') layer(composants);
 @import url('../composants/formule.css') layer(composants);
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);
-@import url('../camera/plateau.css') layer(lieux);
+@import url('../camera/sortie.css') layer(lieux);
 @import url('../prises/scene.css') layer(lieux.dessous);
 @import url('../prises/fil.css') layer(lieux.dessous);
 @import url('../prises/cadre.css') layer(lieux.dessous);
@@ -94,11 +95,13 @@
 @import url('../chat/apercu/apercu.css') layer(lieux);
 @import url('../chat/feuille/feuille.css') layer(lieux);
 @import url('../parametres/parametres.css') layer(lieux);
+@import url('../parametres/bloc.css') layer(lieux);
 @import url('../studio/format.css') layer(lieux);
 @import url('../studio/file.css') layer(lieux);
 @import url('../studio/duree.css') layer(lieux);
 @import url('../studio/bords.css') layer(lieux);
 @import url('../studio/colonne.css') layer(lieux);
+@import url('../studio/camera.css') layer(lieux);
 @import url('../studio/reglages.css') layer(lieux);
 @import url('../studio/scene.css') layer(lieux);
 @import url('../studio/encours.css') layer(lieux);

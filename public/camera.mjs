@@ -70,6 +70,9 @@ const SHOTS = {
   medium: ['', 'medium shot', 1],
   wide: ['plan large', 'wide shot', 1.6],
 };
+/** The places an image is seen from, for who draws them or snaps to them: `{ id, value }`, in degrees or in times the distance. */
+const placesOf = table => Object.entries(table).map(([id, [, , value]]) => ({ id, value }));
+export const ANGLE_PLACES = { views: placesOf(VIEWS), heights: placesOf(HEIGHTS), shots: placesOf(SHOTS) };
 /**
  * What Qwen-Image-Edit is told to show an image again from there. (Tried on 22/12) « right side view » shows the left side
  * and « close-up » changes nothing: to the right, the camera is told how far to turn, in the words it knows, and the scene

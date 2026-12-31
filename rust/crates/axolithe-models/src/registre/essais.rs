@@ -402,10 +402,8 @@ fn un_lora_n_est_jamais_remplace_par_un_autre() {
     poids(&loras.join("another-wan-lora.safetensors"), wan);
     let nom = |fichier: &Fichier| fichier.path.file_name().unwrap().to_string_lossy().into_owned();
     // Le dossier répond toujours à qui le demande (un composant qu'aucun workflow ne fixe).
-    assert_eq!(
-        nom(&registre.choisir("lora", "ltx25", "", None).unwrap()),
-        "a-style.safetensors"
-    );
+    // Jamais pour un LoRA de l'utilisateur : rien dans sa fiche ne dit lequel serait le sien.
+    assert!(registre.choisir("lora", "ltx25", "", None).is_none());
     assert_eq!(
         nom(&registre.choisir("stepLora", "wan22", "", None).unwrap()),
         "another-wan-lora.safetensors"

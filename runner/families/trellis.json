@@ -6,8 +6,16 @@
     "name": "TRELLIS",
     "does": "Un objet en 3D d’après une image, ou plusieurs vues du même objet.",
     "group": "object",
+    "license": {
+      "kind": "open",
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html"
+    },
     "order": 1,
     "version": "Image Large"
+  },
+  "usages": {
+    "object": { "rang": 20 }
   },
   "tasks": ["create_object"],
   "shown": ["texture", "steps", "cfg"],

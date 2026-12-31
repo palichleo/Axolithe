@@ -11,6 +11,8 @@ La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul
 - `composants/` : un composant, un `.css` et un `.mjs`. `vivant/` : ce qui bouge, et le fond.
 - `axolithe.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
   `ancien`. On n'y ajoute rien : la règle d'un lieu va dans la feuille de ce lieu.
+- `parametres/bloc.css` : un groupe de réglages, le même dans toutes les pages des Paramètres. `section.settings-block` > `h3`, son
+  `.help-tip`, `.bloc-bout` (un geste, un total, au bout de la tête), puis `.settings-card`. Tout s'aligne à 18 px du bord.
 - Un lieu a son dossier : `fenetre/`, `chat/`, `studio/`… (`<lieu>.css`, `<lieu>.mjs`, essais dans `tests/`).
 
 ## `.neuf` et `.ancien`
@@ -73,7 +75,7 @@ mouvement sans fin en continu : sur un écran rapide, il fait redessiner toute l
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
 Le logo a le sien, `vivant/axo.js`, sans WebGL, le même à l'ouverture du programme ; ses tailles : 16, 20, 24, 32, 40, 48, ou plus de 60.
-Rien d'autre n'ouvre un WebGL, sauf le fond, le plateau 3D et la ville du Lab (`lab/scene/`), qui le rend dès que sa page se cache. Le fond suit la page tout seul (`vivant/fond.mjs`).
+Rien d'autre n'ouvre un WebGL, sauf le fond, la caméra du Studio (`camera/vue/`, rendu dès qu'elle se range) et la ville du Lab (`lab/scene/`), qui le rend dès que sa page se cache. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
 ## Les parties de la page
 

@@ -243,6 +243,20 @@ def frames(params, config):
     return dict(frames=sample(target, count, side))
 
 
+def loras(params, config):
+    """What a family takes of the LoRAs of a folder (runner.models.adapters.library), from their headers alone: asked
+    by the Studio for its list, before one is chosen."""
+    from runner.models.adapters.library import told
+    from runner.registry import absolute, fields
+
+    needed = ('pipeline', 'components', 'loras')
+    fields(params, (*needed, 'pieces'), needed, label='LoRAs asked of a family')
+    for path in [*params['components'].values(), *params['loras']]:
+        absolute(path, 'a file')
+    validate_config(config)
+    return told(params)
+
+
 def make_scene(params, config):
     """(0.6.536) The grey scene of a first image, for the page to film along the camera of the ball
     (runner.scene): on the processor, no video memory. It serves one model, and leaves with it."""

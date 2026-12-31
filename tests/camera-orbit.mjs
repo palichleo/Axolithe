@@ -19,7 +19,6 @@ import {
   refilmSizes,
   refilmStart,
   refilmTime,
-  workSaid,
 } from '../public/camera-orbit.mjs';
 
 // (0.6.240) « Changer d’angle » d'une vidéo faite : the camera placed by hand, one pose held or two. Nothing of it
@@ -136,8 +135,6 @@ test('where a camera stands in what the model holds: sure, possible, never learn
   assert.equal(orbitZone(at(40, 0), orbitBounds({ zones: { safe: { azimuth: 30, up: 20, down: 20 } } })), 'maybe');
   // What the plateau says of each.
   assert.deepEqual(ORBIT_WARNS, {
-    safe: '',
-    maybe: 'Angle possible, moins sûr : le modèle tourne souvent moins que demandé.',
     out: 'Hors de ce que le modèle sait faire : il n’a pas appris cet angle.',
     near: 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',
   });
@@ -207,6 +204,4 @@ test('(0.6.250) the size a clip is filmed again at: those of its format up to it
   assert.equal(refilmStart(sizes, seconds, orbitBounds({ made: [{ pixels: 768 * 448, frames: 121, seconds: 40 }] })), at('1600 × 896'));
   assert.equal(refilmStart(sizes, seconds, orbitBounds({ made: [{ pixels: 768 * 448, frames: 121, seconds: 2000 }] })), sizes[0]);
   assert.equal(refilmStart(sizes, seconds, orbitBounds({ made: [{ pixels: 768 * 448, frames: 121, seconds: 113 }], patience: 30 })), at('768 × 448'));
-  // A time as a sentence says it.
-  assert.deepEqual([3, 20, 57, 58, 100, 223, 290, 296, 354, 660].map(workSaid), ['5 s', '20 s', '55 s', '1 min', '1 min 40', '3 min 40', '4 min 50', '5 min', '6 min', '11 min']);
 });

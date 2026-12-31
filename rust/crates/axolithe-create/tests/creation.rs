@@ -129,6 +129,26 @@ async fn une_image_faite_est_rangee_meme_la_page_fermee() {
 }
 
 #[tokio::test]
+async fn la_carte_dit_la_duree_des_qu_une_creation_a_ete_faite_ici() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let premiere = proposer_une_image(&banc, 1).await;
+    // Jamais fait ici : rien, pas un nombre inventé.
+    assert!(premiere.get("expected").is_none(), "{premiere}");
+    banc.createur.accepter(accepter(&premiere, "onglet-1")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    // Ses temps s'écrivent juste après sa fin.
+    attendre_que("la durée sur la carte suivante", async || {
+        let suivante = proposer_une_image(&banc, 2).await;
+        match suivante["expected"].as_f64() {
+            Some(_) => Ok(()),
+            None => Err("rien"),
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une() {
     let dossier = axolithe_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());

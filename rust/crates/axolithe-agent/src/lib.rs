@@ -38,6 +38,7 @@ pub mod question;
 pub mod rappels;
 pub mod references;
 pub mod reflexion;
+pub mod regle;
 pub mod remarques;
 pub mod serie;
 pub mod sorties;
@@ -45,6 +46,7 @@ pub mod suite;
 pub mod table;
 pub mod textes;
 pub mod transcription;
+pub mod usages;
 pub mod valeur;
 
 // Les passages dédiés du modèle de chat : des demandes à part, avec leur propre consigne.

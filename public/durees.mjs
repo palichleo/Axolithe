@@ -18,3 +18,21 @@ export function dureeDite(secondes) {
   if (heures) return minutes ? `${heures} h ${deux(minutes)}` : `${heures} h`;
   return reste ? `${minutes} min ${deux(reste)}` : `${minutes} min`;
 }
+
+/** Le temps que prendra un travail, à grands pas : « 45 s », « 3 min 40 », « 11 min ». */
+export function workSaid(seconds) {
+  if (seconds < 57.5) return Math.max(5, Math.round(seconds / 5) * 5) + ' s';
+  if (seconds < 295) {
+    const rounded = Math.round(seconds / 10) * 10;
+    return Math.floor(rounded / 60) + ' min' + (rounded % 60 ? ' ' + String(rounded % 60).padStart(2, '0') : '');
+  }
+  return Math.round(seconds / 60) + ' min';
+}
+
+/**
+ * Ce qui se dit à côté de « Créer » : « environ 4 min », pour `fois` créations de `secondes` chacune (`expected` du
+ * serveur) ; '' quand il ne le sait pas, jamais un nombre inventé.
+ */
+export const tempsDeCreation = (secondes, fois = 1) => (typeof secondes === 'number' && secondes >= 0 ? 'environ ' + workSaid(secondes * fois) : '');
+/** Celui d'une demande d'Axolithe, pour tout ce que « Créer » lance : d'une série, les prises qui restent. */
+export const tempsDeLaDemande = ({ expected, series }) => tempsDeCreation(expected, (series?.total ?? 1) - (series?.index ?? 1) + 1);

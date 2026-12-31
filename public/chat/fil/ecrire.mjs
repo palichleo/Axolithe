@@ -5,6 +5,7 @@ import { boutonIcone } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
 import { quoteText } from '../../copy.mjs';
 import { markReferences } from '../../reference-picker.mjs';
+import { notesDites } from '../saisie/notes.mjs';
 import { clipPlayer } from '../../take-player.mjs';
 import { lastExchange } from '../../transcript.mjs';
 import { vignette } from '../agrandir.mjs';
@@ -68,7 +69,7 @@ export function filDuChat(axolithe) {
     return box;
   }
   /** (21/12) `host` : où il va (la page de sa conversation, montrée ou mise de côté), par défaut celle montrée. */
-  function userMessage(text, images, videos = [], host = null) {
+  function userMessage(text, images, videos = [], host = null, notes = null) {
     const article = node('article', 'message user');
     article.setAttribute('aria-label', 'Votre message');
     if (videos.length) {
@@ -115,6 +116,8 @@ export function filDuChat(axolithe) {
       if (said) article.append(said);
       article.append(marked);
     }
+    // Les notes posées sur une maquette, parties avec ces mots.
+    if (notes) article.append(notesDites(notes));
     (host ?? $('messages')).append(article);
     return article;
   }

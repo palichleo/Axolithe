@@ -1,12 +1,9 @@
-//! Le modèle d'une vidéo du Chat est le choix de l'application, sauf si l'utilisateur en nomme un
-//! (lib/unnamed-workflow.mjs). Le modèle de chat local en nomme un quand même : pour « une vidéo de 8 secondes d'un
-//! renard », il passait MiniMax H3 Omni (son essai réel du 28/11), bien que son outil dise « quand l'utilisateur le
-//! nomme ». La consigne n'est pas suivie : l'application regarde elle-même. Un workflow passé pour une vidéo que les
-//! messages de l'utilisateur ne nomment pas est retiré de l'appel, qui est alors routé comme si aucun n'était passé.
-//!
-//! `withChosenDefault` (le modèle par défaut choisi pour un usage) attend le directeur des modèles et la table des
-//! usages : étape 6.
+//! Le modèle d'une création du Chat est le choix de l'application (`axolithe_agent::regle`), sauf si l'utilisateur en nomme un.
+//! Le modèle de chat en nomme un quand même : pour « une vidéo de 8 secondes d'un renard », il passait MiniMax H3 Omni (son essai
+//! réel du 28/11), bien que son outil dise « quand l'utilisateur le nomme ». L'application regarde donc elle-même : un workflow que
+//! les messages de l'utilisateur ne nomment pas est retiré de l'appel, qui est routé comme si aucun n'était passé.
 
+use axolithe_agent::directeur::{nom_d_appel_cloud, noms_d_appel};
 use axolithe_core::json::{self, ecrire};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
@@ -82,50 +79,28 @@ pub fn nomme(messages: &Value, noms: &[&str]) -> bool {
     })
 }
 
-fn entree_texte<'a>(entree: Option<&'a Value>, cle: &str) -> Option<&'a str> {
-    entree?.get(cle)?.as_str()
-}
-
-/// Les arguments d'un appel (leur texte) sans le workflow d'une vidéo que l'utilisateur n'a pas nommé
-/// (`withoutUnnamedWorkflow`). `modeles` : les modèles qui font des vidéos, comme le catalogue les liste
-/// (`[{ name, create_video: { id, name }, extend_video }]`). Tout le reste revient tel quel.
-pub fn sans_workflow_non_nomme(texte: &str, verbe: &str, messages: &Value, modeles: &Value) -> String {
-    if verbe != "create_video" && verbe != "extend_video" {
-        return texte.to_string();
-    }
-    let Ok(arguments) = json::lire(texte.as_bytes()).map(json::normaliser) else {
+/// Les arguments d'un appel (leur texte) sans le workflow que l'utilisateur n'a pas nommé (`withoutUnnamedWorkflow`). `entrees` : la
+/// table des modèles (`axolithe_agent::table`). Tout le reste revient tel quel, un nom inconnu compris : le routeur le refuse.
+pub fn sans_workflow_non_nomme(texte: &str, messages: &Value, entrees: &[Value]) -> String {
+    let Ok(Value::Object(mut arguments)) = json::lire(texte.as_bytes()).map(json::normaliser) else {
         return texte.to_string();
     };
-    let Some(objet) = arguments.as_object() else {
+    let Some(dit) = arguments.get("workflow").and_then(Value::as_str) else {
         return texte.to_string();
     };
-    let Some(workflow) = objet.get("workflow").and_then(Value::as_str) else {
-        return texte.to_string();
-    };
-    let liste = modeles.as_array().map_or(&[][..], Vec::as_slice);
-    let trouve = liste.iter().find(|modele| {
-        ["create_video", "extend_video"].iter().any(|verbe| {
-            let entree = modele.get(*verbe).filter(|e| json::vrai(Some(e)));
-            entree_texte(entree, "id") == Some(workflow) || entree_texte(entree, "name") == Some(workflow)
-        })
+    let passe = entrees.iter().find(|entree| {
+        [entree.get("id"), entree.get("name")].contains(&Some(&Value::from(dit)))
+            || nom_d_appel_cloud(entree, entrees) == dit
     });
-    let Some(trouve) = trouve else {
+    let Some(passe) = passe else {
         return texte.to_string();
     };
-    let noms: Vec<&str> = [
-        trouve.get("name").and_then(Value::as_str),
-        entree_texte(trouve.get("create_video"), "name"),
-        entree_texte(trouve.get("extend_video"), "name"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if nomme(messages, &noms) {
+    let noms = noms_d_appel(passe);
+    if nomme(messages, &noms.iter().map(String::as_str).collect::<Vec<_>>()) {
         return texte.to_string();
     }
-    let mut reste = objet.clone();
-    reste.shift_remove("workflow");
-    ecrire(&Value::Object(reste))
+    arguments.shift_remove("workflow");
+    ecrire(&Value::Object(arguments))
 }
 
 #[cfg(test)]
@@ -134,13 +109,16 @@ mod essais {
 
     use super::*;
 
-    fn modeles() -> Value {
-        json!([
-            { "family": "ltx25", "name": "LTX 2.5", "create_video": { "id": "ltx-id", "name": "LTX 2.5" }, "extend_video": { "id": "ltx-id", "name": "LTX 2.5" } },
-            { "family": "minimax_h3", "name": "MiniMax H3", "create_video": { "id": "h3-id", "name": "MiniMax H3 Omni" }, "extend_video": null },
-            { "family": "pi_h3", "name": "pi H3", "create_video": { "id": "pi-id", "name": "pi H3" }, "extend_video": null },
-            { "family": "wan22", "name": "Wan 2.2", "create_video": { "id": "wan-id", "name": "Wan 2.2" }, "extend_video": null }
-        ])
+    fn modeles() -> Vec<Value> {
+        [
+            ("ltx-id", "LTX 2.5", "ltx25"),
+            ("h3-id", "MiniMax H3 Omni", "minimax_h3"),
+            ("pi-id", "pi H3", "pi_h3"),
+            ("wan-id", "Wan 2.2", "wan22"),
+            ("sfx-id", "Bruitages (MOSS-SoundEffect v2)", "moss_sfx"),
+        ]
+        .map(|(id, nom, famille)| json!({ "id": id, "name": nom, "family": famille, "where": "local" }))
+        .into()
     }
 
     fn utilisateur(contenu: &str) -> Value {
@@ -155,10 +133,9 @@ mod essais {
         ecrire(&base)
     }
 
-    fn laisse(demande: &str, plus: Value, verbe: &str) -> Value {
+    fn laisse(demande: &str, plus: Value) -> Value {
         serde_json::from_str(&sans_workflow_non_nomme(
             &arguments(plus),
-            verbe,
             &utilisateur(demande),
             &modeles(),
         ))
@@ -170,28 +147,19 @@ mod essais {
         assert_eq!(
             laisse(
                 "Fais-moi une vidéo de 8 secondes d’un renard qui court dans la neige.",
-                json!({ "workflow": "h3-id" }),
-                "create_video"
+                json!({ "workflow": "h3-id" })
             ),
             json!({ "prompt": "A fox runs in the snow.", "duration": 8 })
         );
         assert!(
-            laisse(
-                "Une vidéo d’un renard.",
-                json!({ "workflow": "MiniMax H3 Omni" }),
-                "create_video"
-            )
-            .get("workflow")
-            .is_none()
+            laisse("Une vidéo d’un renard.", json!({ "workflow": "MiniMax H3 Omni" }))
+                .get("workflow")
+                .is_none()
         );
         assert!(
-            laisse(
-                "Prolonge-la.",
-                json!({ "workflow": "ltx-id", "source": { "take": 3 } }),
-                "extend_video"
-            )
-            .get("workflow")
-            .is_none()
+            laisse("Prolonge-la.", json!({ "workflow": "ltx-id", "source": { "take": 3 } }))
+                .get("workflow")
+                .is_none()
         );
     }
 
@@ -204,25 +172,25 @@ mod essais {
             "avec MINIMAXH3 stp",
         ] {
             assert_eq!(
-                laisse(demande, json!({ "workflow": "h3-id" }), "create_video")["workflow"],
+                laisse(demande, json!({ "workflow": "h3-id" }))["workflow"],
                 "h3-id",
                 "{demande}"
             );
         }
         assert_eq!(
-            laisse("Fais-la avec Wan 2.2.", json!({ "workflow": "wan-id" }), "create_video")["workflow"],
+            laisse("Fais-la avec Wan 2.2.", json!({ "workflow": "wan-id" }))["workflow"],
             "wan-id"
         );
         assert_eq!(
-            laisse("fais la avec wan", json!({ "workflow": "wan-id" }), "create_video")["workflow"],
+            laisse("fais la avec wan", json!({ "workflow": "wan-id" }))["workflow"],
             "wan-id"
         );
         assert_eq!(
-            laisse("Essaie avec pi H3.", json!({ "workflow": "pi-id" }), "create_video")["workflow"],
+            laisse("Essaie avec pi H3.", json!({ "workflow": "pi-id" }))["workflow"],
             "pi-id"
         );
         assert_eq!(
-            laisse("avec LTX-2.5", json!({ "workflow": "ltx-id" }), "create_video")["workflow"],
+            laisse("avec LTX-2.5", json!({ "workflow": "ltx-id" }))["workflow"],
             "ltx-id"
         );
         let avant = json!([
@@ -230,13 +198,19 @@ mod essais {
             { "role": "assistant", "content": "D’accord." },
             { "role": "user", "content": [{ "type": "text", "text": "Une vidéo d’un renard." }] }
         ]);
-        let garde = sans_workflow_non_nomme(
-            &arguments(json!({ "workflow": "h3-id" })),
-            "create_video",
-            &avant,
-            &modeles(),
-        );
+        let garde = sans_workflow_non_nomme(&arguments(json!({ "workflow": "h3-id" })), &avant, &modeles());
         assert_eq!(serde_json::from_str::<Value>(&garde).unwrap()["workflow"], "h3-id");
+    }
+
+    /// Un son comme une vidéo : « bruitages » n'est pas le nom de son modèle.
+    #[test]
+    fn un_son_garde_le_modele_nomme_seulement() {
+        let sfx = json!({ "workflow": "Bruitages (MOSS-SoundEffect v2)" });
+        assert!(laisse("Des bruitages de pluie.", sfx.clone()).get("workflow").is_none());
+        assert_eq!(
+            laisse("La pluie, avec MOSS-SoundEffect.", sfx.clone())["workflow"],
+            sfx["workflow"]
+        );
     }
 
     #[test]
@@ -246,25 +220,16 @@ mod essais {
             &["Wan 2.2", "pi H3"]
         ));
         assert!(
-            laisse(
-                "Fais une vidéo avec LTX 2.5.",
-                json!({ "workflow": "h3-id" }),
-                "create_video"
-            )
-            .get("workflow")
-            .is_none()
+            laisse("Fais une vidéo avec LTX 2.5.", json!({ "workflow": "h3-id" }))
+                .get("workflow")
+                .is_none()
         );
         let dit = json!([
             { "role": "user", "content": "Une vidéo d’un renard." },
             { "role": "assistant", "content": "Un clip pour MiniMax H3 Omni." },
             { "role": "user", "internal": true, "content": "Référence : MiniMax H3." }
         ]);
-        let laisse = sans_workflow_non_nomme(
-            &arguments(json!({ "workflow": "h3-id" })),
-            "create_video",
-            &dit,
-            &modeles(),
-        );
+        let laisse = sans_workflow_non_nomme(&arguments(json!({ "workflow": "h3-id" })), &dit, &modeles());
         assert!(
             serde_json::from_str::<Value>(&laisse)
                 .unwrap()
@@ -275,17 +240,15 @@ mod essais {
 
     #[test]
     fn tout_le_reste_revient_tel_quel() {
-        let pareil = |texte: &str, verbe: &str| {
+        let pareil = |texte: &str| {
             assert_eq!(
-                sans_workflow_non_nomme(texte, verbe, &utilisateur("Un renard."), &modeles()),
+                sans_workflow_non_nomme(texte, &utilisateur("Un renard."), &modeles()),
                 texte
             );
         };
-        pareil(&arguments(json!({ "workflow": "h3-id" })), "create_audio");
-        pareil(&arguments(json!({ "workflow": "h3-id" })), "create_image");
-        pareil(&arguments(json!({})), "create_video");
-        pareil(&arguments(json!({ "workflow": "inconnu" })), "create_video");
-        pareil("{pas du JSON", "create_video");
-        pareil(&arguments(json!({ "workflow": 12 })), "create_video");
+        pareil(&arguments(json!({})));
+        pareil(&arguments(json!({ "workflow": "inconnu" })));
+        pareil("{pas du JSON");
+        pareil(&arguments(json!({ "workflow": 12 })));
     }
 }

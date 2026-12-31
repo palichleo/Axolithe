@@ -9,8 +9,8 @@ import { greyable, mediaOf } from '../valeurs.mjs';
 
 export function actionsDesPrises(studio) {
   const {
-    etat, api, node, notice, viewOutput, sayTip, ownWork, locked, whyNot, editImage, reangleImage, animateImage,
-    objectFrom, extendTake, refilmTake, finishTake, editor, turner, animator, load, where, refresh, render,
+    etat, api, node, notice, viewOutput, sayTip, ownWork, locked, whyNot, editImage, voirDAilleurs, sansRefilmeur, animateImage,
+    objectFrom, extendTake, finishTake, editor, turner, animator, prolonge, load, where, refresh, render,
   } = studio;
   // (0.6.868, maquette « lecteur V7 ») The same actions at the right of the bobine on the screen, for the take under its
   // head (reelActs). What they make goes on the bobine: « Changer de caméra », « Interpoler », « Upscale » in the place
@@ -29,6 +29,8 @@ export function actionsDesPrises(studio) {
     // (0.6.466, D7) While a take of the Studio is made, what makes a take of this one waits, greyed, and says why.
     held: () => (ownWork() ? RAIL_HELD : ''),
     refuse: id => empeche(id),
+    // (« Changer d'angle » se tire aussi, et garde l'angle de chaque prise : camera/ligne.mjs.)
+    propre: (action, record) => (['refilm', 'reangle'].includes(action.id) ? studio.gesteDeLaCamera(action, record) : null),
   });
   const SWAP_VERBS = { extend: 'extend_video', refilm: 'refilm_video', reangle: 'create_image' };
   const reelActions = outputActions({
@@ -78,6 +80,7 @@ export function actionsDesPrises(studio) {
   // Une prise indépendante, même quand la bobine ou une autre prise occupait l’écran.
   function newTakeScreen() {
     if (etat.screenOn === 'reel') studio.montage.hush?.();
+    studio.rangerLaCamera();
     studio.dropElement();
     etat.watched = etat.bare = null;
     etat.screenOn = 'media';
@@ -97,7 +100,7 @@ export function actionsDesPrises(studio) {
     // the bobine set in the panel is let go first.
     newTakeScreen();
     // (0.6.256, lot 4) Agrandir and Interpoler prepare their page and wait for its button: made at once before.
-    const geste = { edit: editImage, reangle: reangleImage, animate: animateImage, object: objectFrom, extend: extendTake, refilm: refilmTake }[id];
+    const geste = { edit: editImage, reangle: voirDAilleurs, animate: animateImage, object: objectFrom, extend: extendTake, refilm: voirDAilleurs }[id];
     return geste ? geste(record) : finishTake(record, id);
   }
   /**
@@ -111,10 +114,11 @@ export function actionsDesPrises(studio) {
     if (id === 'reangle') return turner() ? '' : reangleNone();
     const sans = () => ACTIONS.find(action => action.id === id).missing('video');
     if (id === 'animate') return animator() ? '' : sans();
+    if (id === 'refilm') return sansRefilmeur();
+    if (id === 'extend' && !prolonge() && animator()) return '';
     // No workflow continues a video here: set all the same, the Studio said « Aucun workflow prêt », nothing to come back with.
-    const outils = { extend: 'extend_video', refilm: 'refilm_video' }[id];
-    if (!outils) return '';
-    const list = etat.info?.tools?.[outils] ?? [];
+    if (id !== 'extend') return '';
+    const list = etat.info?.tools?.extend_video ?? [];
     return list.some(item => !item.unavailable) ? '' : list[0]?.unavailable || sans();
   }
   /**

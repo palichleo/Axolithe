@@ -7,7 +7,7 @@ import { MODIFIER } from '../mots.mjs';
 export function piedDuPrompt(studio) {
   const {
     etat, node, gpuError, recoverGPU, answering, boundChoice, triesStepper, enChemin, telechargement, button, decline,
-    render, advanceRow, wholeInBubble, askBox,
+    render, advanceRow, wholeInBubble, askBox, tempsDeCreer,
   } = studio;
   /** The foot of the prompt: « Créer » and what stands beside it or in its place. What « Télécharger » shows, or null. */
   function goGroup(workflow, foot, screen, { go, label, next, heldGpu }) {
@@ -17,8 +17,12 @@ export function piedDuPrompt(studio) {
       glass = node('div', 'studio-go-glass' + (next ? ' is-next' : ''));
     // A proposal of Axolithe waits for this button: it alone is lit, as « Valider » in the conversation.
     if (answering()) glass.className += ' is-asked';
+    // Le temps qu'elle prendra, à gauche du reste : écrit ou effacé, « Créer » et « − 1 + » ne bougent pas. Pas sur la
+    // barre d'une création en route.
+    const time = !etat.working || next ? tempsDeCreer(workflow) : null;
+    if (time) group.append(time);
     // (0.6.600, lot 4) A take of the bobine: « 1 / n » in the place of « − 1 + ».
-    const choice = etat.bound ? boundChoice() : triesStepper();
+    const choice = etat.vue ? null : etat.bound ? boundChoice() : triesStepper();
     if (choice) group.append(choice);
     glass.append(go);
     group.append(glass);

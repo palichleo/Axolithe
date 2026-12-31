@@ -10,7 +10,7 @@ import { longer, sizeChoices, sizeKey } from '../valeurs.mjs';
 export function formatEtTaille(studio) {
   const {
     etat, node, futureFrame, locked, drafts, clipSize, imageSuivie, sizing, shownSizes, current, render, reshape,
-    screenShape, finishOn, refilming, keptShape, select, aiTarget, resolutionSpec,
+    screenShape, finishOn, keptShape, select, aiTarget, resolutionSpec,
   } = studio;
   // Le format et la taille, sous l'écran : un bouton, et le cadre dont on tire le coin (studio/format.mjs). Fait une fois,
   // remis dans la barre à chaque dessin : il reste ouvert, le clavier dedans, pendant qu'on y choisit.
@@ -125,7 +125,6 @@ export function formatEtTaille(studio) {
     if (promptless(etat.mode)) return 'Un objet 3D n’a ni format ni résolution.';
     const finish = finishOn();
     if (finish) return 'Elle garde le format et la taille de sa prise.';
-    if (refilming()) return 'Elle garde le format de sa vidéo : sa taille se choisit dans les réglages.';
     if (etat.extending) return keptShape();
     if (workflow?.cloud) return cloudStudio.cloudShapeHeld(workflow);
     if (!workflow?.limits) return `${workflow?.name ?? 'Ce modèle'} garde le format et la taille de l’image donnée.`;

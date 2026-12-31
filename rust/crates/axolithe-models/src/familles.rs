@@ -61,6 +61,9 @@ pub struct NomConnu {
     #[serde(rename = "match")]
     pub motif: String,
     pub name: String,
+    /// Ce que cette version sait faire, quand la fiche en sert plusieurs qui ne font pas la même chose (des clés de `usages`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usages: Vec<String>,
 }
 
 /// Un composant d'une famille : la sorte de fichier qu'il lit et le dossier où il est rangé.
@@ -98,8 +101,6 @@ pub struct Famille {
     pub components: IndexMap<String, ComposantFamille>,
     pub parameters: Map<String, Value>,
     pub roles: IndexMap<String, RoleFamille>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preference: Option<serde_json::Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<Value>,
     #[serde(flatten)]

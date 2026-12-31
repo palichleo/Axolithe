@@ -18,8 +18,9 @@
  * of camera (`made`, kept by the application) or, when it never made one, how many times longer than the size
  * advised. No time measured on another computer is said.
  *
- * Nothing here needs the page: the plateau (public/camera/) draws with what these functions say.
+ * Nothing here needs the page: the ball (public/camera/) goes by what these functions say.
  */
+import { workSaid } from './durees.mjs';
 import { nearestFormat, sizesFor } from './formats.mjs';
 
 // What the tool is drawn with when the server says nothing of a bound (what its author gives for
@@ -128,10 +129,8 @@ export function orbitWorst(draft, bounds = ORBIT_BOUNDS) {
   if (!poses.some(pose => Math.hypot(pose.azimuth, pose.elevation) >= bounds.near)) return 'near';
   return zones.includes('maybe') ? 'maybe' : 'safe';
 }
-// What the plateau says of each, under what the camera sees.
+// Why one of them is not made, said beside the ball.
 export const ORBIT_WARNS = {
-  safe: '',
-  maybe: 'Angle possible, moins sûr : le modèle tourne souvent moins que demandé.',
   out: 'Hors de ce que le modèle sait faire : il n’a pas appris cet angle.',
   near: 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',
 };
@@ -206,15 +205,6 @@ export function refilmStart(sizes, seconds, bounds = ORBIT_BOUNDS) {
   const known = sizes.some(size => refilmTime(size, seconds, bounds)),
     fine = size => (known ? refilmTime(size, seconds, bounds).seconds <= bounds.patience * seconds : pixelsOf(size) <= bounds.advised);
   return sizes.filter(fine).at(-1) ?? sizes[0] ?? null;
-}
-/** A time as a sentence says it: « 45 s », « 3 min 40 », « 11 min ». */
-export function workSaid(seconds) {
-  if (seconds < 57.5) return Math.max(5, Math.round(seconds / 5) * 5) + ' s';
-  if (seconds < 295) {
-    const rounded = Math.round(seconds / 10) * 10;
-    return Math.floor(rounded / 60) + ' min' + (rounded % 60 ? ' ' + String(rounded % 60).padStart(2, '0') : '');
-  }
-  return Math.round(seconds / 60) + ' min';
 }
 /**
  * What is said under the bar of the size: `{ text, warn }`. With what this computer made: how long it would take,

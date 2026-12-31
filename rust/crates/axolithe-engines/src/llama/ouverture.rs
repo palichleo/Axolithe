@@ -9,6 +9,7 @@ use axolithe_models::placement::marge_de_carte;
 use serde_json::Value;
 
 use super::carte::EtatCarte;
+use super::lora::Forces;
 use super::patience::{Patience, Signes};
 use super::retrait::ouvertures;
 use super::veille::Veille;
@@ -179,6 +180,23 @@ impl Moteur {
                 () = arret.annulee() => return false,
             };
             if pret {
+                // Avant tout ce qu'il lira : ses LoRA aux forces réglées. Refusés, il ne répond pas sans eux.
+                match self.poser_les_loras().await {
+                    Forces::Posees => {}
+                    Forces::Parti => return false,
+                    Forces::Refusees => {
+                        let mut interieur = self.verrou();
+                        if arret.est_annulee() || !interieur.est_le_sien(id) {
+                            return false;
+                        }
+                        interieur.erreur = Probleme::new(Code::MoteurLorasRefuses).texte();
+                        interieur.etat = EtatModele::Error;
+                        drop(interieur);
+                        tuer.annuler();
+                        self.avertir();
+                        return false;
+                    }
+                }
                 let rendue = self.rendre_la_conversation(&arret).await;
                 if let (Some(debuts), Some(porte)) = (&self.debuts, self.porte()) {
                     let prise = rendue.map(|rendue| rendue.case);

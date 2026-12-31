@@ -49,15 +49,16 @@ export function messagesQuiAttendent(axolithe) {
       instructions = state.conversationInstructions ?? '',
       text = $('prompt').value.trim(),
       colle = axolithe.colles?.prendre($('prompt').value, text) ?? [],
-      message = { role: 'user', content: text, ...(colle.length ? { colle } : {}) },
-      remettre = () => remettreDansLaSaisie(talkId, { text, colles: textesColles(text, colle) });
+      notes = axolithe.notesJointes?.prendre(),
+      message = { role: 'user', content: text, ...(colle.length ? { colle } : {}), ...(notes ? { notes } : {}) },
+      remettre = () => remettreDansLaSaisie(talkId, { text, colles: textesColles(text, colle), notes });
     // Vidée tout de suite : « Entrée » une deuxième fois n'envoie rien de plus.
     $('prompt').value = '';
     updateControls();
     // Le message d'avant n'est pas encore au serveur : celui-ci passerait devant lui.
     if (tour?.aPartir) await Promise.race([tour.recu, tour.ended]);
     // Arrêtée, ou finie sans être partie : il n'attend pas avec elle, il part juste après elle.
-    if (tour?.controller.signal.aborted || (tour?.aPartir && turnOf(talkId) !== tour)) return envoyerApres(tour, talkId, text, colle, remettre);
+    if (tour?.controller.signal.aborted || (tour?.aPartir && turnOf(talkId) !== tour)) return envoyerApres(tour, talkId, text, { colle, notes }, remettre);
     let lu;
     try {
       lu = await (
@@ -89,14 +90,14 @@ export function messagesQuiAttendent(axolithe) {
    * Écrit juste après « Arrêter » : le message part dès que la réponse de `tour` a fini, seul (ce qu'elle rend à la saisie y
    * reste). Une autre conversation ouverte entre-temps : il attend dans la saisie de la sienne.
    */
-  async function envoyerApres(tour, talkId, text, colle, remettre) {
+  async function envoyerApres(tour, talkId, text, { colle, notes }, remettre) {
     await tour.ended;
     await tour.relue;
     const libre = () => shownHere(talkId) && !answering(talkId);
     // (Le serveur se dit libre juste après elle. Retenu plus longtemps par autre chose, le message ne partirait pas.)
     for (let essai = 0; essai < 20 && libre() && state.sendHeld; essai++) await new Promise(fin => setTimeout(fin, 150));
     if (!libre() || state.sendHeld) return remettre();
-    await axolithe.sendMessage({ preventDefault() {}, answer: text, colle });
+    await axolithe.sendMessage({ preventDefault() {}, answer: text, colle, notes });
   }
   /**
    * (21/12) Une réponse finie avec des messages en attente : le serveur en lance une nouvelle avec eux. Ils quittent leur

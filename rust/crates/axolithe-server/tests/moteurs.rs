@@ -11,6 +11,8 @@
     reason = "un programme d'essais (sans le harnais de Rust, cfg(test) n'y est pas posé)"
 )]
 
+#[path = "moteurs/au_jeu.rs"]
+mod au_jeu;
 #[path = "../../axolithe-engines/tests/faux/mod.rs"]
 mod faux;
 
@@ -140,6 +142,12 @@ fn main() -> ExitCode {
         }),
         ("un_autre_llm_choisi_l_ancien_quitte_la_carte", || {
             un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed_local()
+        }),
+        ("un_jeu_a_la_carte_quand_plus_rien_ne_travaille", || {
+            au_jeu::un_jeu_a_la_carte_quand_plus_rien_ne_travaille().boxed_local()
+        }),
+        ("un_agent_qui_attend_rend_la_carte_et_reprend", || {
+            au_jeu::un_agent_qui_attend_rend_la_carte_et_reprend().boxed_local()
         }),
     ];
     jouer_les_essais(

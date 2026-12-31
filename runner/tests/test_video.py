@@ -312,6 +312,8 @@ class VideoTests(unittest.TestCase):
             save_file(values, path, metadata=metadata)
             value_job = job()
             value_job['loras'] = [dict(id='slots', path=path, strength=1)]
+            # The names of the model as its file has them, then as its family reads them (runner.models.naming).
+            validate_loras(value_job, {'model': {'transformer_blocks.0.attn1.to_q.weight': {'shape': [2, 3]}}})
             headers = {'model': {'model.diffusion_model.transformer_blocks.0.attn1.to_q.weight': {'shape': [2, 3]}}}
             validate_loras(value_job, headers)
             with safe_open(path, framework='pt') as source:

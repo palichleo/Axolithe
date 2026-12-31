@@ -25,6 +25,7 @@ use crate::gguf::nature::{Nature, fiche};
 use crate::lab::chat::disques::AILLEURS;
 use crate::lab::chat::dossier::decrit;
 use crate::lab::chat::poids::langage;
+use crate::loras_llm::Loras;
 use crate::reglages::{self, Mtp};
 use crate::reunis::{self, Modele};
 use crate::sortie::Sortie;
@@ -533,6 +534,7 @@ impl Bibliotheque {
             && let Value::Object(valeurs) = &mut valeurs
         {
             valeurs.shift_remove(reglages::DFLASH);
+            valeurs.shift_remove(reglages::LORAS);
         }
         valeurs
     }
@@ -552,14 +554,10 @@ impl Bibliotheque {
         valeurs
     }
 
-    /// Le fichier DFLASH que l'utilisateur a choisi pour le LLM `id`.
-    pub fn dflash(donnees: &Donnees, id: &str, config: &Value) -> reglages::Dflash {
+    /// Les réglages facultatifs du LLM `id` : ce qui devine ses mots, son tirage, ses LoRA.
+    pub fn options(donnees: &Donnees, id: &str, config: &Value) -> reglages::Options {
         let valeurs = Self::memoire(donnees, id, config);
-        valeurs
-            .as_object()
-            .map(reglages::Options::relire)
-            .unwrap_or_default()
-            .dflash
+        valeurs.as_object().map(reglages::Options::relire).unwrap_or_default()
     }
 
     /// config.json une fois le LLM `choisi` pris pour le chat : ses chemins et sa mémoire (celle d'avant pour un
@@ -616,6 +614,7 @@ impl Bibliotheque {
             if donnees.initial.is_none() {
                 let mut initial = valeurs_memoire(&memoire_de(config), reglages::Options::default())?;
                 initial.options.dflash = reglages::Dflash::Auto;
+                initial.options.loras = Loras::default();
                 donnees.initial = Some(initial);
             }
             donnees.settings.insert(id.clone(), valeurs.clone());

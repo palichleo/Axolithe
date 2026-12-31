@@ -40,6 +40,11 @@ use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 use crate::routes::cartes::{self, Affectation};
 
+pub mod au_jeu;
+mod rendre;
+
+use rendre::{TOUS, rendre};
+
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/config", route_post(configurer))
@@ -80,6 +85,8 @@ pub struct Moteurs {
     pub modeles: Arc<RwLock<PathBuf>>,
     /// Le bloc des cartes graphiques : où chaque moteur tourne.
     pub cartes: Arc<Affectation>,
+    /// Sa carte, rendue à un autre programme qui en a besoin.
+    pub carte: au_jeu::Carte,
 }
 
 /// Ce qui est demandé au modèle de chat, regardé de nouveau après cela.
@@ -286,6 +293,7 @@ impl Moteurs {
             change,
             modeles,
             cartes,
+            carte: au_jeu::Carte::default(),
         }
     }
 
@@ -301,13 +309,7 @@ impl Moteurs {
     /// disque ; rien : aucune n'y va.
     pub async fn ceder_la_carte(&self, file: &File, garder: Option<&str>) -> bool {
         let etait = matches!(self.chat.etat_seul(), EtatModele::Ready | EtatModele::Loading);
-        let garder = match garder {
-            Some(qui) => file
-                .conversation(Lieu::ModeleChat, Some(qui))
-                .ok_or("personne ne lui a parlé depuis son ouverture"),
-            None => Err("les conversations ne se gardent pas (Paramètres)"),
-        };
-        self.chat.ceder(garder).await;
+        self.laisser_le_chat(file, garder, Raison::Creation).await;
         let dictee = async {
             if !self.cartes.dictee_a_part() {
                 self.dictee.ceder().await;
@@ -315,6 +317,17 @@ impl Moteurs {
         };
         let _ = tokio::join!(dictee, self.voix.ceder());
         etait
+    }
+
+    /// Le modèle de chat quitte sa carte ; `garder` comme dans `ceder_la_carte`.
+    pub async fn laisser_le_chat(&self, file: &File, garder: Option<&str>, raison: Raison) {
+        let garder = match garder {
+            Some(qui) => file
+                .conversation(Lieu::ModeleChat, Some(qui))
+                .ok_or("personne ne lui a parlé depuis son ouverture"),
+            None => Err("les conversations ne se gardent pas (Paramètres)"),
+        };
+        self.chat.quitter_la_carte(garder, raison).await;
     }
 
     /// Une création se fait à côté du modèle de chat, qui reste : la dictée et la voix seules lui laissent sa carte, si
@@ -421,7 +434,7 @@ async fn configurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
     let usage = (id.as_str(), suivante.model_path.as_str());
     let donnees = super::modeles::llm_connus(&etat).await;
     let llms = Map::from_iter([(id.clone(), memoire)]);
-    super::modeles::verifier_les_dflash(&etat, &donnees, &llms, usage, &avant.en_json()).await?;
+    super::modeles::verifier_les_choix(&etat, &donnees, &llms, usage, &avant.en_json()).await?;
     let _place = etat
         .file
         .prendre(
@@ -553,36 +566,6 @@ fn memoire_tenue(etat: &Etat) -> Option<Code> {
     }
 }
 
-/// Ce qu'Axolithe tient en mémoire et sur la carte, rendu (« Arrêter », « Libérer la mémoire ») : le modèle de chat
-/// arrêté, les modèles que le moteur des créations garde entre deux créations, les moteurs de la dictée et de la
-/// voix. Le moteur des créations lui-même reste démarré. Dit ce qui est parti, dont ce qu'une création a laissé sur la
-/// carte (`card`).
-async fn rendre_la_memoire(etat: &Etat, arreter_le_chat: bool) -> Value {
-    let mut chat = false;
-    if arreter_le_chat {
-        chat = matches!(etat.moteurs.chat.etat_seul(), EtatModele::Loading | EtatModele::Ready);
-        etat.moteurs.chat.arreter().await;
-    }
-    let carte = etat.createur.rendre_la_carte().await;
-    let modeles = match etat.moteur_python.decharger().await {
-        Ok(rendu) => {
-            let plus = |cle: &str| {
-                rendu
-                    .get(cle)
-                    .and_then(Value::as_f64)
-                    .is_some_and(|valeur| valeur > 0.0)
-            };
-            plus("freedRamGiB") || plus("allocatedGiB")
-        }
-        Err(probleme) => {
-            tracing::warn!("déchargement des modèles : {probleme}");
-            false
-        }
-    };
-    tokio::join!(etat.moteurs.dictee.decharger(), etat.moteurs.voix.decharger());
-    json!({ "chat": chat, "card": carte, "models": modeles, "dictation": true, "voice": true })
-}
-
 async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
     if occupe(&etat, &[Genre::ChargementModeleChat]) {
@@ -591,7 +574,7 @@ async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     if occupe(&etat, &[Genre::Creation]) {
         return Err(Probleme::new(Code::MoteurAnnulerGeneration).into());
     }
-    rendre_la_memoire(&etat, true).await;
+    rendre(&etat, TOUS, Raison::Demande).await;
     Ok(json(StatusCode::OK, &statut(&etat)))
 }
 
@@ -600,7 +583,7 @@ async fn liberer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     if let Some(code) = memoire_tenue(&etat) {
         return Err(Probleme::new(code).into());
     }
-    let liberee = rendre_la_memoire(&etat, true).await;
+    let liberee = rendre(&etat, TOUS, Raison::Demande).await;
     let mut reponse = match statut(&etat) {
         Value::Object(objet) => objet,
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
@@ -1071,6 +1054,7 @@ pub async fn au_lancement(etat: &Etat) {
         tracing::warn!("sortie maximale d'origine : {probleme}");
     }
     tokio::spawn(lire_les_debuts(etat.clone()));
+    au_jeu::au_lancement(etat);
     let lui = etat.clone();
     tokio::spawn(async move {
         let mut avant = lui.moteurs.chat.etat_seul();
@@ -1079,6 +1063,7 @@ pub async fn au_lancement(etat: &Etat) {
                 () = lui.moteurs.change.notified() => {}
                 () = lui.arret.annulee() => return,
             }
+            lui.moteurs.carte.suivre(lui.moteurs.chat.etat_seul());
             crate::routes::systeme::dire_statut(&lui);
             // Ouvert ou fermé : la carte où la prochaine création se fera n'est plus la même (deux cartes ou plus).
             let chat = lui.moteurs.chat.etat_seul();
@@ -1137,10 +1122,12 @@ async fn lire_les_debuts(etat: Etat) {
 /// (`llms` : id → valeurs ; celles du LLM en usage vont aussi dans `config`, que son moteur lit).
 async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    if occupe(
-        &etat,
-        &[Genre::ChoixFichier, Genre::Creation, Genre::ChargementModeleChat],
-    ) || reponse_en_cours(&etat)
+    let seuls_les_loras = super::modeles::loras::seuls(&demande);
+    if !seuls_les_loras
+        && (occupe(
+            &etat,
+            &[Genre::ChoixFichier, Genre::Creation, Genre::ChargementModeleChat],
+        ) || reponse_en_cours(&etat))
     {
         return Err(Probleme::new(Code::OperationEnCours).into());
     }
@@ -1185,7 +1172,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         llms.insert(actif.clone(), memoire_reglee(&suivante));
     }
     let usage = (actif.as_str(), suivante.model_path.as_str());
-    super::modeles::verifier_les_dflash(&etat, &connus, &llms, usage, &avant.en_json()).await?;
+    super::modeles::verifier_les_choix(&etat, &connus, &llms, usage, &avant.en_json()).await?;
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;
     // Son tirage se règle aussi pendant qu'il est ouvert : il part avec sa réponse suivante.
@@ -1208,14 +1195,19 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
             return Err(Probleme::new(Code::BobineExporte).into());
         }
     }
-    let _place = etat
-        .file
-        .prendre(
-            Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false),
-            Politique::SiLibre,
-        )
-        .await
-        .map_err(|refus| refus_du_modele(refus, Code::OperationEnCours))?;
+    // Des LoRA seuls s'écrivent sans attendre : rien de ce qu'une réponse en cours lit n'en change.
+    let _place = match seuls_les_loras {
+        true => None,
+        false => Some(
+            etat.file
+                .prendre(
+                    Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false),
+                    Politique::SiLibre,
+                )
+                .await
+                .map_err(|refus| refus_du_modele(refus, Code::OperationEnCours))?,
+        ),
+    };
     if let Err(probleme) = super::modeles::retenir_les_llm(&etat, &Value::Object(llms), &avant.en_json()).await
         && demande
             .get("llms")
@@ -1226,6 +1218,10 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     }
     if change {
         reglages::ecrire(&etat.base, Cle::Config, &suivante.en_json()).await?;
+    }
+    // Le modèle ouvert les prend après la réponse qu'il écrit, s'il en écrit une.
+    if suivante.options.loras != avant.options.loras {
+        tokio::spawn(super::modeles::loras::appliquer(etat.clone()));
     }
     if let Some(generation) = generation {
         super::catalogue::garder_les_reglages(&etat, &Value::Object(generation)).await?;

@@ -19,12 +19,13 @@ const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
 const LIGNES: [&str; 2] = ["generation", "llm"];
-const CLES: [&str; 7] = [
+const CLES: [&str; 8] = [
     "saveHistory",
     "memory",
     "room",
     "watermark",
     "gpus",
+    "yieldCard",
     "recentModels",
     "seen",
 ];
@@ -238,6 +239,9 @@ pub fn relire(enregistrees: Option<&Value>) -> Value {
     if let Some(choix) = enregistrees.get("gpus") {
         preferences.insert("gpus".into(), cartes(choix));
     }
+    if let Some(rendre) = enregistrees.get("yieldCard").and_then(Value::as_bool) {
+        preferences.insert("yieldCard".into(), json!(rendre));
+    }
     if let Some(liste) = enregistrees.get("recentModels") {
         preferences.insert("recentModels".into(), recents(liste));
     }
@@ -295,7 +299,8 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
     if demande.get("saveHistory").is_some_and(|garder| !garder.is_boolean()) {
         return Err(Probleme::new(Code::ChoixHistoriqueInvalide));
     }
-    if demande.get("memory").is_some_and(|retenir| !retenir.is_boolean()) {
+    let mut bascules = ["memory", "yieldCard"].iter().filter_map(|cle| demande.get(*cle));
+    if bascules.any(|bascule| !bascule.is_boolean()) {
         return Err(Probleme::new(Code::PreferencesInvalides));
     }
     if let Some(piece) = demande.get("room") {
@@ -316,6 +321,16 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
         suivantes.insert(cle, valeur);
     }
     Ok(Value::Object(suivantes))
+}
+
+/// La carte se rend-elle à un autre programme qui en a besoin, tant que l'utilisateur n'a rien choisi ? Non tant que ce n'a pas
+/// été vu sur de vrais jeux (lot 392).
+const CARTE_RENDUE_AU_DEPART: bool = false;
+
+/// Si la carte se rend quand un autre programme en a besoin.
+pub fn rend_la_carte(preferences: &Value) -> bool {
+    let choisi = preferences.get("yieldCard").and_then(Value::as_bool);
+    choisi.unwrap_or(CARTE_RENDUE_AU_DEPART)
 }
 
 /// Si l'historique est gardé.

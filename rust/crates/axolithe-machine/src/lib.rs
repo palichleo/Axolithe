@@ -5,6 +5,7 @@
 //! - `cartes`, `affectation` : les cartes graphiques nommées, les choix de l'utilisateur, où chaque moteur tourne
 //!   et ce qu'il reçoit pour cela (public/graphics-cards.mjs, lib/gpu-devices.mjs).
 //!
+//! - `besoin` : un autre programme a-t-il besoin de la carte où un modèle attend.
 //! - `chemins` : le dossier où mène un chemin écrit dans une réponse.
 //! - `commande` : demander quelque chose à un programme du système, borné dans le temps.
 //! - `console` : la page de code où un programme de Windows écrit dans sa console.
@@ -24,6 +25,11 @@
 //! Ne dépend que d'`axolithe-core`.
 
 pub mod affectation;
+#[allow(
+    unsafe_code,
+    reason = "lire l'écran et la carte par programme sont des appels du système"
+)]
+pub mod besoin;
 pub mod cartes;
 pub mod chemins;
 pub mod commande;

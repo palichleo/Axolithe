@@ -162,10 +162,11 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
 }
 
 impl ConfigLlm {
-    /// Ce qu'un modèle ouvert ne peut pas changer en route : tout, sauf son tirage.
+    /// Ce qu'un modèle ouvert ne peut pas changer en route : tout, sauf son tirage et ses LoRA, qu'il prend d'une réponse
+    /// à l'autre ou en se rouvrant (`llama::Moteur::regler_les_loras`).
     pub fn a_l_arret(&self) -> ConfigLlm {
         ConfigLlm {
-            options: self.options.du_lancement(),
+            options: self.options.du_lancement().sans_les_loras(),
             ..self.clone()
         }
     }

@@ -7,10 +7,18 @@
     "name": "Wan 2.2",
     "does": "Animer une image, sans le son.",
     "group": "video",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 4,
     "names": [
       { "match": "i2v", "name": "Image vers vidéo" }
     ]
+  },
+  "usages": {
+    "animate": { "rang": 10 }
   },
   "tasks": ["create_video"],
   "shown": ["steps", "cfg", "shift", "fps"],
@@ -241,6 +249,16 @@
       "label": "Image de début"
     }
   },
+  "loras": {
+    "max": 8,
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["wan[-_ ]?2[._]?2", "^wan$"],
+    "parts": {
+      "high": { "component": "model", "label": "bruit fort", "match": "(?:^|[^a-z])(?:high|hn)(?:[ _-]?noise)?(?:[^a-z]|$)" },
+      "low": { "component": "modelLow", "label": "bruit faible", "match": "(?:^|[^a-z])(?:low|ln)(?:[ _-]?noise)?(?:[^a-z]|$)" }
+    },
+    "ignore": "(?:high|low)[ _-]?(?:v?ram|mem(?:ory)?|res(?:olution)?)(?:[^a-z]|$)"
+  },
   "template": {
     "name": "Wan 2.2 image to video",
     "description": "Animates an image: a clip of 2 to 5 seconds that starts on it, without sound.",
@@ -329,6 +347,5 @@
         "name": "Image de début"
       }
     ]
-  },
-  "preference": -1
+  }
 }

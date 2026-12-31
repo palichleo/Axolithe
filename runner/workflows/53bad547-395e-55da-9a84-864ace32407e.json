@@ -5,7 +5,7 @@
   "pipeline": "wan22_text",
   "mediaType": "video",
   "name": "Wan 2.2 Texte",
-  "description": "Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début : Wan 2.2 en anime une ; LTX 2.5 et MiniMax H3 font aussi le son.",
+  "description": "Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début.",
   "components": {
     "model": {
       "policy": "fixed",

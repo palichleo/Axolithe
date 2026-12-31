@@ -1,4 +1,4 @@
-import { plateau } from './camera/plateau.mjs';
+import { cameraSortie } from './camera/sortie.mjs';
 import { nearestFormat } from './formats.mjs';
 import { bordsDuStudio } from './studio/bords.mjs';
 import { creationEnCours } from './studio/encours.mjs';
@@ -42,6 +42,7 @@ import { menuDesPrises } from './studio/prises/menu.mjs';
 import { moteur } from './studio/moteur.mjs';
 import { boutonCreer } from './studio/ecran/bouton.mjs';
 import { demande } from './studio/creation/demande.mjs';
+import { temps } from './studio/creation/temps.mjs';
 import { repondre } from './studio/axolithe/repondre.mjs';
 import { barreDeLEcran } from './studio/ecran/barre.mjs';
 import { scene } from './studio/ecran/scene.mjs';
@@ -70,6 +71,8 @@ export function setupStudio({
   icon,
   notice,
   oublierAvis = () => {},
+  // Un modèle pris à la main, gardé pour les créations suivantes (choix-du-modele.mjs).
+  retenirLeChoix,
   assets,
   viewOutput,
   // (Léo, 22/12) « Archives du projet », at the head of the Prises.
@@ -115,8 +118,8 @@ export function setupStudio({
   // Resolves once the page has stopped moving (a change of view): drawing the Studio again then
   // made the movement stutter.
   afterMove = () => Promise.resolve(),
-  // The plateau of the camera (public/camera/plateau.mjs); a test gives its own.
-  makePlateau = plateau,
+  // La caméra sortie sur l'écran (public/camera/sortie.mjs) ; un essai donne la sienne.
+  makeCamera = cameraSortie,
   // The pace of what moves: 1 as it is seen, 0 at once (the tests).
   pace = 1,
   // The last generation left the card held (its engine did not say it let it go): « Libérer le GPU ».
@@ -186,14 +189,13 @@ export function setupStudio({
     finishing: null,
     // (0.6.256) The image « Animer » put as the start of a video: shown on the screen of Vidéo while it is its Début.
     animated: null,
-    refilmId: null, // (0.6.240) the id of that clip when its camera is changed in place of being continued
-    refilmGate: null, // (0.6.240) « Changer la caméra » lit or greyed in place, set with its button
+    vue: null, // la prise vue d'ailleurs (camera/refilmer.mjs) : { record, avant, pied }, `avant` : le formulaire mis de côté
     failure: '',
     billed: '', // (0.6.747) a CLOUD take billed more than agreed, said under the screen (studio-cloud.mjs, cloudBilled)
     advanced: false, // « Plus de réglages » is open
     pieceOpen: null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus: false, // (0.6.204) that window was just opened by a click: the focus goes into it
-    cameraOpen: false, // (22/12) the plateau of the camera stands in the place of the take (public/camera/)
+    cameraOpen: false, // la caméra est sortie sur l'écran (public/camera/)
     moreFocus: false, // (0.6.206) the same for the window of « Plus de réglages », opened by its pill
     drawn: null, // the size the frame was last drawn at, to ease from
     watching: null, // follows the size of the stage
@@ -269,7 +271,7 @@ export function setupStudio({
     flashUntil: 0,
     // The line from the start to the end: its figure follows the duration bar.
     span: null,
-    // Le plateau ouvert, `{ element, key, seen }` : le même d'un dessin du Studio à l'autre.
+    // La caméra sortie, `{ camera, key, seen }` : la même d'un dessin du Studio à l'autre.
     table: null,
     tableFocus: false,
     // Le format sous la souris, dans le panneau du format.
@@ -330,9 +332,9 @@ export function setupStudio({
    * reçoit de celles posées avant elle ; `studio.nom`, dans son code, ce qui n'existe qu'après elle.
    */
   const studio = {
-    etat, $, wait, api, node, icon, notice, oublierAvis, assets, viewOutput, showArchives, castInWindow, onCast,
+    etat, $, wait, api, node, icon, notice, oublierAvis, retenirLeChoix, assets, viewOutput, showArchives, castInWindow, onCast,
     waitForModel, blocked, onChange, shownConversation, shownProject, ensureConversation, onWork, mayBegin, elsewhere,
-    paying, nameOf, projects, onLock, run, reveal, stopTurn, afterMove, makePlateau, pace, gpuBlocked, missingFolder, gpuError,
+    paying, nameOf, projects, onLock, run, reveal, stopTurn, afterMove, makeCamera, pace, gpuBlocked, missingFolder, gpuError,
     gpuMade, recoverGPU, onAccount, mark, onAnimate, onMade, onLooked, onScreen, onRemoved, openStudio, answer, making, sayTip,
     dictation, file, unknown, queueBlock, enCours,
   };
@@ -340,7 +342,7 @@ export function setupStudio({
     tenue, lumiere, champs, dessiner, brouillons, priseDeLaBobine, modeleEnMain, forme, ligneDeCamera, taille, loras,
     garder, formatEtTaille, lignes, ligneDuModele, cases, retirees, pieces, lire, reprendreUnePrise, regarder, refilmer,
     prolonger, versions, agrandir, rangees, corriger, actionsDesPrises, retirer, laBobine, avancement, mediaDeLEcran,
-    enrichir, menuDesPrises, moteur, boutonCreer, demande, repondre, barreDeLEcran, scene, panneauDeLaBobine,
+    enrichir, menuDesPrises, moteur, boutonCreer, demande, temps, repondre, barreDeLEcran, scene, panneauDeLaBobine,
     piedDuPrompt, longueur, formulaire, touches, proposer, suivreLeChat, suivreLaFile, creer,
   ])
     Object.assign(studio, partie(studio));
@@ -473,7 +475,7 @@ export function setupStudio({
       const laisses = [...leftDrafts];
       // (Une prise de la bobine dans le panneau est à la bobine : ce qui y était avant elle.)
       const libre = etat.freeDraft && { mode: etat.freeDraft.mode, drafts: { ...drafts, [etat.freeDraft.kind]: etat.freeDraft.draft }, poses: etat.poses };
-      if (etat.draftsKey !== null) laisses.push([etat.draftsKey, laissee(drafts, etat.looked ?? libre ?? undefined)]);
+      if (etat.draftsKey !== null) laisses.push([etat.draftsKey, laissee(drafts, etat.looked ?? etat.vue?.avant ?? libre ?? undefined)]);
       // L'adresse d'un fichier de cette page ne mène nulle part dans la suivante.
       return { laisses: JSON.parse(JSON.stringify(laisses, (_, valeur) => (typeof valeur === 'string' && valeur.startsWith('blob:') ? '' : valeur))) };
     },

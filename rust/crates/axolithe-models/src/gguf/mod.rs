@@ -152,6 +152,8 @@ struct Lue {
     metadonnees: Map<String, Value>,
     /// Les octets de chaque tenseur, et où il commence dans le fichier.
     tenseurs: BTreeMap<String, u64>,
+    /// Les dimensions de chacun, la plus courte en premier.
+    formes: BTreeMap<String, Vec<u64>>,
     debuts: BTreeMap<String, u64>,
     /// Un tenseur commence après la fin du fichier : il en manque un bout.
     coupe: bool,
@@ -190,7 +192,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     }
     let mut metadonnees = Map::new();
     lire_paires(&mut curseur, paires, &mut metadonnees)?;
-    let (mut listes, mut fins) = (Vec::new(), Vec::new());
+    let (mut listes, mut fins, mut formes) = (Vec::new(), Vec::new(), BTreeMap::new());
     for _ in 0..nombre {
         let nom = curseur.texte()?;
         let dimensions = curseur.u32()?;
@@ -207,6 +209,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         let ligne = forme.first().copied().unwrap_or(1);
         let pese = du_nom(&nom_du_type(genre)).and_then(|genre| genre.octets(valeurs, ligne));
         fins.push(pese.map(|pese| position.saturating_add(pese)));
+        formes.insert(nom.clone(), forme);
         listes.push((nom, position));
     }
     // Un alignement nul ou négatif (aucun fichier réel) : celui par défaut.
@@ -240,6 +243,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     Ok(Lue {
         metadonnees,
         tenseurs,
+        formes,
         debuts: debuts.collect(),
         coupe,
         entier,
@@ -316,6 +320,35 @@ pub fn disposition(chemin: &Path, limite: u64) -> Option<Disposition> {
         taille,
         fichiers,
     })
+}
+
+/// Ce que l'en-tête d'un modèle dit de ses tenseurs : leurs dimensions et leurs octets, sans leurs poids.
+#[derive(Debug, Clone, Default)]
+pub struct Formes {
+    pub metadonnees: Map<String, Value>,
+    pub tenseurs: BTreeMap<String, Vec<u64>>,
+    /// Les octets de chacun, comme dans une disposition.
+    pub octets: BTreeMap<String, u64>,
+    /// Aucun tenseur ne manque : chacun finit dans son fichier.
+    pub entier: bool,
+}
+
+/// Les formes du modèle à `chemin`, chacun de ses morceaux compris ; rien quand l'un d'eux ne se lit pas comme un GGUF.
+pub fn formes(chemin: &Path) -> Option<Formes> {
+    let mut dites: Option<Formes> = None;
+    for fichier in morceaux(chemin) {
+        let (mut lue, _) = lire_entete_entier(&fichier, LIMITE_DISPOSITION).ok()?;
+        let metadonnees = std::mem::take(&mut lue.metadonnees);
+        let toutes = dites.get_or_insert_with(|| Formes {
+            metadonnees,
+            entier: true,
+            ..Formes::default()
+        });
+        toutes.tenseurs.extend(lue.formes);
+        toutes.octets.extend(lue.tenseurs);
+        toutes.entier &= lue.entier;
+    }
+    dites
 }
 
 /// Où commence chaque tenseur du modèle à `chemin` : son fichier, et sa place dedans. Ceux d'un morceau illisible n'y sont pas.

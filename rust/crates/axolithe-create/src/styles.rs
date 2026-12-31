@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 /// Une famille qui prend les LoRA de l'utilisateur (`takesStyles`) : son manifeste le dit.
 pub fn prend_les_styles(familles: &Familles, pipeline: &str) -> bool {
-    familles.manifestes.get(pipeline).and_then(|m| m.get("styles")) == Some(&Value::Bool(true))
+    axolithe_models::loras::pris(familles.manifestes.get(pipeline))
 }
 
 /// Un LoRA par son fichier seul, sans dossier ni « .safetensors ».
@@ -126,7 +126,8 @@ pub fn trouver(dossiers: &[PathBuf], nom: &str) -> Option<PathBuf> {
 }
 
 /// Le travail tel que le moteur le lit (`ownJob`) : les LoRA du Studio deviennent des LoRA du travail pour une
-/// famille qui les prend (« styles » et « loras » dans son manifeste), la maquette ajoute « Layout to Render ».
+/// famille qui les prend (« loras » dans son manifeste), les moitiés d'un même LoRA avec la même force ; la maquette
+/// ajoute « Layout to Render ».
 pub fn travail_du_moteur(
     mut travail: serde_json::Map<String, Value>,
     familles: &Familles,
@@ -159,12 +160,10 @@ pub fn travail_du_moteur(
     }
     let styles = styles.and_then(|s| s.as_array().cloned()).unwrap_or_default();
     let manifeste = familles.manifestes.get(&pipeline);
-    if styles.is_empty()
-        || !manifeste.is_some_and(|m| axolithe_store::js::vrai(m.get("styles")))
-        || !manifeste.is_some_and(|m| axolithe_store::js::vrai(m.get("loras")))
-    {
+    if styles.is_empty() || !axolithe_models::loras::pris(manifeste) {
         return Ok(travail);
     }
+    let moities = axolithe_models::loras::Moities::de(manifeste).map(|m| (m, lister(dossiers)));
     let mut loras = travail
         .get("loras")
         .and_then(Value::as_array)
@@ -172,18 +171,28 @@ pub fn travail_du_moteur(
         .unwrap_or_default();
     for (rang, style) in styles.iter().enumerate() {
         let nom = axolithe_agent::valeur::dit(style.get("name"));
-        let Some(chemin) = trouver(dossiers, &nom) else {
-            return Err(Probleme::new(Code::LoraIntrouvable).avec("nom", nom).statut(409));
-        };
-        let taille = std::fs::metadata(&chemin).map(|m| m.len()).unwrap_or(0);
-        if let Some(fiche) = est_ic_lora(taille) {
-            return Err(Probleme::new(Code::IcLoraPasUnStyle).avec("nom", fiche).statut(409));
+        let fichiers = moities
+            .as_ref()
+            .map_or_else(|| vec![nom.clone()], |(m, noms)| m.fichiers_de(&nom, noms));
+        for (moitie, nom) in fichiers.into_iter().enumerate() {
+            let Some(chemin) = trouver(dossiers, &nom) else {
+                return Err(Probleme::new(Code::LoraIntrouvable).avec("nom", nom).statut(409));
+            };
+            let taille = std::fs::metadata(&chemin).map(|m| m.len()).unwrap_or(0);
+            if let Some(fiche) = est_ic_lora(taille) {
+                return Err(Probleme::new(Code::IcLoraPasUnStyle).avec("nom", fiche).statut(409));
+            }
+            let suite = if moitie == 0 {
+                String::new()
+            } else {
+                format!("-{moitie}")
+            };
+            loras.push(json!({
+                "id": format!("style-{rang}{suite}"),
+                "path": chemin.to_string_lossy(),
+                "strength": style.get("strength").cloned().unwrap_or(json!(1)),
+            }));
         }
-        loras.push(json!({
-            "id": format!("style-{rang}"),
-            "path": chemin.to_string_lossy(),
-            "strength": style.get("strength").cloned().unwrap_or(json!(1)),
-        }));
     }
     travail.insert("loras".into(), Value::Array(loras));
     Ok(travail)
@@ -288,6 +297,54 @@ mod essais {
         assert_eq!(
             refus.texte(),
             "« Layout to Render » guide une vidéo par le relief de son image : retirez-le de vos LoRA."
+        );
+    }
+
+    /// Une famille à deux modèles : les deux moitiés d'un LoRA choisi en une ligne partent avec la même force, un fichier
+    /// qui ne dit rien part seul (le moteur le donne aux deux).
+    #[test]
+    fn les_moities_d_un_lora_partent_ensemble() {
+        let familles =
+            axolithe_models::familles::lire(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/families"))
+                .unwrap();
+        let pipeline = familles
+            .manifestes
+            .iter()
+            .find(|(_, m)| m.pointer("/loras/parts").is_some())
+            .map(|(nom, _)| nom.clone())
+            .unwrap();
+        let dossier = tempfile::tempdir().unwrap();
+        for nom in ["encre_high_noise", "encre_low_noise", "grain"] {
+            std::fs::write(dossier.path().join(format!("{nom}.safetensors")), [0u8; 7]).unwrap();
+        }
+        let travail = json!({ "pipeline": pipeline, "styles": [
+            { "name": "encre_low_noise.safetensors", "strength": 0.6 }, { "name": "grain.safetensors", "strength": 1 },
+        ] });
+        let fait = travail_du_moteur(
+            travail.as_object().unwrap().clone(),
+            &familles,
+            &[dossier.path().to_path_buf()],
+            None,
+            &|_| None,
+        )
+        .unwrap();
+        let partis: Vec<(&str, &str, f64)> = fait["loras"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|lora| {
+                let chemin = lora["path"].as_str().unwrap();
+                let nom = chemin.rsplit(['/', '\\']).next().unwrap();
+                (lora["id"].as_str().unwrap(), nom, lora["strength"].as_f64().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            partis,
+            [
+                ("style-0", "encre_high_noise.safetensors", 0.6),
+                ("style-0-1", "encre_low_noise.safetensors", 0.6),
+                ("style-1", "grain.safetensors", 1.0),
+            ]
         );
     }
 

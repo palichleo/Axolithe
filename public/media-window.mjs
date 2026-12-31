@@ -304,6 +304,8 @@ export function setupMediaWindow({
   // question posée dans la saisie du Chat.
   feuilles: versionsDesFeuilles = null,
   demander = () => {},
+  // Les notes d'une maquette dans la saisie du Chat (chat/saisie/notes.mjs).
+  notesJointes = undefined,
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -1500,6 +1502,7 @@ export function setupMediaWindow({
         notice,
         reculer,
         suivre: conversation => maquettesChangees(conversation),
+        saisie: notesJointes,
         echelle: () => placed?.scale ?? 1,
         cadrer: ({ largeur, hauteur }) => void frameAt(largeur, hauteur, 'maquette'),
         titre: (nom, entier) => {

@@ -49,6 +49,13 @@ DECODE_GIB_PER_MEGAPIXEL = 4.0
 QUANT = (('encoder.quant_conv.', 'quant_conv.'), ('decoder.post_quant_conv.', 'post_quant_conv.'))
 
 
+def check_lora(entries, model):
+    """Refuses a LoRA that is not for this model, from the headers of the two files."""
+    from runner.models import adapters
+
+    adapters.check(entries, model)
+
+
 def preflight(job, config):
     """File-level checks run on CPU before the chat model is unloaded."""
     import importlib.util
@@ -57,6 +64,7 @@ def preflight(job, config):
 
     from runner.models import moss_image
     from runner.models.moss_image_text import PREFIX, WIDTH
+    from runner.said import about
 
     tokenizer = job['components'].get('tokenizer')
     if not tokenizer or not Path(tokenizer).is_dir():
@@ -69,6 +77,9 @@ def preflight(job, config):
     described = header(job['components']['model'])
     with torch.device('meta'):
         moss_image.names(moss_image.MossImage(**moss_image.config(described)), described)
+    for item in job['loras']:
+        with about(item['path']):
+            check_lora(header(item['path']), described)
     encoder = header(job['components']['textEncoder'])
     table = encoder.get(PREFIX + 'embed_tokens.weight')
     if table is None or table['shape'][1:] != [WIDTH]:
@@ -206,7 +217,7 @@ def _generate(job, config, progress_callback, cleanup):
     import torch
     from accelerate import init_empty_weights
 
-    from runner.models import moss_image, moss_image_text
+    from runner.models import adapters, moss_image, moss_image_text
     from runner.models.pool import WeightPool, load_streamed, require, room
     from runner.models.residency import open_store
 
@@ -263,7 +274,8 @@ def _generate(job, config, progress_callback, cleanup):
         budget = room(reserve + AHEAD_GIB)
         if config.get('cacheGiB') is not None:
             budget = min(budget, config['cacheGiB'])
-        pool = WeightPool(stores, budget, ahead_gib=AHEAD_GIB)
+        loras = adapters.opened(cleanup, stores, job['loras'])
+        pool = WeightPool(stores, budget, adapters=loras, ahead_gib=AHEAD_GIB)
         cleanup.callback(pool.clear)
         with init_empty_weights():
             model = moss_image.MossImage(**settings, attention=asked)
@@ -277,6 +289,7 @@ def _generate(job, config, progress_callback, cleanup):
             'transformer weights on the GPU',
             gpu_gib=round(pool.bytes / 1024**3, 2),
             locked_ram_gib=round(locked / 1024**3, 2),
+            lora_layers=list(pool.applied().values()),
         )
         sigmas, shift = schedule(parameters)
         total = len(sigmas) - 1

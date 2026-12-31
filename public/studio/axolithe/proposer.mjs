@@ -162,17 +162,16 @@ export function proposer(studio) {
     }
     etat.ai = { stopped: false };
     status(true);
+    studio.rangerLaCamera();
     // Elle en reprend une : ce qu'un refus rend est l'avant de la première, avec ce que l'utilisateur y a changé.
     const ancienne = current.reprise,
       sien = ancienne?.remplacee ? { draft: structuredClone(draft), mode: etat.mode, extending: etat.extending, tries: etat.tries } : null;
     if (ancienne) rendreAvant(ancienne, { page: false });
     current.avant = {
-      ...(ancienne?.avant ?? { mode: etat.mode, extending: etat.extending, refilmId: etat.refilmId, finishing: etat.finishing, tries: etat.tries }),
+      ...(ancienne?.avant ?? { mode: etat.mode, extending: etat.extending, finishing: etat.finishing, tries: etat.tries }),
       draft: structuredClone(draft),
     };
     // What the assistant may not change is shown at once, as it will be made.
-    // (0.6.244) A clip it continues is continued, whatever was being done to its camera.
-    etat.refilmId = null;
     if (values.source)
       etat.extending = etat.runs.find(item => item.id === values.source) ?? { id: values.source, prompt: '', parameters: {} };
     else if (values.sourceResource) {

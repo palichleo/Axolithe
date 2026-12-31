@@ -31,6 +31,8 @@ pub struct Carte {
     pub modeles: Vec<ModeleOffert>,
     /// La taille de l'image ou de la vidéo qui lui donne sa forme.
     pub source: Option<(f64, f64)>,
+    /// Les secondes qu'elle prendra ici (`expected`) ; rien : on ne sait pas.
+    pub duree: Option<f64>,
 }
 
 /// Une valeur d'un réglage.

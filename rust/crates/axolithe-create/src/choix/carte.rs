@@ -1,5 +1,5 @@
-//! Ce qu'une proposition lit une fois avant de se montrer : les modèles qu'elle peut prendre, et la taille de l'image ou
-//! de la vidéo qui lui donne sa forme.
+//! Ce qu'une proposition lit une fois avant de se montrer : les modèles qu'elle peut prendre, la taille de l'image ou
+//! de la vidéo qui lui donne sa forme, et le temps qu'elle prendra ici.
 
 use axolithe_agent::catalogue::Catalogue;
 use serde_json::Value;
@@ -8,6 +8,7 @@ use super::{Carte, change_de_modele};
 use crate::Media;
 use crate::cadre::entree_de_forme;
 use crate::createur::Createur;
+use crate::entrees::transforme;
 use crate::proposition::{Proposition, verbe_de_regle};
 use crate::revision::entrees_par_role;
 
@@ -17,7 +18,32 @@ impl Createur {
         proposition.carte = Carte {
             modeles: self.modeles_possibles(proposition).await,
             source: self.taille_de_la_forme(proposition).await,
+            duree: self.duree_prevue(proposition).await,
         };
+    }
+
+    /// La clé sous laquelle les temps de cette proposition sont gardés et relus.
+    pub(crate) fn cle_des_durees(&self, proposition: &Proposition) -> String {
+        let cle = crate::durees::cle(
+            proposition.workflow.id(),
+            &proposition.parametres(),
+            proposition.entrees.len(),
+        );
+        // Sur une autre carte que la plus grande, elle n'a pas les mêmes temps.
+        match self.monde().moteur().plus_grande() {
+            Some(_) => format!("{cle}|{}", crate::durees::AUTRE_CARTE),
+            None => cle,
+        }
+    }
+
+    /// Rien non plus pour un modèle qui rend sa source agrandie ou plus fluide : son travail est celui de la source, que
+    /// ses paramètres ne disent pas.
+    async fn duree_prevue(&self, proposition: &Proposition) -> Option<f64> {
+        if transforme(&self.monde().familles(), Some(proposition.workflow.pipeline())) {
+            return None;
+        }
+        let cle = self.cle_des_durees(proposition);
+        self.durees().await.attendue(&cle, &proposition.parametres())
     }
 
     async fn modeles_possibles(&self, proposition: &Proposition) -> Vec<axolithe_agent::catalogue::ModeleOffert> {

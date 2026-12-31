@@ -1,4 +1,4 @@
-//! La conversation du modèle : gardée quand une création prend sa carte et rendue à son retour, son début lu
+//! La conversation du modèle : gardée quand il laisse sa carte et rendue à son retour, son début lu
 //! d'avance ; et ce que son gabarit écoute de la réflexion.
 
 use std::path::Path;
@@ -16,23 +16,24 @@ use super::{Contexte, Lancement, Moteur, Pour, Raison};
 use crate::etat::EtatModele;
 
 impl Moteur {
-    /// Laisse la carte à une création. Cette conversation, que le modèle a lue, est gardée pour son retour quand il y gagne
+    /// Laisse la carte à une création, à un autre programme. Cette conversation, que le modèle a lue, est gardée pour son
+    /// retour quand il y gagne
     /// (reprise.rs) ; sinon le journal dit pourquoi. `garder` : elle, ou pourquoi il n'y en a pas.
-    pub async fn ceder(&self, garder: Result<Conversation, &str>) {
+    pub async fn quitter_la_carte(&self, garder: Result<Conversation, &str>, raison: Raison) {
         let etait_pret = self.etat_seul() == EtatModele::Ready;
         let mut gardee = false;
         if etait_pret {
             let faite = match garder {
                 Ok(elle) => self.garder_la_conversation(elle).await,
-                Err(raison) => Err(raison.to_string()),
+                Err(pourquoi) => Err(pourquoi.to_string()),
             };
             gardee = faite.is_ok();
             match faite {
-                Ok(quoi) => tracing::info!("Conversation gardée pendant la création : {quoi}."),
-                Err(raison) => tracing::info!("Conversation pas gardée pendant la création : {raison}."),
+                Ok(quoi) => tracing::info!("Conversation gardée pour son retour : {quoi}."),
+                Err(pourquoi) => tracing::info!("Conversation pas gardée pour son retour : {pourquoi}."),
             }
         }
-        self.arreter_pour(Raison::Creation).await;
+        self.arreter_pour(raison).await;
         if etait_pret && !gardee {
             self.oublier_la_reprise();
         }
@@ -183,7 +184,12 @@ impl Moteur {
             let infos = std::fs::metadata(chemin).ok();
             infos.map(|infos| (infos.len(), infos.modified().ok()))
         };
+        // Ses LoRA s'ajoutent à ces clés à la demande (`ouvert_courant`) : leurs forces changent sans rouvrir.
         let distinguer = |lancement: &Lancement| {
+            let lancement = Lancement {
+                options: lancement.options.sans_les_loras(),
+                ..lancement.clone()
+            };
             format!(
                 "{lancement:?} {} {:?} {:?}",
                 contexte.remplacement,
@@ -205,6 +211,14 @@ impl Moteur {
         })
     }
 
+    /// Ce que le lancement en cours fait de sa conversation, avec ses LoRA aux forces du moment : lue autrement, elle ne
+    /// revient pas.
+    pub(super) fn ouvert_courant(&self) -> Option<Ouvert> {
+        let interieur = self.verrou();
+        let ouvert = interieur.ouvert.clone();
+        ouvert.map(|ouvert| ouvert.avec(&interieur.loras.empreinte()))
+    }
+
     /// Ce que pèse une conversation de ce lancement, rangée en mémoire vive.
     pub(super) fn poids(&self, contexte: &Contexte) -> Poids {
         let comptes = contexte.comptes(false);
@@ -218,7 +232,7 @@ impl Moteur {
 
     /// Ce qui est gardé ; sinon pourquoi rien ne l'est.
     async fn garder_la_conversation(&self, elle: Conversation) -> Result<String, String> {
-        let ouvert = self.verrou().ouvert.clone();
+        let ouvert = self.ouvert_courant();
         let reprise = self.reprise.as_ref().ok_or("aucun dossier où la garder")?;
         let ouvert = ouvert
             .ok_or("ce que pèse une conversation de ce modèle n'est pas connu, ou son moteur ne sait pas la garder")?;
@@ -236,10 +250,7 @@ impl Moteur {
 
     /// Avant d'être dit prêt, le modèle qui revient d'une création reprend sa conversation.
     pub(super) async fn rendre_la_conversation(&self, arret: &Annulation) -> Option<Conversation> {
-        let (ouvert, places) = {
-            let interieur = self.verrou();
-            (interieur.ouvert.clone(), interieur.places)
-        };
+        let (ouvert, places) = (self.ouvert_courant(), self.verrou().places);
         let (reprise, porte) = self.reprise.as_ref().zip(self.porte())?;
         reprise.rendre(&porte, places, ouvert.as_ref(), arret).await
     }

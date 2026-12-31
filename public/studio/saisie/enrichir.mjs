@@ -7,7 +7,7 @@ import { MODIFIER, WAND_HELD } from '../mots.mjs';
 export function enrichir(studio) {
   const {
     etat, api, node, notice, waitForModel, blocked, onChange, elsewhere, pace, dictation, wait, current, drafts,
-    outputSource, finishOn, refilming, render, verbOf, conversation, tenu, partie, parAxolithe, aiTarget, button,
+    outputSource, finishOn, render, verbOf, conversation, tenu, partie, parAxolithe, aiTarget, button,
     answering, locked,
   } = studio;
   // (0.6.539) Less motion asked: what writes itself (the wand) is written at once; without a browser (the tests) too.
@@ -64,7 +64,7 @@ export function enrichir(studio) {
   async function enrich() {
     // (0.6.317) Never on a page whose prompt is not shown (Agrandir, Interpoler, Changer la caméra): Ctrl+E sent
     // the prompt of Image hidden behind « Agrandir », and wrote it again.
-    if (etat.enriching || finishOn() || refilming()) return;
+    if (etat.enriching || finishOn() || etat.vue) return;
     // (0.6.466, B4) Nor while a take is made: the model of the chat has left the card for it. Said, not silent.
     if (etat.working) return notice(WAND_HELD);
     // (0.6.452) Nor on a prompt the dictation is still saying (Ctrl+E): its words come after.

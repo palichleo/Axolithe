@@ -3,6 +3,7 @@
  * dit son prix, et le compte débité ; elle se demande toujours.
  */
 import { noeud } from '../../composants/noeud.mjs';
+import { tempsDeLaDemande } from '../../durees.mjs';
 import { layoutCaption } from '../../layout-boxes.mjs';
 import { blocDeDemande } from '../demandes/bloc.mjs';
 import { quoiDit } from './mots.mjs';
@@ -132,6 +133,7 @@ export function demandeDeCreation(request, { creer, refuser, changer, versStudio
   return blocDeDemande({
     nom: titre,
     titre,
+    aCote: tempsDeLaDemande(request),
     phrase: phraseDe(request),
     corps: texte || parts ? noeud('div', {}, texte, parts, reglages) : reglages,
     boutons: [

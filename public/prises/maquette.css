@@ -200,7 +200,78 @@
   box-shadow: inset 0 0 0 1px var(--bord), 0 8px 24px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
   white-space: nowrap;
+  /* Sur une maquette étroite (un téléphone), elle passe à la ligne : le cadre coupe ce qui en sort. */
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 16px);
 }
 .maquette-retouche-barre[hidden] {
   display: none;
+}
+
+/* Les notes (maquette-notes.mjs) : la couche des pastilles, à la taille de la maquette réduite ; chacune au coin de ce qu'elle
+   vise, ivoire ; partie, elle reste en creux. */
+.maquette-pastilles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+  zoom: calc(1 / var(--scene-scale, 1));
+}
+.maquette-pastille {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ivoire);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  color: #111;
+  font: 600 11px / 1 var(--mono);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.maquette-pastille.partie {
+  background: var(--panneau);
+  color: var(--ivoire);
+}
+.maquette-note-champ {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  width: 320px;
+  max-width: calc(100% - 16px);
+  padding: 6px;
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--bord), 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+.maquette-note-saisie {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-height: 120px;
+  padding: 6px 8px;
+  border: 0;
+  background: #060606;
+  color: var(--texte);
+  font: inherit;
+  font-size: var(--t-base);
+  line-height: 1.4;
+  resize: none;
+  overflow-y: auto;
+}
+.maquette-note-partie {
+  color: var(--gris-1);
+  padding: 6px 4px;
+}
+
+/* Le champ ouvert a la place de la barre de retouche, sinon elle dépasserait derrière lui. */
+#media-frame:has(.maquette-note-champ) .maquette-retouche-barre {
+  visibility: hidden;
 }

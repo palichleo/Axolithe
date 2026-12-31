@@ -5,7 +5,7 @@
   "pipeline": "wan22",
   "mediaType": "video",
   "name": "Wan 2.2",
-  "description": "Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son.",
+  "description": "Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début.",
   "components": {
     "model": {
       "policy": "fixed",

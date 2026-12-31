@@ -1,0 +1,18 @@
+[
+  { "id": "image", "verb": "create_image", "fromText": true, "label": "Créer une image", "can": "crée une image", "next": "Vos prochaines images", "english": "a new image from a description", "when": "any other picture" },
+  { "id": "with_text", "in": "image", "verb": "create_image", "fromText": true, "label": "Affiche, texte dans l’image", "can": "écrit du texte dans une image", "next": "Vos prochaines affiches", "english": "a poster, or text written in the picture", "when": "a poster, or text written in the picture" },
+  { "id": "image_edit", "verb": "create_image", "role": "source", "label": "Retoucher une image", "can": "retouche une image", "next": "Vos prochaines retouches", "english": "changing an image" },
+  { "id": "video", "verb": "create_video", "fromText": true, "label": "Créer une vidéo", "can": "crée une vidéo", "next": "Vos prochaines vidéos", "english": "a video from a description" },
+  { "id": "animate", "verb": "create_video", "role": "start_image", "label": "Animer une image", "can": "anime une image", "next": "Vos prochaines images animées", "english": "animating an image" },
+  { "id": "between", "in": "animate", "verb": "create_video", "role": "end_image", "label": "D’une image à l’autre", "can": "va d’une image à l’autre", "next": "Vos prochaines vidéos d’une image à l’autre", "english": "a video that ends on an image" },
+  { "id": "camera_move", "in": "animate", "verb": "create_video", "role": "start_image", "told": true, "label": "Choisir la caméra", "can": "suit une caméra choisie", "next": "Vos prochains mouvements de caméra", "english": "animating an image with a chosen camera move" },
+  { "id": "subjects", "in": "video", "verb": "create_video", "role": "reference", "label": "Garder des sujets", "can": "garde les sujets d’une image", "next": "Vos prochaines vidéos avec des sujets", "english": "a video that keeps the subjects of images" },
+  { "id": "extend", "verb": "extend_video", "label": "Prolonger une vidéo", "can": "prolonge une vidéo", "next": "Vos prochaines suites", "english": "continuing a video" },
+  { "id": "replace", "verb": "replace_character", "label": "Remplacer un personnage", "can": "remplace un personnage", "next": "Vos prochains remplacements", "english": "replacing a character" },
+  { "id": "camera", "verb": "refilm_video", "label": "Changer d’angle", "can": "change l’angle d’une vidéo", "next": "Vos prochains changements d’angle", "english": "camera" },
+  { "id": "music", "verb": "create_audio", "label": "Musique", "can": "compose une musique", "next": "Vos prochaines musiques", "english": "music", "when": "a song with sung lyrics, or an instrumental piece" },
+  { "id": "sound", "verb": "create_audio", "label": "Bruitages", "can": "fait un bruitage", "next": "Vos prochains bruitages", "english": "sound effects", "when": "sound effects, noises and ambiences, without music or singing" },
+  { "id": "object", "verb": "create_object", "label": "Objet 3D", "can": "crée un objet en 3D", "next": "Vos prochains objets 3D", "english": "object" },
+  { "id": "upscale", "verb": "upscale", "label": "Agrandir", "can": "agrandit une image ou une vidéo", "next": "Vos prochains agrandissements", "english": "upscaling" },
+  { "id": "interpolate", "verb": "interpolate", "label": "Interpoler", "can": "rend une vidéo plus fluide", "next": "Vos prochaines vidéos fluides", "english": "smoothing a video" }
+]

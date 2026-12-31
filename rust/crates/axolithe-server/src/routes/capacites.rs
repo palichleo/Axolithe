@@ -1,5 +1,5 @@
 //! La table des modèles et les choix de l'utilisateur (lib/model-routes.mjs, lib/model-director.mjs) :
-//! `GET /api/capabilities`, le modèle par défaut d'un usage, « Quand il le choisit », un modèle CLOUD ajouté à la
+//! `GET /api/capabilities`, le modèle par défaut d'un usage, un modèle CLOUD ajouté à la
 //! liste (`/api/cloud/models`). L'état se lit ici (les workflows du catalogue, les choix gardés dans les réglages, les
 //! modèles des comptes cloud qui créent et leurs prix) ; la table, les défauts et les refus sont ceux
 //! d'`axolithe_agent` (table, choix, directeur). La création le lit aussi, par `DirecteurDuServeur`.
@@ -8,6 +8,7 @@ use axolithe_agent::catalogue::Catalogue;
 use axolithe_agent::choix::{self, Choix};
 use axolithe_agent::directeur::{self, Etat as EtatDirecteur};
 use axolithe_agent::table;
+use axolithe_agent::usages::{Usage, usages};
 use axolithe_core::{Code, Probleme};
 use axolithe_create::distant::Distant;
 use axolithe_create::distant::table::Entree;
@@ -27,13 +28,18 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/capabilities", route_get(la_table))
         .route("/api/capabilities/default", route_post(poser_le_defaut))
-        .route("/api/capabilities/words", route_post(poser_les_mots))
+        .route("/api/capabilities/chosen", route_post(retenir_le_choix))
         .route("/api/cloud/models", route_post(poser_un_modele_cloud))
 }
 
 /// Les choix gardés (la ligne `model-choices` des réglages), tels qu'écrits.
 pub(crate) async fn choix_gardes(etat: &Etat) -> Result<Option<Value>, Probleme> {
     reglages::lire(&etat.base, Cle::ChoixModeles).await
+}
+
+/// Les mêmes, lus.
+pub(crate) async fn choix_lus(etat: &Etat) -> Choix {
+    Choix::lire(choix_gardes(etat).await.ok().flatten().as_ref())
 }
 
 /// Comment l'état se lit (`state({ wait, local })`).
@@ -43,11 +49,21 @@ pub enum Lecture {
     Attendre,
     /// Ce que les catalogues gardent, sans attendre le réseau (la page, un message).
     Garde,
-    /// Les modèles de cet ordinateur seuls, sans les mots de l'utilisateur (le Studio).
+    /// Les modèles de cet ordinateur seuls (le Studio).
     Locale,
 }
 
-/// L'état du directeur (`state()`) : les entrées de la table (locales puis cloud), mots de l'utilisateur appliqués,
+/// Les modèles de cet ordinateur, tels que la table les tient.
+pub async fn entrees_locales(etat: &Etat) -> Result<Vec<Value>, Probleme> {
+    let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
+    let catalogue = Catalogue {
+        workflows: &workflows,
+        familles: &etat.modeles.familles,
+    };
+    table::entrees_locales(&catalogue)
+}
+
+/// L'état du directeur (`state()`) : les entrées de la table (locales puis cloud),
 /// les prix publiés du cloud, et les défauts ; avec les entrées cloud typées, pour une proposition.
 pub async fn etat_du_directeur(etat: &Etat, lecture: Lecture) -> Result<(EtatDirecteur, Vec<Entree>), Probleme> {
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
@@ -71,11 +87,8 @@ pub async fn etat_du_directeur(etat: &Etat, lecture: Lecture) -> Result<(EtatDir
             workflows: &workflows,
             familles: &familles,
         };
-        let mut entrees = table::entrees_de_la_table(&catalogue, &[], Some(&choix.added), &choix.offered)?;
+        let mut entrees = table::entrees_locales(&catalogue)?;
         entrees.extend(nuages_lus);
-        if lecture != Lecture::Locale {
-            directeur::appliquer_mots(&mut entrees, &choix);
-        }
         Ok::<_, Probleme>(EtatDirecteur::nouveau(entrees, choix))
     })
     .await
@@ -104,7 +117,7 @@ pub async fn premiers(etat: &Etat) -> Map<String, Value> {
 async fn la_page(etat: &Etat, lu: &EtatDirecteur) -> Value {
     let cree = etat.distant.cree().await.unwrap_or(false);
     let lit = etat.distant.lit_des_catalogues();
-    directeur::table_de_la_page(&lu.entrees, &lu.choix, &lu.defauts, cree, lit)
+    directeur::table_de_la_page(&lu.entrees, &lu.defauts, cree, lit)
 }
 
 pub async fn la_table_lue(etat: &Etat) -> Result<Value, Probleme> {
@@ -121,12 +134,12 @@ async fn corps_objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
     corps::objet(&parties.headers, corps, corps::LIMITE).await
 }
 
-/// `{ usage, model }` ; `model` nul : l'usage est rendu à Axolithe. Le modèle qu'Axolithe prendrait de lui-même, remis
-/// par défaut, retire le choix.
+/// `{ usage, model }` ; `model` nul : l'usage est rendu à Axolithe. Le modèle qu'Axolithe prendrait de lui-même se garde aussi :
+/// un meilleur, arrivé après, ne prend pas sa place.
 async fn poser_le_defaut(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let usage = entree.get("usage").cloned().unwrap_or(Value::Null);
-    let mut id = entree.get("model").filter(|m| !m.is_null()).cloned();
+    let id = entree.get("model").filter(|m| !m.is_null()).cloned();
     if let Some(demande) = id.clone() {
         let (lu, _) = etat_du_directeur(&etat, Lecture::Attendre).await?;
         let Some(modele) = lu.entrees.iter().find(|e| e.get("id") == Some(&demande)) else {
@@ -148,10 +161,6 @@ async fn poser_le_defaut(State(etat): State<Etat>, requete: Request) -> Resultat
                 .avec("raison", raison)
                 .into());
         }
-        let implicite = usage.as_str().and_then(|u| table::defaut_implicite(u, &lu.entrees));
-        if demande.as_str().is_some() && demande.as_str() == implicite.as_deref() {
-            id = None;
-        }
     }
     reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
         choix::poser_le_defaut(avant, &usage, id.as_ref())
@@ -160,31 +169,47 @@ async fn poser_le_defaut(State(etat): State<Etat>, requete: Request) -> Resultat
     Ok(json(StatusCode::OK, &la_table_lue(&etat).await?))
 }
 
-/// `{ model, text }` ; `text` nul : « Rétablir » le texte d'origine.
-async fn poser_les_mots(State(etat): State<Etat>, requete: Request) -> Resultat {
+/// `{ verb, roles, model }` : l'utilisateur vient de prendre ce modèle à la main pour cette demande (`roles` : les entrées données). Il
+/// devient son choix pour cet usage. Rend `{ usage, said, before }` (de quoi annuler), ou rien quand il l'était déjà.
+async fn retenir_le_choix(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
-    let modele = entree.get("model").cloned().unwrap_or(Value::Null);
-    let texte = entree.get("text");
-    let (le_sien, dits) = (modele.clone(), texte.cloned());
-    reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
-        choix::poser_les_mots(avant, &le_sien, dits.as_ref())
+    let verbe = entree.get("verb").and_then(Value::as_str).unwrap_or_default();
+    let roles = entree
+        .get("roles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let donnees: Vec<_> = roles
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|role| (role.to_string(), vec![Map::new()]))
+        .collect();
+    let voulu = entree.get("model").cloned().unwrap_or(Value::Null);
+    let (lu, _) = etat_du_directeur(&etat, Lecture::Garde).await?;
+    let modele = lu.entrees.iter().find(|e| e.get("id") == Some(&voulu));
+    let usage = modele.and_then(|modele| {
+        let sert = |usage: &&Usage| axolithe_agent::valeur::contient(modele.get("usages"), &usage.id);
+        directeur::usage_de_la_demande(verbe, &Map::new(), &donnees)
+            .filter(sert)
+            .or_else(|| usages().iter().find(|u| u.verb == verbe && sert(u)))
+    });
+    let (Some(modele), Some(usage)) = (modele, usage) else {
+        return Ok(json(StatusCode::OK, &json!({})));
+    };
+    if lu.defauts.get(&usage.id).and_then(|d| d.get("id")) == Some(&voulu) {
+        return Ok(json(StatusCode::OK, &json!({})));
+    }
+    let avant = lu.choix.defaults.get(&usage.id).cloned();
+    let (pour, choisi) = (json!(usage.id), voulu.clone());
+    reglages::changer(&etat.base, Cle::ChoixModeles, move |garde| {
+        choix::poser_le_defaut(garde, &pour, Some(&choisi))
     })
     .await?;
-    let (lu, _) = etat_du_directeur(&etat, Lecture::Attendre).await?;
-    let trouve = lu.entrees.iter().find(|e| e.get("id") == Some(&modele));
-    let dit = |cle: &str| {
-        trouve
-            .and_then(|e| e.get(cle))
-            .filter(|v| !v.is_null())
-            .cloned()
-            .unwrap_or(json!(""))
-    };
-    let change = texte
-        .and_then(Value::as_str)
-        .is_some_and(|t| !axolithe_store::js::sans_espaces_autour(t).is_empty());
+    let nom = axolithe_agent::valeur::dit(modele.get("name"));
+    let dit = axolithe_core::textes::texte(Code::ChoixRetenu, &[("prochains", usage.next.clone()), ("nom", nom)]);
     Ok(json(
         StatusCode::OK,
-        &json!({"model": modele, "words": dit("description"), "original": dit("original"), "changed": change}),
+        &json!({ "usage": usage.id, "said": dit, "before": avant }),
     ))
 }
 

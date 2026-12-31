@@ -75,7 +75,7 @@ function rotateAround(v, axis, angle) {
  * Where the camera is along a ball `{ start, end, aim, shift, effect }` (degrees, multiples of the distance) once it
  * has gone `gone` of its way, `at` seconds after its start, the camera of the image at `eye` looking at `subject`:
  * `{ position, target, fov }`. A zoom narrows the field instead of moving; a camera in the hand trembles a little;
- * nothing more for one that follows its subject (the scene does not move). The plateau (public/camera/) draws with it.
+ * nothing more for one that follows its subject (the scene does not move). The ball (public/camera/) draws with it.
  */
 export function poseAlong(ball, { eye, subject, fov, gone, at = 0 }) {
   const start = ball?.start ?? { azimuth: 0, elevation: 0, distance: 1 },
@@ -349,7 +349,7 @@ function webgl() {
 /**
  * The relief of the Studio. `api`: the page's own; `context()`: what the Studio has in hand, read at each use (`{ mode,
  * workflow, other, start, ball, size, seconds, busy, conversationId }`); `onChange()`: its scene came, or what it lacks
- * is known. The plateau of the camera (public/camera/) shows it; the guide of a take is drawn here.
+ * is known. The camera of the Studio (public/camera/) shows it; the guide of a take is drawn here.
  */
 export function createMaquette({ api, context, onChange = () => {}, draw = world, canDraw = webgl }) {
   let status = null,
@@ -430,7 +430,7 @@ export function createMaquette({ api, context, onChange = () => {}, draw = world
   }
 
   /**
-   * What the plateau is told: whether the video will follow the relief of its image (`guide`), the relief itself once
+   * What the ball is told: whether the video will follow the relief of its image (`guide`), the relief itself once
    * made (`data`, `key`), whether it is being made, and why there is none when something is missing (`lacking`).
    */
   function relief(ctx = context()) {

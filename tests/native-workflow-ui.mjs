@@ -330,7 +330,7 @@ test('every static control used during settings initialization exists in the shi
   // (0.6.664) Génération in the groups of the maquette. (21/12) « Ce qu'Axolithe lance seul » l'a quittée pour les
   // Autorisations d'Axolithe, avec la ligne « Une création cloud ».
   assert.doesNotMatch(html, /data-settings-section="Ce qu’Axolithe lance seul"|id="generation-auto|id="generation-cloud"/);
-  assert.match(html, /class="settings-block workflow-settings models-page" data-settings-section="Modèles"/);
+  assert.match(html, /class="workflow-settings models-page" data-settings-section="Modèles"/);
   // (0.6.119) The page « Création »: its tab, no word of help, the buttons of before never shown,
   // and at its foot « Fichiers »: the folder of the models and the token.
   assert.match(html, /<span class="settings-tab-label">Création<\/span>/);
@@ -376,6 +376,8 @@ test('Krea 2 is created by Atelier’s engine: its tokenizer is asked for, and p
 // account, its versions and « Utiliser », « Rétablir les réglages d'Axolithe », « Réafficher les modèles retirés ».
 const GIGA = 1024 ** 3;
 // (`under`, every element under a root, is the one of the tests of the page of a model, further down.)
+/** Les titres des blocs, ce qui est au bout de leur tête à part. */
+const titres = root => under(root).filter(item => item.tagName === 'H3').map(item => item.textContent);
 const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
   words = root => under(root).map(item => item.textContent).filter(Boolean);
 /** An entry of the table of the server (GET /api/capabilities, lib/model-director.mjs). */
@@ -385,7 +387,6 @@ const entry = (id, name, usages, more = {}) => ({
   where: 'local',
   media: 'image',
   description: `${name} : ce qu’Axolithe lit.`,
-  original: `${name} : ce qu’Axolithe lit.`,
   words: null,
   ready: true,
   reason: '',
@@ -437,14 +438,6 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
       row.default = body.model ? { id: body.model, explicit: true } : { id: row.axolithe ?? before, explicit: false };
       row.also = [...new Set([before, ...row.also])].filter(id => id !== row.default.id);
       return Response.json(f.table);
-    }
-    if (route === 'capabilities/words') {
-      f.calls.push({ route, body: structuredClone(body) });
-      const model = f.table.models.find(item => item.id === body.model),
-        changed = typeof body.text === 'string' && body.text.trim() !== '';
-      model.words = changed ? body.text.trim() : null;
-      model.description = changed ? body.text.trim() : model.original;
-      return Response.json({ model: body.model, words: model.description, original: model.original, changed });
     }
     if (route === 'downloads/token') {
       f.tokens.push(body);
@@ -550,8 +543,8 @@ test('the table: a row a usage, its model by default and the others, each a chip
   );
   // Two blocks, the « ? » of the first saying how the default changes; no word of the cloud without an account.
   // (28/12) Ce qui n'est pas encore sur cet ordinateur a son titre à lui.
-  assert.deepEqual(find(f.$('workflow-list'), 'mx-group-title').map(item => words(item)[0]), ['Qui fait quoi', 'Vos modèles', 'À télécharger']);
-  assert.match(find(f.$('workflow-list'), 'mx-help')[0].title, /le chevron à côté de son nom, ou sa page/);
+  assert.deepEqual(titres(f.$('workflow-list')), ['Qui fait quoi', 'Vos modèles', 'À télécharger']);
+  assert.match(find(f.$('workflow-list'), 'help-tip')[0].title, /le chevron à côté de son nom, ou sa page/);
   // The four kinds: « Image » first, the others hidden; « 3D » shows its row.
   const shown = () => rows.filter(row => !row.hidden).map(row => row.dataset.usage);
   assert.deepEqual(shown(), ['image', 'image_edit', 'upscale']);
@@ -649,8 +642,8 @@ test('the page of a model: « Proposé à Axolithe » first, its words, what it 
   f.chip('image', 'Krea 2').onclick();
   const body = f.body();
   // Its blocks, in the order of the maquette: what it is used for, Axolithe, its starting settings, its files.
-  assert.deepEqual(body.children.map(item => item.className), ['mx-group', 'mx-group mx-offer', 'mx-group mx-starting', 'mx-group']);
-  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Il sert à', 'Axolithe', 'Ses réglages de départ', 'Ses fichiers']);
+  assert.deepEqual(body.children.map(item => item.className), ['settings-block', 'settings-block mx-offer', 'settings-block mx-starting', 'settings-block']);
+  assert.deepEqual(titres(body), ['Il sert à', 'Axolithe', 'Ses réglages de départ', 'Ses fichiers']);
   // « Proposé à Axolithe »: on, a switch the keys reach, saved at once (each workflow of the model, as before).
   const box = () => f.$('model-offered');
   assert.deepEqual([box().type, box().checked, box().attributes.role, box().attributes['aria-label']], ['checkbox', true, 'switch', 'Proposer Krea 2 à Axolithe']);
@@ -667,19 +660,6 @@ test('the page of a model: « Proposé à Axolithe » first, its words, what it 
   assert.equal(box().checked, false);
   assert.match(f.$('model-page-status').textContent, /Composant incompatible/);
   f.failSave = false;
-  // « Quand il le choisit »: the text Axolithe reads, saved as it is left; « Rétablir » gives its words of origin.
-  const area = () => f.$('model-when');
-  assert.equal(area().value, 'Krea 2 : ce qu’Axolithe lit.');
-  assert.equal(find(body, 'mx-reset-words')[0].hidden, true);
-  area().value = 'Photos, illustrations.';
-  await area().onblur();
-  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').map(call => call.body), [{ model: 'krea', text: 'Photos, illustrations.' }]);
-  const reset = find(f.body(), 'mx-reset-words')[0];
-  assert.equal(reset.hidden, false);
-  assert.match(reset.title, /^Reprendre le texte d’origine : Krea 2/);
-  await reset.onclick();
-  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').at(-1).body, { model: 'krea', text: null });
-  assert.deepEqual([area().value, reset.hidden], ['Krea 2 : ce qu’Axolithe lit.', true]);
   // « Il sert à » : default of one usage (Axolithe's choice), today Qwen-Image-Edit for the other, which it can take.
   const purposes = () => find(f.body(), 'mx-purpose-line');
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
@@ -710,7 +690,7 @@ test('the page of a model: « Proposé à Axolithe » first, its words, what it 
   assert.equal(saves().at(-1).body.parameters.steps.value, 12);
   assert.equal(f.ui.isEditing(), false, 'the settings in the page are no window to leave');
   // Its files: the version, how many are found, its licence (the limits under the pointer, « Lire » its text).
-  const files = find(f.body(), 'mx-group').at(-1),
+  const files = find(f.body(), 'settings-block').at(-1),
     rows = find(files, 'mx-line');
   assert.deepEqual(rows.map(row => words(find(row, 'mx-name')[0])[0]), ['Version', '4 fichiers trouvés', 'Licence']);
   assert.equal(find(rows[0], 'mx-sub')[0].textContent, 'Turbo');
@@ -833,27 +813,6 @@ test('« Proposé à Axolithe » turned twice, or right after a setting of the p
   assert.deepEqual([kept().at(-1), box().checked], [[false, start + 2], false]);
 });
 
-test('« Quand il le choisit » typed, then the page drawn again before it is saved: what was typed is still there', async t => {
-  const base = await setup(t);
-  const f = await modelsPage(t, {
-    table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'])] },
-    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image')],
-    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }],
-  });
-  const held = f.api;
-  let answer;
-  f.api = (route, body) => (route === 'capabilities/words' ? new Promise(done => (answer = () => done(held(route, body)))) : held(route, body));
-  f.chip('image', 'Krea 2').onclick();
-  f.$('model-when').value = 'Pour les portraits.';
-  const saved = f.$('model-when').onblur();
-  typed(f.$('native-value-steps'), 12);
-  for (const listener of find(f.body(), 'mx-regs')[0].listeners.change) listener({ type: 'change', target: f.$('native-value-steps') });
-  await new Promise(done => setTimeout(done, 30));
-  assert.equal(f.$('model-when').value, 'Pour les portraits.');
-  answer();
-  await saved;
-});
-
 test('its versions in the place of its page: « Utiliser », its own « Proposé à Axolithe », what it cannot read, and back', async t => {
   const base = await setup(t);
   const version = (name, file, more = {}) => ({ path: 'D:\\models\\' + file, file, name, format: 'INT8', how: 'direct', bytes: 1, source: 'found', used: false, offered: true, ...more });
@@ -880,7 +839,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   };
   await f.ui.refresh();
   f.chip('video', 'LTX 2.5').onclick();
-  const files = find(f.body(), 'mx-group').at(-1),
+  const files = find(f.body(), 'settings-block').at(-1),
     [versionLine] = find(files, 'mx-line');
   assert.deepEqual(words(versionLine), ['Version', 'Distillé · INT8', 'Utilisée', 'Changer']);
   // « Rétablir les réglages d'Axolithe » where its settings were changed, on the line of its settings.
@@ -932,7 +891,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   // Back: the page of the model; back again: the table.
   f.$('model-page-back').onclick();
   assert.equal(f.$('model-page-title').textContent, 'LTX 2.5');
-  assert.deepEqual(words(find(find(f.body(), 'mx-group').at(-1), 'mx-line')[0]).slice(0, 2), ['Version', 'Essai v1.1 · INT8 · 8 étapes']);
+  assert.deepEqual(words(find(find(f.body(), 'settings-block').at(-1), 'mx-line')[0]).slice(0, 2), ['Version', 'Essai v1.1 · INT8 · 8 étapes']);
   f.$('model-page-back').onclick();
   assert.equal(f.pages.at(-1), '');
 });
@@ -985,7 +944,7 @@ test('a model to download: its page downloads it; a licence with conditions is r
   f.chip('image', 'Krea 2').onclick();
   // Its page: what it lacks first, in the place of « Proposé à Axolithe ».
   const get = () => find(f.body(), 'model-download')[0];
-  assert.equal(f.body().children[0].className, 'mx-ai mx-get');
+  assert.equal(f.body().children[0].className, 'settings-block mx-ai mx-get');
   assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]).slice(0, 2), ['Krea 2 n’est pas encore sur cet ordinateur', '4,0 Go']);
   assert.deepEqual(get().children.map(item => item.textContent).filter(Boolean), ['Télécharger · 4,0 Go']);
   // (28/12) Sans compte à demander : « Télécharger » sur la première ligne, « Localiser » à sa gauche, plus discret, et
@@ -1180,7 +1139,7 @@ test('« Modèles en ligne » without an account that creates: greyed with why, 
   // Its page, were it reached (its account cut while it was open): the same reason, the same way out, and none of
   // the ways of before (a file of this computer, a model to download, a LoRA, the token).
   const add = f.$('model-add-list');
-  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['Vos comptes']);
+  assert.deepEqual(titres(add), ['Vos comptes']);
   assert.deepEqual(find(add, 'mx-name').map(item => item.textContent), ['Aucun compte qui crée']);
   assert.deepEqual(find(add, 'mx-chip'), []);
   assert.doesNotMatch(words(add).join(' '), /en ligne|ComfyUI|LoRA|jeton|Localiser|télécharger/i);
@@ -1263,7 +1222,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   chip.onclick();
   assert.deepEqual([f.$('model-page-badge').textContent, f.$('model-page-title').textContent], ['CLOUD', 'Seedance 2.0 Mini']);
   // Its page: Axolithe first, then its account and its price, then what to know. No settings, no files.
-  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Il sert à', 'Axolithe', 'Son compte et son prix', 'À savoir']);
+  assert.deepEqual(titres(f.body()), ['Il sert à', 'Axolithe', 'Son compte et son prix', 'À savoir']);
   const box = f.$('model-offered');
   box.checked = false;
   await box.onchange();
@@ -1287,7 +1246,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.deepEqual([open.dataset.off, open.dataset.settingsOpen, open.onclick], ['false', 'ajouter', null]);
   assert.match(open.title, /^Les modèles de vos comptes : un clic en ajoute un/);
   const add = f.$('model-add-list');
-  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['Cloud · par votre compte OpenRouter']);
+  assert.deepEqual(titres(add), ['Cloud · par votre compte OpenRouter']);
   assert.deepEqual(find(add, 'mx-chip').map(item => [item.dataset.model, item.dataset.where, words(item).join(' | ')]), [
     ['cloud:seedance', 'cloud', 'Seedance 2.0 Mini | ≈ 0,38 $ les 5 s'],
     ['cloud:veo', 'cloud', 'Veo 3.1 Lite | ≈ 0,20 $ les 4 s'],
@@ -2369,7 +2328,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   chip.onclick();
   assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent], ['modele', 'ZONOS3 Mini', 'LOCAL', 'Voix d’un personnage']);
   assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Axolithe le télécharge dans le dossier de la voix.', 'Télécharger · 1,9 Go']);
-  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => item.textContent), ['Ce qu’il fait', 'Fichiers']);
+  assert.deepEqual(titres(f.body()), ['Ce qu’il fait', 'Fichiers']);
   const lineOf = kind => find(f.body(), 'mx-line').find(row => row.dataset.voice === kind);
   assert.deepEqual(find(f.body(), 'mx-name').map(item => item.textContent), ['Voix d’un personnage', '2 fichiers', 'Dossier', 'Licence']);
   assert.deepEqual(words(lineOf('role')), ['Voix d’un personnage', 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.', 'À télécharger']);
@@ -2377,7 +2336,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   assert.equal(words(lineOf('folder'))[1], 'C:/atelier/models/voice');
   const licence = find(f.body(), 'mx-license')[0];
   assert.deepEqual([words(licence).slice(0, 2), under(licence).find(item => item.tagName === 'A').href], [['Licence', 'Apache-2.0'], 'https://www.apache.org/licenses/LICENSE-2.0']);
-  assert.deepEqual(['model-offered', 'model-settings-edit', 'model-when'].map(id => under(f.body()).some(item => item.id === id)), [false, false, false]);
+  assert.deepEqual(['model-offered', 'model-settings-edit'].map(id => under(f.body()).some(item => item.id === id)), [false, false]);
   // « Télécharger · 1,9 Go »: one request, its advance and « Arrêter » in its place, its chip says it.
   const get = under(f.body()).find(item => item.id === 'voice-download');
   assert.equal(words(get).join(' '), 'Télécharger · 1,9 Go');

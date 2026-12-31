@@ -333,12 +333,7 @@ impl Createur {
         if lu.empreinte() != proposition.empreinte {
             return Err(Probleme::new(Code::WorkflowModifieAutorisation));
         }
-        let parametres = proposition.parametres();
-        let mut cle = crate::durees::cle(proposition.workflow.id(), &parametres, proposition.entrees.len());
-        // Sur une autre carte que la plus grande, elle n'a pas les mêmes temps.
-        if self.monde().moteur().plus_grande().is_some() {
-            cle.push_str("|autre-carte");
-        }
+        let cle = self.cle_des_durees(proposition);
         let reference = self.durees().await.reference(&cle);
         {
             let mut etat = self.etat();
@@ -859,7 +854,7 @@ impl Createur {
             etat.du = None;
             etat.du_numero += 1;
         }
-        self.rendre_apres(proposition.media, recharger && !entre, etait, &arret)
+        self.rendre_apres(&proposition, recharger && !entre, etait, &arret)
             .await;
         // Le modèle de chat rendu (ou gardé à part) : les réponses qui attendaient reprennent.
         drop(place_du_chat);
@@ -898,7 +893,7 @@ impl Createur {
     }
 
     /// La carte rendue, ou gardée (`#handBackGpu`) ; le modèle de chat rechargé quand il le faut.
-    async fn rendre_apres(&self, media: Media, recharger: bool, etait: bool, arret: &Annulation) {
+    async fn rendre_apres(&self, proposition: &Proposition, recharger: bool, etait: bool, arret: &Annulation) {
         let erreur = self.etat().travail.as_ref().and_then(|t| t.erreur.clone());
         {
             let mut etat = self.etat();
@@ -969,7 +964,7 @@ impl Createur {
                 }
             }
         }
-        let mut sauver: Option<(String, Vec<crate::durees::Marque>)> = None;
+        let mut sauver: Option<(String, Vec<crate::durees::Marque>, f64)> = None;
         {
             let mut etat = self.etat();
             if let Some(t) = etat.travail.as_mut() {
@@ -979,7 +974,7 @@ impl Createur {
                     (None, _) => EtatTravail::Faite,
                 };
                 t.progression = t.erreur.clone().unwrap_or_else(|| {
-                    match media {
+                    match proposition.media {
                         Media::Video => "Vidéo prête pour vérification.",
                         Media::Audio => "Son prêt à écouter.",
                         Media::Objet => "Objet 3D prêt.",
@@ -988,18 +983,19 @@ impl Createur {
                     .to_string()
                 });
                 if t.etat == EtatTravail::Faite
-                    && let (Some(horloge), Some(cle)) = (&t.horloge, &t.cle_des_durees)
+                    && let (Some(horloge), Some(cle), Some(fin)) = (&t.horloge, &t.cle_des_durees, t.fin)
                 {
-                    sauver = Some((cle.clone(), horloge.fil()));
+                    // Le temps qu'elle a fait attendre : de l'accord à sa prise, sans son tour dans la file.
+                    sauver = Some((cle.clone(), horloge.fil(), fin.duration_since(t.debut).as_secs_f64()));
                 }
                 if !t.bloque {
                     t.rendre_la_place();
                 }
             }
         }
-        if let Some((cle, fil)) = sauver {
+        if let Some((cle, fil, secondes)) = sauver {
             let mut durees = self.durees().await;
-            durees.garder(&cle, &fil);
+            durees.garder(&cle, &fil, &proposition.parametres(), secondes);
             let _ = axolithe_store::reglages::ecrire(
                 &self.options().base,
                 axolithe_store::reglages::Cle::DureesGeneration,

@@ -30,6 +30,7 @@ pub enum Methode {
     Frames,
     MakeScene,
     Place,
+    Loras,
     Release,
     Unload,
     Shutdown,
@@ -44,6 +45,7 @@ impl Methode {
             Methode::Frames => "frames",
             Methode::MakeScene => "make_scene",
             Methode::Place => "place",
+            Methode::Loras => "loras",
             Methode::Release => "release",
             Methode::Unload => "unload",
             Methode::Shutdown => "shutdown",
@@ -60,6 +62,7 @@ impl Methode {
             | Methode::Frames
             | Methode::MakeScene
             | Methode::Place
+            | Methode::Loras
             | Methode::Release
             | Methode::Unload
             | Methode::Shutdown => false,
@@ -77,6 +80,7 @@ impl Methode {
             | Methode::Frames
             | Methode::MakeScene
             | Methode::Place
+            | Methode::Loras
             | Methode::Release
             | Methode::Unload
             | Methode::Shutdown => Duration::from_secs(60),

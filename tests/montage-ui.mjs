@@ -160,7 +160,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ film = null, changed = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [], elsewhere = [] } = {}) {
+function setup({ film = null, changed = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [], elsewhere = [], retenirLeChoix = null } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -263,6 +263,7 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
     ...(busyWith ? { busyWith } : {}),
     ...(followed ? { followed } : {}),
     ...(estimate ? { estimate } : {}),
+    ...(retenirLeChoix ? { retenirLeChoix } : {}),
     ...(write ? { write } : {}),
     ...(modelFor ? { modelFor } : {}),
     ...(longestFor ? { longestFor } : {}),
@@ -5520,12 +5521,14 @@ test('(0.6.461, Bobine Pro, B04) the model of each take to create: chosen in its
 const bobineModels = ({ ltx = true } = {}) => {
   const roles = (start, end, subjects, required = false) => ({ start_image: { count: start, ...(required ? { required } : {}) }, end_image: { count: end }, reference: { count: subjects } }),
     suiteRoles = (end, subjects) => ({ source: { count: 1, required: true }, reference: { count: subjects }, end_image: { count: end } }),
-    absent = ltx ? {} : { missing: true };
+    absent = ltx ? {} : { missing: true },
+    // Leur ordre dans la règle du serveur : ceux qui sont ici, puis LTX 2.5, dont la licence a des conditions.
+    places = at => Object.fromEntries(['video', 'animate', 'between', 'extend'].map(usage => [usage, ltx ? at : (at + 3) % 4]));
   return [
-    { family: 'ltx25', name: 'LTX 2.5', sound: true, create_video: { id: 'ltx-25', name: 'LTX 2.5', roles: roles(1, 1, 2), longest: 10.042, shortest: 0.375, ...absent }, extend_video: { id: 'ltx-25', name: 'LTX 2.5', roles: suiteRoles(1, 0), longest: 9.667, shortest: 0.333, ...absent } },
-    { family: 'minimax_h3', name: 'MiniMax H3', sound: true, create_video: { id: 'minimax-h3', name: 'MiniMax H3 Omni', roles: roles(0, 0, 3), longest: 14.375, shortest: 5.167 }, extend_video: { id: 'minimax-h3', name: 'MiniMax H3 Omni', roles: suiteRoles(0, 3), longest: 13.458, shortest: 4.25 } },
-    { family: 'pi_h3', name: 'pi H3', sound: true, create_video: { id: 'pi-h3', name: 'pi H3', roles: roles(1, 1, 0), longest: 14.375, shortest: 5.167 }, extend_video: null },
-    { family: 'wan22', name: 'Wan 2.2', sound: false, create_video: { id: 'wan-22', name: 'Wan 2.2', roles: roles(1, 0, 0, true), longest: 5.063, shortest: 2.063 }, extend_video: null },
+    { family: 'ltx25', name: 'LTX 2.5', places: places(0), sound: true, create_video: { id: 'ltx-25', name: 'LTX 2.5', roles: roles(1, 1, 2), longest: 10.042, shortest: 0.375, ...absent }, extend_video: { id: 'ltx-25', name: 'LTX 2.5', roles: suiteRoles(1, 0), longest: 9.667, shortest: 0.333, ...absent } },
+    { family: 'minimax_h3', name: 'MiniMax H3', places: places(1), sound: true, create_video: { id: 'minimax-h3', name: 'MiniMax H3 Omni', roles: roles(0, 0, 3), longest: 14.375, shortest: 5.167 }, extend_video: { id: 'minimax-h3', name: 'MiniMax H3 Omni', roles: suiteRoles(0, 3), longest: 13.458, shortest: 4.25 } },
+    { family: 'pi_h3', name: 'pi H3', places: places(2), sound: true, create_video: { id: 'pi-h3', name: 'pi H3', roles: roles(1, 1, 0), longest: 14.375, shortest: 5.167 }, extend_video: null },
+    { family: 'wan22', name: 'Wan 2.2', places: places(3), sound: false, create_video: { id: 'wan-22', name: 'Wan 2.2', roles: roles(1, 0, 0, true), longest: 5.063, shortest: 2.063 }, extend_video: null },
   ];
 };
 
@@ -5586,17 +5589,17 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
   // LTX 2.5 lacks its files. The suite: MiniMax H3, the first here that makes one, which makes 4,25 s at least (said, not
   // refused, the others that make 4 s named). From an image of start, which MiniMax H3 does not take: pi H3. Of a family
   // no longer listed: none takes its place, said on the take, its family kept in the file. Towards an image of end
-  // for 25 s, which none here makes as it is: LTX 2.5, its download offered (the only one that would).
-  assert.deepEqual(f.models(), ['MiniMax H3', 'pi H3', 'Son modèle', 'LTX 2.5']);
+  // for 25 s, which none here makes as it is: pi H3, which takes that image; LTX 2.5 is not offered by itself.
+  assert.deepEqual(f.models(), ['MiniMax H3', 'pi H3', 'Son modèle', 'pi H3']);
   assert.deepEqual(
     [id(1002), id(1003), id(1004), id(1005)].map(familyOf),
-    ['minimax_h3', 'pi_h3', 'inconnu', 'ltx25'],
+    ['minimax_h3', 'pi_h3', 'inconnu', 'pi_h3'],
   );
   assert.equal(planOf(id(1004)).todo.model, 'inconnu');
-  // (Asked as « Créer » counts its takes, which the panel says: once the server answered, all but the one of LTX 2.5.)
+  // (Asked as « Créer » counts its takes, which the panel says: once the server answered, all but the one too long.)
   f.ui.toCreate();
   await settle();
-  for (const asked of [['extend_video', 'minimax-h3'], ['create_video', 'pi-h3'], ['create_video', 'ltx-25']])
+  for (const asked of [['extend_video', 'minimax-h3'], ['create_video', 'pi-h3']])
     assert.ok(estimated.some(item => item.join() === asked.join()), asked.join());
   // (Nothing is asked of any model for the one whose model is gone.)
   assert.ok(!estimated.some(item => item.join() === 'create_video,minimax-h3'));
@@ -5630,25 +5633,25 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
     [started.todo, started.photos, familyOf(started.id)],
     [{ prompt: '' }, { start: image(3) }, 'pi_h3'],
   );
-  // A take laid with a click now: MiniMax H3 makes it as it is. (0.6.600) Set aside below: the model chosen in the
-  // panel
-  // is not the one the next takes are made with.
 });
 
-// (0.6.600, B04) The model chosen in the panel for a take of the bobine is the one of the takes laid next.
-test('(0.6.600) the model chosen in the panel for a take of the bobine is the one of the next ones', async () => {
-  const models = bobineModels(),
+// Le serveur garde le choix, pour le Chat et le Studio aussi ; les prises suivantes le lisent dans l'ordre qu'il rend.
+test('le modèle choisi pour une prise de la bobine est gardé par le serveur, avec ce que la prise donne ; les suivantes n’en ont pas à elles', async () => {
+  const gardes = [],
+    models = bobineModels(),
     byFamily = Object.fromEntries(models.map(model => [model.family, model])),
     f = await setup({
       videoModels: () => models,
       modelFor: (verb, family) => byFamily[family]?.[verb]?.id ?? null,
       longestFor: (verb, family) => byFamily[family]?.[verb]?.longest ?? null,
       estimate: async () => ({ workflowName: 'LTX 2.5' }),
+      retenirLeChoix: async choix => void gardes.push(choix),
     }).open();
   f.lanes()[0].onclick({ clientX: 300, target: f.lanes()[0] });
   f.ui.editElement(f.todos()[0].id, { model: 'minimax_h3' });
   f.lanes()[0].onclick({ clientX: 990, target: f.lanes()[0] });
-  assert.deepEqual(f.todos().map(plan => plan.todo.model), ['minimax_h3', 'minimax_h3']);
+  assert.deepEqual(f.todos().map(plan => plan.todo.model), ['minimax_h3', undefined]);
+  assert.deepEqual(gardes, [{ verbe: 'create_video', roles: [], modele: 'minimax-h3' }]);
 });
 
 // (0.6.600) The list of the models of a card of « À créer » (the keys after a model chosen, its instants on a second
@@ -5691,13 +5694,13 @@ test('(0.6.464, relecture des lots 5 et 6, n° 9) the models are read again once
     }).open();
   await settle();
   await settle();
-  // LTX 2.5 lacking: LTX 2.5 for the take of 25 s towards an image of end, which none here makes as it is; MiniMax H3 for
+  // LTX 2.5 lacking: pi H3 for the take of 25 s towards an image of end, which none here makes as it is; MiniMax H3 for
   // its suite, the first here that makes one. Nothing to create meanwhile.
   f.ui.toCreate();
   await settle();
   assert.deepEqual(
     [f.models(), f.todos().map((_, at) => f.element(at).family), f.ui.toCreate()],
-    [['LTX 2.5', 'MiniMax H3'], ['ltx25', 'minimax_h3'], 0],
+    [['pi H3', 'MiniMax H3'], ['pi_h3', 'minimax_h3'], 0],
   );
   // Downloaded meanwhile, the settings closed: their list read again; LTX 2.5 for both, as before it lacked.
   here = true;
@@ -5955,8 +5958,8 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
     over = { ...event(0), stopPropagation() {} };
   lit.ondragover(over);
   assert.deepEqual([over.prevented, lit.dataset.over], [true, 'true']);
-  // A take without a model of its own: the model it has now, as its « + » says (LTX 2.5 not here, MiniMax H3 makes it
-  // as it is). Dropped, the image went there, and its model became pi H3 without a word.
+  // A take without a model of its own follows what it is given (LTX 2.5 not here, MiniMax H3 makes it as it is): its places are
+  // open, and an image dropped there brings pi H3, which takes it, and says so.
   const alone = { ...stored, id: id(1065), name: 'Seule', plans: [{ id: id(1066), at: 0, kind: 'video', todo: { prompt: 'Il attend.' }, from: 0, to: 5, frame: 'fit', volume: 1 }] },
     without = bobineModels({ ltx: false }),
     other = family => without.find(model => model.family === family),
@@ -5969,11 +5972,12 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
       estimate: async () => ({ workflowName: 'MiniMax H3 Omni' }),
     }).open();
   await settle();
-  assert.deepEqual(find(g.photos(), 'montage-photo').filter(item => item.dataset.plan).map(item => item.dataset.tip), [start, end]);
+  assert.deepEqual(find(g.photos(), 'montage-photo').filter(item => item.dataset.plan).map(item => item.className.includes('is-slot') && !item.dataset.left), [true, true]);
   // (Ten seconds on 1000 pixels: the first half of the take is its start.)
   g.get('montage-take').find(item => item.dataset.id === id(6)).ondragstart({ dataTransfer: { setData() {} } });
   g.photos().ondrop(event(50));
-  assert.deepEqual([g.notices.at(-1), g.ui.state().montage.plans[0].photos ?? null], [start, null]);
+  const [prise] = g.ui.state().montage.plans;
+  assert.deepEqual([g.notices.at(-1), prise.photos.start.runId, prise.todo.model], ['Avec cette image : pi H3.', id(6), undefined]);
 });
 
 // (0.6.600) The note of a card of « À créer » made longer by its model (the bubble of its instants in a low window) is
@@ -6039,10 +6043,10 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
   assert.deepEqual([asked.length, asked[0].request, asked[0].plans, Boolean(now.arranging)], [1, ASTRONAUT, 0, true]);
   assert.equal(f.ui.filmQueued(made.id), false);
   await answer(THREE);
-  // Laid in takes to create, each with LTX 2.5 by name though MiniMax H3 alone is ready here (his answer of 28/11).
+  // Laid in takes to create, without a model of their own: MiniMax H3, ready here, makes them (LTX 2.5 is not offered by itself).
   assert.deepEqual(
     f.ui.state().montage.plans.map(plan => [plan.todo.prompt, plan.to - plan.from, plan.todo.model]),
-    THREE.add.map(item => [item.text, 10, 'ltx25']),
+    THREE.add.map(item => [item.text, 10, undefined]),
   );
   // (0.6.553, the mock-up of 1/12, f1) Its three takes lit; « Créer » waits. (0.6.710) No summary over a field: the
   // conversation says it.
@@ -6053,7 +6057,7 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
   f.ui.editElement(first, { prompt: 'Un autre texte.' });
   await settle();
   assert.deepEqual([litTakes().length, litTakes().some(piece => piece.dataset.id === first)], [2, false]);
-  // The next request, from the conversation, is the user's own: its takes made with the model last chosen, unlit.
+  // The next request, from the conversation, is the user's own: its takes unlit.
   const next = f.ui.arrange('Encore un plan.');
   await settle();
   await answer({ say: 'Un plan de plus.', fill: [], add: [THREE.add[0]] });

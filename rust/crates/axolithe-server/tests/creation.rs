@@ -82,6 +82,63 @@ async fn le_controle_du_studio_voit_les_modeles_livres_sans_les_installer() {
     arreter(lance).await;
 }
 
+/// Les moitiés d'un LoRA sont dites pour les familles à plusieurs modèles seulement ; ce qu'un modèle prend se demande sans
+/// rien bloquer quand il n'est pas là.
+#[tokio::test]
+async fn le_studio_dit_les_moities_d_un_lora_et_ce_que_son_modele_prend() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let loras = dossier.path().join("models").join("loras");
+    std::fs::create_dir_all(&loras).unwrap();
+    for nom in ["encre_high_noise", "encre_low_noise", "grain", "pluie_low_noise"] {
+        std::fs::write(loras.join(format!("{nom}.safetensors")), b"{}").unwrap();
+    }
+    let (statut, studio) = demander(&lance, "GET /api/studio", None).await;
+    assert_eq!(statut, 200);
+    assert_eq!(studio["styles"].as_array().unwrap().len(), 4);
+    let familles = &lance.etat.catalogue.familles.manifestes;
+    let plusieurs: Vec<&String> = familles
+        .iter()
+        .filter(|(_, m)| m.pointer("/loras/parts").is_some())
+        .map(|(nom, _)| nom)
+        .collect();
+    let dites = studio["styleHalves"].as_object().unwrap();
+    assert_eq!(dites.keys().collect::<Vec<_>>(), plusieurs);
+    for moities in dites.values() {
+        assert_eq!(moities["encre_high_noise.safetensors"], json!({ "name": "encre" }));
+        assert_eq!(
+            moities["encre_low_noise.safetensors"],
+            json!({ "of": "encre_high_noise.safetensors" })
+        );
+        let seule = moities["pluie_low_noise.safetensors"]["note"].as_str().unwrap();
+        assert!(seule.starts_with("Moitié « bruit faible » seulement"), "{seule}");
+        assert!(moities.get("grain.safetensors").is_none());
+    }
+    let modeles: Vec<&Value> = studio["tools"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|l| l.as_array().unwrap())
+        .collect();
+    let stylee = modeles.iter().find(|m| m["styled"] == json!(true)).unwrap();
+    let ligne = format!("GET /api/studio/loras?workflow={}", stylee["id"].as_str().unwrap());
+    let (statut, dit) = demander(&lance, &ligne, None).await;
+    assert_eq!((statut, dit), (200, json!({ "held": {}, "said": {}, "known": true })));
+    // Un fichier que le modèle emploie déjà ne s'ajoute pas une seconde fois, où qu'il soit rangé.
+    let id = stylee["id"].as_str().unwrap();
+    let sien = lance.etat.catalogue.lire_workflow(id, None).unwrap().fichiers()[0]
+        .1
+        .to_string();
+    std::fs::create_dir_all(loras.join("a moi")).unwrap();
+    std::fs::write(loras.join("a moi").join(&sien), b"{}").unwrap();
+    let (_, dit) = demander(&lance, &ligne, None).await;
+    let tenus: Vec<&Value> = dit["held"].as_object().unwrap().values().collect();
+    assert_eq!(tenus, [&json!("Ce modèle s’en sert déjà.")]);
+    let (statut, _) = demander(&lance, "GET /api/studio/loras?workflow=inconnu", None).await;
+    assert!(statut >= 400);
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     let dossier = axolithe_essais::dossier().unwrap();

@@ -205,8 +205,9 @@ test('un réglage changé : le serveur reçoit son `change`, le clavier reste de
     choix: reglage('1024 × 1024', { mot: '1344 × 768', change: { width: 1344, height: 768 } }),
   });
   s.routes['tours/t1/reponse'] = () => travail();
-  const fin = tour(view, payante({ choix: reglage('1344 × 768', { mot: '1024 × 1024', change: { width: 1024, height: 1024 } }) }));
+  const fin = tour(view, payante({ expected: 34, choix: reglage('1344 × 768', { mot: '1024 × 1024', change: { width: 1024, height: 1024 } }) }));
   const [cadre] = cadres(view);
+  assert.equal(attendue().querySelector('.demande-temps').textContent, 'environ 35 s');
 
   const avant = attendue().querySelector('[data-cle="taille"]');
   assert.equal(avant.getAttribute('aria-label'), 'Taille : 1344 × 768');
@@ -218,6 +219,8 @@ test('un réglage changé : le serveur reçoit son `change`, le clavier reste de
   const apres = attendue().querySelector('[data-cle="taille"]');
   assert.equal(apres.textContent, '1024 × 1024');
   assert.equal(document.activeElement, apres, 'le clavier reste sur le réglage qu’on vient de changer');
+  // La nouvelle proposition ne dit rien de sa durée : celle d'avant n'est pas gardée.
+  assert.equal(attendue().querySelector('.demande-temps'), null);
   // Le cadre prend la nouvelle forme, sans être remplacé.
   assert.deepEqual([cadres(view), motDe(cadre)], [[cadre], '1024\u00a0×\u00a01024']);
 
@@ -1527,4 +1530,16 @@ test('(28/12) la demande dit le texte qui sera créé, entier dans sa bulle ; d�
   const serie = texte(demande({ call: appel('appel1', { prompt: 'Un phare, le soir', series: ['Un phare, de jour'] }) }));
   assert.deepEqual([serie.textContent, serie.dataset.tip], ['Un phare, le soir', '1. Un phare, le soir\n2. Un phare, de jour']);
   assert.equal(texte(demande({ call: appel('appel1', {}, 'upscale') })), null);
+});
+
+test('la demande dit à côté de « Créer » le temps que le serveur prévoit, de toutes les prises ; sinon rien', async t => {
+  poserPage(t);
+  const { demandeDeCreation } = await import('../public/chat/creations/demande.mjs');
+  const gestes = { creer() {}, refuser() {}, changer() {} };
+  const dit = request => demandeDeCreation(request, gestes).element.querySelector('.demande-temps');
+  assert.equal(dit(demande({ expected: 34 })).textContent, 'environ 35 s');
+  assert.equal(dit(demande({ expected: 34, series: { index: 1, total: 3 } })).textContent, 'environ 1 min 40');
+  assert.equal(dit(demande({ expected: 34, series: { index: 3, total: 3 } })).textContent, 'environ 35 s');
+  // Jamais fait ici, ou en ligne : le serveur n’en dit rien, la carte non plus.
+  assert.equal(dit(demande()), null);
 });

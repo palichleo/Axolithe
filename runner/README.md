@@ -6,7 +6,7 @@ The server owns one Python worker (`python -m runner --config …`), idle on the
 
 ## What runs here
 
-A family (`runner/families/*.json`) describes a model: its components, its settings, the tasks it takes and the hardware it needs. Its pipeline is in `runner/pipelines/`, its model code in `runner/models/`, and what videos share (frames, continuation, export, sound) in `runner/video/`. A family takes no code from another, so that any can be taken out (`tests/test_families_apart.py`).
+A family (`runner/families/*.json`) describes a model: its components, its settings, the tasks it takes and the hardware it needs. It also says what the model is for (`usages`: a rank for each use, the highest first, with the `source` and `date` of any published ranking) and what its licence is (`model.license`: `open`, `open_except_arms` or `conditions`, its name and its address): the application chooses from that, no code names a model. Its pipeline is in `runner/pipelines/`, its model code in `runner/models/`, and what videos share (frames, continuation, export, sound) in `runner/video/`. A family takes no code from another, so that any can be taken out (`tests/test_families_apart.py`).
 
 | Family | Tasks | Needs an NVIDIA card |
 | --- | --- | --- |
@@ -95,6 +95,18 @@ The sizes of a model are read from its file (MOSS Image, SeedVR2 7B and 3B, RIFE
 The engine reads safetensors files, in the precision they store: INT8 ConvRot (the note `.comfy_quant` beside each layer), 8-bit floats (« fp8 scaled » or not), 16 and 32-bit floats. On an RTX 4070 Super the INT8 files are the fast ones: a layer computes three times faster from 8-bit integers than from floats, whatever the floats were stored as (LTX 2.5: 1.25 s a step against 2.74 s from an « fp8 scaled » file), and INT8 ConvRot rounds less than 8-bit floats do (measured on 19 November 2026).
 
 `python -s -m runner.convert SOURCE TARGET.safetensors` writes a model's file again as INT8 ConvRot: an original in 16 or 32-bit floats (its blocks; what is alone of its kind stays in 16 bits, as in the files published for these models), an « fp8 scaled » safetensors file, or a GGUF file (Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K; `runner/models/gguf.py` reads them without llama.cpp). 20 GiB of LTX 2.5 take 40 s. GGUF files are not read in place: they are converted first. With `--device cpu` it runs on the processor (86 s for 14 GiB of Wan 2.2 Fun Camera, 30 s on the card): what the application does of a file it downloaded in a format the engine does not read (`convert` in `downloads.json`), so that the card stays with whatever holds it.
+
+## LoRAs
+
+Krea 2, LTX 2.5, MOSS Image, Qwen-Image-Edit, the three Wan 2.2 and SCAIL-2 read the LoRAs of the user through one path (`runner/models/adapters`): `check` refuses a file from its header, before the chat model is unloaded, and the pool applies the others as the layers run. A kind of adapter is a module of that folder, and adding one touches nothing else: LoRA (PEFT, diffusers, kohya; rsLoRA by its alpha), LoKr, LoHa, GLoRA, OFT and BOFT, IA3, whole differences (`diff`, `diff_b`, `diff_m`, `w_norm`, `b_norm`), and DoRA over the first four, on the outputs or on the inputs. A file may mix them, and several files add up in any order.
+
+Each kind gives the same form (`form.py`): small matrices whose product is added to what the layer gives, factors or small rotations on what it reads or gives, and what is added to its bias. The weights are never changed: written again in INT8, a LoRA that moves a layer by 3 % loses a quarter of what it adds, and 0.2 % beside it. DoRA, GLoRA and the factors of PEFT on a bias read the model's own matrix once, as the model is built.
+
+The layer a tensor is for is found by the names of the model's own file, or by those diffusers has for them, whatever the tool puts before them, with `_` for `.` or not (`names.py`): there is no list of LoRAs. Three matrices one file keeps as one (`qkv`) may be apart in the other. A family drawn by two models (Wan 2.2) gives a file that says « high » or « low » to its own, and any other to both (`shared.py`).
+
+The `loras` of a manifest are all a family needs to take them: `max` and `strength`, `says` (patterns of what a LoRA of this model calls it in its header; another name is told to the user, and stops nothing), and for a family of several models `parts` (the component of each, its name for the user, how a file says it is for it) and `ignore` (what only looks like it). Its pipeline gives `check_lora(entries, model)` and opens them in its pool. The Studio asks the engine what the model chosen takes of the folder (`loras` of the protocol, `library.py`).
+
+`runner/tests/fixtures/loras.json` holds the headers of public LoRAs (names, types and sizes), what each is and the models that take it.
 
 ## Checks
 

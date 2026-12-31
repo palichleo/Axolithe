@@ -1,5 +1,5 @@
 /**
- * Étape 8 : la caméra. La ligne du Studio et son plateau, pour une vidéo, une image et une prise à refaire.
+ * Étape 8 : la caméra. La ligne du Studio et la boule sortie sur l'écran, pour une vidéo, une image et une prise vue d'ailleurs.
  * L'image est celle de la maquette ; son relief, ici, est un sol et un sujet dessinés à la main (aucun modèle chargé).
  */
 import { readFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 const MAQUETTE =
     process.env.AXOLITHE_MAQUETTE ||
     'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface/page/index.html',
-  VOIT = '.plateau-toile';
+  BOULE = '.camera-sortie:not(.part) .boule-saisie';
 
 /** Le Studio en `mode`, avec le modèle `famille` donné comme prêt, et l'image de la maquette posée dans la case `case_`. */
 async function studio(a, { mode = 'Vidéo', famille = 'ltx25', case_ = 'start_image-0', prise = false } = {}) {
@@ -63,20 +63,19 @@ async function studio(a, { mode = 'Vidéo', famille = 'ltx25', case_ = 'start_im
   if (case_) await a.attendre(`document.querySelector('#studio-view .studio-slot[data-slot="${case_}"].is-filled')`, 8000);
   await a.pause(300);
 }
-/** Le plateau ouvert par sa ligne, ses images lues. */
+/** La boule sortie par sa ligne, ses images lues. */
 async function ouvrir(a) {
   await a.clic('#studio-view .camera-block-open');
-  await a.attendre(`document.querySelector('${VOIT}')`);
+  await a.attendre(`document.querySelector('${BOULE}')`);
   await a.pause(900);
 }
-const facon = (a, nom) => a.clic(`.plateau [data-id="${nom}"]`);
 /** Les flèches du clavier : `combien` pas dans ce sens. */
 const pousser = async (a, touche, combien) => {
-  await a.js(`document.querySelector('${VOIT}').focus()`);
+  await a.js(`document.querySelector('${BOULE}').focus()`);
   for (let i = 0; i < combien; i++) await a.touche(touche);
 };
 const verifier = async (a, code, quoi) => {
-  if (!(await a.js(code))) throw new Error(quoi + ' ; à l’écran : ' + (await a.js(`document.querySelector('.plateau-nom')?.textContent + ' / ' + document.querySelector('.camera-block-name')?.textContent`)));
+  if (!(await a.js(code))) throw new Error(quoi + ' ; à l’écran : ' + (await a.js(`document.querySelector('.camera-mots')?.textContent + ' / ' + document.querySelector('.camera-block-name')?.textContent`)));
 };
 
 const video = async a => (await studio(a, { famille: 'LTX 2.5' }), ouvrir(a));
@@ -84,46 +83,35 @@ const video = async a => (await studio(a, { famille: 'LTX 2.5' }), ouvrir(a));
 export default {
   'l-camera': async a => {
     await video(a);
-    await facon(a, 'tour');
-    await pousser(a, 'ArrowRight', 6);
-    // (Sans 3D, « Autour » est éteint et dit pourquoi : la caméra reste sur ses rails, et la ligne le dit.)
-    const mouvement = (await a.js(`document.querySelector('.plateau [data-id="tour"]').getAttribute('aria-disabled')`)) === 'true' ? 'Travelling latéral droit' : 'Orbite droite';
-    await verifier(a, `document.querySelector('.camera-block-name').textContent.startsWith('${mouvement}') && document.querySelector('.plateau-nom').textContent.startsWith('${mouvement}')`, 'la ligne ne dit pas le mouvement réglé');
+    await pousser(a, 'ArrowRight', 5);
+    // (Sans 3D, tourner demande le relief : la caméra reste, et le dit.)
+    const tourne = await a.js(`document.querySelector('.camera-block-name').textContent.startsWith('Orbite droite')`);
+    if (!tourne) await verifier(a, `document.querySelector('.camera-note').textContent.startsWith('Tourner autour du sujet demande le relief')`, 'la caméra ne tourne pas et ne dit pas pourquoi');
+    else await verifier(a, `document.querySelector('.camera-mots').textContent.startsWith('Orbite droite')`, 'la ligne ne dit pas le mouvement réglé');
   },
   'l-angle': async a => {
     await studio(a, { mode: 'Image', famille: 'Qwen-Image-Edit', case_: 'source-0' });
     await ouvrir(a);
     await pousser(a, 'ArrowRight', 1);
   },
-  'camera-1-plan-fixe-les-fleches': async a => {
+  'camera-1-plan-fixe': video,
+  'camera-2-elle-avance': async a => {
     await video(a);
-    await a.survol(VOIT);
+    await pousser(a, '+', 3);
   },
-  'camera-2-sur-rails-on-tire': async a => {
-    await video(a);
-    await pousser(a, 'ArrowRight', 6);
-  },
-  'camera-3-sur-pied': async a => {
-    await video(a);
-    await facon(a, 'pied');
-    await pousser(a, 'ArrowLeft', 4);
-  },
-  'camera-4-autour': async a => {
-    await video(a);
-    await facon(a, 'tour');
-    await pousser(a, 'ArrowRight', 6);
-  },
-  'camera-5-un-modele-sans-relief': async a => {
+  'camera-3-un-modele-sans-relief': async a => {
     await studio(a, { famille: 'Wan 2.2' });
     await ouvrir(a);
+    await pousser(a, 'ArrowRight', 1);
   },
-  'camera-6-changer-l-angle-d-une-prise': async a => {
+  'camera-4-une-prise-vue-d-ailleurs': async a => {
     await studio(a, { famille: 'LTX 2.5', case_: '', prise: true });
     await a.attendre(`document.querySelector('.montage-take')`);
     await a.js(`document.querySelector('.montage-take').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1250, clientY: 200 }))`);
     await a.pause(300);
     await a.js(`[...document.querySelectorAll('.studio-take-menu button, .studio-take-menu [role="menuitem"]')].find(e => e.textContent.startsWith('Changer d’angle')).click()`);
-    await a.attendre(`document.querySelector('${VOIT}')`);
+    await a.attendre(`document.querySelector('${BOULE}')`);
+    await pousser(a, 'ArrowRight', 1);
     await a.pause(700);
   },
 };

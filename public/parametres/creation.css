@@ -1,41 +1,18 @@
 /* La page « Création » des Paramètres et ses sous-pages. */
-/* Le titre et son « ? » sur une ligne, le reste dessous. */
 #settings {
   --mx-rule: color-mix(in srgb, var(--ivoire) 6%, transparent);
-  --mx-well: color-mix(in srgb, var(--room-shade) 32%, transparent);
   --mx-field: color-mix(in srgb, var(--room-shade) 45%, transparent);
   --mx-row: 41px;
   --mx-line: 44px;
-  --mx-group: calc(4px + 2 * clamp(6px, calc(2.8dvh - 18.5px), 10px));
   --mx-step: 58px;
-  --mx-zone: 118px;
 }
 /* Une fenêtre basse : tout se resserre. */
 @media (max-height: 760px) {
   #settings {
     --mx-row: 34px;
     --mx-line: 36px;
-    --mx-group: 8px;
     --mx-step: 40px;
-    --mx-zone: 84px;
   }
-}
-#settings .settings-page.reg-creation.neuf .settings-block {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 6px;
-}
-#settings .settings-page.reg-creation.neuf .settings-block > * {
-  grid-column: 1 / -1;
-}
-#settings .settings-page.reg-creation.neuf .settings-block > h3 {
-  grid-column: 1;
-  grid-row: 1;
-}
-#settings .settings-page.reg-creation.neuf .settings-block > .help-tip {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: start;
 }
 
 /* ----------------------------------------------------------------------------------------------- « Mes dossiers » */
@@ -89,18 +66,12 @@
   font-size: 12px;
   min-height: 38px;
 }
-#settings .settings-block.workflow-settings > .help-tip {
-  position: absolute;
-  top: 20px;
-  right: 0;
-}
 /* Le watermark des films exportés : trois images, leur nom dessous, celle choisie cernée. La marque y a la place et la
    taille de la maquette (plus grande que sur un film, pour se lire sur une petite image). */
 #settings .watermark-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  padding: 16px 18px;
 }
 #settings .watermark-choice {
   display: flex;
@@ -163,21 +134,6 @@
 #settings .models-page #workflow-list {
   display: block;
 }
-#settings .mx-card {
-  margin: 0;
-  padding: 2px 16px;
-  background: var(--mx-well);
-  box-shadow: inset 0 0 0 1px var(--mx-rule);
-}
-#settings .mx-group-title {
-  height: 22px;
-  margin: var(--mx-group) 4px 6px;
-  padding: 0;
-  color: var(--text-2);
-  font: 400 10.5px / 22px var(--mono);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
 #settings :is(.mx-chip, .mx-switch input):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -201,37 +157,12 @@
   column-gap: 10px;
   align-items: center;
 }
-#settings .mx-help {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  box-shadow: inset 0 0 0 1px currentColor;
-  color: var(--text-4);
-  font: 400 12px/1 var(--sans);
-  letter-spacing: 0;
-  cursor: help;
-}
-#settings .mx-help:hover {
-  color: var(--text-2);
-}
 #settings .mx-row {
   position: relative;
   min-height: var(--mx-row);
   border-top: 1px solid var(--mx-rule);
 }
 /* (0.6.683) Un modèle d'un compte : son compte et son prix (un choix quand deux comptes le donnent), « À savoir ». */
-#settings .mx-group-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#settings .mx-group-head .mx-btn {
-  height: 26px;
-  margin-left: auto;
-  letter-spacing: 0;
-  text-transform: none;
-}
 #settings .mx-price {
   color: var(--ivoire);
   font: 400 12.5px/1 var(--mono);
@@ -263,18 +194,19 @@
 }
 #settings .model-add-list .mx-card {
   position: relative;
+  padding: 0 18px;
 }
 /* (0.6.784) « Modèles cloud » : le catalogue d'un compte sur autant de rangées qu'il en prend ; long, sa carte défile
    seule (la fenêtre des Paramètres ne défile jamais). */
 #settings .model-add-list {
   display: flex;
   flex-direction: column;
+  gap: var(--ecart);
   min-height: 0;
   max-height: 100%;
 }
-#settings .model-add-list .mx-group {
-  display: flex;
-  flex-direction: column;
+#settings .model-add-list .settings-block {
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
 }
 #settings .model-add-list .mx-card:has(.mx-cloud-chips) {
@@ -516,8 +448,6 @@
 /* Le grand bloc : « Proposé à Axolithe », puis « Quand il le choisit » et « Pour quoi ». */
 #settings .mx-ai {
   padding: 16px 18px 14px;
-  background: var(--mx-well);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 #settings .mx-ai-head {
   display: flex;
@@ -563,29 +493,6 @@
   margin-left: auto;
   letter-spacing: 0;
   text-transform: none;
-}
-#settings .mx-saved {
-  color: var(--text-4);
-  font: 400 12px/1 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
-}
-#settings .mx-zone {
-  display: block;
-  width: 100%;
-  height: var(--mx-zone);
-  box-sizing: border-box;
-  resize: none;
-  padding: 10px 12px;
-  border: 0;
-  background: var(--mx-field);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 10%, transparent);
-  color: var(--ivoire);
-  font: 400 13.5px/1.5 var(--sans);
-}
-#settings .mx-zone:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 /* « Pour quoi » d'un modèle à télécharger : deux colonnes. */
 #settings .mx-purpose-grid {
@@ -787,11 +694,6 @@
 }
 
 /* ------------------------------------------------------------------- la page « Création » : genres, qui fait quoi */
-#settings .reg-creation .mx-card {
-  border-radius: var(--r-bloc);
-  background: var(--noir);
-  box-shadow: none;
-}
 #settings .reg-creation .mx-kinds {
   display: flex;
   gap: 2px;
@@ -804,22 +706,11 @@
 }
 #settings .reg-creation .mx-who,
 #settings .reg-creation .mx-yours {
-  margin: 0 0 30px;
+  margin: 0 0 var(--ecart);
 }
 #settings .reg-creation .mx-yours:last-child,
 #settings .reg-creation .mx-yours:has(+ .mx-legend:empty) {
   margin: 0;
-}
-#settings .reg-creation .mx-group-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: auto;
-  margin: 0 0 8px;
-  color: var(--gris-1);
-  font: 400 var(--t-petit) / 1.5 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
 }
 #settings .reg-creation .mx-table {
   position: relative;
@@ -1017,11 +908,6 @@
 #settings .reg-creation .mx-model[data-held] :is(.mx-model-name, .mx-does) {
   opacity: 0.55;
 }
-#settings .reg-creation .mx-none-kind {
-  margin: 0;
-  padding: 0 18px;
-  color: var(--gris-2);
-}
 #settings .reg-creation .mx-table .mx-chip[data-state],
 #settings .reg-creation .mx-models .mx-model[data-state] {
   border-style: solid;
@@ -1054,12 +940,8 @@
   display: none;
 }
 /* La page d'un modèle : ses blocs espacés comme les autres pages. */
-#settings .reg-creation.model-page .mx-group,
 #settings .reg-creation.model-page #model-page-body > * {
-  margin: 0 0 30px;
-}
-#settings .reg-creation.model-page .mx-group-title {
-  margin-bottom: 10px;
+  margin: 0 0 var(--ecart);
 }
 /* L'INT8 officiel proposé avant de convertir : sa raison, sous la ligne du GGUF. */
 #settings .model-page .mx-convert-why {
@@ -1069,9 +951,6 @@
 }
 
 /* ------------------------------------------------------------------ La page d'un modèle (maquette) */
-#settings .model-page .mx-card {
-  padding: 0;
-}
 #settings .reg-creation .mx-btn > svg {
   width: 16px;
   height: 16px;
@@ -1183,17 +1062,8 @@
 }
 
 /* « Ses réglages de départ » : deux colonnes ; un texte, la consigne et l'avertissement prennent les deux. */
-#settings .model-page .mx-starting > .mx-group-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
 #settings .model-page .mx-regs .set-group {
   margin: 0;
-}
-#settings .model-page .mx-regs .set-group > .model-group-title {
-  display: none;
 }
 #settings .model-page .mx-regs #native-workflow-parameters {
   display: grid;
@@ -1286,9 +1156,6 @@
 /* Ce qui manque, et le bouton qui le télécharge : un bloc comme les autres. */
 #settings .model-page .mx-get {
   padding: 0;
-  border-radius: var(--r-bloc);
-  background: var(--noir);
-  box-shadow: none;
 }
 #settings .model-page .mx-get .mx-ai-head {
   min-height: 58px;
@@ -1330,8 +1197,6 @@
 /* « Axolithe » : l'interrupteur, puis « Quand il le choisit ». */
 #settings .model-page .mx-offer .mx-ai {
   padding: 18px;
-  background: var(--noir);
-  box-shadow: none;
 }
 #settings .model-page .mx-offer .mx-label {
   font: 400 var(--t-petit) var(--sans);
@@ -1461,9 +1326,6 @@
 }
 #settings .model-page .mx-regs #native-lora-section .set-group-head {
   order: 2;
-}
-#settings .model-page .mx-regs #native-lora-section h3 {
-  display: none;
 }
 #settings .model-page .mx-regs .set-add {
   display: inline-flex;

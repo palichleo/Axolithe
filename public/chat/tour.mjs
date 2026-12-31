@@ -259,7 +259,7 @@ export function tourDuServeur(axolithe) {
    * back in the box left out, as when it is opened). (22/12) `parti: false` : le serveur n'a pas reçu le message (`content`,
    * avec ce qui y était collé).
    */
-  async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste, parti, content, colle, view, text, images, videos }) {
+  async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste, parti, content, colle, notes, view, text, images, videos }) {
     // Sa fin se dit au bout de la réponse, sous ce qu'elle a montré.
     if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent) {
       view.body.replaceChildren();
@@ -279,7 +279,7 @@ export function tourDuServeur(axolithe) {
     const seul = message => message?.role === 'user' && !message.internal,
       // Resté dans le fil sans être arrivé au serveur : il va au bout de ce que le serveur garde, au lieu d'en disparaître.
       aGarder = Boolean(reste && !parti && !seul(kept.messages.at(-1))),
-      messages = aGarder ? [...kept.messages, { role: 'user', content, ...(colle ? { colle } : {}) }] : kept.messages,
+      messages = aGarder ? [...kept.messages, { role: 'user', content, ...(colle ? { colle } : {}), ...(notes ? { notes } : {}) }] : kept.messages,
       unsent = (kept.incomplete || aGarder) && seul(messages.at(-1)),
       // (`reste` : sans réponse, il est dans le fil, pas dans la saisie ; gardé ainsi.)
       waits = unsent && !reste;

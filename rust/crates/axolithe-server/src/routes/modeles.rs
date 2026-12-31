@@ -21,6 +21,7 @@ use axolithe_models::dossiers::{DossiersModeles, Racines};
 use axolithe_models::familles::Familles;
 use axolithe_models::gguf::dflash;
 use axolithe_models::gguf::nature::Fiche;
+use axolithe_models::loras_llm::Lora;
 use axolithe_models::origine::Marque;
 use axolithe_models::reglages::{self as reglages_du_llm, Dflash};
 use axolithe_models::reunis::Modele;
@@ -39,6 +40,8 @@ use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 use crate::routes::distants::tenir_le_chat;
 
+pub(crate) mod loras;
+
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/models", route_get(vue_des_llm))
@@ -46,6 +49,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/models/locate", route_post(localiser))
         .route("/api/models/select", route_post(choisir))
         .route("/api/models/files", route_get(fichiers_du_llm))
+        .route("/api/models/loras", route_get(loras::lister))
         .route("/api/models/remove", route_post(retirer))
         .route("/api/downloads", route_get(telechargement))
         .route("/api/downloads/start", route_post(commencer))
@@ -156,9 +160,10 @@ pub(crate) async fn llm_connus(etat: &Etat) -> Donnees {
     lues.await.unwrap_or_default()
 }
 
-/// Un fichier DFLASH qui vient d'être choisi dans `llms` (id → valeurs) est fait pour son LLM, ou refusé avec sa raison. Celui
-/// qui l'était déjà n'est pas revu : disparu, il n'empêche pas de régler le reste. `usage` : le LLM en usage, et son modèle.
-pub(crate) async fn verifier_les_dflash(
+/// Un fichier DFLASH ou un LoRA qui vient d'être choisi dans `llms` (id → valeurs) est fait pour son LLM, ou refusé avec sa
+/// raison. Celui qui l'était déjà n'est pas revu : disparu, il n'empêche pas de régler le reste. `usage` : le LLM en usage, et
+/// son modèle.
+pub(crate) async fn verifier_les_choix(
     etat: &Etat,
     donnees: &Donnees,
     llms: &Map<String, Value>,
@@ -166,11 +171,24 @@ pub(crate) async fn verifier_les_dflash(
     avant: &Value,
 ) -> Result<(), Probleme> {
     for (id, valeurs) in llms {
-        let choisi = valeurs.as_object().map(reglages_du_llm::Options::relire);
-        let Dflash::Choisi(chemin) = choisi.unwrap_or_default().dflash else {
-            continue;
+        let choisi = valeurs
+            .as_object()
+            .map(reglages_du_llm::Options::relire)
+            .unwrap_or_default();
+        let deja = Bibliotheque::options(donnees, id, avant);
+        let dflash = match choisi.dflash {
+            Dflash::Choisi(chemin) if deja.dflash != Dflash::Choisi(chemin.clone()) => Some(chemin),
+            Dflash::Choisi(_) | Dflash::Auto => None,
         };
-        if Bibliotheque::dflash(donnees, id, avant) == Dflash::Choisi(chemin.clone()) {
+        let neuf = |lora: &&Lora| !deja.loras.0.iter().any(|connu| connu.path == lora.path);
+        let loras: Vec<String> = choisi
+            .loras
+            .0
+            .iter()
+            .filter(neuf)
+            .map(|lora| lora.path.clone())
+            .collect();
+        if dflash.is_none() && loras.is_empty() {
             continue;
         }
         let modele = if id == usage.0 {
@@ -181,9 +199,15 @@ pub(crate) async fn verifier_les_dflash(
                 .ok_or_else(|| Probleme::new(Code::ModeleEnregistreIntrouvable))?
                 .model_path
         };
-        tokio::task::spawn_blocking(move || dflash::convient(Path::new(&modele), Path::new(&chemin)))
-            .await
-            .map_err(Probleme::interne)??;
+        tokio::task::spawn_blocking(move || {
+            let modele = Path::new(&modele);
+            if let Some(chemin) = &dflash {
+                dflash::convient(modele, Path::new(chemin))?;
+            }
+            loras::verifier(modele, &loras)
+        })
+        .await
+        .map_err(Probleme::interne)??;
     }
     Ok(())
 }
@@ -276,7 +300,7 @@ fn devineurs(etat: &Etat, choisi: &Path) -> Vec<PathBuf> {
 /// de lui ou dans leurs dossiers.
 pub(super) async fn devineur_de(etat: &Etat, chemin: &Path, llm: Option<&Llm>) -> Option<PathBuf> {
     let choisi = match llm {
-        Some(llm) => Bibliotheque::dflash(&llm_connus(etat).await, &llm.id, &config(etat).await.ok()?),
+        Some(llm) => Bibliotheque::options(&llm_connus(etat).await, &llm.id, &config(etat).await.ok()?).dflash,
         None => Dflash::Auto,
     };
     let (chemin, devineurs) = (chemin.to_path_buf(), devineurs(etat, &dossiers(etat).await.ok()?));
@@ -536,7 +560,7 @@ async fn ses_fichiers(
         neuf
     });
     let avec_le_sien = |llm: Llm| {
-        let sien = Bibliotheque::dflash(donnees, &llm.id, config);
+        let sien = Bibliotheque::options(donnees, &llm.id, config).dflash;
         (llm, sien)
     };
     let autres: Vec<(Llm, Dflash)> = autres.into_iter().map(avec_le_sien).collect();

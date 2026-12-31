@@ -6,12 +6,19 @@
     "name": "MOSS-SoundEffect v2",
     "does": "Bruitages.",
     "group": "audio",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 2,
     "version": "De base"
   },
+  "usages": {
+    "sound": { "rang": 10 }
+  },
   "tasks": ["create_audio"],
   "shown": ["steps", "guidance_scale", "shift"],
-  "chooseFor": "sound effects, noises and ambiences, without music or singing",
   "requires": ["torch", "transformers", "safetensors"],
   "components": {
     "soundModel": {

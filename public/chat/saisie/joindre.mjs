@@ -65,6 +65,7 @@ export function piecesJointes(axolithe) {
       box.append(retirer(video.name, 'videos', index, video.label));
       $('attachments').append(box);
     });
+    axolithe.notesJointes?.rendre($('attachments'));
   }
   /** « #ref3 » written in the message where the cursor is, or from `start` (the « #re » being typed). */
   function writeReference(label, start) {

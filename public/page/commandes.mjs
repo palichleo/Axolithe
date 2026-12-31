@@ -2,6 +2,7 @@
  * L'état d'Axolithe, lu au serveur, et ce que chaque commande de la page en fait : allumée, ou grisée avec sa raison.
  */
 import { suivreLaCarteOccupee } from '../chat/carte-occupee.mjs';
+import { suivreLaCarteRendue } from '../chat/carte-rendue.mjs';
 import { etatDeLEnvoi } from '../chat/envoi.mjs';
 import { HELD_WORDS } from '../creation-mots.mjs';
 import { DICTATING } from '../dictation.mjs';
@@ -91,6 +92,8 @@ export function commandes(axolithe) {
     $('config-fields').disabled = settingsLocked || (running && llmPageIsActive());
     // Sa température part avec chaque réponse : elle se règle aussi pendant qu'il tourne.
     $('llm-answer-fields').disabled = settingsLocked;
+    // Les LoRA se règlent aussi pendant une réponse ou une création : le serveur les pose après.
+    $('llm-lora-fields').disabled = state.settingsLoading || state.settingsReady === false || state.operation || !state.connected;
     if ($('llm-stop')) $('llm-stop').hidden = !(running && llmPageIsActive());
     // (0.6.802) The engine of the chat, in Application › Ordinateur et moteurs: its group is no longer locked as a
     // whole (« Arrêter » was in it, and could never be pressed); each button is greyed for its own reason, said in
@@ -239,7 +242,7 @@ export function commandes(axolithe) {
       propose: Boolean(state.studio?.proposing?.()) && !proposalAway(),
       prend: axolithe.reponseQuiPrend(),
       ecrit: Boolean($('prompt').value.trim()),
-      joint: state.images.length > 0 || state.videos.length > 0,
+      joint: state.images.length > 0 || state.videos.length > 0 || Boolean(axolithe.notesJointes?.joint()),
       dictee: state.dictation?.busy('chat')
         ? { occupe: true, bulle: state.dictation.sendTip?.('chat') || DICTATING, attendre: DICTATING }
         : { occupe: false },
@@ -247,6 +250,7 @@ export function commandes(axolithe) {
     });
   }
   const carteOccupee = suivreLaCarteOccupee({ dire: notice, montre: avisMontre });
+  const carteRendue = suivreLaCarteRendue({ dire: notice, montre: avisMontre, ouvrir: () => api('start', {}) });
   // Le dossier des modèles disparu ou revenu : l'avis, les Paramètres, puis le Studio et la Bobine relus.
   const dossierDesModeles = suivreLeDossierDesModeles({
     dire: notice,
@@ -291,6 +295,7 @@ export function commandes(axolithe) {
           notice(state.status.error || 'Le moteur s’est arrêté. Consultez la configuration.');
       }
       carteOccupee(state.status);
+      carteRendue.suivre(state.status);
       dossierDesModeles(state.status);
     } catch {
       state.connected = false;
@@ -300,5 +305,5 @@ export function commandes(axolithe) {
     }
     updateControls();
   }
-  return { updateControls, lEnvoi, dossierDesModeles, refreshStatus };
+  return { updateControls, lEnvoi, dossierDesModeles, carteRendue, refreshStatus };
 }

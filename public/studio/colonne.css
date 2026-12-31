@@ -212,6 +212,13 @@
   gap: 6px;
   margin-left: auto;
 }
+.colonne .studio-time {
+  padding-right: 4px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .colonne .studio-tries {
   display: flex;
   align-items: center;

@@ -6,7 +6,7 @@ import { promptless, REGLAGES, SCROLLED } from './mots.mjs';
 
 export function touches(studio) {
   const {
-    etat, $, locked, away, pressGo, enrich, unlight, release, scrollAgain, refilming, leaveRefilm, closeCamera,
+    etat, $, locked, away, pressGo, enrich, unlight, release, scrollAgain, closeCamera,
   } = studio;
   // Ctrl + Entrée (⌘ on a Mac) generates from anywhere in the Studio, not only from the prompt.
   // (0.6.466) A take of the Studio being made: its keys too (« Générer ensuite », the wand said paused).
@@ -122,15 +122,14 @@ export function touches(studio) {
     },
     true,
   );
-  // (22/12) Échap ferme le plateau : la caméra reste comme elle est réglée ; une prise à refaire est laissée.
+  // Échap range la caméra : l'angle reste comme il est réglé.
   document.addEventListener?.(
     'keydown',
     event => {
       if (event.key !== 'Escape' || event.defaultPrevented || !etat.table || etat.pieceOpen || etat.advanced || document.querySelector?.('dialog[open]')) return;
-      if (etat.table.element.contains?.(event.target) || event.target === document.body) {
+      if (etat.table.camera.element.contains?.(event.target) || event.target === document.body) {
         event.preventDefault();
-        if (refilming()) leaveRefilm();
-        else closeCamera();
+        closeCamera();
       }
     },
     true,

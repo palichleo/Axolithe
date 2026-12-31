@@ -31,7 +31,7 @@ export function suivreLeChat(studio) {
       const start = creationInput(animate.record, animate.index);
       animation = { start, before: asItIs() };
       etat.mode = 'video';
-      etat.extending = etat.refilmId = null;
+      etat.extending = null;
       drafts.video.inputs = { start_image: [start] };
       presetShown.video = true;
     }
@@ -85,9 +85,6 @@ export function suivreLeChat(studio) {
       seedBefore = draft.seed,
       size = request.resolution ?? {};
     // A continuation shows the clip it continues (a take, or a file of the disk), as proposed.
-    // (0.6.323) Never as a clip filmed again: on « Changer la caméra », a continuation of that clip asked in the Chat
-    // was followed « À refilmer ». The page of the user comes back with its camera once it is over (asItWas).
-    etat.refilmId = null;
     etat.extending =
       target !== 'video'
         ? null
@@ -197,8 +194,6 @@ export function suivreLeChat(studio) {
       kept: { ...kept },
       pinned: etat.pinned,
       extending: etat.extending,
-      // (0.6.321) The clip in hand filmed again (« Changer la caméra »), not continued: see putBack.
-      refilmId: etat.refilmId,
       finishing: etat.finishing,
       animated: etat.animated,
       // What a model showed first, for « Enregistrer » (paintSave): not the settings of the take followed.

@@ -10,6 +10,8 @@
 //! - `POST /api/apercus/{conversation}/{numero}/revenir` : le fichier d'origine remis comme cette version.
 //! - `POST /api/apercus/{conversation}/{numero}/retoucher` : un texte, une couleur changés à la main depuis cette version
 //!   (`retoucher`).
+//! - `GET` et `POST /api/apercus/{conversation}/{numero}/notes` : les notes posées sur elle (`annoter`) ; `&notes=1` à
+//!   l'adresse d'une version : les places y sont marquées, pour les montrer.
 //! - `GET /api/apercus/{conversation}/{numero}/code`, `POST /api/apercus/{conversation}/{numero}/dossier` : son code à lire, et le
 //!   dossier de son fichier ouvert (`gestes`).
 //! - `POST /api/apercus/dessins/{id}/prendre`, puis `POST /api/apercus/dessins/{id}` : une page ouvre la maquette que le modèle
@@ -34,6 +36,7 @@ use crate::fichier_servi::{self, cle_donnee};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
+mod annoter;
 mod copie;
 use copie::Cadre;
 pub mod dessins;
@@ -60,6 +63,10 @@ pub fn routes() -> Router<Etat> {
         .route(
             "/api/apercus/{conversation}/{numero}/retoucher",
             route_post(retoucher::retoucher),
+        )
+        .route(
+            "/api/apercus/{conversation}/{numero}/notes",
+            route_get(annoter::lire).post(annoter::changer),
         )
         .route("/api/apercus/{conversation}/{numero}/image", route_post(garder_l_image))
         .route("/api/apercus/{conversation}/{numero}/code", route_get(gestes::code))
@@ -91,6 +98,7 @@ fn dire(etat: &Etat, conversation: &str) {
 /// Ce que l'adresse porte en plus quand l'agent essaie la maquette, ou quand l'utilisateur la retouche.
 const ESSAYEE: &str = "&actions=1";
 const RETOUCHEE: &str = "&retouche=1";
+const ANNOTEE: &str = "&notes=1";
 
 /// L'autre page que l'adresse demande (`&page=`), s'il y en a une.
 fn page_donnee(requete: Option<&str>) -> Option<String> {
@@ -145,11 +153,14 @@ async fn ouvrir(
     let numero = numero_lu(&numero)?;
     let page = page_donnee(requete.as_deref());
     let dit = |fin: &str| requete.as_deref().is_some_and(|requete| requete.ends_with(fin));
-    let cadre = match (dit(ESSAYEE), dit(RETOUCHEE)) {
-        (true, _) => Cadre::Essaye,
-        (_, true) => Cadre::Retouche,
-        _ => Cadre::Regarde,
-    };
+    let cadre = [
+        (ESSAYEE, Cadre::Essaye),
+        (RETOUCHEE, Cadre::Retouche),
+        (ANNOTEE, Cadre::Annote),
+    ]
+    .into_iter()
+    .find(|(fin, _)| dit(fin))
+    .map_or(Cadre::Regarde, |(_, cadre)| cadre);
     let prete = etat
         .sur_les_versions(move |historique| {
             let version = apercus::une(historique, &conversation, numero)?;
@@ -202,12 +213,21 @@ async fn image(
 /// Les versions d'une conversation, telles que la page les lit.
 async fn versions(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
     let id = conversation.to_string();
-    let (versions, images, actuelles) = etat
+    let (versions, images, actuelles, notes) = etat
         .sur_les_versions(move |historique| {
             let versions = apercus::liste(historique, &id)?;
             let images = apercus::images(historique, &id)?;
             let actuelles = apercus::actuelles(&versions);
-            Ok((versions, images, actuelles))
+            let notes: std::collections::BTreeMap<u32, usize> = versions
+                .iter()
+                .map(|version| {
+                    (
+                        version.numero,
+                        apercus::notes::combien(historique, &id, version.numero).0,
+                    )
+                })
+                .collect();
+            Ok((versions, images, actuelles, notes))
         })
         .await?;
     Ok(versions
@@ -227,11 +247,27 @@ async fn versions(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Problem
                 .collect();
             let mut json = version.json();
             json["actuelle"] = json!(actuelles.contains(&version.numero));
+            json["notes"] = json!(notes.get(&version.numero).copied().unwrap_or(0));
             json["adresse"] = json!(ouverte);
             json["images"] = Value::Object(images);
             json
         })
         .collect())
+}
+
+/// Les notes de la version `numero` sont parties avec un message. Une version disparue n'en a plus : rien à faire.
+pub(super) async fn notes_parties(etat: &Etat, conversation: &str, numero: u32) {
+    let id = conversation.to_string();
+    let parties = etat
+        .sur_les_versions(move |historique| {
+            apercus::notes::changer(historique, &id, numero, |notes| {
+                notes.iter_mut().for_each(|note| note.envoyee = true);
+            })
+        })
+        .await;
+    if parties.is_ok() {
+        dire(etat, conversation);
+    }
 }
 
 /// La maquette que l'utilisateur a ouverte devant lui, telle que le modèle la lira (`axolithe_agent::formulation`) ; rien quand la

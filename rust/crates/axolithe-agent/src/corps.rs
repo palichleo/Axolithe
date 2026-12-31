@@ -238,6 +238,11 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
             }
             _ => return Err(Probleme::new(Code::AgentContenuInvalide)),
         };
+        // Les notes qu'il a posées sur une maquette se lisent après ses mots, comme les siens.
+        let contenu = match axolithe_store::annotations::texte(message) {
+            Some(notes) => avec_les_notes(contenu, &notes),
+            None => contenu,
+        };
         let mut resultat = Map::new();
         resultat.insert("role".into(), json!(role));
         resultat.insert("content".into(), contenu);
@@ -428,6 +433,19 @@ fn dire_que_rien_ne_se_cree(messages: &mut [Value], contexte: &Contexte<'_>) {
     {
         let phrase = crate::textes::consignes().rien_ici.replace("{raison}", raison);
         systeme["content"] = json!(format!("{dites}\n\n{phrase}"));
+    }
+}
+
+/// Le contenu d'un message suivi de ses notes.
+fn avec_les_notes(contenu: Value, notes: &str) -> Value {
+    match contenu {
+        Value::String(mots) if mots.trim().is_empty() => json!(notes),
+        Value::String(mots) => json!(format!("{mots}\n\n{notes}")),
+        Value::Array(mut parties) => {
+            parties.push(json!({"type": "text", "text": notes}));
+            Value::Array(parties)
+        }
+        autre @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_)) => autre,
     }
 }
 
@@ -628,7 +646,6 @@ fn offerts(contexte: &Contexte<'_>, messages_page: &[Value], tout: bool, dites: 
                 &mut faites.clips,
                 &etat.entrees,
                 &etat.defauts,
-                &etat.choix.words,
                 Some(&disponibles),
                 capable,
             );

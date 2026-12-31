@@ -343,6 +343,19 @@ impl Monde {
         feuilles::garder(&historique, une, feuille, None).unwrap();
         let nom = format!("history/{une}/apercus/{}-{ecran}.png", montree.numero);
         self.poser(&nom, image);
+        apercus::notes::changer(&historique, une, montree.numero, |notes| {
+            notes.push(apercus::notes::Note {
+                id: 1,
+                page: None,
+                rang: 0,
+                balise: "p".into(),
+                texte: mot("Titre"),
+                mots: mot("plus grand"),
+                point: None,
+                envoyee: false,
+            });
+        })
+        .unwrap();
         let carnet = Carnet::de(&historique, une).unwrap();
         let contenu = mot("avant l'agent");
         let empreinte = {

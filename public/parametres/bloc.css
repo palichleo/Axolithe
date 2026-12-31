@@ -1,0 +1,59 @@
+/*
+ * Le bloc : un groupe de réglages, le même dessin dans toutes les pages des Paramètres.
+ * Sa tête, sur une ligne : le titre (h3), son « ? », et au bout ce qui vaut pour tout le groupe (« .bloc-bout » : un geste, un total).
+ * Dessous, ce qu'il règle, sur le même axe que le titre, à 18 px du bord. Des lignes : un filet les sépare de la tête. Des images
+ * (« .reg-tuiles ») : elles se posent sans filet. Sans titre, le bloc commence à sa première ligne.
+ */
+#settings .settings-block {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+}
+/* (Une carte seule sur la page est un bloc sans titre.) */
+#settings :is(.settings-block, .settings-card:not(.settings-block > *)) {
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+}
+#settings .settings-block > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#settings .settings-block > h3 {
+  grid-area: 1 / 1;
+  padding: 14px 0 14px 18px;
+  font: 600 var(--t-fort) / 24px var(--sans);
+  letter-spacing: -0.012em;
+}
+/* À 8 px du titre, sur sa ligne : 5 ici, 3 dans sa marge, qui le laisse facile à viser. */
+#settings .settings-block > .help-tip {
+  grid-area: 1 / 2;
+  margin-left: 5px;
+}
+#settings .settings-block > .bloc-bout {
+  grid-area: 1 / 3;
+  justify-self: end;
+  margin-right: 18px;
+}
+/* Ce qu'il montre se lit encore. */
+#settings .settings-block > .bloc-bout[aria-busy='true'] {
+  cursor: progress;
+}
+/* (Un mot nu s'aligne sur le bord des lignes : sa marge intérieure déborde.) */
+#settings .settings-block > .bloc-bout.bouton {
+  height: 34px;
+  margin-right: 8px;
+  padding: 0 10px;
+}
+#settings .settings-block > h3 ~ :is(.settings-card, .mx-card, .mx-none-kind):not(.reg-tuiles) {
+  border-top: 1px solid var(--fil);
+}
+#settings .settings-block > .reg-tuiles {
+  padding: 2px 18px 18px; /* (2 : le tour de l’image choisie) */
+}
+/* Rien à montrer : la même phrase partout. */
+#settings .settings-block :is(.llm-empty, .history-trash-empty, .mx-none-kind) {
+  margin: 0;
+  padding: 18px;
+  color: var(--gris-2);
+  font-size: var(--t-base);
+}

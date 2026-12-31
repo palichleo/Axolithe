@@ -432,7 +432,7 @@ async fn une_retouche_a_la_main_ecrit_le_fichier_en_garde_une_version_et_le_dit_
     };
     let retouchee = ouvrir("&retouche=1").await;
     assert!(retouchee.contains("data-axolithe-place=\"") && retouchee.contains("--axolithe-regle:\"a.html@"));
-    assert!(retouchee.contains("quoi !== 'retoucher'") && !ouvrir("").await.contains("data-axolithe-place=\""));
+    assert!(retouchee.contains("quoi !== 'port'") && !ouvrir("").await.contains("data-axolithe-place=\""));
 
     let sans = page.trim_start_matches('\u{feff}');
     let titre = json!({"quoi": "texte", "balise": sans.find("<h1").unwrap(), "rang": 0, "avant": "Bienvenue", "apres": "Salut"});
@@ -496,6 +496,114 @@ async fn une_retouche_a_la_main_ecrit_le_fichier_en_garde_une_version_et_le_dit_
     }
     let dites = notes().await;
     assert_eq!(dites.len(), 2, "{dites:?}");
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn des_notes_se_posent_sur_une_version_sans_toucher_au_fichier_et_la_suivent() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let fichier = dossier.path().join("a.html");
+    let page = "<h1>Un</h1>\n<p class=c>A</p><p class=c>B</p>";
+    montrer(&vitrine, &fichier, page).await;
+    let adresse = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
+    let cadre = [("Sec-Fetch-Dest", "iframe")];
+    let ouvrir = async |suite: &str| {
+        demander(&lance, &format!("GET {adresse}{suite}"), &cadre, "")
+            .await
+            .corps
+    };
+    let annotee = ouvrir("&notes=1").await;
+    assert!(
+        annotee.contains("data-axolithe-place=\"") && annotee.contains("'suivre'") && !annotee.contains("'couleur'")
+    );
+    assert!(!ouvrir("").await.contains("'suivre'"));
+
+    let route = format!("/api/apercus/{CONV}/1/notes");
+    let envoyer = async |corps: Value| api(&lance, &format!("POST {route}"), corps).await;
+    let place = |balise: &str| page.match_indices(balise).map(|(place, _)| place).collect::<Vec<_>>();
+    let titre = json!({"ajouter": {"place": 0, "balise": "h1", "texte": "Un", "mots": "plus\n grand"}});
+    assert_eq!(envoyer(titre).await.statut, 200);
+    let second = json!({"ajouter": {"place": place("<p")[1], "balise": "p", "texte": "B", "mots": "en vert", "x": 0.5, "y": 0.5}});
+    let lues = envoyer(second).await.json();
+    let notes = &lues["notes"];
+    assert_eq!((&lues["nom"], &lues["version"]), (&json!("a.html"), &json!(1)));
+    assert_eq!(
+        (&notes[0]["ligne"], &notes[0]["mots"], notes[0].get("rang")),
+        (&json!(1), &json!("plus grand"), None)
+    );
+    // Deux pareilles sur la même ligne : laquelle.
+    assert_eq!(
+        (&notes[1]["ligne"], &notes[1]["rang"], &notes[1]["place"]),
+        (&json!(2), &json!(2), &json!(place("<p")[1]))
+    );
+    let changee = envoyer(json!({"changer": {"id": 1, "mots": "énorme"}})).await.json();
+    assert_eq!(changee["notes"][0]["mots"], "énorme");
+    assert_eq!(
+        envoyer(json!({"effacer": 1})).await.json()["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // Une place que la copie ne marquait pas, ou une note sans mots : refusées.
+    for faux in [
+        json!({"place": 3, "balise": "h1", "mots": "x"}),
+        json!({"place": 0, "balise": "h1", "mots": " "}),
+        json!({"place": 0, "balise": "h1><", "mots": "x"}),
+    ] {
+        assert_eq!(envoyer(json!({"ajouter": faux})).await.statut, 409);
+    }
+    assert_eq!(versions(&lance).await[0]["notes"], 1);
+    assert_eq!(std::fs::read_to_string(&fichier).unwrap(), page);
+    // Une version retouchée les reprend : la balise y a gardé son rang, sa place a bougé.
+    let titre = json!({"quoi": "texte", "balise": 0, "rang": 0, "avant": "Un", "apres": "Un titre plus long"});
+    let retouche = api(
+        &lance,
+        &format!("POST /api/apercus/{CONV}/1/retoucher"),
+        json!({"retouches": [titre]}),
+    )
+    .await;
+    assert_eq!(retouche.statut, 200, "{}", retouche.corps);
+    let reportees = envoyer(json!({"reporter": 2})).await.json();
+    assert_eq!(reportees["version"], 2);
+    assert_eq!(
+        reportees["notes"][0]["place"],
+        json!(
+            std::fs::read_to_string(&fichier)
+                .unwrap()
+                .match_indices("<p")
+                .nth(1)
+                .unwrap()
+                .0
+        )
+    );
+    let dites: Vec<u64> = versions(&lance)
+        .await
+        .iter()
+        .map(|v| v["notes"].as_u64().unwrap())
+        .collect();
+    assert_eq!(dites, [0, 1]);
+    // Parties avec un message, elles ne repartiront pas : on ne les change plus, on les relit.
+    let messages = json!([{"role": "user", "content": "Une page"}, {"role": "assistant", "content": "Voici."}]);
+    let enregistree = json!({"id": CONV, "messages": messages});
+    assert_eq!(api(&lance, "POST /api/history/save", enregistree).await.statut, 200);
+    let emportees = json!({"numero": 2, "version": 2, "nom": "a.html", "liste": reportees["notes"]});
+    let envoi = json!({"conversationId": CONV, "message": {"role": "user", "content": "", "notes": emportees}});
+    let parti = api(&lance, "POST /api/tours", envoi).await;
+    assert_eq!(parti.statut, 202, "{}", parti.corps);
+    let route = format!("/api/apercus/{CONV}/2/notes");
+    let relues = api(&lance, &format!("GET {route}"), json!({})).await.json();
+    assert_eq!(relues["notes"][0]["envoyee"], true);
+    let changee = api(
+        &lance,
+        &format!("POST {route}"),
+        json!({"changer": {"id": 1, "mots": "autre"}}),
+    )
+    .await
+    .json();
+    assert_eq!(changee["notes"][0]["mots"], "en vert");
     arreter(lance).await;
 }
 

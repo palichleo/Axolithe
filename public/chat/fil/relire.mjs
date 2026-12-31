@@ -15,8 +15,9 @@ import { tourGarde } from '../trace/appels.mjs';
 
 export function savedUser(message) {
   // Ce qui y avait été collé, lu sur son texte tel qu'il est gardé : « Modifier » le remet dans la saisie.
-  const colles = brut => (message.colle?.length ? { colles: textesColles(brut, message.colle) } : {});
-  if (typeof message.content === 'string') return { ...splitVideos(message.content), images: [], ...colles(message.content) };
+  const colles = brut => (message.colle?.length ? { colles: textesColles(brut, message.colle) } : {}),
+    notes = message.notes ? { notes: message.notes } : {};
+  if (typeof message.content === 'string') return { ...splitVideos(message.content), images: [], ...colles(message.content), ...notes };
   const texte = message.content
     .filter(part => part.type === 'text')
     .map(part => part.text)
@@ -27,6 +28,7 @@ export function savedUser(message) {
   return {
     ...splitVideos(texte),
     ...colles(texte),
+    ...notes,
     images: message.content
       .filter(part => part.type === 'image_url')
       .map((part, index) => ({
@@ -75,7 +77,7 @@ export function relecture(axolithe) {
         if (message.role === 'user') {
           laisser();
           const user = savedUser(message);
-          userMessage(user.text, user.images, user.videos);
+          userMessage(user.text, user.images, user.videos, null, user.notes);
         } else {
           const view = assistantMessage(reply, { aLaMain });
           // Tout ce que la conversation garde de ce tour : sa ligne et ses étapes, telles qu'elles étaient à sa fin.

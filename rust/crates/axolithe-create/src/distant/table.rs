@@ -183,7 +183,6 @@ impl Entree {
         entree.insert("maker".into(), json!(self.fabricant));
         entree.insert("media".into(), json!(self.media.nom()));
         entree.insert("description".into(), json!(self.description));
-        entree.insert("original".into(), json!(self.description));
         entree.insert("ready".into(), json!(self.pret));
         entree.insert("reason".into(), json!(self.raison));
         entree.insert("offered".into(), json!(self.propose));

@@ -99,7 +99,7 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
             capacites: capacites.as_object(),
             ..ContexteStudio::default()
         });
-        Ok::<_, Probleme>(json!({"tools": outils, "video": catalogue.modeles_video(false)}))
+        Ok::<_, Probleme>(json!({"tools": outils, "video": catalogue.modeles_video(false, &serde_json::Map::new())}))
     })
     .await
     .map_err(Probleme::interne)??;

@@ -339,11 +339,12 @@ pub fn fiches(etat: &Etat) -> Vec<Value> {
 /// Les modèles dont une prise de la Bobine peut être faite (`videoModels`), un par famille.
 pub async fn modeles_video(etat: &Etat) -> Vec<Value> {
     let workflows = liste_actuelle(etat).await.unwrap_or_default();
+    let choix = super::capacites::choix_lus(etat).await;
     axolithe_agent::catalogue::Catalogue {
         workflows: &workflows,
         familles: &etat.catalogue.familles,
     }
-    .modeles_video(false)
+    .modeles_video(false, &choix.defaults)
 }
 
 /// Au lancement : les dossiers d'avant réparés.

@@ -1,5 +1,6 @@
 /**
- * Les LoRA : ceux du modèle, ceux que l’utilisateur ajoute, leur force.
+ * Les LoRA : ceux du modèle, ceux que l’utilisateur ajoute, leur force. Le serveur dit ceux que le modèle choisi ne prend
+ * pas (grisés, leur raison en bulle), et ceux qui vont par moitiés (un fichier pour chacun de ses modèles) : une ligne.
  */
 import { icone } from '../../composants/noeud.mjs';
 import { MAX_STYLES } from '../mots.mjs';
@@ -7,7 +8,40 @@ import { freeStrength, strengths, strengthText } from '../reglages.mjs';
 import { leaf } from '../valeurs.mjs';
 
 export function loras(studio) {
-  const { etat, node, icon, drafts, button, render, locked, slider, select } = studio;
+  const { etat, node, icon, drafts, api, button, render, locked, slider, select, current } = studio;
+  /** Le temps laissé au moteur (il démarre, il crée) avant de lui redemander ce qu'il n'a pas pu lire. */
+  const PLUS_TARD = 15_000;
+  /** Ce que le serveur a dit des LoRA pour chaque modèle : `{ held, said }`, et quand le redemander. */
+  const juges = new Map();
+  /** Ce qu'on sait des LoRA pour ce modèle ; demandé au serveur la première fois, la liste se redessine quand il répond. */
+  function jugement(workflow) {
+    const su = juges.get(workflow.id),
+      liste = JSON.stringify(etat.info.styles);
+    if (!su || su.liste !== liste || Date.now() > su.jusque) {
+      const garde = { held: su?.held ?? {}, said: su?.said ?? {}, liste, jusque: Date.now() + PLUS_TARD };
+      juges.set(workflow.id, garde);
+      Promise.resolve(api('studio/loras?workflow=' + encodeURIComponent(workflow.id)))
+        .then(reponse => reponse.json())
+        .then(({ held = {}, said = {}, known = true }) => {
+          const neuf = JSON.stringify([held, said]) !== JSON.stringify([garde.held, garde.said]);
+          Object.assign(garde, { held, said, jusque: known ? Infinity : garde.jusque });
+          if (neuf && current()?.id === workflow.id) render();
+        })
+        .catch(() => {});
+    }
+    return juges.get(workflow.id);
+  }
+  /** Ce qu'une famille à plusieurs modèles fait d'un fichier : le nom de ses moitiés réunies, celle qu'il suit, sa note. */
+  const moitie = (workflow, file) => etat.info.styleHalves?.[workflow.family]?.[file] ?? {};
+  /** Les LoRA de la liste d'un modèle, chacun une fois : une moitié suit la première. */
+  const lignes = workflow => etat.info.styles.filter(file => !moitie(workflow, file).of);
+  /** Pourquoi ce modèle ne prend pas un LoRA ('' : il le prend). */
+  const retenu = (workflow, file) => etat.info.stylesHeld?.[file] ?? jugement(workflow).held[file] ?? '';
+  /** La bulle d'un LoRA : sa raison, ce qui se dit de lui, sinon son nom entier. */
+  const bulle = (workflow, file) =>
+    [styleName(workflow, file), retenu(workflow, file) || moitie(workflow, file).note, retenu(workflow, file) ? '' : jugement(workflow).said[file]]
+      .filter(Boolean)
+      .join(' · ');
   /**
    * Les LoRA : those of the workflow first (a
    * padlock in place of ×, their bar greyed when their strength is fixed there, their switch when
@@ -21,17 +55,18 @@ export function loras(studio) {
     section.setAttribute('aria-label', 'LoRA');
     for (const lora of own) section.append(workflowLoraRow(workflow, lora));
     if (!styled) return section;
-    draft.styles.forEach((style, index) => section.append(styleRow(style, index)));
+    draft.styles.forEach((style, index) => section.append(styleRow(workflow, style, index)));
     if (!etat.info.styles.length) section.append(node('p', 'studio-lora-note', 'Aucun LoRA : le dossier loras est vide.'));
     else if (draft.styles.length >= MAX_STYLES) section.append(node('p', 'studio-lora-note', 'Trois LoRA, c’est le maximum.'));
     else {
-      // (0.6.549) Never a LoRA that is no style (« Layout to Render »), unless there is none other. Never one added
-      // already: every file taken, a note in the place of the button.
-      const taken = draft.styles.map(style => style.name),
-        free = etat.info.styles.filter(file => !etat.info.stylesHeld?.[file]),
-        next = (free.length ? free : etat.info.styles).find(file => !taken.includes(file));
+      // Never one this model does not take, nor one added already: a note in the place of the button.
+      const taken = draft.styles.map(style => moitie(workflow, style.name).of ?? style.name),
+        free = lignes(workflow).filter(file => !retenu(workflow, file)),
+        next = free.find(file => !taken.includes(file));
       if (next === undefined) {
-        section.append(node('p', 'studio-lora-note', 'Chacun de vos LoRA est déjà ajouté.'));
+        section.append(
+          node('p', 'studio-lora-note', free.length ? 'Chacun de vos LoRA est déjà ajouté.' : 'Aucun LoRA de votre dossier n’est fait pour ce modèle.'),
+        );
         return section;
       }
       const add = button('studio-lora-plus', '', () => {
@@ -91,27 +126,30 @@ export function loras(studio) {
     return row;
   }
   /** Le nom d'un LoRA dans sa liste ; deux fichiers du même nom se distinguent par leur dossier. */
-  function styleName(file) {
-    const short = leaf(file),
+  function styleName(workflow, file) {
+    const named = other => moitie(workflow, other).name ?? leaf(other),
+      short = named(file),
       folder = String(file).split(/[\\/]/).slice(0, -1).join('/');
-    return folder && etat.info.styles.some(other => other !== file && leaf(other) === short) ? `${short} (${folder})` : short;
+    return folder && lignes(workflow).some(other => other !== file && named(other) === short) ? `${short} (${folder})` : short;
   }
   /** A LoRA added here: its name (a click opens the list), its strength from 0 to 2, × to remove it. */
-  function styleRow(style, index) {
+  function styleRow(workflow, style, index) {
+    // Gardé par l’autre moitié (une prise, un réglage d’avant) : la ligne est la même.
+    style.name = moitie(workflow, style.name).of ?? style.name;
     const draft = drafts[etat.mode],
       list = strengths(0, 2),
       row = node('div', 'studio-lora-row'),
       name = select(
-        etat.info.styles.map(file => [file, styleName(file)]),
+        lignes(workflow).map(file => [file, styleName(workflow, file)]),
         style.name,
         value => {
           style.name = value;
-          name.title = styleName(value);
+          name.title = bulle(workflow, value);
           studio.paintSave();
         },
       ),
       { track, value } = slider({
-        label: 'Force du LoRA ' + styleName(style.name),
+        label: 'Force du LoRA ' + styleName(workflow, style.name),
         count: list.length,
         index: Math.max(0, Math.min(list.length - 1, Math.round(style.strength / 0.05))),
         share: place => list[place] / 2,
@@ -130,13 +168,13 @@ export function loras(studio) {
       );
     remove.append(icone('x', 'petite'));
     name.className = 'studio-lora-pick';
-    name.title = styleName(style.name);
-    // (0.6.549) A LoRA that is no style (« Layout to Render », which the maquette takes alone): greyed in the list,
-    // why in its bubble (glass-menu.mjs), as the rule is: greyed, not hidden.
+    name.title = bulle(workflow, style.name);
+    // (0.6.549) A LoRA this model does not take (made for another one, « Layout to Render » which the maquette takes
+    // alone): greyed in the list, why in its bubble (glass-menu.mjs), as the rule is: greyed, not hidden.
     for (const option of name.options ?? [])
-      if (etat.info.stylesHeld?.[option.value]) {
+      if (retenu(workflow, option.value)) {
         option.disabled = true;
-        option.title = etat.info.stylesHeld[option.value];
+        option.title = retenu(workflow, option.value);
       }
     name.disabled = locked();
     name.setAttribute('aria-label', 'LoRA ' + (index + 1));

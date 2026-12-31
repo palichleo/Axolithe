@@ -80,8 +80,10 @@ impl Moteur {
             if marges.is_empty() && essai > 0 {
                 marges.push(MARGE_DE_LLAMA);
             }
+            // Ses LoRA, que llama.cpp ne compte pas en ajustant : où vont leurs couches n'est pas su, chaque carte les garde.
+            let loras = self.verrou().loras.octets();
             for marge in &mut marges {
-                *marge *= f64::from(1 + essai) + crans;
+                *marge = *marge * (f64::from(1 + essai) + crans) + loras;
             }
             if !marges.is_empty() {
                 environnement::poser(&mut variables, "LLAMA_ARG_FIT_TARGET", &en_mio(&marges));

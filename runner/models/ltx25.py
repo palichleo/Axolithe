@@ -1,5 +1,6 @@
 """LTX2.5 checkpoint layouts and bounded INT8 loading, independent of ComfyUI."""
 
+import functools
 import json
 import re
 
@@ -34,6 +35,16 @@ def linked(key):
     ours = LINKS[theirs] + key.removeprefix(theirs)
     ours = ours.replace('.transformer_1d_blocks.', '.transformer_blocks.')
     return ours.replace('.q_norm.', '.norm_q.').replace('.k_norm.', '.norm_k.')
+
+
+@functools.cache
+def called():
+    """What diffusers calls a weight of the model: a LoRA has the names of Lightricks or those of diffusers."""
+    from diffusers.loaders.single_file_utils import convert_ltx2_transformer_to_diffusers
+
+    from runner.models import naming
+
+    return naming.through(convert_ltx2_transformer_to_diffusers)
 
 
 def has_bias(headers, feed):

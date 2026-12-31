@@ -64,7 +64,7 @@ export function envoi(axolithe) {
     if (question?.saisie.mots) {
       if (question.entend()) return void repondreEnMots(question);
       // (Arrivée à l'instant, elle n'a pas été lue : ces mots partent comme avant elle, et avec une image ils ne partaient pas.)
-      if (state.images.length || state.videos.length) return;
+      if (state.images.length || state.videos.length || axolithe.notesJointes?.joint()) return;
     }
     // (21/12) La vue d'un sous-agent ouverte : le message va à lui (sa boîte s'il travaille), jamais à Axolithe.
     if (answer === null && state.vueSousAgent?.ouverte()) {
@@ -74,7 +74,7 @@ export function envoi(axolithe) {
     }
     // « Vas-y », « oui » : la création qu'Axolithe propose part, comme par son bouton. Payante, elle ne part que de lui.
     const proposee = state.demandes.enCours();
-    if (answer === null && proposee?.demande.kind === 'creation' && !state.images.length && !state.videos.length) {
+    if (answer === null && proposee?.demande.kind === 'creation' && !state.images.length && !state.videos.length && !axolithe.notesJointes?.joint()) {
       const mots = $('prompt').value;
       if (saysGo(mots) || (saysYes(mots) && !proposee.demande.question)) {
         if (proposee.demande.payante) return notice('Une création payante part de son bouton, qui dit son prix.');
@@ -99,7 +99,7 @@ export function envoi(axolithe) {
       // question, they are its answer). (B3) Said before the proposal is set, it waits for it; greyed, « Générer »
       // stays so and says why: the words stay in the box, never taken for a refusal.
       const words = answer ?? $('prompt').value,
-        bare = answer !== null || (!state.images.length && !state.videos.length),
+        bare = answer !== null || (!state.images.length && !state.videos.length && !axolithe.notesJointes?.joint()),
         go = bare && (saysGo(words) || (saysYes(words) && !state.studio?.asking?.()));
       if (go && state.studio?.proposing?.()) {
         const pressed = (await state.studio.go?.()) ?? { gone: true };
@@ -116,7 +116,7 @@ export function envoi(axolithe) {
       if (busyHere()) return unsent();
       // Another conversation opened while that turn ended, or the box emptied (0.6.332): what the box holds now
       // is not this message (the draft of the other one left in it). Its own waits in the draft of its conversation.
-      const empty = !$('prompt').value.trim() && !state.images.length && !state.videos.length;
+      const empty = !$('prompt').value.trim() && !state.images.length && !state.videos.length && !axolithe.notesJointes?.joint();
       if (!shownHere(written) || (answer === null && empty)) return unsent();
     }
     // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
@@ -177,9 +177,11 @@ export function envoi(axolithe) {
     }
     // Ce qui a été collé et l'est resté part avec le message (`colle`) ; un message renvoyé garde le sien.
     const colle = refaire ? refaire.colle : answer === null ? axolithe.colles?.prendre($('prompt').value, text) : event.colle,
-      demande = { role: 'user', content, ...(colle?.length ? { colle } : {}) };
+      // Les notes posées sur une maquette, de même.
+      notes = refaire ? refaire.notes : answer === null ? axolithe.notesJointes?.prendre() : event.notes,
+      demande = { role: 'user', content, ...(colle?.length ? { colle } : {}), ...(notes ? { notes } : {}) };
     let history = [...avant, demande];
-    const userView = userMessage(text, images, videos);
+    const userView = userMessage(text, images, videos, null, notes);
     state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
     // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
     // it (a capable one) reads « celle-ci » as that take. The same at every request of the turn.
@@ -257,6 +259,7 @@ export function envoi(axolithe) {
         regenerer: Boolean(refaire),
         content,
         colle: demande.colle,
+        notes: demande.notes,
         projectId: talk().projectId,
         screen,
         lookedBefore,
@@ -319,7 +322,7 @@ export function envoi(axolithe) {
         userView.remove();
         view.article.remove();
         // The videos joined come back with it (the text kept their « #ref », not their chip).
-        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle) });
+        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle), notes });
         // Kept on the disk as the last message of the conversation, said where its thread ends (0.6.103):
         // « Annuler le message en attente » on its first message brought the welcome back.
         unsentNote();
@@ -327,7 +330,7 @@ export function envoi(axolithe) {
         // Its conversation set aside meanwhile (0.6.81): the draft goes back there, not in the one shown.
         userView.remove();
         view.article.remove();
-        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle) });
+        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle), notes });
       }
       if (!canceled && !blocage && !enAttente) notice(error.message || 'La connexion a été interrompue.');
     } finally {
@@ -336,7 +339,7 @@ export function envoi(axolithe) {
       // registre jusqu'à sa fin (plus bas) : sa conversation attend encore.
       tour.atServer = false;
       const nothing = complete && !output && !reasoning && !usedTool;
-      if (!stale && !enAttente && !intacte) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, colle: demande.colle, view, text, images, videos });
+      if (!stale && !enAttente && !intacte) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, colle: demande.colle, notes: demande.notes, view, text, images, videos });
       // (Arrêtée au moment où sa création finissait, sa prise est là ; coupée avec Axolithe, elle se refait.)
       if (state.creations.aRedessiner(holderOf(talkId).messages ?? [])) redessiner(talkId);
       // The conversation this turn was in: another may be opened before its name is asked.

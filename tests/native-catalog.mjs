@@ -101,9 +101,9 @@ test('every source names its licence, as the table of the notices gives it; one 
   ])
     assert.match(
       catalog[file].license.limits,
-      /^Non licencié dans l’Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis/,
+      /^La licence ne couvre pas l’Union européenne, le Royaume-Uni, la Corée du Sud ni les États-Unis/,
       file,
     );
-  assert.match(catalog['krea2TurboOfficialComfy_krea2TurboInt8.safetensors'].license.limits, /1 million de dollars/);
+  assert.match(catalog['krea2TurboOfficialComfy_krea2TurboInt8.safetensors'].license.limits, /moins d’un million de dollars/);
   assert.equal(catalog['sam3.1_multiplex_fp16.safetensors'].license.name, 'SAM License');
 });

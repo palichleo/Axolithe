@@ -58,6 +58,7 @@ impl Moteur {
                     break;
                 }
                 interieur.enfant = None;
+                interieur.processus = None;
                 let a_l_etroit = interieur.a_l_etroit.take() == Some(lance.id);
                 let dites = usize::try_from(interieur.ecrites.saturating_sub(lance.depuis)).unwrap_or(usize::MAX);
                 let recentes: Vec<String> = interieur

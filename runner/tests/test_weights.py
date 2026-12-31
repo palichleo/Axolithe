@@ -479,7 +479,8 @@ class StreamedShareTest(unittest.TestCase):
         # A LoRA on a layer: its pair goes to the GPU first (preload), in two bytes a value, and
         # that much less of the model stays there: a no longer fits, the smaller b still does.
         # Named now, a is in page-locked RAM for the steps.
-        pool.adapted[('model', 'a.weight', None)] = [('model', 'down', 'up', 1.0)]
+        pair = SimpleNamespace(keys={'down': 'down', 'up': 'up', 'alpha': 'alpha'})
+        pool.adapted[('model', 'a.weight', None)] = [('model', 1.0, pair)]
         self.assertEqual(pool._unmerged(), 50)
         self.assertEqual(pool.streamed(), {'model': {'a.weight', 'c.weight'}})
         # Once there they are in what the pool holds: not counted twice.
@@ -496,10 +497,12 @@ class StreamedShareTest(unittest.TestCase):
         with patch.dict(sys.modules, torch=torch, comfy_kitchen=SimpleNamespace()):
             pool = module.WeightPool({'model': Store({'a.weight': 60})}, 0, adapters=adapters)
         self.assertEqual(pool.applied(), {'lora-0': 0, 'lora-1': 0, 'lora-2': 0})
-        pool.adapted[('model', 'a.weight', None)] = [('lora-0', 'down', 'up', 1.0), ('lora-1', 'down', 'up', 0.5)]
-        pool.adapted[('model', 'b.weight', None)] = [('lora-1', 'down', 'up', 0.5)]
+        pool.adapted[('model', 'a.weight', None)] = [('lora-0', 1.0, None), ('lora-1', 0.5, None)]
+        pool.adapted[('model', 'b.weight', None)] = [('lora-1', 0.5, None)]
+        # A norm is no layer of the pool: changed once, as it is laid.
+        pool.moves['lora-1'] = 1
         # The third has pairs for no layer this pool serves: the pipeline refuses it.
-        self.assertEqual(pool.applied(), {'lora-0': 1, 'lora-1': 2, 'lora-2': 0})
+        self.assertEqual(pool.applied(), {'lora-0': 1, 'lora-1': 3, 'lora-2': 0})
 
     def test_a_store_that_knows_its_sizes_is_not_read_to_name_what_is_streamed(self):
         sizes = {'a.weight': 60, 'a.weight_scale': 5, 'b.weight': 50, 'b.bias': 5, 'qkv.weight': 90, 'qkv.bias': 9}
@@ -537,41 +540,50 @@ class MergedAdaptersTest(unittest.TestCase):
         torch.manual_seed(0)
         # Three LoRAs of different ranks on one layer of 12 inputs and 8 outputs.
         ranks, strengths = (2, 4, 3), (1.0, 0.5, 1.4)
-        tensors, adapters = {}, []
-        for index, (rank, strength) in enumerate(zip(ranks, strengths)):
-            key = f'lora{index}.layer'
-            tensors[key + '.lora_A.weight'] = torch.randn(rank, 12)
-            tensors[key + '.lora_B.weight'] = torch.randn(8, rank)
-            adapters.append(('loras', key + '.lora_A.weight', key + '.lora_B.weight', strength))
         reads = []
 
-        class Loras:
+        class Opened:
+            def __init__(self, tensors):
+                self.tensors = tensors
+
+            def keys(self):
+                return list(self.tensors)
+
+            def get_slice(self, key):
+                return SimpleNamespace(get_shape=lambda: list(self.tensors[key].shape))
+
             def get_tensor(self, key):
                 reads.append(key)
-                return tensors[key]
+                return self.tensors[key]
 
+        stores, given = {'model': Opened({'layer.weight': torch.randn(8, 12)})}, []
+        for index, (rank, strength) in enumerate(zip(ranks, strengths)):
+            pair = torch.randn(rank, 12), torch.randn(8, rank)
+            stores[f'lora{index}'] = Opened(dict(zip(('layer.lora_A.weight', 'layer.lora_B.weight'), pair)))
+            given.append((*pair, strength))
         with patch.dict(sys.modules, comfy_kitchen=SimpleNamespace()):
-            pool = module.WeightPool({'loras': Loras()}, 0)
+            pool = module.WeightPool(stores, 0, adapters=[(f'lora{index}', one) for index, one in enumerate(strengths)])
         pool.device = 'cpu'
         location = ('model', 'layer.weight', None)
-        down, up = pool.adapter(location, adapters, torch.float32)
+        adapters = pool.loras_of('layer.weight')
+        down, up = pool.change(location, adapters, torch.float32).pair
         self.assertEqual((tuple(down.shape), tuple(up.shape)), ((9, 12), (8, 9)))
         # The same sum as each LoRA applied in turn with its strength.
         value = torch.randn(5, 12)
         expected = sum(
-            F.linear(F.linear(value, tensors[down]), tensors[up]) * strength
-            for _, down, up, strength in adapters
+            F.linear(F.linear(value, one), other) * strength
+            for one, other, strength in given
         )
         self.assertTrue(torch.allclose(F.linear(F.linear(value, down), up), expected, atol=1e-5))
         # Read once: the next step finds the pair where it is, and it counts in what the GPU holds.
-        self.assertIs(pool.adapter(location, adapters, torch.float32)[0], down)
+        self.assertIs(pool.change(location, adapters, torch.float32).pair[0], down)
         self.assertEqual(len(reads), 6)
         self.assertEqual(pool.bytes, (9 * 12 + 8 * 9) * 4)
         self.assertEqual(pool.merged_bytes, pool.bytes)
-        reduced = pool.adapter(location, adapters, torch.bfloat16)
+        reduced = pool.change(location, adapters, torch.bfloat16).pair
         self.assertEqual(reduced[0].dtype, torch.bfloat16)
         self.assertEqual(pool.bytes, (9 * 12 + 8 * 9) * 2)
-        restored = pool.adapter(location, adapters, torch.float32)
+        restored = pool.change(location, adapters, torch.float32).pair
         torch.testing.assert_close(restored[0], down)
         torch.testing.assert_close(restored[1], up)
         self.assertEqual(pool.bytes, (9 * 12 + 8 * 9) * 4)

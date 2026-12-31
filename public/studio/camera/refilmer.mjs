@@ -1,50 +1,52 @@
 /**
- * « Changer la caméra » d’une prise déjà faite : une vidéo filmée à nouveau, une image vue d’un autre angle.
+ * Une prise vue d'ailleurs : la caméra sortie sur elle, la colonne de gauche montre d'où l'on part et ce qui sera créé. Une image
+ * est refaite par le modèle qui la tourne, une vidéo refilmée par le sien. Le formulaire est mis de côté pendant ce temps, et revient
+ * tel qu'il était ; l'angle réglé reste à la prise.
  */
 import { ballOf } from '../../camera-gesture.mjs';
 import { orbitBounds, orbitDraft, orbitRefusal, refilmSaid, refilmSizes, refilmStart } from '../../camera-orbit.mjs';
+import { auRepos, bouge, bouleDe, camerasDe, capacites, placer, refus } from '../../camera/geste.mjs';
+import { icone } from '../../composants/noeud.mjs';
+import { restrictedOf } from '../../model-licenses.mjs';
+import { fiche, orList } from '../../fiches.mjs';
 import { clipSeconds } from '../../take-length.mjs';
-import { sizeKey } from '../valeurs.mjs';
+import { NOUVELLE, TOURNEZ } from '../mots.mjs';
+import { mediaOf, sizeKey } from '../valeurs.mjs';
+
+// Les prises dont on garde l'angle réglé et pas encore créé.
+const GARDEES = 40;
+/** Le modèle derrière cette action : celui dont sa fiche emprunte le moteur. */
+const modeleDe = workflow => fiche(fiche(workflow.family).module).model?.name ?? workflow.name;
 
 export function refilmer(studio) {
   const {
-    etat, $, node, drafts, barLine, render, leaveLook, setMode, current, choose, setCamera, cameraKind, modeleQui,
-    takesImages, load, refilming,
+    etat, $, node, drafts, barLine, render, current, choose, textarea, aiTarget, modeleQui, takesImages, load, refilming, creationInput,
   } = studio;
-  /**
-   * (0.6.211, LOTS.md, lot 14; capture 95) The camera, a piece of the plateau once added by « Ajouter »: its
-   * case with its sign, its word, and under it its small window: « Mouvement » and « Vitesse », two closed
-   * lists (public/camera.mjs), the English sentence the application adds after the prompt for that choice
-   * (« Ajouté au prompt : »), and « Retirer ». It has no file: nothing is dropped on it nor carried from it.
-   * The prompt of the Studio stays as it is written: the sentence is added where the take is made (the
-   * server), and shown here so that nothing goes to the model unseen.
-   * `off`: kept from a model that takes it (LTX 2.5, Wan 2.2) under one that does not: greyed, why on a
-   * click, its × to take it away.
-   */
-  // (0.6.240, maquette du 22/11) The camera of a clip placed again by hand, then the clip filmed again from
-  // there by a model made for it (verb `refilm_video`). The clip is the one of `extending`, whose camera is
-  // changed in place of being continued (refilming); the rules of the poses are in public/camera-orbit.mjs.
-  /** What the tool of the model in hand holds, and its draft, made at the first look and kept within it. */
+  /** L'angle de chaque prise, par son identifiant : `{ boule, taille, demande }`. */
+  const angles = new Map();
+  // La vignette de la nouvelle prise, que la caméra dessine en même temps que l'écran.
+  let apercu = null;
+
+  /** Ce que tient l'outil du modèle en main, et son réglage, `{ mode, fixed, start, end, size }`, toujours dans ses bornes. */
   function orbitState(workflow) {
     const bounds = orbitBounds(workflow?.refilm),
       draft = drafts.video;
-    // (The same object from one drawing to the next: the plateau sets it in place.)
-    draft.orbit = draft.orbit ? Object.assign(draft.orbit, orbitDraft(draft.orbit, bounds)) : orbitDraft(null, bounds);
+    draft.orbit = Object.assign(draft.orbit ?? {}, orbitDraft(draft.orbit ?? camerasDe(null), bounds));
     return { bounds, state: draft.orbit };
   }
-  /**
-   * Why the camera in hand is not made, '' when it is: out of what the model learnt, or too near the one of the
-   * clip (public/camera-orbit.mjs). « Changer la caméra » is greyed meanwhile and says it; the server refuses
-   * the same. (0.6.250) Never for a clip large or long: its size is chosen, and what is long is said, not refused.
-   */
-  function refilmRefusal(workflow) {
+  /** La boule de la prise en main. */
+  const bouleDeLaPrise = () => (refilming() ? bouleDe(orbitState(current()).state) : placer(drafts.image.camera?.ball));
+  /** Pourquoi la nouvelle prise ne part pas : la caméra n'a pas bougé, ou le modèle ne fait pas cet angle ; '' quand elle part. */
+  function vueRefusee(workflow = current()) {
+    const boule = bouleDeLaPrise();
+    if (auRepos(boule) && !bouge(boule)) return TOURNEZ;
+    if (!refilming()) return refus(boule, capacites({ cas: 'image', camera: workflow.camera, modele: workflow.name }));
     const { bounds, state } = orbitState(workflow);
     return orbitRefusal(state, bounds);
   }
   /**
-   * (0.6.250) The size the clip is filmed again at: the sizes offered for it (those of its format up to its
-   * own), its length, and the one chosen, kept with the camera while the clip is the same. Another clip starts
-   * from the largest this computer films again without being long (refilmStart).
+   * La taille à laquelle le clip est refilmé : celles de son format jusqu'à la sienne, et celle qui est choisie, gardée avec
+   * l'angle. Un autre clip part de la plus grande que cet ordinateur refait sans être long (refilmStart).
    */
   function refilmChoice(workflow) {
     const { bounds, state } = orbitState(workflow),
@@ -52,24 +54,18 @@ export function refilmer(studio) {
       made = etat.extending?.parameters ?? {},
       seconds = clipSeconds(made),
       sizes = refilmSizes({ width: output.width ?? made.width, height: output.height ?? made.height }, bounds);
-    if (state.clip !== etat.extending?.id || !sizes.some(size => sizeKey(size) === state.size)) {
+    if (!sizes.some(size => sizeKey(size) === state.size)) {
       const start = refilmStart(sizes, seconds, bounds);
-      state.clip = etat.extending?.id;
       state.size = start ? sizeKey(start) : '';
     }
     return { bounds, state, sizes, seconds, size: sizes.find(size => sizeKey(size) === state.size) ?? null };
   }
-  /**
-   * (0.6.250) Its bar among the settings: « Résolution », then what that size costs under it. How long this
-   * computer would take when it has made a change of camera before; a warning when that is long, or when it
-   * never made one and the size is above the one advised. A warning only: every size is made.
-   */
-  function refilmBlock(workflow) {
+  /** Sa barre « Résolution », et le temps que cet ordinateur y mettra. Un avis seulement : toute taille se fait. */
+  function resolution(workflow) {
     const choice = refilmChoice(workflow),
       { sizes, state } = choice;
-    if (!sizes.length) return null;
-    const block = node('div', 'studio-set-block studio-set-shape studio-refilm-size'),
-      said = node('p', 'studio-refilm-said'),
+    if (!sizes.length) return [];
+    const said = node('p', 'studio-refilm-said'),
       tell = () => {
         const now = refilmSaid(sizes.find(size => sizeKey(size) === state.size), sizes, choice.seconds, choice.bounds);
         said.textContent = now.text;
@@ -91,66 +87,137 @@ export function refilmer(studio) {
         },
         notches: true,
       });
+    line.className += ' studio-refilm-size';
     line.title = 'La vidéo est ramenée à cette taille avant d’être refilmée. Plus grand : plus long.';
     said.setAttribute('role', 'status');
     tell();
-    block.append(line, said);
-    return block;
+    return [line, said];
   }
+
+  // ---------- la colonne
+  /** « Prise 4 », ou « La prise » pour un fichier qui n'a pas de numéro. */
+  const nomDe = record => {
+    const take = record.outputs?.[0]?.take;
+    return Number.isInteger(take) ? 'Prise ' + take : 'La prise';
+  };
   /**
-   * A continuation left, by its × and by « Retirer »: a new video, as « Annuler » of the banner did. (0.6.322) Nor filmed
-   * again any more: left by its × on « Changer la caméra », a continuation of the same clip followed from the Chat
-   * afterwards was shown « À refilmer ».
+   * La colonne d'une prise vue d'ailleurs, à la place du formulaire : le modèle, ce qui change dans une image (facultatif), puis la
+   * prise, une flèche et la nouvelle ; `dessous` : ce qui se règle sous « Créer », la taille d'une vidéo et son temps.
    */
-  function leaveRefilm() {
-    etat.extending = null;
-    etat.refilmId = null;
-    etat.pieceOpen = null;
-    render();
+  function colonneDeLaVue(workflow) {
+    const { record } = etat.vue,
+      media = mediaOf(record),
+      output = record.outputs?.[0] ?? {},
+      photo = Object.assign(node('img'), { alt: nomDe(record), draggable: false }),
+      titre = node('div', 'studio-create-line vue-titre'),
+      passage = node('div', 'vue-passage'),
+      adresse = output.thumbUrl || (media === 'image' ? output.originalUrl : '');
+    apercu = node('canvas');
+    apercu.setAttribute('role', 'img');
+    apercu.setAttribute('aria-label', NOUVELLE[media].vers);
+    if (adresse) photo.src = adresse;
+    titre.append(node('b', '', 'Changer d’angle'), node('span', '', modeleDe(workflow)));
+    passage.append(photo, icone('vers'), apercu);
+    return { dessus: [titre, ...(media === 'image' ? ceQuiChange() : []), passage], dessous: media === 'video' ? resolution(workflow) : [] };
   }
-  /**
-   * (0.6.600, his choice 13 of 04/12) « Changer la caméra » of an image: the page Image with Qwen Image Edit (the model
-   * of the images that turns the view, camera.mjs ANGLE_FAMILIES), the image in « À modifier », the camera on and its
-   * plateau open. « Modifier » with the camera, as one would do it by hand.
-   */
-  function reangleImage(record) {
-    const model = turner();
-    etat.finishing = null;
-    leaveLook();
-    setMode('image');
-    if (current()?.id !== model.id) choose(model.id);
-    studio.putCreation(record, 'source', 0);
-    const draft = drafts.image,
-      workflow = current();
-    if (!draft.camera && workflow?.camera) setCamera(draft.cameraLast ?? { ball: ballOf(null) }, cameraKind(workflow));
-    etat.advanced = false;
-    etat.pieceOpen = null;
-    etat.cameraOpen = etat.tableFocus = Boolean(workflow?.camera);
-    render();
+  /** Facultatif : la caméra seule suffit (demande.mjs, `turned`). */
+  function ceQuiChange() {
+    const nomme = node('label', 'sr-only', 'Ce qui change'),
+      demande = textarea(drafts.image.prompt, 3, 'Ce qui change (facultatif)…', value => (drafts.image.prompt = value));
+    nomme.htmlFor = demande.id = 'studio-prompt';
+    demande.className = 'vue-demande';
+    demande.maxLength = 4000;
+    return [nomme, aiTarget(demande, 'prompt')];
   }
-  /** (0.6.600) The model of the images that turns the view of an image (Qwen Image Edit), when one is ready here. */
+  const vignetteDeLaVue = () => (etat.vue ? apercu : null);
+
+  // ---------- y entrer, en sortir
+  /** Celui qui montre une image d'un autre côté, quand il y en a un ici. */
   const turner = () => modeleQui('image', item => item.camera === 'turn' && takesImages(item, 'source'));
-  /** (0.6.240) « Changer la caméra »: the same clip filmed again from a camera placed by hand, with a model made for it. */
-  function refilmTake(record) {
-    // Made in Vidéo, as a continuation is: the clip takes the place of the start of a new video.
-    if (etat.mode !== 'video') setMode('video');
-    etat.extending = record;
-    etat.finishing = null;
-    etat.refilmId = record.id;
-    etat.failure = '';
-    // Its plateau is there at once: it is what the action is for.
-    etat.pieceOpen = null;
-    etat.tableFocus = true;
-    render();
-    // (0.6.251) After a change of camera made here: its tools read again, for the time it took (the bar
-    // of the size says it), then drawn with them while the clip is still the one in hand.
-    if (etat.toolsStale)
-      void load()
-        .then(() => {
-          if (refilming() && etat.extending?.id === record.id && !etat.working) render();
-        })
-        .catch(() => {});
-    $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  /** Pourquoi aucune vidéo ne se refilme ici, '' quand l'une le peut. */
+  function sansRefilmeur() {
+    const liste = etat.info?.tools?.refilm_video ?? [];
+    if (liste.some(item => !item.unavailable && !item.missing)) return '';
+    const absents = liste.filter(item => item.missing);
+    if (!absents.length) return liste[0]?.unavailable || 'Aucun modèle ne sait changer l’angle d’une vidéo.';
+    const noms = orList([...new Set(absents.map(modeleDe))]);
+    // (Dit tel quel, sans pousser à le prendre : notes/juridique/RAPPORT.md, partie 7.)
+    return absents.every(item => restrictedOf(item.missing.files).length)
+      ? `Aucun des modèles libres d’Axolithe ne refilme une vidéo. ${noms} le fait, avec une licence à conditions.`
+      : `Aucun modèle de cet ordinateur ne refilme une vidéo. ${noms} le fait.`;
   }
-  return { orbitState, refilmRefusal, refilmChoice, refilmBlock, leaveRefilm, reangleImage, turner, refilmTake };
+  /** L'angle gardé d'une prise, en boule ; null si elle n'en a pas. */
+  const angleGarde = record => {
+    const boule = angles.get(record?.id)?.boule;
+    return boule && !(auRepos(boule) && !bouge(boule)) ? boule : null;
+  };
+  /** Ce que la prise en main garde : son angle, et sa taille ou ce qui change. */
+  const angleDeLaVue = () => (refilming() ? { boule: bouleDeLaPrise(), taille: drafts.video.orbit.size } : { boule: bouleDeLaPrise(), demande: drafts.image.prompt });
+  function garderLAngle({ id }, garde) {
+    angles.delete(id);
+    angles.set(id, garde);
+    if (angles.size > GARDEES) angles.delete(angles.keys().next().value);
+  }
+  /** Le formulaire revient tel qu'il était, l'angle reste à la prise. Rien n'est dessiné. */
+  function rangerLaCamera() {
+    etat.cameraOpen = false;
+    const { vue } = etat;
+    if (!vue) return;
+    garderLAngle(vue.record, angleDeLaVue());
+    etat.vue = apercu = null;
+    studio.asItWas(vue.avant);
+  }
+  /**
+   * La caméra sort sur cette prise (« Changer d'angle », d'où qu'il vienne) : elle reste à l'écran, la colonne passe
+   * à la nouvelle. `pied` : où était « Créer », pour qu'il ne bouge pas.
+   */
+  function voirDAilleurs(record) {
+    const garde = angles.get(record.id),
+      avant = studio.asItIs(),
+      media = mediaOf(record);
+    Object.assign(etat, { mode: media, extending: null, finishing: null, animated: null, pieceOpen: null, advanced: false, failure: '' });
+    if (media === 'video') {
+      etat.extending = record;
+      drafts.video.orbit = { ...camerasDe(garde?.boule ?? null), size: garde?.taille ?? '' };
+    } else {
+      const model = turner();
+      if (current()?.id !== model.id) choose(model.id);
+      const boule = ballOf(garde?.boule ?? null);
+      Object.assign(drafts.image, {
+        prompt: garde?.demande ?? '',
+        inputs: { source: [creationInput(record)] },
+        // (Sa taille : celle de l'image. Aucune case de l'autre demande.)
+        size: null,
+        boxes: [],
+        layout: false,
+        seed: '',
+      });
+      studio.setCamera({ ball: boule }, 'turn');
+    }
+    etat.vue = { record, avant, pied: piedDuBouton() };
+    etat.watched = record;
+    etat.cameraOpen = etat.tableFocus = true;
+    render();
+    // Après une prise refilmée ici, ses outils se relisent : le temps qu'elle a pris se dit sous la taille.
+    if (etat.toolsStale && media === 'video')
+      void load()
+        .then(() => etat.vue?.record === record && !etat.working && render())
+        .catch(() => {});
+  }
+  /** Du bas de « Créer » au bas de la colonne, tel que c'est dessiné. */
+  function piedDuBouton() {
+    const go = $('studio-body')?.querySelector?.('.studio-go'),
+      colonne = go?.closest?.('.colonne');
+    if (!go?.getBoundingClientRect || !colonne) return 0;
+    return Math.max(0, Math.round(colonne.getBoundingClientRect().bottom - go.getBoundingClientRect().bottom));
+  }
+  /** Le mot du bouton, et sa bulle quand il est allumé. */
+  const motDeLaVue = () => {
+    const nom = nomDe(etat.vue.record).toLowerCase();
+    return { mot: NOUVELLE[mediaOf(etat.vue.record)].mot, bulle: `Une nouvelle prise, à côté de ${nom === 'la prise' ? nom : 'la ' + nom}` };
+  };
+  return {
+    orbitState, refilmChoice, vueRefusee, colonneDeLaVue, vignetteDeLaVue, turner, sansRefilmeur, angleGarde, angleDeLaVue, garderLAngle, rangerLaCamera,
+    voirDAilleurs, motDeLaVue,
+  };
 }

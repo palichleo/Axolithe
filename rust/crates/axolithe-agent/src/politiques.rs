@@ -7,7 +7,7 @@ use axolithe_models::familles::Familles;
 use axolithe_models::workflows::{Workflow, regles, travail};
 use serde_json::{Map, Value};
 
-use crate::valeur::{champ, contient};
+use crate::valeur::champ;
 
 /// La famille d'un workflow, telle qu'écrite.
 pub fn famille<'a>(familles: &'a Familles, workflow: &Value) -> Option<&'a Value> {
@@ -59,9 +59,4 @@ pub fn loras_du_schema(familles: &Familles, workflow: &Value) -> Option<Value> {
 /// `familyPrompt(pipeline, verbe)` : ce qu'une famille dit de son prompt pour ce verbe, ou ''.
 pub fn prompt_de_famille<'a>(familles: &'a Familles, pipeline: &str, verbe: &str) -> &'a str {
     crate::valeur::texte(champ(familles.manifestes.get(pipeline), "prompts"), verbe).unwrap_or_default()
-}
-
-/// `family(pipeline).chatFirst?.includes(verbe)`.
-pub fn mene_le_chat(familles: &Familles, pipeline: &str, verbe: &str) -> bool {
-    contient(champ(familles.manifestes.get(pipeline), "chatFirst"), verbe)
 }

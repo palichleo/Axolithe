@@ -7,9 +7,19 @@
     "name": "pi H3",
     "does": "Vidéos de 5 à 15 s avec le son, en 4 étapes.",
     "group": "video",
+    "license": {
+      "kind": "conditions",
+      "name": "MiniMax H3 Community License Agreement",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE"
+    },
     "order": 2.5,
     "version": "4 étapes",
     "section": "MiniMax H3"
+  },
+  "usages": {
+    "video": { "rang": 20 },
+    "animate": { "rang": 20 },
+    "between": {}
   },
   "tasks": [
     "create_video"
@@ -353,6 +363,5 @@
         "name": "Image de fin"
       }
     ]
-  },
-  "preference": -1
+  }
 }

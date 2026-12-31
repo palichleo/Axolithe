@@ -8,7 +8,7 @@ import { ADD, BOBINE_REPLY, OBJECT_PAGE, PICTO, ROLES } from '../mots.mjs';
 export function rangees(studio) {
   const {
     etat, node, icon, takesImages, drafts, castOfInput, slot, render, takesSound, takesVideo, locked, offPieces, boxes,
-    offPiece, offered, choose, offLine, composeLine, castNote, cameraBlock, aiTarget,
+    offPiece, offered, prendre, offLine, composeLine, castNote, cameraBlock, aiTarget,
   } = studio;
   let flashTimer = null;
   /**
@@ -199,7 +199,7 @@ export function rangees(studio) {
           list: offered(),
           make: node,
           glyph: icon('info'),
-          pick: choose,
+          pick: prendre,
         })
       : null;
     if (cloudLine) plateau.append(cloudLine);

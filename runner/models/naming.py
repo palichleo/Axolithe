@@ -55,7 +55,8 @@ def through(convert):
     @functools.cache
     def called(name):
         # (Six values: a table may cut one in six.)
-        return next(iter(convert({name: torch.empty(6, device='meta')})))
+        # (One it has no place for, in a file that holds other models too, stays as it is.)
+        return next(iter(convert({name: torch.empty(6, device='meta')})), name)
 
     return called
 

@@ -4,21 +4,14 @@
  */
 import { creationOf, isTodo, orList, partsOf, subjectsTaken, takesPhoto, withItemChanged } from '../montage-model.mjs';
 
-// Where this browser keeps the model last chosen in a card.
-const MODEL_KEY = 'axolithe.bobine.model';
 // What a take to create says once the model chosen for it is gone (the server's words, `plan-modele-disparu`).
 export const MODEL_GONE = 'Son modèle n’est plus là : choisissez-en un autre pour cette prise.';
-/**
- * (0.6.461, « Oui, LTX 2.5 », 20/11) The model of a take to create that has none of its own: the first in the order of
- * the sheets of the models (`order`, of the list videoModels), as the server takes it; '' without a list.
- */
-export const usualFamily = listed =>
-  [...(listed ?? [])].sort((a, b) => (a.order ?? Number.MAX_VALUE) - (b.order ?? Number.MAX_VALUE))[0]?.family ?? '';
+/** The models of the server for a use, in the order of its rule (`places`) : the one the user chose, then those here, then the best. */
+export const enOrdre = (listed, usage) => [...(listed ?? [])].sort((a, b) => (a.places?.[usage] ?? Number.MAX_VALUE) - (b.places?.[usage] ?? Number.MAX_VALUE));
+/** The first of them for a new take made from its text alone; '' without a list. */
+export const usualFamily = listed => enOrdre(listed, 'video')[0]?.family ?? '';
 
 export function setupModeles(b) {
-  // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
-  // (0.6.464) Null while none was: a new take has the model of a take by default (defaultFamily).
-  let lastModel = rememberedModel();
   // (0.6.148) The model of each kind of take to create, as the server would choose it: { name, missing }.
   const models = new Map();
   // (0.6.346) The models said missing, asked again the next time they are looked at (doubt).
@@ -63,72 +56,30 @@ export function setupModeles(b) {
   /** (0.6.461) The name of the model of a take to create, as its card says it: its family's (« MiniMax H3 »), else the server's answer. */
   const modelName = plan => (gone(plan) ? 'Son modèle' : (videoOf(familyOf(plan))?.name ?? modelOf(plan.id)?.name ?? ''));
   /**
-   * (0.6.464, relecture des lots 5 et 6, n° 1) The model of a take to create that has none of its own: the usual one
-   * (usualFamily) when it is ready here; else the first model ready that makes it as it is (fits); else the usual one,
-   * its download offered. The usual one lacking its files, a take nobody had chosen a model for offered its download
-   * while another, ready, made it: never a download while a model ready makes the same thing without being named. Kept
-   * by take and by bobine (familyOf is asked at every turn).
+   * The model of a take to create that has none of its own: the first, in the order of the rule, that makes it as it is; else the
+   * first that makes it. One to download only when its licence is free (`rule.open`). As the server takes it (film/plans.rs): its subjects do not count, a film keeps one model. Kept by take and by bobine
+   * (familyOf is asked at every turn).
    */
   function defaultFamily(plan, within = b.montage) {
-    const listed = b.videoModels() ?? [],
-      usual = usualFamily(listed);
-    if (!isTodo(plan) || !listed.length) return usual;
-    const verb = verbOf(plan),
-      ready = model => Boolean(model[verb]) && !model[verb].missing && !model[verb].unavailable,
-      starts = model => Boolean(plan.photos?.start) || !model[verb]?.roles?.start_image?.required;
-    if (listed.some(model => model.family === usual && ready(model) && starts(model))) return usual;
+    const listed = b.videoModels() ?? [];
+    if (!isTodo(plan) || !listed.length) return usualFamily(listed);
     const known = defaults.get(plan);
     if (known?.within === within && known.listed === listed) return known.family;
-    const family = listed.find(model => model.family !== usual && ready(model) && fits(plan, model.family, within))?.family ?? usual;
+    const verb = verbOf(plan),
+      start = Boolean(plan.photos?.start),
+      end = Boolean(plan.photos?.end),
+      long = plan.to - (plan.from ?? 0),
+      ordered = enOrdre(listed, verb === 'extend_video' ? 'extend' : end ? 'between' : start ? 'animate' : 'video'),
+      places = (model, role) => model[verb].roles?.[role],
+      makes = model => Boolean(model[verb]) && !model[verb].unavailable && (start || !places(model, 'start_image')?.required),
+      images = model => makes(model) && (!start || places(model, 'start_image')?.count > 0) && (!end || places(model, 'end_image')?.count > 0),
+      // (Longer than it makes at once: in several parts, when it continues a video.)
+      whole = model => images(model) && (Boolean(model.extend_video) || !(model[verb].longest < long - 0.001)),
+      may = model => !model[verb]?.missing || model.rule?.open,
+      one = fait => ordered.find(model => fait(model) && may(model)),
+      family = (one(whole) ?? one(images) ?? one(makes) ?? ordered.find(makes) ?? ordered[0]).family;
     defaults.set(plan, { within, listed, family });
     return family;
-  }
-  /**
-   * (0.6.464, relecture des lots 5 et 6, n° 1 et 2) Whether the model `family` makes the take to create `plan` (of
-   * `within`) as it is: it makes its verb (a suite, a suite), takes its images and its subjects, and refuses it for none
-   * of its own reasons (creationOf, with a text to try when it has none, as modelOf does; a reason of the bobine, a suite
-   * waiting for the take before it, is not the model's).
-   */
-  function fits(plan, family, within = b.montage) {
-    if (!videoOf(family)?.[verbOf(plan)]) return false;
-    const tried = { ...plan, todo: { ...plan.todo, model: family, ...((plan.todo.prompt ?? '').trim() ? {} : { prompt: 'Prise.' }) } },
-      probe = { ...within, plans: within.plans.map(item => (item.id === plan.id ? tried : item)) };
-    if (['start', 'end'].some(side => plan.photos?.[side] && notTaken(tried, side))) return false;
-    if ((plan.todo.subjects?.length ?? 0) > subjectsTaken(abilities(tried), verbOf(tried))) return false;
-    const own = creationOf(probe, plan.id, b.lengthOf, { limits, abilities }).reason;
-    return !own || own === creationOf(probe, plan.id, b.lengthOf).reason;
-  }
-  /**
-   * (0.6.461) The model last chosen in a card, as this browser keeps it. (0.6.464) Null when none was: the usual model
-   * named for every take laid, though it was not here.
-   */
-  function rememberedModel() {
-    try {
-      const family = b.page?.localStorage?.getItem?.(MODEL_KEY);
-      return typeof family === 'string' && /^[a-z0-9_]{1,40}$/.test(family) ? family : null;
-    } catch {
-      return null;
-    }
-  }
-  /**
-   * (0.6.461, Bobine Pro, B04) `next` with its new takes to create (laid by a gesture, by Axolithe, absent from `from`)
-   * made with the model last chosen; not the usual one while a take has it by default (it has no model of its own then).
-   * (0.6.464, relecture des lots 5 et 6, n° 2) Only to a take it makes as it is (fits): MiniMax H3 was given an image laid
-   * as « une nouvelle prise, qui part de cette image », and left that image out; Wan 2.2 a take laid with a click, without
-   * an image, and refused it. That take has the model it has by default.
-   */
-  function stamped(next, from = b.montage) {
-    if (!lastModel || !videoOf(lastModel) || !next?.plans) return next;
-    const known = new Set((from?.plans ?? []).map(plan => plan.id));
-    let touched = false;
-    const plans = next.plans.map(plan => {
-      if (!isTodo(plan) || plan.todo.model || known.has(plan.id)) return plan;
-      const usual = usualFamily(b.videoModels());
-      if ((lastModel === usual && defaultFamily(plan, next) === usual) || !fits(plan, lastModel, next)) return plan;
-      touched = true;
-      return { ...plan, todo: { ...plan.todo, model: lastModel } };
-    });
-    return touched ? { ...next, plans } : next;
   }
   /**
    * (0.6.148) The model a take to create would be made with: asked to the server once for each kind of
@@ -192,6 +143,8 @@ export function setupModeles(b) {
    * on the track Images too, greyed with these words, and an image dropped there is refused with them.
    */
   function untaken(plan, side) {
+    // (Sans modèle à elle, une image de plus amène celui qui la prend.)
+    if (isTodo(plan) && !plan.todo.model && !plan.photos?.[side]) plan = { ...plan, photos: { ...plan.photos, [side]: {} } };
     const able = abilities(plan),
       count = partsOf(plan, limits(plan)).count;
     if (!able || able.gone || takesPhoto(plan, side, able, count)) return '';
@@ -214,7 +167,7 @@ export function setupModeles(b) {
     const key = source => JSON.stringify(source ?? null),
       changed = which => Boolean(after.photos?.[which]) && key(after.photos[which]) !== key(before.photos?.[which]),
       side = ['start', 'end'].find(changed);
-    return side ? untaken({ ...after, todo: { ...after.todo, model: familyOf(before) } }, side) : '';
+    return side ? untaken(before.todo.model ? { ...after, todo: { ...after.todo, model: before.todo.model } } : after, side) : '';
   }
   /** (0.6.462, Bobine Pro, B05) The verb the first part of a take to create is asked with: a suite continues its video. */
   const verbOf = plan => (isSuite(plan) ? 'extend_video' : 'create_video');
@@ -267,31 +220,17 @@ export function setupModeles(b) {
       })
       .catch(() => {});
   }
-  /**
-   * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with the usual model by name, when
-   * the server lists it and it makes them as they are: named, a take keeps it whatever is ready here (its download is
-   * offered when its files are not there), where one left to its default went to the first model ready.
-   */
-  function chatStamped(next, from = b.montage) {
-    const usual = usualFamily(b.videoModels());
-    if (!videoOf(usual) || !next?.plans) return next;
-    const known = new Set((from?.plans ?? []).map(plan => plan.id));
-    let touched = false;
-    const plans = next.plans.map(plan => {
-      if (!isTodo(plan) || plan.todo.model || known.has(plan.id) || !fits(plan, usual, next)) return plan;
-      touched = true;
-      return { ...plan, todo: { ...plan.todo, model: usual } };
-    });
-    return touched ? { ...next, plans } : next;
+  /** Ce qu'une image vient de changer (« Avec cette image : Wan 2.2. »), pour une prise sans modèle à elle ; '' sinon. */
+  function amene(avant, apres) {
+    const prise = apres.plans.find(plan => isTodo(plan) && !plan.todo.model && avant.plans.some(old => old.id === plan.id && isTodo(old) && old.photos !== plan.photos && familyOf(old, avant) !== familyOf(plan, apres)));
+    return prise && (prise.photos?.start || prise.photos?.end) ? `Avec cette image : ${videoOf(familyOf(prise, apres))?.name}.` : '';
   }
-  /** Le modèle choisi pour une prise à créer : les suivantes sont posées avec lui, et ce navigateur s'en souvient. */
-  function retenir(family) {
-    lastModel = family;
-    try {
-      b.page?.localStorage?.setItem?.(MODEL_KEY, family);
-    } catch {
-      // (Not kept in this browser: the page keeps it while it lives.)
-    }
+  /** Le modèle pris à la main pour cette prise : les suivantes du même genre l'ont aussi (choix-du-modele.mjs). */
+  function retenir(family, plan) {
+    const verbe = verbOf(plan),
+      modele = videoOf(family)?.[verbe]?.id,
+      roles = ['start', 'end'].filter(side => plan.photos?.[side]).map(side => side + '_image');
+    if (modele) void b.retenirLeChoix?.({ verbe, roles, modele }, () => b.relist()).catch(() => {});
   }
-  return { limits, familyOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir };
+  return { limits, familyOf, abilities, modelName, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir, amene };
 }

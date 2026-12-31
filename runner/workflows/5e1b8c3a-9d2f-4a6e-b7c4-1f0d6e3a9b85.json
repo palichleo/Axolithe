@@ -5,7 +5,7 @@
   "pipeline": "realesrgan_image",
   "mediaType": "image",
   "name": "Upscale rapide (Real-ESRGAN ×4)",
-  "description": "Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut.",
+  "description": "Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple.",
   "components": {
     "upscaler": {
       "policy": "fixed",

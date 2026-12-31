@@ -1,29 +1,40 @@
 /**
- * La caméra : sa ligne sous les images, et le plateau qui la règle à la place de l’écran.
+ * La caméra : sa ligne sous les images, « Changer d'angle » parmi les gestes d'une prise, et la boule qui la règle sur l’écran
+ * (public/camera/). Avant de créer, c'est un réglage du formulaire ; sur une prise, c'est la nouvelle prise (refilmer.mjs).
  */
 import { ballAs, ballFor, ballMove, ballOf, ballPlayed, cameraFor, gestureAmount } from '../../camera-gesture.mjs';
 import { angleMove, cameraHasSpeed, cameraSpeedOver } from '../../camera.mjs';
-import { bouleDe, camerasDe, capacites, nommer, poser } from '../../camera/geste.mjs';
+import { auRepos, bouge, bouleDe, camerasDe, capacites, mouvements, placer, poser } from '../../camera/geste.mjs';
+import { enLigne, motsDeLaPlace, motsDuMouvement, motsDuTrajet } from '../../camera/boule/mots.mjs';
 import { icone } from '../../composants/noeud.mjs';
+import { fiche } from '../../fiches.mjs';
 import { wholeWhenCut } from '../../help-tips.mjs';
 import { createMaquette, MAQUETTE_SAID } from '../../maquette.mjs';
 import { PIECE_WORDS as WORDS } from '../../pieces.mjs';
 import { clipSeconds } from '../../take-length.mjs';
-import { BUSY_HERE } from '../mots.mjs';
-import { greyable, setClass } from '../valeurs.mjs';
+import { playerRoom } from '../../take-player.mjs';
+import { BUSY_HERE, NOUVELLE } from '../mots.mjs';
+import { greyable, mediaOf, setClass } from '../valeurs.mjs';
+
+// « Changer d'angle » : tiré d'autant de points, ce n'est plus un clic.
+const TIRER = 3;
+// Redessiné si vite après avoir été pressé, il est encore sous la souris.
+const DESSOUS = 380;
+const GESTE = '.geste-camera';
 
 export function ligneDeCamera(studio) {
   const {
-    etat, api, node, notice, makePlateau, gpuBlocked, drafts, current, refilming, finishOn, answering, conversation,
+    etat, $, api, node, notice, makeCamera, gpuBlocked, drafts, current, refilming, finishOn, answering, conversation,
     locked, whyNot, button, aiTarget, render, shapeOf, sizeOfRecord,
   } = studio;
   // (22/12, étape 8) Une ligne sous les images dit ce qui est réglé, son interrupteur l'active ou l'oublie. Pressée, elle
-  // ouvre le plateau (public/camera/) à la place de la prise. Le même pour une vidéo, pour l'angle d'une image et pour
-  // « Changer d'angle » d'une prise. Ce qu'un modèle ne sait pas faire est éteint sur le plateau, avec sa raison.
+  // sort la caméra sur l'écran, et la range. La même boule pour une vidéo, pour l'angle d'une image et pour une
+  // prise vue d'ailleurs. Ce qu'un modèle ne sait pas faire est fermé sur la boule, avec sa raison.
   /** Ce que la ligne a de dessiné, remis à jour sur place après un geste (paintCamera). */
   let cameraLine = null;
-  // (0.6.548) The relief of the image of start of a video of LTX 2.5 (public/maquette.mjs): what the plateau of the camera
-  // stands on, and the guide of the take.
+  // Quand « Changer d'angle » a été pressé pour la dernière fois.
+  let presse = -Infinity;
+  // (0.6.548) The relief of the image of start of a video of LTX 2.5 (public/maquette.mjs): the guide of the take.
   const maquette = createMaquette({
     api,
     context: maquetteContext,
@@ -90,7 +101,7 @@ export function ligneDeCamera(studio) {
   }
   /** (0.6.521) What the model in hand takes of the camera: a movement (true, or its own list), or an image angle. */
   const cameraKind = workflow => (workflow?.camera ? workflow.camera : etat.mode === 'image' ? 'angle' : true);
-  /** Ce que le modèle en main permet, tel que le plateau le lit (public/camera/geste.mjs). */
+  /** Ce que le modèle en main permet, tel que la boule le lit (public/camera/geste.mjs). */
   function cameraMeans(workflow, relief = etat.mode === 'video' ? maquette.relief() : null) {
     const kind = cameraLine?.kind ?? cameraKind(workflow);
     return {
@@ -101,6 +112,8 @@ export function ligneDeCamera(studio) {
         etat.mode === 'video' && drafts.video.inputs.start_image?.[0]?.source && !studio.sentImage('start_image')
           ? 'Un plan de film part d’une image du projet : ce fichier ne part pas avec lui.'
           : (relief?.lacking ?? ''),
+      // (Il suivrait le relief d'une image de début, et n'en a pas.)
+      sansImage: etat.mode === 'video' && Boolean(fiche(workflow.family).mockup) && !drafts.video.inputs.start_image?.[0]?.source,
       modele: workflow.name,
       imageDeFin: etat.mode === 'video' && Boolean(studio.sentImage('end_image')),
     };
@@ -149,9 +162,12 @@ export function ligneDeCamera(studio) {
       toggle = greyable(
         button('camera-block-switch interrupteur', '', () => {
           if (held) return notice(held);
-          const on = !drafts[etat.mode].camera;
-          setCamera(on ? (drafts[etat.mode].cameraLast ?? { ball: ballOf(null) }) : null, kind);
-          // (Oubliée : rien à régler sur le plateau.)
+          const draft = drafts[etat.mode],
+            on = !draft.camera;
+          // (Une image de face ne demande rien au modèle : la ligne ne s'allume que tournée. « Plan fixe », pour une vidéo, est demandé.)
+          setCamera(on ? (draft.cameraLast ?? (kind === true || kind.moves ? { ball: ballOf(null) } : null)) : null, kind);
+          if (on) return openCamera();
+          // (Oubliée : rien à régler sur la boule.)
           if (!on && etat.cameraOpen) return closeCamera();
           paintCamera();
         }),
@@ -165,11 +181,13 @@ export function ligneDeCamera(studio) {
     paintCamera();
     return block;
   }
-  /** Ce que dit la ligne, remis à jour sur place après un geste, et ce que le plateau sait du Studio. */
+  /** Ce que cette boule fait, en une ligne : les mots de la boule elle-même. */
+  const dite = (boule, means) => (means.cas === 'video' ? enLigne(motsDuMouvement(mouvements(boule)), ' + ') : enLigne(means.cas === 'prise' ? motsDuTrajet(boule.start, boule.end) : motsDeLaPlace(placer(boule).start)));
+  /** Ce que dit la ligne, remis à jour sur place après un geste, et ce que la caméra sortie sait du Studio. */
   function paintCamera() {
-    if (etat.table && !refilming()) {
+    if (etat.table && !etat.vue) {
       const { boule: _boule, ...now } = tableNow(current()) ?? {};
-      if (now.cas) etat.table.element.mettre(now);
+      if (now.cas) etat.table.camera.mettre(now);
     }
     const line = cameraLine;
     if (!line) return;
@@ -180,7 +198,7 @@ export function ligneDeCamera(studio) {
       // (Avec le relief de son image, LTX 2.5 fait tous les mouvements ensemble ; en ambre quand le trajet entre dans le
       // décor ou frôle ce qu'il filme. Jamais refusé.)
       said = line.off ? { name: cameraFor(line.kind, ball, line.workflow.name).name, state: 'off', why: line.off } : maquette.camera(cameraFor(line.kind, ball, line.workflow.name), on),
-      name = !on ? 'Au choix du modèle' : means.cas === 'image' ? said.name : nommer(poser(ball, means), means).tout,
+      name = !on ? 'Au choix du modèle' : dite(poser(ball, means), means),
       why = line.held || line.off || (on ? said.why : '');
     setClass(line.block, 'is-on', on);
     line.name.textContent = name;
@@ -194,44 +212,57 @@ export function ligneDeCamera(studio) {
       line.toggle.title = line.held || (on ? 'Désactiver : le modèle choisit' : 'Activer');
     }
   }
+  /** La caméra sort sur ce qui est à créer. */
   function openCamera() {
     etat.cameraOpen = etat.tableFocus = true;
     etat.advanced = false;
     etat.pieceOpen = null;
     render();
   }
+  /** Elle rentre ; sur une prise, le formulaire revient tel qu'il était. */
   function closeCamera() {
-    etat.cameraOpen = false;
-    etat.refocusTo = '.camera-block-open';
+    etat.refocusTo = etat.vue ? GESTE : '.camera-block-open';
+    studio.rangerLaCamera();
     render();
   }
-  /** Ce que l'écran montre : une prise cliquée, la bobine, un autre mode ferment le plateau. */
+  /** Ce que l'écran montre : une prise cliquée, la bobine, un autre mode rangent la caméra. */
   const screenSeen = () => JSON.stringify([etat.mode, etat.screenOn, etat.watched?.id ?? '', etat.bound?.id ?? '', etat.pinned ?? '', Boolean(etat.proposal)]);
-  /** Ce que le plateau doit savoir du Studio maintenant ; null : il est fermé. */
+  /** L'image ou la vidéo que l'écran montre déjà pour cette prise, telle que la page l'a ; null quand il montre autre chose. */
+  function mediaDessous(record) {
+    const element = etat.shownMedia?.element;
+    if (studio.onStage()?.id !== record.id || !element) return null;
+    return element.matches?.('img') ? element : (element.querySelector?.('video') ?? null);
+  }
+  /** Ce qui s'en dessine : l'instant qu'on voit, ou sa vignette tant que la vidéo n'a rien lu. */
+  const photoDe = (record, dessous) => {
+    // (Au début sans avoir joué, la page montre sa vignette : rien d'autre n'est encore dessinable.)
+    const lue = dessous && (dessous.naturalWidth > 0 || (dessous.currentTime > 0 && dessous.readyState >= dessous.HAVE_CURRENT_DATA));
+    return lue ? dessous : record.outputs?.[0]?.thumbUrl || null;
+  };
+  /** Ce que la caméra sortie doit savoir du Studio maintenant ; null : elle est rangée. */
   function tableNow(workflow) {
-    if (!workflow || gpuBlocked()) return null;
+    if (!workflow || gpuBlocked() || !etat.cameraOpen) return null;
     const ratio = shapeOf().ratio || 16 / 9,
-      format = { width: Math.round(768 * ratio), height: 768 };
-    if (refilming()) {
+      format = { width: ratio, height: 1 };
+    if (etat.vue) {
       if (etat.working) return null;
-      const output = etat.extending.outputs?.[0] ?? {},
-        size = sizeOfRecord(etat.extending),
-        autre = studio.montage.projetDe(etat.extending);
+      const { record } = etat.vue,
+        size = sizeOfRecord(record),
+        dessous = mediaDessous(record);
       return {
-        cas: 'prise',
-        key: 'prise ' + etat.extending.id,
-        mouvement: true,
-        titre: 'Changer d’angle' + (Number.isInteger(output.take) ? `, prise ${output.take}${autre ? ` (${autre})` : ''}` : ''),
-        refilm: workflow.refilm,
-        boule: bouleDe(studio.orbitState(workflow).state),
-        relief: output.thumbUrl ? { adresse: output.thumbUrl } : null,
+        ...(refilming() ? { cas: 'prise', refilm: workflow.refilm } : { cas: 'image', camera: workflow.camera, modele: workflow.name }),
+        key: 'prise ' + record.id,
+        boule: refilming() ? bouleDe(studio.orbitState(workflow).state) : ballAs(ballIn(drafts.image.camera), workflow.camera),
+        photo: photoDe(record, dessous),
+        dessous: Boolean(dessous),
         format: size?.width > 0 && size?.height > 0 ? { width: size.width, height: size.height } : format,
-        duree: clipSeconds(etat.extending.parameters ?? {}) || 5,
-        // (Refusée, ou ratée : dit ici, le plateau couvre la ligne qui le dit d'ordinaire.)
-        avis: etat.failure,
+        choisi: true,
+        etiquette: 'Aperçu de la ' + NOUVELLE[mediaOf(record)].vers.toLowerCase(),
+        duree: clipSeconds(record.parameters ?? {}) || 5,
+        apercu: studio.vignetteDeLaVue(),
       };
     }
-    if (!etat.cameraOpen || !cameraLine || cameraLine.off || cameraLine.held) return null;
+    if (!cameraLine || cameraLine.off || cameraLine.held) return null;
     const draft = drafts[etat.mode],
       video = etat.mode === 'video',
       relief = video ? maquette.relief() : null,
@@ -240,8 +271,11 @@ export function ligneDeCamera(studio) {
     return {
       ...cameraMeans(workflow, relief),
       key: etat.mode,
-      boule: ballAs(ballIn(draft.camera ?? draft.cameraLast), cameraLine.kind),
-      relief: image?.preview ? { adresse: image.preview, ...(relief?.data ?? {}), cle: relief?.key ?? '' } : null,
+      boule: ballAs(ballIn(draft.camera), cameraLine.kind),
+      photo: image?.preview ?? null,
+      dessous: false,
+      choisi: Boolean(draft.camera),
+      etiquette: 'À créer',
       attente: relief?.preparing ? MAQUETTE_SAID.preparing : '',
       avis: video && draft.camera ? maquette.cameraWarning() : '',
       format,
@@ -251,52 +285,110 @@ export function ligneDeCamera(studio) {
       images: Math.round(seconds * 4) * 4 + 1,
     };
   }
-  /** Le plateau posé sur l'écran quand il est ouvert, retiré sinon. `go` : « Créer », qu'il répète pour une prise. */
-  function showTable(preview, workflow, go) {
-    if (etat.table && !refilming() && etat.table.seen !== screenSeen()) etat.cameraOpen = false;
-    const now = tableNow(workflow);
-    if (etat.table && etat.table.key !== now?.key) {
-      etat.table.element.fermer();
+  /** Où l'écran met une image de cette forme : là même où il montre ses prises. */
+  function placeSurLEcran(rapport) {
+    const { clientWidth: width = 0, clientHeight: height = 0 } = etat.table?.camera.element ?? {},
+      la = playerRoom({ width, height }, rapport);
+    return { left: Math.round((width - la.width) / 2), top: Math.round((height - la.height) / 2), width: la.width, height: la.height };
+  }
+  /** Une autre prise à l'écran, une création qui commence : la caméra rentre avant que la colonne ne se dessine. */
+  function suivreLEcran() {
+    if ((etat.table && etat.table.seen !== screenSeen()) || (etat.vue && etat.working)) studio.rangerLaCamera();
+  }
+  /** La caméra posée sur l'écran (`ecran`) et son temps dans la barre (`barre`) quand elle est sortie, rentrée sinon. */
+  function showTable({ preview, ecran, barre }, workflow) {
+    const now = tableNow(workflow),
+      partante = etat.table && etat.table.key !== now?.key ? etat.table.camera : null;
+    if (partante) {
+      // (Elle finit de rentrer sur l'écran redessiné.)
+      ecran.append(partante.element);
+      partante.fermer();
       etat.table = null;
     }
+    setClass(preview, 'camera-est-sortie', Boolean(now));
     if (!now) {
-      etat.cameraOpen = false;
+      if (!etat.vue) etat.cameraOpen = false;
       if (cameraLine) paintCamera();
       return;
     }
-    if (now.cas === 'prise') now.empeche = go.disabled ? go.title || BUSY_HERE : '';
-    if (etat.table) etat.table.element.mettre(now);
-    else {
-      etat.table = {
-        key: now.key,
-        seen: screenSeen(),
-        element: makePlateau({ ...now, change: tableMoved, termine: tableDone, ...(now.cas === 'prise' ? { annule: studio.leaveRefilm } : {}) }),
-      };
-      // (Le plateau prend l'angle le plus proche : c'est celui qui partira.)
-      if (now.cas === 'prise') tableMoved(etat.table.element.boule());
-    }
-    for (const child of preview.children) {
-      child.inert = true;
-      setClass(child, 'sous-plateau', true);
-    }
-    preview.append(etat.table.element);
+    if (etat.table) etat.table.camera.mettre(now);
+    else etat.table = { key: now.key, seen: screenSeen(), camera: makeCamera({ ...now, cadre: placeSurLEcran, bouton: () => $('studio-body')?.querySelector?.(GESTE)?.getBoundingClientRect() ?? null, change: tableMoved, ranger: closeCamera }) };
+    // Ce qui est à créer se montre seul ; une prise reste dessous, à sa place.
+    setClass(preview, 'camera-couvre', !etat.vue);
+    ecran.append(etat.table.camera.element);
+    if (etat.table.camera.trajet) barre.prepend(etat.table.camera.trajet);
+    if (etat.vue) mediaDessous(etat.vue.record)?.pause?.();
   }
-  /** Un geste sur le plateau : gardé tel qu'il partira. */
+  /** Un geste sur la boule : gardé tel qu'il partira. */
   function tableMoved(boule) {
-    if (refilming()) {
-      Object.assign(studio.orbitState(current()).state, camerasDe(boule));
-      return etat.refilmGate?.();
-    }
-    setCamera({ ball: boule }, cameraLine?.kind);
-    paintCamera();
+    if (refilming()) Object.assign(studio.orbitState(current()).state, camerasDe(boule));
+    else if (etat.vue) setCamera({ ball: boule }, 'turn');
+    else if (etat.mode === 'image' && auRepos(boule)) {
+      // De face, rien n'est dit au modèle : c'est lui qui choisit.
+      drafts.image.camera = drafts.image.cameraLast = null;
+    } else setCamera({ ball: boule }, cameraLine?.kind);
+    if (!etat.vue) paintCamera();
     studio.goable();
     if (etat.bound) studio.syncSoon();
   }
-  /** « Terminé » : ce que le plateau montre est choisi, plan fixe compris. « Créer » d'une prise : elle part. */
-  function tableDone(boule) {
-    if (refilming()) return studio.pressGo(etat.goButton);
-    if (!drafts[etat.mode].camera) tableMoved(boule);
-    closeCamera();
+
+  // ---------- « Changer d'angle », parmi les gestes d'une prise
+  /**
+   * Son bouton, à sa place parmi les autres (`action` : output-actions.mjs) : il sort la boule, reste ivoire tant qu'elle est là, et
+   * la range. Éteint avec sa raison. Un angle réglé et pas encore créé se dit dans son nom.
+   */
+  function gesteDeLaCamera(action, record) {
+    const sortie = Boolean(etat.vue),
+      garde = studio.angleGarde(record),
+      pourquoi = sortie ? '' : studio.empeche(action.id),
+      mot = sortie ? 'Ranger la caméra' : garde ? `${action.label} : ${dite(garde, { cas: action.id === 'refilm' ? 'prise' : 'image' })}` : action.label,
+      element = greyable(node('button', `output-action output-action-${action.id} geste-camera` + (sortie ? ' is-on' : '')));
+    element.type = 'button';
+    element.append(icone(action.icon), node('span', '', mot));
+    element.setAttribute('aria-label', mot);
+    element.setAttribute('aria-pressed', String(sortie));
+    element.disabled = Boolean(pourquoi);
+    // (Sa raison tient en plusieurs lignes : à gauche de lui, au-dessus elle couvrait ses voisins.)
+    element.dataset.tipSide = 'left';
+    if (!sortie) element.title = pourquoi || action.tip;
+    // (Pressé à l'instant, il est encore sous la souris : son nom ne se déplie que quand elle revient.)
+    if (performance.now() - presse < DESSOUS) {
+      queueMicrotask(() => element.parentNode?.classList.add('neuf-venu'));
+      const partie = evenement => {
+        if (element.isConnected && element.contains(evenement.target)) return;
+        removeEventListener('pointermove', partie);
+        element.parentNode?.classList.remove('neuf-venu');
+      };
+      addEventListener('pointermove', partie);
+    }
+    element.onclick = evenement => {
+      if (element.disabled) return notice(pourquoi);
+      // (Un double clic la sort, et ne la range pas aussitôt.)
+      if (sortie && evenement?.detail > 1) return;
+      if (evenement?.detail) presse = performance.now();
+      if (sortie) closeCamera();
+      else studio.takeAction(record, action.id);
+    };
+    // Le tenir et le tirer : la boule sort et tourne d'un seul geste.
+    element.onpointerdown = evenement => {
+      if (evenement.button || sortie || element.disabled) return;
+      const { clientX: x, clientY: y, pointerId } = evenement,
+        fini = () => {
+          removeEventListener('pointermove', bouger);
+          removeEventListener('pointerup', fini);
+          removeEventListener('pointercancel', fini);
+        },
+        bouger = e => {
+          if (e.pointerId !== pointerId || Math.hypot(e.clientX - x, e.clientY - y) < TIRER) return;
+          fini();
+          element.onclick(e);
+          etat.table?.camera.tirer(evenement);
+        };
+      addEventListener('pointermove', bouger);
+      addEventListener('pointerup', fini);
+      addEventListener('pointercancel', fini);
+    };
+    return element;
   }
   /**
    * (22/12) An image given to Qwen-Image-Edit and an angle it makes: nothing to write, the image says what is shown.
@@ -305,5 +397,5 @@ export function ligneDeCamera(studio) {
   const turnable = () =>
     etat.mode === 'image' && cameraKind(current()) === 'turn' && Boolean(drafts.image.camera && drafts.image.inputs.source?.some(item => item?.source));
   const turned = () => (turnable() ? cameraFor('turn', ballIn(drafts.image.camera), current().name).choice : null);
-  return { maquette, ballIn, setCamera, sayCamera, cameraKind, cameraBlock, closeCamera, showTable, turnable, turned };
+  return { maquette, ballIn, setCamera, sayCamera, cameraKind, cameraBlock, closeCamera, suivreLEcran, showTable, gesteDeLaCamera, turnable, turned };
 }

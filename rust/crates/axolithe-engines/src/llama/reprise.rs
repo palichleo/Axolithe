@@ -22,6 +22,7 @@ use axolithe_core::Annulation;
 use axolithe_core::disque::Place;
 use axolithe_core::file::Conversation;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::options::LireDisque;
 use super::porte::Porte;
@@ -50,6 +51,19 @@ pub(super) struct Ouvert {
     pub par_jeton: f64,
     /// Ce qui devine ses mots suivants est ouvert avec lui : sans lui, ou avec lui en plus, le moteur refuse la conversation.
     pub devine: bool,
+}
+
+impl Ouvert {
+    /// Le même, lu avec ces LoRA (`lora::Charges::empreinte`) : ni sa conversation ni son début ne valent avec d'autres,
+    /// ni à une autre force. Vide : sans eux.
+    pub(super) fn avec(mut self, loras: &str) -> Self {
+        if !loras.is_empty() {
+            self.cle.push_str(loras);
+            let modele = Sha256::digest(format!("{} {loras}", self.modele));
+            self.modele = hex::encode(&modele[..8]);
+        }
+        self
+    }
 }
 
 /// Une conversation gardée, et ce que la relire aurait pris.

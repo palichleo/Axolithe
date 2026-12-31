@@ -76,6 +76,7 @@ pub fn statut(etat: &Etat) -> Value {
         "runner".into(),
         serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
     );
+    statut.insert("cardGiven".into(), json!(etat.moteurs.carte.dite()));
     statut.insert("modelsFolderMissing".into(), etat.dossier_modeles.manquant().into());
     Value::Object(statut)
 }
@@ -113,7 +114,10 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
     }
     let config = crate::routes::moteurs::config(&etat).await?.en_json();
     let instructions = reglage_ou(&etat, Cle::Consignes, || json!("")).await?;
-    let preferences = reglage_ou(&etat, Cle::Preferences, || json!({ "saveHistory": true })).await?;
+    let mut preferences = reglage_ou(&etat, Cle::Preferences, || json!({ "saveHistory": true })).await?;
+    // Rien : ce système ne dit pas qu'un autre programme a besoin de la carte.
+    let rendue = axolithe_store::preferences::rend_la_carte(&preferences);
+    preferences["yieldCard"] = json!(axolithe_machine::besoin::SE_LIT.then_some(rendue));
     let generation = crate::routes::catalogue::config(
         axolithe_store::reglages::lire(&etat.base, Cle::Generation)
             .await?
@@ -195,12 +199,16 @@ fn a_finir(etat: &Etat) -> Vec<TravailFile> {
 /// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse d'Axolithe (une commande de l'agent
 /// comprise, que la file ne connaît pas), un modèle qui se charge ou s'arrête.
 pub(crate) async fn occupe(etat: &Etat) -> bool {
-    !a_finir(etat).is_empty()
-        || matches!(
-            etat.moteurs.chat.etat_seul(),
-            EtatModele::Loading | EtatModele::Stopping
-        )
-        || etat.boucle().travaille(None).await
+    !a_finir(etat).is_empty() || hors_de_la_file(etat).await
+}
+
+/// Ce qui se sert de nos moteurs, ou s'en servira, sans tenir de place dans la file : une réponse entre deux passages (celle qui attend
+/// l'utilisateur ne travaille pas), un modèle qui se charge ou s'arrête.
+pub(crate) async fn hors_de_la_file(etat: &Etat) -> bool {
+    matches!(
+        etat.moteurs.chat.etat_seul(),
+        EtatModele::Loading | EtatModele::Stopping
+    ) || etat.boucle().travaille(None).await
 }
 
 /// Le flux de qui conduit le serveur (la fenêtre) : voir `controle.rs`.

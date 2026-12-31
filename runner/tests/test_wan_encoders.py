@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from runner.models import wan_clip, wan_scail2, wan_text, wan_vae
+from runner.models import adapters, wan_clip, wan_scail2, wan_text, wan_vae
 from runner.video import scail
 
 CUDA = torch.cuda.is_available()
@@ -268,71 +268,23 @@ class LoraTests(unittest.TestCase):
         }
 
     def test_a_distillation_lora_brings_differences_for_biases_and_norms_beside_its_pairs(self):
-        found = wan_scail2.lora_differences(self.lora(), self.header())
-        self.assertEqual(
-            found,
-            {
-                'blocks.0.self_attn.q.bias': 'diffusion_model.blocks.0.self_attn.q.diff_b',
-                'blocks.0.norm3.weight': 'diffusion_model.blocks.0.norm3.diff',
-                'blocks.0.norm3.bias': 'diffusion_model.blocks.0.norm3.diff_b',
-            },
-        )
-        wan_scail2.validate_lora(self.lora(), self.header())
+        found, lacking, left = adapters.find(self.lora(), self.header())
+        self.assertEqual({key: len(held) for key, held in found.items()}, dict.fromkeys(self.header(), 1))
+        self.assertFalse(lacking or left)
+        adapters.check(self.lora(), self.header())
         # A difference for a tensor the model has not, or of another size, is refused.
         other = dict(self.lora(), **{'diffusion_model.blocks.0.norm9.diff': {'shape': [8]}})
-        with self.assertRaisesRegex(ValueError, 'fits no tensor'):
-            wan_scail2.validate_lora(other, self.header())
+        with self.assertRaisesRegex(ValueError, 'not all of this model .*norm9'):
+            adapters.check(other, self.header())
+        wide = dict(self.lora(), **{'diffusion_model.blocks.0.norm3.diff': {'shape': [9]}})
+        with self.assertRaisesRegex(ValueError, 'target/pair.*norm3'):
+            adapters.check(wide, self.header())
         orphan = dict(self.lora(), **{'diffusion_model.blocks.0.extra.weight': {'shape': [8]}})
-        with self.assertRaisesRegex(ValueError, 'orphan tensors'):
-            wan_scail2.validate_lora(orphan, self.header())
+        with self.assertRaisesRegex(ValueError, r'LoRA part \(.*extra\)'):
+            adapters.check(orphan, self.header())
         with self.assertRaisesRegex(ValueError, 'none of its layers'):
             foreign = {'x.lora_A.weight': {'shape': [2, 8]}, 'x.lora_B.weight': {'shape': [8, 2]}}
-            wan_scail2.validate_lora(foreign, self.header())
-
-    @unittest.skipUnless(CUDA, 'the differences are added on the GPU')
-    def test_differences_go_to_the_bias_of_a_pooled_layer_and_to_the_other_tensors_themselves(self):
-        from types import SimpleNamespace
-
-        class Store:
-            def __init__(self, tensors):
-                self.tensors = tensors
-
-            def keys(self):
-                return list(self.tensors)
-
-            def get_tensor(self, key):
-                return self.tensors[key]
-
-            def get_slice(self, key):
-                return SimpleNamespace(get_shape=lambda: list(self.tensors[key].shape))
-
-        stem = 'diffusion_model.blocks.0.'
-        lora = Store(
-            {
-                stem + 'self_attn.q.diff_b': torch.full((8,), 2.0),
-                stem + 'norm3.diff': torch.full((8,), 3.0),
-                stem + 'norm3.diff_b': torch.full((8,), 4.0),
-                stem + 'self_attn.q.lora_down.weight': torch.zeros(2, 8),
-            }
-        )
-        file = Store({key: torch.zeros(value['shape']) for key, value in self.header().items()})
-        pool = SimpleNamespace(stores={'model': file, 'lora-0': lora}, shifts={}, keys=lambda source: set(file.keys()))
-        # diffusers' names: the block's `norm3` is its `norm2`, its `self_attn.q` is `attn1.to_q`.
-        pooled = torch.nn.Identity()
-        pooled.location = ('model', 'blocks.0.self_attn.q.weight', None)
-        block = torch.nn.Module()
-        block.attn1 = torch.nn.Module()
-        block.attn1.to_q = pooled
-        block.norm2 = torch.nn.LayerNorm(8).to('cuda', torch.bfloat16)
-        model = torch.nn.Module()
-        model.blocks = torch.nn.ModuleList([block])
-        self.assertEqual(wan_scail2.add_differences(model, pool, 'lora-0', 0.5), 3)
-        self.assertEqual(pool.shifts[pooled.location].tolist(), [1.0] * 8)
-        self.assertEqual(block.norm2.weight.tolist(), [2.5] * 8)
-        self.assertEqual(block.norm2.bias.tolist(), [2.0] * 8)
-        # A second LoRA adds to what the first one left.
-        wan_scail2.add_differences(model, pool, 'lora-0', 1.0)
-        self.assertEqual(pool.shifts[pooled.location].tolist(), [3.0] * 8)
+            adapters.check(foreign, self.header())
 
 
 if __name__ == '__main__':

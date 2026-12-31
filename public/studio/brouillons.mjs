@@ -14,6 +14,7 @@ export function brouillons(studio) {
   const kept = {};
   const blank = () => ({
     workflow: null,
+    pris: null, // le modèle pris à la main, tant qu'aucune création n'est partie avec lui
     parModele: {}, // ce qu'on a réglé sur chaque modèle quitté, retrouvé en y revenant (regler/par-modele.mjs)
     arrivee: null, // ce que le modèle en main montrait en arrivant
     prompt: '',
@@ -132,6 +133,7 @@ export function brouillons(studio) {
     // A creation was being looked at: the look ends as « Revenir » ends it, before anything is kept
     // of the conversation left. Kept as they were, its drafts were those of the take looked at (its
     // very seed with them, which followed into the conversation opened) and the user's own were lost.
+    studio.rangerLaCamera();
     studio.leaveLook();
     // (0.6.256) The page Agrandir (Interpoler) is the take's of the conversation left, as the picture to
     // animate is: both go with what `forget` forgets, below.

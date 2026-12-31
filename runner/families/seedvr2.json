@@ -6,6 +6,11 @@
     "name": "SeedVR2",
     "does": "Agrandir et affiner une image.",
     "group": "retouch",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 1,
     "names": [
       { "match": "ema.*7b.*sharp", "name": "7B EMA Sharp" },
@@ -15,6 +20,9 @@
       { "match": "ema.*3b", "name": "3B EMA" },
       { "match": "3b", "name": "3B" }
     ]
+  },
+  "usages": {
+    "upscale": { "rang": 20 }
   },
   "tasks": ["upscale"],
   "shown": ["scale", "passes", "steps", "color_correction"],
@@ -164,6 +172,5 @@
         "required": true
       }
     ]
-  },
-  "preference": 1
+  }
 }

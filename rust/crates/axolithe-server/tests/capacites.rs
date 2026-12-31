@@ -1,5 +1,5 @@
 //! La table des modèles et les choix de l'utilisateur par HTTP (lib/model-routes.mjs) : la table de la page, un
-//! défaut posé puis rendu à Axolithe, « Quand il le choisit » réécrit puis rétabli, les refus dans les mots d'avant.
+//! défaut posé puis rendu à Axolithe, un modèle pris à la main gardé, les refus dans les mots d'avant.
 
 #![cfg(test)]
 
@@ -63,7 +63,7 @@ const KREA: &str = "fefb88eb-8311-4409-b636-6efbb42e952c";
 const MOSS: &str = "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36";
 
 #[tokio::test]
-async fn la_table_les_defauts_et_les_mots() {
+async fn la_table_les_defauts_et_le_choix_a_la_main() {
     let dossier = axolithe_essais::dossier().unwrap();
     let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
     let lance = lancer_sur(&donnees, &modeles).await;
@@ -76,15 +76,9 @@ async fn la_table_les_defauts_et_les_mots() {
         (image["id"].clone(), image["verb"].clone(), image["hand"].clone()),
         (json!("image"), json!("create_image"), json!(false))
     );
-    // Rien de choisi : le défaut est celui d'Axolithe (Krea 2 avant MOSS Image), jamais « choisi par vous ».
-    assert_eq!(image["default"], json!({"id": KREA, "explicit": false}));
-    assert!(
-        table["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["id"] == MOSS && m["words"].is_null())
-    );
+    // Rien de choisi, rien sur l'ordinateur : le défaut est celui d'Axolithe, un modèle libre, jamais « choisi par vous ».
+    assert_eq!(image["default"], json!({"id": MOSS, "explicit": false}));
+    assert!(table["models"].as_array().unwrap().iter().any(|m| m["id"] == MOSS));
 
     let (statut, refus) = demander(
         &lance,
@@ -114,60 +108,35 @@ async fn la_table_les_defauts_et_les_mots() {
     let (statut, table) = demander(
         &lance,
         "POST /api/capabilities/default",
-        Some(json!({"usage": "image", "model": MOSS})),
-    )
-    .await;
-    assert_eq!(statut, 200);
-    assert_eq!(table["usages"][0]["default"], json!({"id": MOSS, "explicit": true}));
-    // Le modèle qu'Axolithe prendrait de lui-même, remis par défaut : le choix est retiré.
-    let (_, table) = demander(
-        &lance,
-        "POST /api/capabilities/default",
         Some(json!({"usage": "image", "model": KREA})),
     )
     .await;
-    assert_eq!(table["usages"][0]["default"], json!({"id": KREA, "explicit": false}));
+    assert_eq!(statut, 200);
+    assert_eq!(table["usages"][0]["default"], json!({"id": KREA, "explicit": true}));
+    // Choisir celui qu'Axolithe prendrait est aussi un choix ; le lui rendre l'efface.
+    for (choisi, explicite) in [(json!(MOSS), true), (Value::Null, false)] {
+        let (_, table) = demander(
+            &lance,
+            "POST /api/capabilities/default",
+            Some(json!({"usage": "image", "model": choisi})),
+        )
+        .await;
+        assert_eq!(
+            table["usages"][0]["default"],
+            json!({"id": MOSS, "explicit": explicite})
+        );
+    }
 
-    let (statut, mots) = demander(
-        &lance,
-        "POST /api/capabilities/words",
-        Some(json!({"model": KREA, "text": "  Pour les portraits.  "})),
-    )
-    .await;
-    assert_eq!(statut, 200, "{mots}");
-    assert_eq!(mots["words"], "Pour les portraits.");
-    assert_eq!(mots["changed"], true);
-    assert_ne!(mots["original"], mots["words"]);
-    let (_, table) = demander(&lance, "GET /api/capabilities", None).await;
-    let krea = table["models"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == KREA)
-        .unwrap();
+    // Un modèle pris à la main dans le Chat, le Studio ou la Bobine : gardé pour cet usage, dit, et de quoi annuler.
+    let pris = |roles: Value| json!({"verb": "create_image", "roles": roles, "model": KREA});
+    let (_, retenu) = demander(&lance, "POST /api/capabilities/chosen", Some(pris(json!([])))).await;
     assert_eq!(
-        (krea["words"].clone(), krea["description"].clone()),
-        (json!("Pour les portraits."), json!("Pour les portraits."))
+        retenu,
+        json!({"usage": "image", "said": "Vos prochaines images : Krea 2.", "before": null})
     );
-    let (_, mots) = demander(
-        &lance,
-        "POST /api/capabilities/words",
-        Some(json!({"model": KREA, "text": null})),
-    )
-    .await;
-    assert_eq!(
-        (mots["changed"].clone(), mots["words"].clone() == mots["original"]),
-        (json!(false), true)
-    );
-    let (statut, refus) = demander(
-        &lance,
-        "POST /api/capabilities/words",
-        Some(json!({"model": KREA, "text": "x".repeat(2001)})),
-    )
-    .await;
-    assert_eq!(
-        (statut, refus["error"].clone()),
-        (400, json!("Le texte tient en 2000 caractères."))
-    );
+    let (_, encore) = demander(&lance, "POST /api/capabilities/chosen", Some(pris(json!([])))).await;
+    assert_eq!(encore, json!({}));
+    let (_, retouche) = demander(&lance, "POST /api/capabilities/chosen", Some(pris(json!(["source"])))).await;
+    assert_eq!(retouche["said"], "Vos prochaines retouches : Krea 2.");
     arreter(lance).await;
 }

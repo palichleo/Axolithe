@@ -502,7 +502,7 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
         poser(&moteur, "bonjour", place).await.bytes().await.unwrap();
         finies(&moteur, 1).await;
         let autre = poser(&moteur, "lent", occupee).await;
-        moteur.ceder(Ok(elle(place))).await;
+        moteur.quitter_la_carte(Ok(elle(place)), Raison::Creation).await;
         drop(autre);
         *libre.lock().unwrap() = reste;
         moteur.demarrer(lieu.lancement_entier()).await.unwrap();

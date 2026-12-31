@@ -66,3 +66,16 @@ export const COULEUR_IMPOSSIBLE = {
   image: 'C’est une image : demandez-le à Axolithe.',
   script: 'C’est écrit par un script : demandez à Axolithe.',
 };
+
+/** Les notes posées sur une maquette (prises/maquette-notes.mjs) : leur champ, leur saisie, leur bulle. */
+export const NOTES = {
+  mot: 'Note',
+  question: 'Que faut-il changer ici ?',
+  effacer: 'Effacer',
+  partie: 'Envoyée',
+  retirer: 'Retirer les notes du message',
+  impossible: 'Cet endroit ne se note pas : demandez-le à Axolithe.',
+  combien: (n, nom) => `${n} ${n > 1 ? 'notes' : 'note'} sur ${nom}`,
+  nombre: n => `${n} ${n > 1 ? 'notes' : 'note'}`,
+  dite: ({ balise, texte, mots }) => `${balise}${texte ? ` « ${texte} »` : ''} : ${mots}`,
+};

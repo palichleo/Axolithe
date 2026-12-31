@@ -11,8 +11,8 @@ import { dureeDite } from '../../durees.mjs';
 
 export function longueur(studio) {
   const {
-    etat, node, locked, drafts, unlight, readout, whyNot, aiTarget, takesImages, refilming, prolongPiece, offPiece,
-    slot, barLine, sizing, offered, choose, syncSoon, button, render,
+    etat, node, locked, drafts, unlight, readout, whyNot, aiTarget, takesImages, prolongPiece, offPiece,
+    slot, barLine, sizing, offered, prendre, autrePrend, syncSoon, button, render,
   } = studio;
   /** The length set in Réglages, written as everywhere, and its place between the model's ends. */
   function spanLength(workflow) {
@@ -61,18 +61,10 @@ export function longueur(studio) {
    */
   function framesRow(workflow, off = []) {
     const continued = etat.mode === 'video' && etat.extending ? etat.extending : null,
-      start = !continued && takesImages(workflow, 'start_image'),
-      end = takesImages(workflow, 'end_image'),
+      start = !continued && (takesImages(workflow, 'start_image') || autrePrend('start_image')),
+      end = takesImages(workflow, 'end_image') || (!continued && autrePrend('end_image')),
       adjustable = etat.mode === 'video' && !workflow.follows && workflow.lengths?.seconds.length > 1;
     if (!start && !end && !continued && !adjustable) return null;
-    // (0.6.240) A clip whose camera is changed: the clip alone (its camera is on the plateau); its length stays.
-    if (continued && refilming()) {
-      const pair = node('div', 'studio-plateau-row studio-frames studio-refilm');
-      pair.setAttribute('role', 'group');
-      pair.setAttribute('aria-label', 'Vidéo à refilmer');
-      pair.append(prolongPiece(workflow, continued));
-      return pair;
-    }
     const frame = (role, supported, optional = false) => {
       const kept = off.find(piece => piece.role === role && piece.index === 0);
       if (kept) return offPiece(workflow, kept);
@@ -173,7 +165,7 @@ export function longueur(studio) {
       list = [];
     for (let value = low; value <= high + 1e-9; value += step) list.push(Math.round(value * 1000) / 1000);
     const block = node('div', 'studio-inputs studio-sound-length'),
-      sortes = touchesDesSortes({ modeles: offered(), choisi: workflow.id, change: choose, tenu: locked() ? whyNot() || BUSY_HERE : '' });
+      sortes = touchesDesSortes({ modeles: offered(), choisi: workflow.id, change: prendre, tenu: locked() ? whyNot() || BUSY_HERE : '' });
     if (sortes) block.append(sortes);
     block.append(
       barLine('Durée', {

@@ -190,6 +190,30 @@ fn fermeture(octets: &[u8], ici: usize, nom: &[u8]) -> usize {
         .unwrap_or(octets.len())
 }
 
+/// Une balise ouvrante : sa place, sa ligne et son nom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repere {
+    pub place: usize,
+    pub ligne: usize,
+    pub nom: String,
+}
+
+/// Les repères des balises ouvrantes de `html`, dans l'ordre du fichier.
+pub fn reperes(html: &str) -> Vec<Repere> {
+    let (mut ligne, mut compte) = (1, 0);
+    balises(html)
+        .map(|balise| {
+            ligne += html[compte..balise.debut].matches('\n').count();
+            compte = balise.debut;
+            Repere {
+                place: balise.debut,
+                ligne,
+                nom: balise.nom().to_ascii_lowercase(),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

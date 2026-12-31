@@ -10,7 +10,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from runner.models.krea2_headers import validate_krea2_components, validate_lora
+from runner.models import adapters
+from runner.models.krea2_headers import validate_krea2_components
 from runner.pipelines import krea2
 
 
@@ -65,15 +66,13 @@ class Krea2Tests(unittest.TestCase):
     def test_lora_rejects_orphan_and_unsupported_tensors(self):
         base = {'layer.weight': {'shape': [4, 8]}}
         entries = {'layer.lora_A.weight': {'shape': [2, 8]}, 'layer.lora_B.weight': {'shape': [4, 2]}}
-        validate_lora(entries, base)
+        adapters.check(entries, base)
         with self.assertRaises(ValueError):
-            validate_lora(entries | {'other.lora_B.weight': {'shape': [4, 2]}}, base)
+            adapters.check(entries | {'other.lora_B.weight': {'shape': [4, 2]}}, base)
         with self.assertRaises(ValueError):
-            validate_lora(entries | {'layer.dora_scale': {'shape': [4]}}, base)
+            adapters.check(entries | {'layer.dora_scale': {'shape': [5]}}, base)
 
     def test_lora_of_every_common_naming_is_read_and_others_are_named(self):
-        from runner.models.lora_keys import lora_pairs
-
         base = {'blocks.0.attn.wq.weight': {'shape': [4, 8]}, 'txt_fusion.proj.weight': {'shape': [4, 8]}}
         down, up, alpha = {'shape': [2, 8]}, {'shape': [4, 2]}, {'shape': []}
         # PEFT with a prefix and an alpha; kohya with dots; kohya with underscores, even for a
@@ -93,10 +92,10 @@ class Krea2Tests(unittest.TestCase):
                 'lora_unet_txt_fusion_proj.lora_up.weight': up,
             },
         ):
-            validate_lora(entries, base)
-            pairs, left = lora_pairs(entries, {key for key in base})
-            self.assertFalse(left)
-            self.assertIn('blocks.0.attn.wq.weight', pairs)
+            adapters.check(entries, base)
+            found, lacking, left = adapters.find(entries, base)
+            self.assertFalse(left or lacking)
+            self.assertIn('blocks.0.attn.wq.weight', found)
         # A pair that moves a norm's scale (a vector), beside a layer's: read and checked by size.
         norm = {'txtfusion.blocks.0.prenorm.scale': {'shape': [4]}}
         moved = {
@@ -106,20 +105,18 @@ class Krea2Tests(unittest.TestCase):
             'diffusion_model.txtfusion.blocks.0.prenorm.scale.lora_up.weight': {'shape': [4, 1]},
             'diffusion_model.txtfusion.blocks.0.prenorm.scale.alpha': alpha,
         }
-        validate_lora(moved, base | norm)
-        pairs, left = lora_pairs(moved, set(base | norm))
-        self.assertFalse(left)
+        adapters.check(moved, base | norm)
+        found, lacking, left = adapters.find(moved, base | norm)
+        self.assertFalse(left or lacking)
         self.assertEqual(
-            pairs['txtfusion.blocks.0.prenorm.scale'][0],
+            found['txtfusion.blocks.0.prenorm.scale'][0].keys['down'],
             'diffusion_model.txtfusion.blocks.0.prenorm.scale.lora_down.weight',
         )
         with self.assertRaisesRegex(ValueError, 'target/pair'):
-            validate_lora(moved, base | {'txtfusion.blocks.0.prenorm.scale': {'shape': [5]}})
-        # Another kind of adapter, or a LoRA of another model: said as such.
-        with self.assertRaisesRegex(ValueError, 'LoKr'):
-            validate_lora({'blocks.0.attn.wq.lokr_w1': down, 'blocks.0.attn.wq.lokr_w2': up}, base)
+            adapters.check(moved, base | {'txtfusion.blocks.0.prenorm.scale': {'shape': [5]}})
+        # A LoRA of another model: said as such.
         with self.assertRaisesRegex(ValueError, 'another one'):
-            validate_lora(
+            adapters.check(
                 {
                     'transformer_blocks.0.attn1.to_k.lora_A.weight': down,
                     'transformer_blocks.0.attn1.to_k.lora_B.weight': up,
@@ -129,8 +126,6 @@ class Krea2Tests(unittest.TestCase):
 
     def test_a_lora_and_a_model_may_each_have_the_names_of_krea_or_those_of_diffusers(self):
         from runner.models.krea2_headers import called
-        from runner.models.lora_keys import lora_pairs
-
         # Each weight by its two names, with its size in each.
         weights = (
             ('blocks.0.attn.wq.weight', [4, 8], 'transformer_blocks.0.attn.to_q.weight', [4, 8]),
@@ -166,17 +161,17 @@ class Krea2Tests(unittest.TestCase):
                 ):
                     with self.subTest(model=model, names=names, prefix=prefix):
                         entries, stems = lora(names, prefix, ends, kept, flat)
-                        validate_lora(entries, header, called())
-                        pairs, left = lora_pairs(entries, header, called())
-                        self.assertFalse(left)
+                        adapters.check(entries, header, called())
+                        found, lacking, left = adapters.find(entries, header, called())
+                        self.assertFalse(left or lacking)
                         # Each pair goes to the weight it names, by the name the file of the model has for it.
                         expected = {weight[model]: stem for weight, stem in zip(kept, stems, strict=True)}
-                        self.assertEqual({target: down for target, (down, *_) in pairs.items()}, expected)
+                        self.assertEqual({target: one.keys['down'] for target, [one] in found.items()}, expected)
             # Of another size, or of another model: refused as before.
             for layer, columns, reason in (('blocks.0.attn.wq', 9, 'target/pair'), ('blocks.0.attn1.k', 8, 'another')):
                 entries = {layer + peft[0]: {'shape': [2, columns]}, layer + peft[1]: {'shape': [4, 2]}}
                 with self.assertRaisesRegex(ValueError, reason):
-                    validate_lora(entries, header, called())
+                    adapters.check(entries, header, called())
 
     def test_a_file_with_one_weight_under_its_two_names_is_refused(self):
         from runner.models.krea2_headers import validate_signature

@@ -139,7 +139,7 @@
     {
       "name": "MiniMax H3 Community License Agreement",
       "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
-      "limits": "Non licencié dans l’Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis, pour le modèle comme pour ses sorties. Ailleurs : autorisation à demander à partir de 20 millions de dollars de chiffre d’affaires annuel, « MiniMax H3 » affiché dans un produit commercial, fichier NOTICE joint à toute copie.",
+      "limits": "La licence ne couvre pas l’Union européenne, le Royaume-Uni, la Corée du Sud ni les États-Unis. Un usage commercial y demande une licence payante. Ailleurs, l’usage est gratuit, même commercial, jusqu’à 20 millions de dollars de chiffre d’affaires par an.",
       "restricted": true
     },
     {
@@ -153,7 +153,7 @@
     {
       "name": "LTX-2.x Community License Agreement",
       "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
-      "limits": "Licence payante à partir de 10 millions de dollars de chiffre d’affaires annuel, sociétés liées comprises. Pas dans un produit ou un service en concurrence directe avec ceux de Lightricks, ou fait pour les remplacer, sans une licence à part. Les sorties publiées doivent être signalées comme créées par une machine ; le filigrane et les marques de provenance ne se retirent pas, sous peine de retrait de la licence.",
+      "limits": "Gratuit sous 10 millions de dollars de chiffre d’affaires par an, sauf dans un produit concurrent de ceux de Lightricks. Une vidéo publiée doit être signalée comme créée par une IA, sans retirer ses marques d’origine. Contenu sexuel interdit.",
       "restricted": true
     },
     {
@@ -173,7 +173,7 @@
     {
       "name": "LTX-2.x Community License Agreement",
       "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
-      "limits": "Licence payante à partir de 10 millions de dollars de chiffre d’affaires annuel, sociétés liées comprises. Pas dans un produit ou un service en concurrence directe avec ceux de Lightricks, ou fait pour les remplacer, sans une licence à part. Les sorties publiées doivent être signalées comme créées par une machine ; le filigrane et les marques de provenance ne se retirent pas, sous peine de retrait de la licence.",
+      "limits": "Gratuit sous 10 millions de dollars de chiffre d’affaires par an, sauf dans un produit concurrent de ceux de Lightricks. Une vidéo publiée doit être signalée comme créée par une IA, sans retirer ses marques d’origine. Contenu sexuel interdit.",
       "restricted": true
     },
     {
@@ -187,7 +187,7 @@
     {
       "name": "MiniMax H3 Community License Agreement",
       "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
-      "limits": "Non licencié dans l’Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis, pour le modèle comme pour ses sorties. Ailleurs : autorisation à demander à partir de 20 millions de dollars de chiffre d’affaires annuel, « MiniMax H3 » affiché dans un produit commercial, fichier NOTICE joint à toute copie.",
+      "limits": "La licence ne couvre pas l’Union européenne, le Royaume-Uni, la Corée du Sud ni les États-Unis. Un usage commercial y demande une licence payante. Ailleurs, l’usage est gratuit, même commercial, jusqu’à 20 millions de dollars de chiffre d’affaires par an.",
       "restricted": true
     },
     {
@@ -255,7 +255,7 @@
     {
       "name": "Krea 2 Community License Agreement v.1",
       "url": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/LICENSE.pdf",
-      "limits": "Usage commercial du modèle et de ses sorties seulement sous 1 million de dollars de chiffre d’affaires annuel total. Filtres de contenu exigés. Krea peut mettre fin à la licence avec 30 jours de préavis.",
+      "limits": "Usage personnel gratuit. Usage commercial réservé à ceux qui font moins d’un million de dollars de chiffre d’affaires par an. La licence vous demande de filtrer les contenus interdits. Krea peut y mettre fin avec 30 jours de préavis.",
       "restricted": true
     },
     {

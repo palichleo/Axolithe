@@ -224,7 +224,7 @@ export function details(record, media, { file = '', place = '' } = {}) {
   // Its camera: a movement, or the angle of an image (« Travelling avant, lent »); all of them for a video that followed
   // the relief of its image (« Orbite droite + Grue montante »).
   const guided = parameters.guide_camera && typeof parameters.guide_camera === 'object',
-    camera = guided ? nommer(parameters.guide_camera, { cas: 'video' }).tout : cameraLabel(cameraOf(parameters));
+    camera = guided ? nommer(parameters.guide_camera, { cas: 'video' }) : cameraLabel(cameraOf(parameters));
   if (camera) lines.push({ key: 'camera', label: 'Caméra', value: camera });
   const refilmed = orbitOf(parameters);
   if (refilmed)

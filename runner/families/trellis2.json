@@ -7,8 +7,16 @@
     "name": "TRELLIS.2",
     "does": "Un objet en 3D plus fidèle d’après une image : sa forme fine et ses couleurs.",
     "group": "object",
+    "license": {
+      "kind": "open_except_arms",
+      "name": "DINOv3 License",
+      "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
+    },
     "order": 2,
     "version": "4B"
+  },
+  "usages": {
+    "object": { "rang": 10 }
   },
   "tasks": ["create_object"],
   "shown": ["quality", "texture", "steps", "cfg"],

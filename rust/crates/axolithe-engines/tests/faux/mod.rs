@@ -47,6 +47,9 @@
 //! - `apercu` : ce que chaque passage de l'aperçu écrit de toute sa fenêtre, l'un après l'autre (le dernier ensuite ;
 //!   absent : ce moteur ne sait pas le faire), `apercuDelai` : après combien de ms.
 //!
+//! Lancé avec `--lora`, il note dans `loras.jsonl` les forces reçues (`/lora-adapters` ; `refuseLoras` : il les refuse), les
+//! jetons qu'on lui fait faire et les places qu'on lui rend.
+//!
 //! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
 //! « plante » s'arrête au milieu (code 3), « devine » aussi, mais seulement quand il devine les mots suivants, et
 //! « deborde » de même, en disant que la carte n'a plus de place ; « tombe », quand il a plusieurs places ; « perdu »
@@ -389,6 +392,11 @@ pub fn principal() {
     }
     let cle = valeur("--api-key").unwrap_or_default();
     let chargement = reglage["chargement"].as_u64().unwrap_or(0);
+    // Ce qu'il note de ses LoRA, quand il en a.
+    let loras = args
+        .iter()
+        .any(|arg| arg == "--lora")
+        .then(|| dossier.join("loras.jsonl"));
     let dictee = Dictee {
         cle: cle.clone(),
         texte: reglage["texte"]
@@ -399,6 +407,7 @@ pub fn principal() {
         apercu: textes(&reglage["apercu"]),
         apercu_delai: reglage["apercuDelai"].as_u64().unwrap_or(0),
         passages: AtomicUsize::new(0),
+        loras: loras.clone(),
     };
     let places = Arc::new(Places {
         prises: Mutex::new(vec![false; places]),
@@ -407,7 +416,13 @@ pub fn principal() {
         jetons: reglage["jetons"].as_u64().unwrap_or(0),
         repris: reglage["repris"].as_u64().unwrap_or(0),
     });
+    let adaptateurs = Arc::new(Adaptateurs {
+        cle: cle.clone(),
+        refuse: reglage["refuseLoras"] == true,
+        journal: loras.clone(),
+    });
     let conversation = Arc::new(Conversation {
+        loras,
         cle: cle.clone(),
         places: places.clone(),
         refuse: reglage["refuseReprise"] == true,
@@ -462,7 +477,10 @@ pub fn principal() {
             .route("/slots", get(slots))
             .route("/slots/{place}", post(slot))
             .with_state(conversation);
-        let routes = routes.merge(reponses).merge(sons).merge(slots);
+        let adaptateurs = Router::new()
+            .route("/lora-adapters", post(forces))
+            .with_state(adaptateurs);
+        let routes = routes.merge(reponses).merge(sons).merge(slots).merge(adaptateurs);
         axum::serve(prise.listen(1024).unwrap(), routes).await.unwrap();
     });
 }
@@ -694,6 +712,16 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
                     return;
                 }
             },
+            // Il demande à l'utilisateur, et attend.
+            "question" => {
+                let choix = json!({ "questions": [{ "question": "Lequel ?", "options": [{ "label": "Le premier" }, { "label": "Le second" }] }] });
+                let appel = json!({ "index": 0, "id": "demande", "function": { "name": "ask_user", "arguments": choix.to_string() } });
+                let dit = json!({ "choices": [{ "index": 0, "delta": { "tool_calls": [appel] }, "finish_reason": "tool_calls" }] });
+                let _ = envoi.send(Ok(evenement(dit))).await;
+                ecriture.dire_ses_vitesses();
+                drop(ecriture);
+                let _ = envoi.send(Ok(Bytes::from_static(b"data: [DONE]\n\n"))).await;
+            }
             mots if forme => {
                 tokio::time::sleep(Duration::from_millis(400)).await;
                 let dit = if memoire {
@@ -733,7 +761,29 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
     ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(flux)).into_response()
 }
 
+struct Adaptateurs {
+    cle: String,
+    refuse: bool,
+    journal: Option<PathBuf>,
+}
+
+/// `POST /lora-adapters`, `[{ "id": …, "scale": … }]`.
+async fn forces(State(adaptateurs): State<Arc<Adaptateurs>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&adaptateurs.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!(null));
+    if let Some(journal) = &adaptateurs.journal {
+        noter(journal, &json!({ "forces": demande }));
+    }
+    if adaptateurs.refuse || adaptateurs.journal.is_none() || !demande.is_array() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    ([(header::CONTENT_TYPE, "application/json")], "{\"success\":true}").into_response()
+}
+
 struct Conversation {
+    loras: Option<PathBuf>,
     cle: String,
     places: Arc<Places>,
     refuse: bool,
@@ -784,6 +834,9 @@ async fn slot(
         &conversation.journal,
         &json!({ "action": action, "fait": fait, "place": place }),
     );
+    if let Some(loras) = conversation.loras.as_ref().filter(|_| action == "restore") {
+        noter(loras, &json!({ "reprise": place, "fait": fait }));
+    }
     if fait {
         ([(header::CONTENT_TYPE, "application/json")], "{}").into_response()
     } else {
@@ -798,6 +851,7 @@ struct Dictee {
     apercu: Vec<String>,
     apercu_delai: u64,
     passages: AtomicUsize,
+    loras: Option<PathBuf>,
 }
 
 fn textes(liste: &Value) -> Vec<String> {
@@ -852,6 +906,9 @@ async fn relecture(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps:
     let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
     // Des jetons, et rien à écrire : il les a lus.
     if demande["n_predict"] == 0 {
+        if let Some(loras) = &dictee.loras {
+            noter(loras, &json!({ "jeton": demande["id_slot"] }));
+        }
         return axum::Json(json!({})).into_response();
     }
     let rang = dictee.passages.fetch_add(1, Ordering::SeqCst);

@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -469,15 +469,16 @@ const STUDIO_LAYOUT = `(async () => {
       look(name);
       for (let added = 0; added < 3; added++) click('#studio-view .studio-lora-plus');
       // (22/12, étape 8) With a model that takes the camera: its line under the images, whole in its column, which does
-      // not scroll; pressed, the plateau in the place of the take, whole: nothing under 12 px, no word cut, nothing out
-      // of it, « Terminé » in the window. The arrows push the camera to the right (a travelling; an image: seen from
-      // three quarters), back to where it stood. Échap closes it, and the switch puts the draft back as it was.
+      // not scroll; pressed, the ball on the screen: nothing under 12 px, nothing out of the screen nor over the bar. The
+      // arrows turn an image (seen from three quarters), + brings a video nearer, back to where it stood. Échap puts it
+      // away, and the switch puts the draft back as it was.
       const cameraLine = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
       if (cameraLine()) {
         const toggle = () => cameraLine()?.querySelector('.camera-block-switch'),
           on = () => toggle()?.getAttribute('aria-checked') === 'true',
           named = () => cameraLine()?.querySelector('.camera-block-name')?.textContent,
-          table = () => document.querySelector('#studio-view .plateau'),
+          say = what => found.push(name + ' : ' + what),
+          table = () => document.querySelector('#studio-view .camera-sortie:not(.part)'),
           before = on(),
           own = cameraLine().getBoundingClientRect(),
           input = cameraLine().closest('.studio-block'),
@@ -488,38 +489,35 @@ const STUDIO_LAYOUT = `(async () => {
           say('la colonne Entrée défile de ' + (input.scrollHeight - input.clientHeight) + ' px avec la ligne Caméra');
         if (small(cameraLine()).length) say('texte de la ligne Caméra sous 12 px');
         cameraLine().querySelector('.camera-block-open').click();
-        await new Promise(resolve => setTimeout(resolve, 120));
-        if (!table()) say('le plateau de la Caméra ne s’ouvre pas');
+        // (Le temps qu'elle sorte de son icône.)
+        for (let tries = 0; tries < 20 && (!table() || table().classList.contains('arrive')); tries++) await new Promise(resolve => setTimeout(resolve, 50));
+        if (!table()) say('la caméra ne sort pas');
         else {
-          const box = table().getBoundingClientRect(),
-            screen = table().closest('.is-preview').getBoundingClientRect(),
-            pieces = [...table().querySelectorAll('.plateau-commandes button, .plateau-commandes input, .plateau-retour, .plateau-toile')].filter(item => item.checkVisibility()),
+          const screen = table().closest('.studio-screen').getBoundingClientRect(),
+            pieces = [...table().querySelectorAll('.boule-saisie, .boule-cible, .camera-vue, .camera-mot')].filter(item => item.checkVisibility()),
             out = pieces.filter(item => {
               const at = item.getBoundingClientRect();
-              return at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1;
+              return at.left < screen.left - 1 || at.right > screen.right + 1 || at.top < screen.top - 1 || at.bottom > screen.bottom + 1;
             }),
-            cut = [...table().querySelectorAll('.plateau-commandes button > span')].filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1),
-            words = list => [...new Set(list.map(item => item.textContent.trim() || item.className))].join(', ');
-          if (pieces.length < 8) say('le plateau n’a pas ses commandes (' + pieces.length + ')');
-          if (Math.abs(box.width - screen.width) > 3 || box.bottom > screen.bottom + 1 || box.bottom > innerHeight) say('le plateau n’est pas à la place de la prise');
-          if (out.length) say('sort du plateau : ' + words(out));
-          if (cut.length) say('mot coupé sur le plateau : ' + words(cut));
-          if (small(table()).length) say('texte du plateau sous 12 px : ' + words(small(table())));
-          const scene = table().querySelector('.plateau-toile'),
-            press = (key, times) => {
-              for (let step = 0; step < times; step++) scene.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-            },
+            bar = table().closest('.is-preview').querySelector('.studio-screen-bar'),
+            wide = [...bar.querySelectorAll('.trajet > *, .studio-tools > *')].filter(item => item.checkVisibility()).filter((item, at, all) => all.some(other => other !== item && other.getBoundingClientRect().left < item.getBoundingClientRect().right - 1 && item.getBoundingClientRect().left < other.getBoundingClientRect().right - 1));
+          if (out.length) say('sort de l’écran : ' + [...new Set(out.map(item => item.textContent.trim() || item.className))].join(', '));
+          if (wide.length) say('dans la barre de la caméra, l’un sur l’autre : ' + wide.map(item => item.className || item.tagName).join(', '));
+          if (small(table()).length) say('texte de la caméra sous 12 px : ' + small(table()).map(item => item.textContent.trim()).join(', '));
+          const ball = table().querySelector('.boule-saisie'),
+            press = key => ball.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
             image = mode === 'Image',
+            [there, back] = image ? ['ArrowRight', 'ArrowLeft'] : ['+', '-'],
             rest = named();
-          press('ArrowRight', image ? 1 : 4);
+          press(there);
           const pushed = named();
-          if (image ? !pushed.startsWith('3/4 droit') : !pushed.startsWith('Travelling latéral droit')) say('la caméra poussée à droite donne « ' + pushed + ' »');
-          press('ArrowLeft', image ? 1 : 4);
+          if (!before && !pushed.startsWith(image ? '3/4 droit' : 'Travelling avant')) say('la caméra bougée donne « ' + pushed + ' »');
+          press(back);
           if (before && named() !== rest) say('la caméra ramenée donne « ' + named() + ' » au lieu de « ' + rest + ' »');
-          scene.focus();
-          scene.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          ball.focus();
+          press('Escape');
           await new Promise(resolve => setTimeout(resolve, 0));
-          if (table()) say('Échap ne ferme pas le plateau');
+          if (table()) say('Échap ne range pas la caméra');
         }
         if (on() !== before) toggle()?.click();
       }
@@ -530,6 +528,18 @@ const STUDIO_LAYOUT = `(async () => {
       await new Promise(resolve => setTimeout(resolve, 0));
       if (pill() && !document.querySelector('#studio-view .studio-more-window:popover-open')) found.push(name + ' : la fenêtre des réglages ne s’ouvre pas');
       look(name + ', tout ouvert');
+      // (31/12) Une liste de cette fenêtre, ouverte (les LoRA) : ses choix l'un sous l'autre, entière à l'écran.
+      const list = document.querySelector('#studio-view .studio-more-window button.glass-select:enabled');
+      if (list) {
+        list.click();
+        const menu = document.querySelector('.studio-more-window .glass-menu:popover-open'),
+          box = menu?.getBoundingClientRect(),
+          lines = [...(menu?.children ?? [])].map(line => line.getBoundingClientRect());
+        if (!menu) found.push(name + ' : la liste « ' + (list.getAttribute('aria-label') || list.textContent) + ' » ne s’ouvre pas');
+        else if (lines.some((line, at) => at && line.top < lines[at - 1].bottom)) found.push(name + ' : les choix de « ' + (list.getAttribute('aria-label') || list.textContent) + ' » ne sont pas l’un sous l’autre');
+        else if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(name + ' : la liste « ' + (list.getAttribute('aria-label') || list.textContent) + ' » sort de la fenêtre');
+        list.click();
+      }
       if (pill()?.classList.contains('is-open')) pill().click();
     }
   }
@@ -1131,8 +1141,10 @@ try {
         return await answer(given ? { element: given } : file);
       }
       if (/\/api\/tools\/action$/.test(url)) {
-        const { name = 'create_image', arguments: args = {} } = JSON.parse(request.postData || '{}'),
-          at = creation.asked.push(String(args.prompt ?? ''));
+        const { name = 'create_image', arguments: args = {}, estimate } = JSON.parse(request.postData || '{}');
+        // Seulement demander combien de temps : rien ne part.
+        if (estimate) return await answer({ workflowName: 'Krea 2', expected: 34 });
+        const at = creation.asked.push(String(args.prompt ?? ''));
         creation.proposal = {
           requestId: 'demande-file-' + at,
           approvalToken: 'jeton-file',
@@ -2142,25 +2154,9 @@ try {
       },
     );
   }
-  /**
-   * (30/12) La maquette retouchée à la main, de vrais clics : un titre écrit sur place, la couleur d'une carte, « Annuler », une
-   * seule version de plus, et le bouton grisé sur une ancienne version. Avec AXOLITHE_CHECK_SHOTS=<dossier>, trois images.
-   */
-  async function maquettesRetouchees() {
-    const dossier = join(data, 'maquettes-retouchees'),
-      conversationId = randomUUID(),
-      TITRE = 'Une boulangerie à retoucher',
-      fichier = join(dossier, 'boulangerie.html'),
-      PAGE = `<!doctype html><html lang="fr"><title>Boulangerie</title><style>
-body{margin:0;font:18px system-ui;background:#fffaf2;color:#2b2118}
-h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
-.carte{position:absolute;top:150px;width:220px;height:140px;padding:16px;background:#f1e3cc;border-radius:12px}
-button{position:absolute;left:40px;top:340px;width:160px;height:44px}
-</style><h1>Bienvenue</h1>
-<div class="carte" style="left:40px">Pain de campagne</div><div class="carte" style="left:320px">Croissant</div>
-<button onclick="parent.postMessage({ essai: 'cliqué' }, '*')">Commander</button></html>`,
-      retouchee = PAGE.replace('Bienvenue', 'Chez Lucie').replace('Commander', 'Réserver vite'),
-      vivante = `document.querySelector('#media-frame .maquette-hote.prete > iframe')`,
+  /** Les gestes dans une maquette de la vue, avec la souris et le clavier du navigateur (retouche, notes). */
+  function gestesDeMaquette() {
+    const vivante = `document.querySelector('#media-frame .maquette-hote.prete > iframe')`,
       bouton = `document.querySelector('#media-bar-middle [data-action="retoucher"]')`,
       souris = async (x, y) => {
         for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
@@ -2181,6 +2177,62 @@ button{position:absolute;left:40px;top:340px;width:160px;height:44px}
       },
       /** La maquette ouverte à retoucher, et prête à recevoir un clic. */
       retouchable = () => until(() => js(`${bouton}?.getAttribute('aria-pressed') === 'true' && Boolean(${vivante}?.src.includes('retouche=1')) && document.querySelectorAll('#media-frame .maquette-hote').length === 1`), 6000),
+      // Tout juste ouvert, le navigateur ne donne aucun clic au cadre pendant un instant : refait jusqu'à ce que la barre suive.
+      choisir = async (x, y, fond) =>
+        until(async () => {
+          await dedans(x, y);
+          return until(() => js(`document.querySelector('.maquette-retouche-barre')?.offsetWidth > 0 && document.querySelector('.maquette-retouche-barre [aria-label="Fond"]').value === '${fond}'`), 500);
+        }, 8000),
+      ouvrir = () => js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`),
+      photo = async nom => {
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
+        await wait(600);
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      };
+    return { vivante, bouton, souris, cliquer, dedans, touche, retouchable, choisir, ouvrir, photo };
+  }
+  /** Une conversation où une maquette du dossier `dossier` a été montrée, telle que l'agent l'aurait fait. */
+  async function conversationAvecMaquette({ conversationId, titre, dossier, nom, html, taille = '800x600' }) {
+    await mkdir(dossier, { recursive: true });
+    await writeFile(join(dossier, nom), html);
+    const montree = await development('essai/apercu', { conversationId, dossier, appel: { path: nom, size: taille } });
+    await development('history/save', {
+      id: conversationId,
+      messages: [
+        { role: 'user', content: titre },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'call_montre', type: 'function', function: { name: 'preview', arguments: JSON.stringify({ path: nom }) } }], etapes: [{ genre: 'montre', resume: nom, ms: 40, appel: 'call_montre', apercu: montree.apercu }] },
+        { role: 'tool', tool_call_id: 'call_montre', content: montree.texte },
+        { role: 'assistant', content: 'La voici.' },
+      ],
+      incomplete: false,
+    });
+  }
+  /** La page relancée sur la conversation `titre`, dans le panneau. */
+  async function relancerSur(titre) {
+    await send('Page.reload');
+    await wait(2000);
+    await talkInPanel(titre);
+    // (La page relancée montre d'abord la conversation d'avant, maquette comprise : attendre la sienne.)
+    return until(() => js(`document.getElementById('messages').textContent.includes(${JSON.stringify(titre)}) && Boolean(document.querySelector('#messages .maquettes img')?.naturalWidth)`), 6000);
+  }
+  /**
+   * (30/12) La maquette retouchée à la main, de vrais clics : un titre écrit sur place, la couleur d'une carte, « Annuler », une
+   * seule version de plus, et le bouton grisé sur une ancienne version. Avec AXOLITHE_CHECK_SHOTS=<dossier>, trois images.
+   */
+  async function maquettesRetouchees() {
+    const dossier = join(data, 'maquettes-retouchees'),
+      conversationId = randomUUID(),
+      TITRE = 'Une boulangerie à retoucher',
+      fichier = join(dossier, 'boulangerie.html'),
+      PAGE = `<!doctype html><html lang="fr"><title>Boulangerie</title><style>
+body{margin:0;font:18px system-ui;background:#fffaf2;color:#2b2118}
+h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
+.carte{position:absolute;top:150px;width:220px;height:140px;padding:16px;background:#f1e3cc;border-radius:12px}
+button{position:absolute;left:40px;top:340px;width:160px;height:44px}
+</style><h1>Bienvenue</h1>
+<div class="carte" style="left:40px">Pain de campagne</div><div class="carte" style="left:320px">Croissant</div>
+<button onclick="parent.postMessage({ essai: 'cliqué' }, '*')">Commander</button></html>`,
+      retouchee = PAGE.replace('Bienvenue', 'Chez Lucie').replace('Commander', 'Réserver vite'),
       lu = async () => readFile(fichier, 'utf8'),
       jusqua = forme => until(async () => forme.test(await lu()), 4000),
       versionsGardees = async () => (await development('apercus/' + conversationId)).versions.map(version => version.origine),
@@ -2188,39 +2240,14 @@ button{position:absolute;left:40px;top:340px;width:160px;height:44px}
       peindre = couleur =>
         js(`(() => { const champ = document.querySelector('.maquette-retouche-barre [aria-label="Fond"]'); champ.value = '${couleur}';
           champ.dispatchEvent(new Event('input', { bubbles: true })); champ.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`),
-      // Tout juste ouvert, le navigateur ne donne aucun clic au cadre pendant un instant : refait jusqu'à ce que la barre suive.
-      choisir = async (x, y, fond) =>
-        until(async () => {
-          await dedans(x, y);
-          return until(() => js(`document.querySelector('.maquette-retouche-barre')?.offsetWidth > 0 && document.querySelector('.maquette-retouche-barre [aria-label="Fond"]').value === '${fond}'`), 500);
-        }, 8000),
-      photo = async nom => {
-        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
-        await wait(600);
-        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-      };
-    await mkdir(dossier, { recursive: true });
-    await writeFile(fichier, PAGE);
-    const montree = await development('essai/apercu', { conversationId, dossier, appel: { path: 'boulangerie.html', size: '800x600' } });
-    await development('history/save', {
-      id: conversationId,
-      messages: [
-        { role: 'user', content: TITRE },
-        { role: 'assistant', content: '', tool_calls: [{ id: 'call_retouche', type: 'function', function: { name: 'preview', arguments: '{"path":"boulangerie.html"}' } }], etapes: [{ genre: 'montre', resume: 'boulangerie.html', ms: 40, appel: 'call_retouche', apercu: montree.apercu }] },
-        { role: 'tool', tool_call_id: 'call_retouche', content: montree.texte },
-        { role: 'assistant', content: 'La voici.' },
-      ],
-      incomplete: false,
-    });
+      { vivante, bouton, cliquer, dedans, touche, retouchable, choisir, ouvrir, photo } = gestesDeMaquette();
+    await conversationAvecMaquette({ conversationId, titre: TITRE, dossier, nom: 'boulangerie.html', html: PAGE });
     await run(
       'Retoucher : la maquette ne réagit plus, le titre s’écrit sur place, Échap le rend, Entrée le garde',
       async () => {
-        await send('Page.reload');
-        await wait(2000);
-        await talkInPanel(TITRE);
-        await until(() => js(`Boolean(document.querySelector('#messages .maquettes img')?.naturalWidth)`), 6000);
+        await relancerSur(TITRE);
         await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); localStorage.removeItem('axolithe.retouche'); true`);
-        await js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`);
+        await ouvrir();
         if (!(await until(() => js(`Boolean(${vivante}) && ${bouton}?.getAttribute('aria-disabled') !== 'true'`), 8000))) return false;
         await cliquer(bouton);
         // Le titre, sans fond à lui ; puis le bouton de la maquette, qui ne doit rien faire ; puis le titre de nouveau.
@@ -2288,6 +2315,139 @@ button{position:absolute;left:40px;top:340px;width:160px;height:44px}
       () => js(`/v1$/.test(document.querySelector('.take-card.is-here .take-card-number').textContent) && ${bouton}.getAttribute('aria-disabled') === 'true' && ${bouton}.getAttribute('aria-label').endsWith('Revenez d’abord à cette version.')`),
       { within: 3000 },
     );
+  }
+  /**
+   * (30/12) Des notes posées sur une maquette, de vrais gestes : le champ, les pastilles, une note changée, la saisie du chat,
+   * l'envoi sans un mot ; puis vingt notes sur un téléphone dans une petite fenêtre. Avec AXOLITHE_CHECK_SHOTS, trois images.
+   */
+  async function maquettesAnnotees() {
+    const dossier = join(data, 'maquettes-annotees'),
+      conversationId = randomUUID(),
+      TITRE = 'Une boulangerie à annoter',
+      PAGE = `<!doctype html><html lang="fr"><title>Boulangerie</title><style>
+body{margin:0;font:18px system-ui;background:#fffaf2;color:#2b2118}
+h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
+.carte{position:absolute;top:150px;width:220px;height:140px;padding:16px;background:#f1e3cc;border-radius:12px}
+</style><h1>Chez Lucie</h1>
+<div class="carte" style="left:40px">Pain de campagne</div>
+<div class="carte" style="left:320px">Croissant</div></html>`,
+      { vivante, bouton, souris, cliquer, touche, retouchable, choisir, ouvrir, photo } = gestesDeMaquette(),
+      /** Ce que le cadre de la prise ne coupe pas. */
+      dansLeCadre = selecteur => js(`(() => { const b = document.querySelector('${selecteur}').getBoundingClientRect(), c = document.getElementById('media-frame').getBoundingClientRect(); return b.left >= c.left - 1 && b.right <= c.right + 1 && b.top >= c.top - 1 && b.bottom <= c.bottom + 1; })()`),
+      champ = `document.querySelector('.maquette-note-saisie')`,
+      pastilles = `[...document.querySelectorAll('.maquette-pastille')]`,
+      note = `[...document.querySelectorAll('.maquette-retouche-barre button')].find(un => un.textContent.trim() === 'Note')`,
+      notesGardees = async () => (await development(`apercus/${conversationId}/1/notes`)).notes,
+      /** La barre sous la carte dont le bord gauche est à `gauche` px de la maquette, ramenée dans sa largeur. */
+      surLaCarte = async (x, gauche) =>
+        (await choisir(x, 270, '#f1e3cc')) &&
+        until(() => js(`(() => { const large = ${vivante}.getBoundingClientRect().width, barre = document.querySelector('.maquette-retouche-barre');
+          return Math.abs(parseFloat(barre.style.left) - Math.max(8, Math.min(${gauche} * large / 800, large - barre.offsetWidth - 8))) < 2; })()`), 3000),
+      ecrire = async mots => {
+        if (!(await cliquer(note)) || !(await until(() => js(`Boolean(${champ}) && document.activeElement === ${champ}`), 3000))) return false;
+        await send('Input.insertText', { text: mots });
+        return true;
+      },
+      entree = () => touche('Enter', 'Enter', 13, { text: '\r' });
+    await conversationAvecMaquette({ conversationId, titre: TITRE, dossier, nom: 'boulangerie.html', html: PAGE });
+    await run(
+      'Notes : le champ s’ouvre, Entrée pose une pastille numérotée, un clic dessus la rouvre',
+      async () => {
+        // (La vue des étapes d'avant, close : relancée avec, la page la rouvrirait.)
+        await touche('Escape', 'Escape', 27);
+        if (!(await until(() => js(`!document.getElementById('original-dialog').open`), 4000))) return false;
+        await relancerSur(TITRE);
+        await ouvrir();
+        if (!(await until(() => js(`Boolean(${vivante}) && ${bouton}?.getAttribute('aria-disabled') !== 'true'`), 8000))) return false;
+        await cliquer(bouton);
+        if (!(await retouchable()) || !(await surLaCarte(100, 40)) || !(await ecrire('en vert'))) return false;
+        await photo('notes-champ');
+        await entree();
+        if (!(await until(() => js(`${pastilles}.length === 1`), 4000))) return false;
+        if (!(await surLaCarte(380, 320)) || !(await ecrire('plus grand'))) return false;
+        await entree();
+        if (!(await until(() => js(`${pastilles}.map(un => un.textContent).join() === '1,2'`), 4000))) return false;
+        await photo('notes-pastilles');
+        await cliquer(`${pastilles}[0]`);
+        if (!(await until(() => js(`${champ}?.value === 'en vert'`), 3000))) return false;
+        await touche('a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] });
+        await send('Input.insertText', { text: 'en vert clair' });
+        await entree();
+        return until(async () => (await notesGardees())[0]?.mots === 'en vert clair', 4000);
+      },
+      async () => (await notesGardees()).map(une => [une.balise, une.ligne, une.mots].join(' ')).join(' ; ') === 'div 6 en vert clair ; div 7 plus grand',
+      { within: 3000 },
+    );
+    await run(
+      'Notes : la retouche close, elles attendent dans la saisie, le fichier intact',
+      async () => {
+        await touche('Escape', 'Escape', 27);
+        if (!(await until(() => js(`${bouton}?.getAttribute('aria-pressed') === 'false'`), 4000))) return false;
+        await touche('Escape', 'Escape', 27);
+        await talkInPanel(TITRE);
+        return until(() => js(`document.querySelector('#attachments .attachment-notes')?.checkVisibility() ?? false`), 4000);
+      },
+      async () => {
+        await photo('notes-saisie');
+        const [dit, grise] = await js(`[document.querySelector('#attachments .attachment-notes').textContent, document.getElementById('send').disabled]`);
+        return dit === '2 notes sur boulangerie.html' && !grise && (await readFile(join(dossier, 'boulangerie.html'), 'utf8')) === PAGE;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Notes : envoyées sans un mot, la bulle les montre, la saisie se vide',
+      async () => {
+        simulated = { replies: [stream([{ choices: [{ delta: { content: 'C’est fait.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }])] };
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/tours*', requestStage: 'Request' }, { urlPattern: '*/api/status*', requestStage: 'Response' }] });
+        await js(`document.getElementById('chat-form').requestSubmit(); true`);
+        return until(() => js(`[...document.querySelectorAll('#messages .message-notes li')].map(un => un.textContent).join(' | ') === 'div « Pain de campagne » : en vert clair | div « Croissant » : plus grand'`), 5000);
+      },
+      async () => {
+        const vide = await js(`!document.querySelector('#attachments .is-notes')`),
+          gardees = await until(async () => (await development('history/' + conversationId)).messages.some(message => message.notes?.liste?.length === 2), 4000);
+        return vide && gardees;
+      },
+      { within: 3000 },
+    );
+    await send('Fetch.disable');
+    simulated = null;
+    const telephone = randomUUID(),
+      TITRE_T = 'Un téléphone couvert de notes',
+      HTML_T = '<!doctype html><title>Liste</title><style>p{margin:0;padding:8px 16px;font:16px system-ui}</style>' + Array.from({ length: 20 }, (_, i) => `<p>Ligne ${i + 1}</p>`).join('\n'),
+      avant = await js('({ width: innerWidth, height: innerHeight })');
+    await conversationAvecMaquette({ conversationId: telephone, titre: TITRE_T, dossier, nom: 'telephone.html', html: HTML_T, taille: '390x844' });
+    for (const [rang, place] of [...HTML_T.matchAll(/<p>/g)].map(vu => vu.index).entries())
+      await development(`apercus/${telephone}/1/notes`, { ajouter: { place, balise: 'p', texte: 'Ligne ' + (rang + 1), mots: 'une note assez longue, la numéro ' + (rang + 1) } });
+    await run(
+      'Notes : vingt sur un téléphone, fenêtre de 900 × 600, rien ne déborde',
+      async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
+        await relancerSur(TITRE_T);
+        await ouvrir();
+        if (!(await until(() => js(`${pastilles}.length === 20`), 8000))) return false;
+        // Retouchée : la barre sur une ligne, puis le champ.
+        await cliquer(bouton);
+        if (!(await retouchable())) return false;
+        const surUneLigne = until(async () => {
+          const { x, y } = await js(`(() => { const b = ${vivante}.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + 90 * b.width / 390 }; })()`);
+          await souris(x, y);
+          return until(() => js(`document.querySelector('.maquette-retouche-barre')?.offsetWidth > 0`), 500);
+        }, 8000);
+        if (!(await surUneLigne) || !(await dansLeCadre('.maquette-retouche-barre')) || !(await cliquer(note))) return false;
+        return until(() => js(`Boolean(${champ})`), 3000);
+      },
+      async () => {
+        await photo('notes-telephone');
+        return (await dansLeCadre('.maquette-note-champ')) && js(`(() => { const couche = document.querySelector('.maquette-pastilles').getBoundingClientRect(), racine = document.documentElement;
+          return ${pastilles}.every(un => { const b = un.getBoundingClientRect(); return b.left >= couche.left - 1 && b.right <= couche.right + 1 && b.top >= couche.top - 1 && b.bottom <= couche.bottom + 1; })
+            && racine.scrollWidth <= innerWidth && racine.scrollHeight <= innerHeight; })()`);
+      },
+      { within: 3000 },
+    );
+    // Le champ vide abandonné, puis la retouche close.
+    await touche('Escape', 'Escape', 27);
+    await touche('Escape', 'Escape', 27);
+    await send('Emulation.setDeviceMetricsOverride', { ...avant, deviceScaleFactor: 1, mobile: false });
   }
   /**
    * (24/12) La maquette ouverte pendant qu'Axolithe la change, de vrais clics : revenir à une version par son petit carré, ce que
@@ -9148,6 +9308,39 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         'Clapotis de l’eau contre le ponton',
       ],
       start = text => text.slice(0, 24);
+    const time = () =>
+        js(`(() => {
+          const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go').getBoundingClientRect();
+          return { said: view.querySelector('.studio-time')?.textContent ?? '', go: [go.left, go.top, go.width].map(Math.round).join() };
+        })()`);
+    await run(
+      'Studio : à côté de « Créer », le temps prévu, de toutes les versions demandées, sans que « Créer » bouge',
+      async () => {
+        await sized(1440, 900);
+        await click('#studio-open');
+        await wait(800);
+        // Un autre onglet puis Image : le panneau se redessine, et demande à ce serveur-ci.
+        await click('#studio-kinds .kind-tab[aria-label="Vidéo"]');
+        await wait(100);
+        return click('#studio-kinds .kind-tab[aria-label="Image"]');
+      },
+      async () => {
+        const one = await until(async () => {
+          const read = await time();
+          return read.said === 'environ 35 s' ? read : false;
+        }, 5000);
+        if (!one) return problems.push([step, 'état', JSON.stringify(await time())]) && false;
+        if (process.env.AXOLITHE_CHECK_SHOTS)
+          await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, 'duree-studio.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        await click('#studio-view .studio-tries-step[aria-label="Une version de plus"]');
+        await wait(150);
+        const two = await time(), found = await js(PANEL_FIT);
+        await click('#studio-view .studio-tries-step[aria-label="Une version de moins"]');
+        const ok = two.said === 'environ 1 min 10' && two.go === one.go && !found.length;
+        if (!ok) problems.push([step, 'état', JSON.stringify({ one, two, found })]);
+        return ok;
+      },
+    );
     await run(
       'Studio : une création en cours, « Créer ensuite », où elle en est au-dessus, les carrés sur la scène',
       async () => {
@@ -11556,9 +11749,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
   }
   /**
-   * (22/12, étape 8) The camera at the keys, at 1440 × 900 under LTX 2.5, the camera off: Entrée on its line opens the
-   * plateau, the focus on the scene; the arrows push the camera (the camera on, a travelling), « Autour » and « Terminé »
-   * reached by Tab, the focus seen; « Terminé » closes it, the focus back on the line.
+   * La caméra avec de vrais gestes, en 1440 × 900 : au clavier depuis sa ligne ; puis une prise à l'écran, l'icône pressée, la
+   * boule tirée, la colonne qui dit vers quoi, et le formulaire rendu tel qu'il était, l'image à sa place tout du long.
    */
   async function cameraKeys() {
     const at = async () =>
@@ -11567,16 +11759,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const now = document.activeElement,
             line = document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
           return JSON.stringify([
-            now?.closest('.plateau') ? (now.classList.contains('plateau-toile') ? 'scène' : now.textContent.trim() || now.getAttribute('aria-label')) : now?.classList.contains('camera-block-open') ? 'ligne' : String(now?.className || now?.tagName),
+            now?.classList.contains('boule-saisie') ? 'boule' : now?.classList.contains('camera-block-open') ? 'ligne' : String(now?.className || now?.tagName),
             line?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
             line?.querySelector('.camera-block-name')?.textContent ?? '',
             Boolean(now?.matches(':focus-visible')),
-            Boolean(document.querySelector('#studio-view .plateau')),
+            Boolean(document.querySelector('#studio-view .camera-sortie:not(.part)')),
           ]);
         })()`),
       );
     await run(
-      'Studio : Entrée sur la ligne Caméra ouvre le plateau, le focus sur la scène (1440 × 900)',
+      'Studio : Entrée sur la ligne Caméra sort la boule, le focus dessus (1440 × 900)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const ready = await js(`(async () => {
@@ -11597,32 +11789,29 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       async () => {
         const [where, on, , visible, open] = await at();
-        return open && where === 'scène' && !on && visible;
+        return open && where === 'boule' && !on && visible;
       },
       { within: 1500 },
     );
     await run(
-      'Studio : les flèches poussent la caméra du plateau, la Caméra rallumée',
+      'Studio : + avance la caméra, la Caméra allumée ; tourner sans image de début ne bouge rien et dit pourquoi',
       async () => {
-        for (let step = 0; step < 4; step++) await key('ArrowRight', 'ArrowRight', 39);
+        await key('+', 'Equal', 187);
+        await key('ArrowRight', 'ArrowRight', 39);
       },
       async () => {
         const [where, on, named] = await at();
-        return where === 'scène' && on && named.startsWith('Travelling latéral droit');
+        return where === 'boule' && on && named.startsWith('Travelling avant') &&
+          (await js(`document.querySelector('#studio-view .camera-note').textContent.startsWith('Pour tourner autour du sujet')`));
       },
       { within: 1000 },
     );
     await run(
-      'Studio : « Terminé » du plateau par Tab et Entrée, le focus rendu à la ligne',
+      'Studio : Échap range la caméra, le focus rendu à la ligne, le réglage gardé',
+      () => press('Escape', 'Escape', 27),
       async () => {
-        for (let step = 0; step < 14 && (await at())[0] !== 'Terminé'; step++) await key('Tab', 'Tab', 9);
-        const [where, , , visible] = await at();
-        if (where !== 'Terminé' || !visible) return false;
-        await press('Enter', 'Enter', 13, '\r');
-      },
-      async () => {
-        const [where, on, , visible, open] = await at();
-        return !open && on && where === 'ligne' && visible;
+        const [where, on, named, , open] = await at();
+        return !open && on && where === 'ligne' && named.startsWith('Travelling avant');
       },
       { within: 1000 },
     );
@@ -12026,6 +12215,112 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }
   }
   /**
+   * Une image à l'écran, vue d'ailleurs, avec de vrais gestes : « Changer d'angle » pressé, ni l'image ni lui ne bougent et la
+   * colonne montre d'où et vers quoi ; la boule tirée, le mannequin tourne et le bouton s'allume sous son vrai nom ; rangée, le formulaire est celui d'avant.
+   */
+  async function uneAutreVue() {
+    const vu = async () =>
+        JSON.parse(
+          await js(`(() => {
+            const view = document.querySelector('#studio-view'), dit = nom => view.querySelector(nom)?.textContent ?? null,
+              place = nom => { const la = view.querySelector(nom)?.getBoundingClientRect(); return la ? [la.left, la.top, la.width, la.height].map(Math.round) : null; },
+              go = view.querySelector('.studio-go'), geste = view.querySelector('.geste-camera');
+            return JSON.stringify({
+              image: place('.studio-frame'), vue: place('.camera-sortie:not(.part) .camera-vue'), boule: place('.camera-sortie:not(.part) .boule-saisie'), geste: place('.geste-camera'), rang: [...view.querySelectorAll('.studio-bar-acts .output-action')].indexOf(geste), voisins: [...view.querySelectorAll('.studio-bar-acts .output-action:not(.geste-camera)')].filter(autre => autre.checkVisibility({ visibilityProperty: true })).length,
+              nue: Boolean(view.querySelector('.camera-vue.nue')), peintes: [...view.querySelectorAll('.camera-vue > canvas, .vue-passage > canvas')].map(toile => toile.getContext('2d').getImageData(toile.width >> 1, toile.height >> 1, 1, 1).data[3] > 0), presse: geste?.getAttribute('aria-pressed'), nom: geste?.textContent.trim(),
+              passage: view.querySelectorAll('.vue-passage > :is(img, canvas)').length, note: dit('.camera-note'),
+              mots: [...view.querySelectorAll('.camera-sortie:not(.part) .camera-mot')].map(mot => mot.textContent),
+              bouton: go?.textContent, gris: go?.disabled || go?.getAttribute('aria-disabled') === 'true', bas: place('.studio-go'),
+              champ: view.querySelector('#studio-prompt')?.value ?? null, modele: view.querySelector('.studio-model-pick')?.value ?? null,
+            });
+          })()`),
+        ),
+      souris = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
+      centre = ([x, y, l, h]) => [x + l / 2, y + h / 2],
+      dire = (faux, quoi) => faux && problems.push([step, 'état', quoi]);
+    let avant = null;
+    await run(
+      'Studio : « Changer d’angle » pressé sur une prise, la boule sort, rien ne bouge, la colonne montre vers quoi',
+      async () => {
+        avant = await vu();
+        if (!avant.geste) return false;
+        const [x, y] = centre(avant.geste);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await souris('mousePressed', x, y);
+        await souris('mouseReleased', x, y);
+      },
+      async () => {
+        const la = await vu();
+        if (!la.boule) return false;
+        dire(String(la.image) !== String(avant.image) || String(la.vue) !== String(la.image), 'l’image bouge : ' + [avant.image, la.image, la.vue].join(' ; '));
+        dire(!la.nue, 'de face, la prise elle-même ne se voit plus');
+        dire(avant.rang !== 1, '« Changer d’angle » n’est pas le deuxième geste');
+        dire(String(la.geste.slice(1)) !== String(avant.geste.slice(1)) && la.geste[1] !== avant.geste[1], 'le geste bouge : ' + avant.geste + ', puis ' + la.geste);
+        dire(la.voisins, 'les autres gestes restent');
+        dire(la.passage !== 2, 'la colonne ne montre pas les deux images');
+        dire(la.bouton !== 'Créer cette vue' || !la.gris, 'le bouton, avant de tourner : ' + la.bouton + (la.gris ? '' : ', allumé'));
+        dire(la.presse !== 'true', 'le geste n’est pas pressé');
+        return true;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Studio : la boule tirée, la vue tourne, ses mots suivent, « Créer cette vue » s’allume',
+      async () => {
+        // (Une fois sortie : la main ne la saisit pas pendant qu'elle grandit.)
+        await until(() => js(`!document.querySelector('.camera-sortie.arrive')`), 2000);
+        const [x, y, l, h] = (await vu()).boule,
+          [a, b] = [x + l / 2, y + h * 0.45];
+        await souris('mousePressed', a, b);
+        for (let pas = 1; pas <= 8; pas++) await souris('mouseMoved', a - (pas * l * 0.37) / 8, b);
+        await souris('mouseReleased', a - l * 0.37, b);
+      },
+      async () => {
+        const la = await vu();
+        dire(la.peintes.length !== 2 || la.peintes.includes(false), 'tournée, la vue ou son aperçu est vide : ' + la.peintes);
+        return !la.nue && la.mots[0] === '3/4 gauche' && !la.note && !la.gris;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Studio : la caméra rangée, le formulaire et la prise sont comme avant, le geste garde l’angle',
+      async () => {
+        const [x, y] = centre((await vu()).geste);
+        await souris('mousePressed', x, y);
+        await souris('mouseReleased', x, y);
+      },
+      async () => {
+        const la = await vu();
+        if (la.boule) return false;
+        for (const quoi of ['image', 'champ', 'modele', 'bouton', 'bas']) dire(String(la[quoi]) !== String(avant[quoi]), quoi + ' : ' + avant[quoi] + ', puis ' + la[quoi]);
+        return la.nom === 'Changer d’angle : 3/4 gauche' && !la.passage && la.voisins > 0;
+      },
+      { within: 2000 },
+    );
+    // Sans attendre une image : sur un ordinateur sans carte graphique, elle restait une toile vide dans un coin.
+    await run(
+      'Studio : la caméra ressortie est à sa place et dessinée dans l’instant, avec ou sans carte graphique',
+      async () => {},
+      async () => {
+        const [ou, cadre, peinte] = JSON.parse(
+          await js(`(() => {
+            const view = document.querySelector('#studio-view'), place = nom => { const la = view.querySelector(nom).getBoundingClientRect(); return [la.left, la.top, la.width, la.height].map(Math.round); };
+            view.querySelector('.geste-camera').click();
+            const boule = view.querySelector('.boule-saisie > canvas'),
+              points = boule.getContext('2d').getImageData(0, 0, boule.width, boule.height).data;
+            const dit = JSON.stringify([place('.camera-vue'), place('.studio-frame'), points.some(point => point > 0)]);
+            view.querySelector('.geste-camera').click();
+            return dit;
+          })()`),
+        );
+        dire(String(ou) !== String(cadre), 'la vue est à ' + ou + ', l’image à ' + cadre);
+        dire(!peinte, 'la boule n’est pas dessinée');
+        return String(ou) === String(cadre) && peinte;
+      },
+      { soon: true },
+    );
+  }
+  /**
    * (0.6.261) The actions of the take on the screen, on an image in 16:9 at 1280 × 720. (0.6.600, EcranBarres) In the bar
    * under the screen now, at its left, in icons: whole in the bar, each under the pointer that comes on it, the reading
    * in the middle and the format at the right never over them. At the keys: « Agrandir » pressed with Entrée keeps the
@@ -12102,6 +12397,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return wanted.length === 0;
       },
     );
+    await uneAutreVue();
     const focused = `(() => { const element = document.activeElement; return JSON.stringify([element?.className ?? '', element?.getAttribute?.('aria-pressed') ?? null, Boolean(element?.matches?.(':focus-visible')), Boolean(document.querySelector('#studio-view .studio-finish'))]); })()`;
     await run(
       'Studio : Entrée sur « Agrandir » au clavier, sa page, le focus resté sur lui',
@@ -12594,6 +12890,43 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         }
         return true;
       });
+    // (31/12) Le titre d'un groupe est dans son bloc, et tout ce qu'il annonce commence sur son axe, à 18 px du bord ; son « ? » est à 8 px,
+    // sur sa ligne. (Les courbes vont d'un bord à l'autre.)
+    await run('Paramètres : dans chaque page, le titre d’un groupe est dans son bloc, sur l’axe de ses lignes', async () => {
+      for (const [tab, page] of [['ai', ''], ['ai', 'memoire'], ['ai', 'ajout'], ['ai', 'dictee'], ...FRAME_PAGES]) {
+        const faux = await js(`(async () => {
+          document.getElementById('settings-tab-${tab}').click();
+          ${page ? `document.querySelector('#settings-panel-${tab} [data-settings-open="${page}"]').click();` : ''}
+          const blocs = () => [...document.querySelectorAll('#settings-panel-${tab} .settings-block')].filter(bloc => bloc.checkVisibility());
+          for (let essai = 0; essai < 60 && !blocs().length; essai++) await new Promise(suite => setTimeout(suite, 50));
+          const bords = racine => {
+            const tous = [...racine.querySelectorAll('svg, canvas, .llm-advice-logo, .light-scene, .room-mini, .watermark-frame')].map(dessin => [dessin, dessin.getBoundingClientRect()]),
+              mots = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT);
+            while (mots.nextNode()) {
+              const mot = document.createRange();
+              mot.selectNodeContents(mots.currentNode);
+              if (mots.currentNode.data.trim()) tous.push([mots.currentNode.parentElement, mot.getBoundingClientRect()]);
+            }
+            return tous.filter(([de, boite]) => boite.width > 1 && de.checkVisibility() && !de.closest('.sr-only, .reg-courbe')).map(([, boite]) => boite.left);
+          };
+          return blocs().map(bloc => {
+            const titre = bloc.querySelector(':scope > h3'), aide = bloc.querySelector(':scope > .help-tip'), bord = bloc.getBoundingClientRect().left,
+              suite = [...bloc.children].filter(un => un !== titre && !un.matches('.help-tip, .bloc-bout')).flatMap(bords),
+              nom = titre?.textContent ?? 'sans titre', dit = [];
+            if (titre && Math.abs(Math.min(...bords(titre)) - bord - 18) > 1) dit.push(nom + ' : le titre est hors de l’axe');
+            if (titre && getComputedStyle(titre).fontSize !== '18px') dit.push(nom + ' : une autre taille');
+            if (suite.length && Math.abs(Math.min(...suite) - bord - 18) > 2) dit.push(nom + ' : ses lignes commencent à ' + (Math.min(...suite) - bord));
+            if (aide && Math.abs(Math.min(...bords(aide)) - titre.getBoundingClientRect().right - 8) > 1) dit.push(nom + ' : son « ? » s’éloigne');
+            return dit.join(', ');
+          }).filter(Boolean).join(' ; ') || (blocs().length ? '' : 'aucun bloc');
+        })()`);
+        if (faux) {
+          problems.push([step, 'état', `${tab}${page ? ' › ' + page : ''} : ${faux}`]);
+          return false;
+        }
+      }
+      return true;
+    }, async () => true);
     // (0.6.803) The block of the update keeps its size and its place in every state (Léo, 05/12: « rien autour ne
     // bouge »): up to date, a look that failed, looking, available, being fetched, cut. Measured: the block and the last
     // tab above it, to the pixel. `/api/updates` and `/api/updates/install` answered by the page for each state.
@@ -12743,7 +13076,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             items.some(item => item.dataset.value === 'all') === (items.filter(item => !['auto', 'all', 'cpu'].includes(item.dataset.value)).length > 1) &&
             Math.max(...widths) - Math.min(...widths) <= 1;
         }) && sizes.every(box => Math.abs(box.height - sizes[0].height) <= 0.5 && box.height >= 30) &&
-          !block.querySelector('select, input');
+          !block.querySelector('#gpu-rows select, #gpu-rows input') && !document.getElementById('yield-card').checked &&
+          // Son nom commence où commencent les leurs.
+          Math.abs(block.querySelector('label[for="yield-card"]').getBoundingClientRect().left - lines[0].querySelector('.gpu-row-label').getBoundingClientRect().left) <= 1;
       })()`), { within: 3000 });
     await js(`(() => {
       window.__gpusReach ??= window.fetch;
@@ -13231,8 +13566,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           restart = document.getElementById('restart-app'), close = document.getElementById('shutdown-app'),
           a = close.getBoundingClientRect(), b = restart.getBoundingClientRect(),
           actions = restart.parentElement, body = document.getElementById('settings-body');
-        return titles.join('|') === 'Où tourne chaque moteur|Versions|Conversations' &&
-          page.querySelectorAll('.reg-jauge').length === 3 && Boolean(page.querySelector('.reg-liberer #memory-free')) &&
+        return titles.join('|') === 'Votre ordinateur|Où tourne chaque moteur|Versions|Conversations' &&
+          page.querySelectorAll('.reg-jauge').length === 3 && Boolean(page.querySelector('h3 + #memory-free.bloc-bout')) &&
           actions === close.parentElement && actions.classList.contains('settings-head-actions') && actions.children.length === 2 &&
           restart.textContent.trim() === 'Redémarrer' && close.textContent.trim() === 'Fermer' &&
           Boolean(restart.dataset.tip) && Boolean(close.dataset.tip) &&
@@ -14202,6 +14537,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     mediaType: 'video',
     workflowName: 'LTX 2.5',
     autoAllow: false,
+    expected: 130,
     resolution: { width: 448, height: 768 },
     call: { id: 'call-verif-1', type: 'function', function: { name: 'create_video', arguments: '{}' } },
     cadre: { media: 'video', largeur: 448, hauteur: 768, secondes: 6.04 },
@@ -14245,7 +14581,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     revise({ edits }) {
       const [modele, duree] = proposal.choix,
         choisie = duree.liste.find(({ change }) => change && change.frames === edits.frames);
-      return { ...proposal, requestId: 'verif-1b', approvalToken: 'verif-1b', choix: [modele, { ...duree, mot: choisie.mot, liste: duree.liste.map(({ mot, change }) => (mot === choisie.mot ? { mot, choisi: true } : { mot, change: change ?? { frames: 145 } })) }] };
+      return { ...proposal, requestId: 'verif-1b', approvalToken: 'verif-1b', expected: 170, choix: [modele, { ...duree, mot: choisie.mot, liste: duree.liste.map(({ mot, change }) => (mot === choisie.mot ? { mot, choisi: true } : { mot, change: change ?? { frames: 145 } })) }] };
     },
     // Any other request of an answer (none is expected): nothing said.
     silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
@@ -14336,7 +14672,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           block.querySelector('.demande-titre').textContent === 'Créer une vidéo' &&
           [...block.querySelectorAll('.creation-reglage')].map(item => item.textContent).join(' · ') === 'LTX 2.5 · 06.04 s' &&
           block.querySelectorAll('button.creation-reglage').length === 1 &&
-          words.join(' · ') === 'Créer · Refuser · Lancer directement' && frame.getBoundingClientRect().right <= document.getElementById('chat-panel').getBoundingClientRect().right;
+          words.join(' · ') === 'Créer · Refuser · Lancer directement' && block.querySelector('.demande-temps')?.textContent === 'environ 2 min 10' && frame.getBoundingClientRect().right <= document.getElementById('chat-panel').getBoundingClientRect().right;
       })()`),
     { within: 3000 },
   );
@@ -14359,6 +14695,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     },
     () =>
       js(`${request}?.querySelector('button.creation-reglage')?.textContent === '08.04 s' && !document.querySelector('.menu-lignes:popover-open') &&
+        ${request}.querySelector('.demande-temps')?.textContent === 'environ 2 min 50' &&
+        document.querySelector('#studio-view .studio-time')?.textContent === 'environ 2 min 50' &&
         document.querySelectorAll('#messages > article').length === window.__messages`),
     { within: 2000 },
   );
@@ -14862,8 +15200,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           film.closest('article').querySelector('.message-body').textContent.trim() === ${JSON.stringify(filmSaid)} &&
           said(film, '.film-numero') === '1 | 2 | 3' && said(film, '.film-prompt').startsWith('Plan large : la fusée') &&
           said(film, '.film-plan .duree') === '10 s | 10 s | 10 s' && said(film, '.film-compte') === '3 plans' && said(film, '.film-total') === '30 s' &&
-          // (Cette copie n'a aucun modèle : le film se demande quand même, avec LTX 2.5.)
-          said(asked, '.demande-titre') === 'Créer les 3 plans' && said(asked, '[data-cle="modele"]') === 'LTX 2.5' &&
+          // (Cette copie n'a aucun modèle : le film se demande quand même, avec un modèle libre.)
+          said(asked, '.demande-titre') === 'Créer les 3 plans' && said(asked, '[data-cle="modele"]') === 'Wan 2.2 Texte' &&
           said(asked, '.demande-gestes .bouton') === 'Créer | Refuser | Ouvrir dans le Studio' && !film.querySelector('.creation-dite');
       })()`),
     { within: 8000 },
@@ -14882,7 +15220,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   );
   // (Le refus du serveur, le navigateur l'écrit aussi dans sa console, un peu après.)
   await run('film : « Créer » sans son modèle dit pourquoi, là où on l’a pressé', () => presser('#demandes', 'Créer'), async () =>
-    (await js(`!!document.querySelector('#demandes .demande-phrase')?.textContent.startsWith('LTX 2.5') && !document.querySelector('#demandes .bouton').disabled`)) &&
+    (await js(`!!document.querySelector('#demandes .demande-phrase')?.textContent.startsWith('Wan 2.2 Texte') && !document.querySelector('#demandes .bouton').disabled`)) &&
       (await pause(200), true), { within: 5000, allowed: /\/api\/file\/film$/ });
   await run('film : « Refuser », ses plans restent à créer', () => presser('#demandes', 'Refuser'), () =>
     js(`document.getElementById('demandes').hidden && document.querySelectorAll('#messages .film-plan').length === 3 &&
@@ -15141,12 +15479,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 174) &&
         cartes[1].getAttribute('aria-selected') === 'true' && cartes[0].getAttribute('aria-selected') === 'false' &&
         liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le dossier' &&
-        Math.round(boite.height) === Math.round(14 + 173.75 + 12 + 42 + 14) &&
+        Math.round(boite.height) === Math.round(2 + 173.75 + 12 + 42 + 18) &&
         getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'autorisations-ligne' &&
         // La nuit de la Création est dessinée : un carré de sa lune.
         (() => { const nuit = ${bloc}.querySelector('canvas.lune'), [r, v, b] = nuit.getContext('2d').getImageData(Math.round(nuit.width * 28.5 / 44), Math.round(nuit.height * 0.55), 1, 1).data;
           return r > 236 && v > 218 && b > 222; })() &&
-        getComputedStyle(${bloc}).borderTopLeftRadius === '2px';
+        getComputedStyle(section).borderTopLeftRadius === '2px';
     })()`), { within: 2500 });
   await run('Axolithe : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, son signe plein, sans ambre', async () => {
     await click('#autorisations .autorisations-choix');
@@ -15443,6 +15781,108 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       return true;
     })()`));
   }, () => js(`${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 4000 });
+  // Les LoRA d'un LLM : ceux de son dossier proposés, celui d'un autre modèle grisé avec sa raison, ajoutés, réglés, coupés,
+  // retirés ; un fichier choisi qui ne va pas, refusé sous ses lignes. Des fichiers d'essai, en-têtes seuls.
+  const gguf = (textes, tenseurs) => {
+    const u32 = valeur => { const b = Buffer.alloc(4); b.writeUInt32LE(valeur); return b; };
+    const u64 = valeur => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(valeur)); return b; };
+    const mots = texte => Buffer.concat([u64(Buffer.byteLength(texte)), Buffer.from(texte)]);
+    let position = 0;
+    const entete = Buffer.concat([Buffer.from('GGUF'), u32(3), u64(tenseurs.length), u64(textes.length),
+      ...textes.flatMap(([cle, valeur]) => [mots(cle), u32(8), mots(valeur)]),
+      ...tenseurs.flatMap(([nom, forme]) => {
+        const ici = position;
+        position += Math.ceil((forme.reduce((a, b) => a * b, 1) * 4) / 32) * 32;
+        return [mots(nom), u32(forme.length), ...forme.map(u64), u32(0), u64(ici)];
+      })]);
+    return Buffer.concat([entete, Buffer.alloc(Math.ceil(entete.length / 32) * 32 - entete.length + position)]);
+  };
+  const unLora = architecture => gguf(
+    [['general.architecture', architecture], ['general.type', 'adapter'], ['adapter.type', 'lora']],
+    [['blk.0.attn_q.weight.lora_a', [16, 2]], ['blk.0.attn_q.weight.lora_b', [2, 16]]]);
+  const dossierLora = join(data, 'essai-lora'), modeleLora = join(dossierLora, 'Essai-LoRA.gguf'), autreLora = join(dossierLora, 'pour-un-autre.gguf');
+  await mkdir(dossierLora);
+  await writeFile(modeleLora, gguf([['general.architecture', 'muse'], ['tokenizer.ggml.model', 'gpt2'], ['tokenizer.chat_template', '{{ messages }}']],
+    [['blk.0.attn_q.weight', [16, 16]]]));
+  await writeFile(join(dossierLora, 'style-aquarelle.gguf'), unLora('muse'));
+  await writeFile(join(dossierLora, 'ton-poli.gguf'), unLora('muse'));
+  await writeFile(autreLora, unLora('llama'));
+  const loras = () => js(`(async () => {
+    const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
+    const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
+    const essai = (library.models || []).find(model => model.name === 'Essai-LoRA');
+    return (library.settings?.[essai?.id]?.loras ?? []).map(lora => [lora.path.split(/[\\\\/]/).pop(), lora.strength, lora.on]);
+  })()`);
+  const image = async nom => {
+    if (!process.env.AXOLITHE_CHECK_SHOTS) return;
+    await js(`document.getElementById('llm-loras').scrollIntoView({ block: 'center' }), true`);
+    await wait(400);
+    await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  };
+  // Les noms des lignes, puis le mot du geste au bout du titre.
+  const lignes = () => js(`[...document.querySelectorAll('#llm-loras .loras-nom'), document.querySelector('#llm-lora-add span')].map(mot => mot.textContent).join('|')`);
+  const menu = `[...document.querySelectorAll('.menu-lignes button')]`;
+  const ajouter = async nom => {
+    const choix = `${menu}.find(un => un.querySelector('.menu-mot').textContent === ${JSON.stringify(nom)})`;
+    await js(`document.getElementById('llm-lora-add').click(), true`);
+    return (await until(() => js(`Boolean(${choix})`), 2000)) !== false && js(`${choix}.click(), true`);
+  };
+  await run('Axolithe : un LLM d’essai pour les LoRA', async () => {
+    (await answered('files/choose', 200, { path: modeleLora })) && (await click('#llm-add-open'));
+    return click('#add-llm');
+  }, () => js(`${llmNames}.includes('Essai-LoRA')`), { within: 4000 });
+  await reached();
+  // (Son dossier se lit lentement, une fois, comme sur un disque endormi : la liste l'attend, au lieu de s'ouvrir vide.)
+  await js(`(() => {
+    const vrai = window.fetch;
+    window.fetch = async (url, options) => {
+      if (!String(url).includes('/api/models/loras')) return vrai(url, options);
+      window.fetch = vrai;
+      await new Promise(fini => setTimeout(fini, 900));
+      return vrai(url, options);
+    };
+    return true;
+  })()`);
+  await run('Axolithe : un LLM sans LoRA, sa partie tient sur la ligne de son titre', () => click('#llm-list button[aria-label="Réglages de Essai-LoRA"]'), async () =>
+    (await lignes()) === 'Ajouter un LoRA' && js(`document.getElementById('llm-loras').hidden && !document.getElementById('llm-lora-fields').hidden`),
+    { within: 3000 });
+  await image('lora-sans');
+  await run('Axolithe : « Ajouter un LoRA » propose ceux du dossier, grise l’autre avec sa raison, puis un fichier', () =>
+    click('#llm-lora-add'), () => js(`(() => { const choix = ${menu};
+      return choix.map(un => un.querySelector('.menu-mot').textContent + (un.getAttribute('aria-disabled') === 'true' ? ' (non)' : '')).join('|') ===
+          'style-aquarelle|ton-poli|pour-un-autre (non)|Choisir un fichier' &&
+        choix[2].dataset.tip.includes('est fait pour un autre modèle'); })()`), { within: 3000 });
+  const grise = await js(`(() => { const box = ${menu}[2].getBoundingClientRect(); return { x: box.left + 60, y: box.top + box.height / 2 }; })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...grise });
+  await wait(800);
+  await image('lora-refus');
+  // Fermé par son bouton, il se rouvre aussitôt.
+  await click('#llm-lora-add');
+  await run('Axolithe : deux LoRA ajoutés, gardés à leur force de départ', async () =>
+    (await ajouter('style-aquarelle')) && (await wait(600), ajouter('ton-poli')), async () =>
+    JSON.stringify(await loras()) === JSON.stringify([['style-aquarelle.gguf', 1, true], ['ton-poli.gguf', 1, true]]) &&
+      (await lignes()) === 'style-aquarelle|ton-poli|Ajouter un autre LoRA', { within: 5000 });
+  await image('lora-deux');
+  await run('Axolithe : la force d’un LoRA et son interrupteur se gardent seuls', () => js(`(() => {
+    const force = document.querySelector('#llm-loras input[type="range"]');
+    force.value = '0.5';
+    for (const type of ['input', 'change']) force.dispatchEvent(new Event(type, { bubbles: true }));
+    setTimeout(() => document.querySelectorAll('#llm-loras .interrupteur')[1].click(), 300);
+    return true;
+  })()`), async () => JSON.stringify(await loras()) === JSON.stringify([['style-aquarelle.gguf', 0.5, true], ['ton-poli.gguf', 1, false]]), { within: 5000 });
+  await run('Axolithe : un LoRA retiré, le fichier reste', () => click('#llm-loras .bouton-icone'), async () =>
+    JSON.stringify(await loras()) === JSON.stringify([['ton-poli.gguf', 1, false]]) && (await stat(join(dossierLora, 'style-aquarelle.gguf'))).isFile(),
+    { within: 4000 });
+  await run('Axolithe : un fichier choisi qui ne va pas est refusé sous les lignes, rien ne change', async () =>
+    (await answered('files/choose', 200, { path: autreLora })) && ajouter('Choisir un fichier'), async () =>
+    (await js(`document.getElementById('llm-lora-error').textContent.includes('est fait pour un autre modèle') && !document.getElementById('llm-lora-error').hidden`)) &&
+      JSON.stringify(await loras()) === JSON.stringify([['ton-poli.gguf', 1, false]]), { within: 4000, allowed: /\/api\/settings$/ });
+  await reached();
+  await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
+  await run('Axolithe : le LLM des LoRA retiré', async () => {
+    await click('#llm-list button[aria-label="Réglages de Essai-LoRA"]');
+    return js(`(() => { document.getElementById('remove-llm').click(); document.getElementById('llm-supprimer-oui').click(); return true; })()`);
+  }, () => js(`${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 4000 });
   await js(`document.getElementById('settings-tab-ai').click()`);
   const AI_PAGES = [
     ['', ''],
@@ -15505,6 +15945,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-chip')].find(item => [...item.childNodes].filter(part => !part.classList?.contains('mx-chip-size')).map(part => part.textContent).join('').trim() === ${JSON.stringify(name)})`,
     // « Vos modèles » : un modèle par son nom ; les genres (Image, Vidéo, Son, 3D) filtrent les deux blocs.
     listed = name => `#workflow-list .mx-model[data-name="${name}"]`,
+    // (« Vos modèles » peut passer sous le bord de la fenêtre : on y descend, comme à la molette.)
+    openListed = async name => (await js(`document.querySelector('${listed(name)}')?.scrollIntoView({ block: 'center' }); true`)) && tap(listed(name)),
     ofKind = kind => js(`document.querySelector('#workflow-list .mx-kind[data-kind="${kind}"]').click(); true`),
     choices = usage => `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-choice')]`,
     // Le modèle d'une liste du chevron, à la touche Entrée.
@@ -15543,7 +15985,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         rows.filter(row => !row.hidden).map(row => row.dataset.usage).join('|') === 'image|image_edit|upscale' &&
         [...document.querySelectorAll('#workflow-list .mx-model')].some(item => !item.hidden) &&
         [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.hidden !== item.dataset.kinds.split(' ').includes('image')) &&
-        ${chip('image', 'Krea 2')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe' &&
+        ${chip('image', 'MOSS Image')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe' &&
         (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
         // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
         // of the cloud in the table itself, and a chip to download says its size in gigabytes, in dashes.
@@ -15557,14 +15999,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     })()`), { within: 4000 });
   // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
   // lacks leads, then « Il sert à » (« L’utiliser » at the click and at the keys), its settings, its files.
-  await run('Modèles : un modèle de « Vos modèles » ouvre sa page', () => tap(listed('Krea 2')), () =>
+  await run('Modèles : un modèle de « Vos modèles » ouvre sa page', () => openListed('Krea 2'), () =>
     js(`(() => {
       const page = ${modelPage}, body = ${modelBody};
       return page && !page.hidden && document.getElementById('model-page-title').textContent === 'Krea 2' &&
         document.getElementById('model-page-badge').textContent === 'LOCAL' &&
         document.getElementById('model-page-does').textContent === 'Créer · Modifier' &&
         document.activeElement?.id === 'model-page-back' && Boolean(body.querySelector('.mx-get .model-download')) &&
-        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Il sert à|Ses réglages de départ|Ses fichiers' &&
+        [...body.querySelectorAll('.settings-block > h3')].map(item => item.textContent).join('|') === 'Il sert à|Ses réglages de départ|Ses fichiers' &&
         [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer|Modifier' &&
         (body.querySelector('.mx-license .mx-sub')?.dataset.tip || body.querySelector('.mx-license .mx-sub')?.title || '').length > 10 && Boolean(body.querySelector('.mx-license a[target="_blank"]')) && ${fits};
     })()`), { within: 2500 });
@@ -15602,38 +16044,36 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         krea = table.models.find(model => model.name === 'Krea 2');
       return edit.default.explicit === true && edit.default.id === krea.id && krea.defaultFor.includes('image_edit');
     })()`), { within: 8000 });
-  // Au chevron : MOSS Image n'est pas proposé pour « Retoucher une image » (il ne sait pas), et le devient le
-  // défaut de « Créer une image ».
-  await run('Modèles : le chevron change le modèle par défaut', () => choose('image', 'MOSS Image'), () =>
+  // Au chevron : MOSS Image n'est pas proposé pour « Retoucher une image » (il ne sait pas) ; Krea 2 devient le défaut de
+  // « Créer une image ».
+  await run('Modèles : le chevron change le modèle par défaut', () => choose('image', 'Krea 2'), () =>
     js(`!${choices('image_edit')}.some(item => item.firstChild.textContent === 'MOSS Image') &&
-      Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
-  // (0.6.781, retour du 05/12) Axolithe's own model put back as the default is no longer « choisi par vous »: Krea 2
-  // taken again on « Créer une image » (MOSS Image was chosen there), then Qwen-Image-Edit taken again for « Retoucher
-  // une image » from its page (Krea 2 was chosen there). The choice is removed: « choix d'Axolithe », no « Rendre à
-  // Axolithe », and the server keeps no default.
-  await run('Modèles : le choix d’Axolithe remis n’est pas « choisi par vous » (chevron)', () => choose('image', 'Krea 2'), () =>
+      Boolean(${chip('image', 'Krea 2')}?.closest('.mx-default')) && ${chip('image', 'Krea 2')}.dataset.default === 'chosen'`), { within: 2500 });
+  // Rendu à Axolithe : « Choix d'Axolithe » au chevron pour « Créer une image », « Rendre à Axolithe » sur la page de Krea 2 pour
+  // « Retoucher une image ». Plus rien n'est « choisi par vous », et le serveur ne garde aucun défaut. (Choisir soi-même le modèle
+  // qu'Axolithe prendrait est un choix : un meilleur, arrivé après, ne prend pas sa place.)
+  await run('Modèles : « Choix d’Axolithe » rend le défaut (chevron)', () => choose('image', 'Choix d’Axolithe'), () =>
     js(`(() => {
-      const krea = ${chip('image', 'Krea 2')};
-      return Boolean(krea?.closest('.mx-default')) && krea.dataset.default === 'axolithe' &&
-        /choix d’Axolithe/.test(krea.dataset.tip || krea.title) && !/choisi par vous/.test(krea.dataset.tip || krea.title);
+      const moss = ${chip('image', 'MOSS Image')};
+      return Boolean(moss?.closest('.mx-default')) && moss.dataset.default === 'axolithe' &&
+        /choix d’Axolithe/.test(moss.dataset.tip || moss.title) && !/choisi par vous/.test(moss.dataset.tip || moss.title);
     })()`), { within: 2500 });
-  await run('Modèles : le choix d’Axolithe remis n’est pas « choisi par vous » (sa page)', async () => {
-    if (!(await tap(listed('Qwen-Image-Edit')))) return false;
-    if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Qwen-Image-Edit'`), 2500)) === false) return false;
+  await run('Modèles : « Rendre à Axolithe » rend le défaut (sa page)', async () => {
+    if (!(await openListed('Krea 2'))) return false;
+    if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Krea 2'`), 2500)) === false) return false;
     await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
     await press('Enter', 'Enter', 13, '\r');
     return true;
   }, () =>
     js(`(async () => {
       const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
-      if (!row?.textContent.includes('Choix d’Axolithe') || /Choisi par vous|Rendre à Axolithe/.test(row.textContent)) return false;
+      if (!row?.textContent.includes('Qwen-Image-Edit') || /Choisi par vous|Rendre à Axolithe/.test(row.textContent)) return false;
       const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
       return ['image', 'image_edit'].every(id => table.usages.find(usage => usage.id === id).default.explicit === false);
     })()`), { within: 2500 });
-  // (0.6.889) Both are given back to Axolithe by the two steps above (the second reads it on the server): no step that
-  // asks it again and reloads the page. Back to the table, which the steps after start from.
+  // Back to the table, which the steps after start from.
   await click('#model-page-back');
-  await until(() => js(`${chip('image', 'Krea 2')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe'`), 3000);
+  await until(() => js(`${chip('image', 'MOSS Image')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe'`), 3000);
   // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Axolithe a link that leaves opens
   // nothing by itself (wry answers « handled » to each new window): the page asks the server, which opens the browser
   // of the system. Never the real server here (it would open the browser of this machine): `fetch` answers in its
@@ -15671,12 +16111,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return true;
     }, async () => {
-      for (const [page, open] of [['tableau', ''], ['LTX 2.5', 'video'], ['Krea 2', 'image']]) {
+      for (const page of ['tableau', 'LTX 2.5', 'Krea 2']) {
         const whole = await js(`(async () => {
           document.getElementById('settings-tab-interface').click();
           document.getElementById('settings-tab-workflows').click();
           await new Promise(requestAnimationFrame);
-          ${open ? `document.querySelector('#workflow-list .mx-row[data-usage="${open}"] .mx-default .mx-chip').click();` : ''}
+          ${page === 'tableau' ? '' : `document.querySelector('${listed(page)}').click();`}
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
           return ${fits};
@@ -15696,7 +16136,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await js(`document.getElementById('settings-tab-interface').click(); document.getElementById('settings-tab-workflows').click(); true`);
     await wait(200);
     await ofKind('video');
-    return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
+    return openListed('LTX 2.5');
   }, () =>
     js(`(() => {
       const body = ${modelBody}, steps = [...body.querySelectorAll('.mx-step')],
@@ -15772,14 +16212,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         document.getElementById('model-page-does').textContent === 'Voix d’un personnage' &&
         document.activeElement?.id === 'model-page-back' &&
         /^Télécharger · \\d,\\d Go$/.test(get?.textContent.trim() ?? '') && !get.disabled &&
-        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Ce qu’il fait|Fichiers' &&
+        [...body.querySelectorAll('.settings-block > h3')].map(item => item.textContent).join('|') === 'Ce qu’il fait|Fichiers' &&
         /À télécharger/.test(line('role').textContent) &&
         /ZONOS3-Mini-Q8_0\\.gguf · mmproj-ZONOS3-Mini-F32\\.gguf/.test(line('files').textContent) &&
         /voice$/.test(line('folder').querySelector('.mx-sub').textContent) &&
         line('folder').querySelector('#voice-folder-locate')?.textContent.trim() === 'Localiser' &&
         /Apache/.test(body.querySelector('.mx-license .mx-sub')?.textContent ?? '') &&
         Boolean(body.querySelector('.mx-license a[target="_blank"]')) &&
-        !body.querySelector('#model-offered, .mx-regs, #model-when') && ${fits};
+        !body.querySelector('#model-offered, .mx-regs') && ${fits};
     })()`), { within: 2500 });
   await run('Modèles : la voix, « ‹ Modèles » ramène au tableau', () => click('#model-page-back'), () =>
     js(`${modelPage}.hidden && document.activeElement?.closest('.mx-row')?.dataset.usage === 'voice'`), { within: 2500 });
@@ -15789,7 +16229,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await wait(250);
     if (await js(`!${modelPage}.hidden`)) return true;
     await ofKind('video');
-    return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
+    return openListed('LTX 2.5');
   }, () => js(`!${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5'`), { within: 2500 });
   // « Ses réglages de départ » (maquette du modèle) : réglés dans la page, sans fenêtre ni bouton à presser ; ses
   // fichiers restent la fenêtre de « Localiser » (0.6.784).
@@ -15885,7 +16325,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await click('#model-page-back');
     await wait(200);
     await ofKind('video');
-    await tap(listed('MiniMax H3'));
+    await openListed('MiniMax H3');
     await wait(200);
     return click('#model-versions-open');
   }, () =>
@@ -16117,6 +16557,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await maquettesSuivies();
   // Its texts and colours changed by hand.
   await maquettesRetouchees();
+  // Notes left on it, sent with a message.
+  await maquettesAnnotees();
   // A worksheet: its card, open on one grid, its numbers dragged and typed, what Axolithe changes meanwhile.
   await feuillesDeCalcul({ js, run, until, send, wait, development, talkInPanel });
   // (0.6.800) The settings save themselves: looked at before Axolithe is left without a LLM. Each setting changed there

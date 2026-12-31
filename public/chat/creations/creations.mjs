@@ -69,6 +69,7 @@ export function creationsDuChat({
   quandAvance = () => {},
   quandBouge = () => {},
   notice = () => {},
+  retenirLeChoix,
 }) {
   /**
    * Les appels que cette page suit : leur résultat, écrit ensuite, est déjà à l'écran. `appel → { oubli, total, finie, lacher,
@@ -79,7 +80,7 @@ export function creationsDuChat({
     /** Celles qu'une réponse a laissées sans leur fin : `appel → { place, dite }`, `dite` : la page les a dites arrêtées. */
     aRevoir = new Map(),
     commun = { api, poserLaPrise, titreDe },
-    demander = quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }),
+    demander = quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, retenirLeChoix }),
     { noter, rater } = suitesDesCreations({ api, notice, aLaMain }),
     relire = relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues });
 

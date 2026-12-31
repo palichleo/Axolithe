@@ -33,6 +33,31 @@ def small(head=12, wide=48):
     ).eval()
 
 
+# Files by their name, and which of the two models each says it is.
+NAMED = (
+    ('wan2.2_i2v_lightning_4steps_rank64_high_noise.safetensors', 'high'),
+    ('wan2.2_i2v_lightning_4steps_rank64_low_noise.safetensors', 'low'),
+    ('Wan22-Lightning-I2V-HighNoise-rank64.safetensors', 'high'),
+    ('wan22 low noise.safetensors', 'low'),
+    ('wan22_high_lowvram.safetensors', 'high'),
+    ('wan22_flow_lightning_high.safetensors', 'high'),
+    ('wan22_flow_lightning.safetensors', None),
+    ('slow_motion_wan22.safetensors', None),
+    ('highlights_wan22.safetensors', None),
+    # (0.6.380) « low » and « high » said of the card or of the picture tell nothing of the noise.
+    ('wan22_i2v_14B_low_vram.safetensors', None),
+    ('wan22_i2v_14B_low-res.safetensors', None),
+    ('wan22_i2v_14B_low memory.safetensors', None),
+    ('wan22_i2v_14B_high_resolution.safetensors', None),
+    ('wan22_i2v_high_noise_14B_low_vram.safetensors', 'high'),
+    ('wan22_low_noise_high_res.safetensors', 'low'),
+    # The files given with the application, and a word that only begins like one of those.
+    ('wan2.2_i2v_high_int8_convrot.safetensors', 'high'),
+    ('wan2.2_i2v_low_int8_convrot.safetensors', 'low'),
+    ('wan22_i2v_low_rescaled.safetensors', 'low'),
+)
+
+
 def header(kind='HIGH', channels=wan22.STREAM_CHANNELS):
     """The header of one of the two files in ComfyUI's layout, sizes taken from the model itself
     (and from the user's own files of 19/11: INT8 weights with their scale and their note)."""
@@ -183,28 +208,7 @@ class LayoutTests(unittest.TestCase):
         # (0.6.139) A step LoRA says nothing of itself: its name alone tells, as a word of its own.
         # « flow », « slow », « lowvram » are no word about the model: a LoRA named so is not taken
         # for the other model's and refused.
-        for name, said in (
-            ('wan2.2_i2v_lightning_4steps_rank64_high_noise.safetensors', 'high'),
-            ('wan2.2_i2v_lightning_4steps_rank64_low_noise.safetensors', 'low'),
-            ('Wan22-Lightning-I2V-HighNoise-rank64.safetensors', 'high'),
-            ('wan22 low noise.safetensors', 'low'),
-            ('wan22_high_lowvram.safetensors', 'high'),
-            ('wan22_flow_lightning_high.safetensors', 'high'),
-            ('wan22_flow_lightning.safetensors', None),
-            ('slow_motion_wan22.safetensors', None),
-            ('highlights_wan22.safetensors', None),
-            # (0.6.380) « low » and « high » said of the card or of the picture tell nothing of the noise.
-            ('wan22_i2v_14B_low_vram.safetensors', None),
-            ('wan22_i2v_14B_low-res.safetensors', None),
-            ('wan22_i2v_14B_low memory.safetensors', None),
-            ('wan22_i2v_14B_high_resolution.safetensors', None),
-            ('wan22_i2v_high_noise_14B_low_vram.safetensors', 'high'),
-            ('wan22_low_noise_high_res.safetensors', 'low'),
-            # The files given with the application, and a word that only begins like one of those.
-            ('wan2.2_i2v_high_int8_convrot.safetensors', 'high'),
-            ('wan2.2_i2v_low_int8_convrot.safetensors', 'low'),
-            ('wan22_i2v_low_rescaled.safetensors', 'low'),
-        ):
+        for name, said in NAMED:
             self.assertEqual(wan22.expert({}, 'D:\\loras\\' + name), said, name)
 
 
@@ -213,6 +217,7 @@ def job(**changes):
     parameters.update(changes.pop('parameters', {}))
     roles = changes.pop('roles', ('start_image',))
     return dict(
+        pipeline=changes.pop('pipeline', 'wan22'),
         parameters=parameters,
         components=changes.pop('components', {}),
         loras=[],
@@ -383,12 +388,12 @@ class StepLoraTests(unittest.TestCase):
                 other = LORA.format(0, 'cross_attn.k_img', 'lora_down.weight')
                 other = {other: dict(dtype='F32', shape=[64, 5120])}
                 headers['C:/loras/wan21_high.safetensors'] = lora_header(more=other)
-                with self.assertRaisesRegex(ValueError, 'unsupported or orphan tensors .*k_img'):
+                with self.assertRaisesRegex(ValueError, 'not all of this model .*k_img'):
                     pipeline.preflight(made('C:/loras/wan21_high.safetensors'), {})
-                lokr = {'diffusion_model.blocks.0.self_attn.q.lokr_w1': dict(dtype='F32', shape=[4, 4])}
-                headers['C:/loras/lokr_high.safetensors'] = lokr
-                with self.assertRaisesRegex(ValueError, 'LoKr'):
-                    pipeline.preflight(made('C:/loras/lokr_high.safetensors'), {})
+                lone = {'diffusion_model.blocks.0.self_attn.q.set_weight': dict(dtype='F32', shape=[4, 4])}
+                headers['C:/loras/kind_high.safetensors'] = lone
+                with self.assertRaisesRegex(ValueError, r'kind \(set_weight\)'):
+                    pipeline.preflight(made('C:/loras/kind_high.safetensors'), {})
                 krea = {'transformer.single.0.lora_A.weight': dict(dtype='F32', shape=[8, 64])}
                 headers['C:/loras/krea_high.safetensors'] = krea
                 with self.assertRaisesRegex(ValueError, 'none of its layers belongs to this model'):
@@ -402,10 +407,29 @@ class StepLoraTests(unittest.TestCase):
                 pipeline.preflight(made('C:/gone.safetensors', 'C:/gone.safetensors', step_lora_strength=0), {})
                 self.assertEqual(sorted(read), ['C:/high.safetensors', 'C:/low.safetensors'])
 
+    def test_the_loras_of_the_user_go_to_the_model_they_name_after_its_own(self):
+        both = {name: f'C:/loras/style_{name}_noise.safetensors' for name in ('high', 'low')}
+        given = [*both.values(), 'C:/loras/light.safetensors', 'C:/loras/off.safetensors']
+        loras = [dict(id=Path(path).stem, path=path, strength=0.7) for path in given]
+        loras[-1]['strength'] = 0
+        headers = dict.fromkeys(given[:3], lora_header()) | {self.HIGH: lora_header(), self.LOW: lora_header()}
+        headers |= {'C:/high.safetensors': header('HIGH', channels=16), 'C:/low.safetensors': header('LOW', channels=16)}
+        asked = job(components=dict(model='C:/high.safetensors', modelLow='C:/low.safetensors', stepLora=self.HIGH))
+        asked = dict(asked, pipeline='wan22_text', loras=loras, references=[])
+        with mock.patch('runner.models.headers.header', headers.__getitem__):
+            found = {kind: [item['path'] for item in held] for kind, held in pipeline.loras_of(asked).items()}
+            # (One at a strength of 0 is not read at all.)
+            self.assertEqual(found, {'high': [self.HIGH, both['high'], given[2]], 'low': [both['low'], given[2]]})
+            pipeline.preflight(asked, {})
+            # One made for the other models of Wan is refused, though it goes to one of the two alone.
+            headers[both['low']] = {'x.0.q.lora_A.weight': dict(dtype='F32', shape=[8, 64])}
+            with self.assertRaisesRegex(ValueError, 'none of its layers belongs to this model'):
+                pipeline.preflight(asked, {})
+
     def test_a_model_is_opened_with_its_own_step_lora_and_closes_it_with_itself(self):
         from contextlib import contextmanager
 
-        opened, closed, pools, differences, done = [], [], [], [], []
+        opened, closed, pools, done = [], [], [], []
         GiB = 1024**3
 
         @contextmanager
@@ -420,7 +444,7 @@ class StepLoraTests(unittest.TestCase):
             yield store
             closed.append('file ' + path)
 
-        def pool(stores, budget, adapters=(), ahead_gib=0):
+        def pool(stores, budget, adapters=(), ahead_gib=0, called=None):
             made = mock.Mock(stores=stores, adapters=list(adapters), bytes=0, clear=lambda: closed.append('pool'))
             made.known, made.sequence = False, []
             made.applied.return_value = {source: 400 for source, _ in adapters}
@@ -434,29 +458,22 @@ class StepLoraTests(unittest.TestCase):
             pools.append(made)
             return made
 
-        def add(model, made, source, strength):
-            differences.append((source, strength))
-            return 3
-
         for patch in (
             mock.patch('runner.models.residency.open_store', open_store),
             mock.patch('runner.models.pool.WeightPool', pool),
             mock.patch('runner.models.pool.load_streamed', lambda architecture, names, made: 'model'),
             mock.patch('runner.models.wan22.architecture', lambda *_: None),
             mock.patch('runner.models.wan_block.fuse', lambda model: (40, True)),
-            mock.patch('runner.models.wan_scail2.add_differences', add),
             mock.patch('runner.models.residency.RESIDENCY.forget', lambda path: closed.append('ram ' + path)),
             mock.patch.dict(pipeline._ORDER, {}, clear=True),
         ):
             patch.start()
             self.addCleanup(patch.stop)
-        expert = pipeline._Expert('high', 'C:/high.safetensors', {}, dict(path=self.HIGH, strength=0.8))
+        expert = pipeline._Expert('high', 'C:/high.safetensors', {}, [dict(path=self.HIGH, strength=0.8)])
         facts = expert.open(6.0).facts
         self.assertEqual(opened, ['C:/high.safetensors', self.HIGH])
-        self.assertEqual((sorted(pools[0].stores), pools[0].adapters), (['lora', 'model'], [('lora', 0.8)]))
-        # Its pairs are applied as the model runs (the pool); what it adds to biases once, here.
-        self.assertEqual(differences, [('lora', 0.8)])
-        self.assertEqual((facts['lora_layers'], facts['lora_differences']), ({'lora': 400}, 3))
+        self.assertEqual((sorted(pools[0].stores), pools[0].adapters), (['lora-0', 'model'], [('lora-0', 0.8)]))
+        self.assertEqual(facts['lora_layers'], {'lora-0': 400})
         # (0.6.174) What stays on the GPU is read from the file in one go, laid there, and leaves the
         # RAM; only then does what every step copies go to locked RAM (both at once: no faster than
         # before, measured), from where the layer that did not fit is taken again. The first model
@@ -483,11 +500,11 @@ class StepLoraTests(unittest.TestCase):
         self.assertEqual(sorted(closed[1:3]), sorted(['file ' + self.HIGH, 'file C:/high.safetensors']))
         self.assertEqual(closed[3:], ['ram C:/high.safetensors', 'ram ' + self.HIGH])
         # Without one: the model alone, nothing applied, nothing more to give back.
-        del opened[:], closed[:], differences[:], done[:]
+        del opened[:], closed[:], done[:]
         alone = pipeline._Expert('low', 'C:/low.safetensors', {})
         facts = alone.open(6.0).facts
-        self.assertEqual((opened, pools[1].adapters, differences), (['C:/low.safetensors'], [], []))
-        self.assertEqual((facts['lora_layers'], facts['lora_differences']), ({}, 0))
+        self.assertEqual((opened, pools[1].adapters), (['C:/low.safetensors'], []))
+        self.assertEqual(facts['lora_layers'], {})
         # The other model takes the order the first one ran its layers in: its first pass sends them ahead.
         self.assertEqual((done[-1], facts['primed_layers']), (('prime', ['first layer', 'second layer']), 2))
         alone.close()
@@ -548,9 +565,11 @@ class SamplingTests(unittest.TestCase):
         from runner.models import wan_vae
 
         job = dict(
+            pipeline='wan22',
             parameters=dict(width=32, height=32, frames=5, steps=2, seed=6, cfg=1, prompt='sky', fps=24),
             components=dict(model='high', modelLow='low', textEncoder='text', vae='vae'),
             references=[dict(role='start_image', path='image')],
+            loras=[],
         )
         for cached in (False, True):
             with self.subTest(cached=cached):
@@ -1151,7 +1170,7 @@ class CameraRuleTests(unittest.TestCase):
             store.keep.side_effect = lambda keys, reserve, spare=(): done.append('keep') or 0
             yield store
 
-        def pool(stores, budget, adapters=(), ahead_gib=0):
+        def pool(stores, budget, adapters=(), ahead_gib=0, called=None):
             done.append('pool')
             made = mock.Mock(stores=stores, adapters=list(adapters), bytes=0, known=False, sequence=[])
             made.applied.return_value = {}
@@ -1183,7 +1202,7 @@ class CameraRuleTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         sight = dict(cameras='poses', width=768, height=448)
-        expert = pipeline._Expert('high', 'C:/camera_high.safetensors', {}, None, sight)
+        expert = pipeline._Expert('high', 'C:/camera_high.safetensors', {}, (), sight)
         facts = expert.open(6.0).facts
         # The adapter of this very file, its gigabyte gone before the pool lays anything on the card.
         self.assertEqual(

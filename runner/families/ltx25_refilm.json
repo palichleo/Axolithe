@@ -7,10 +7,18 @@
     "name": "Changer d’angle (LTX 2.5)",
     "does": "Refilmer une vidéo faite depuis un autre angle : la même scène, les mêmes gestes, son son.",
     "group": "retouch",
+    "license": {
+      "kind": "conditions",
+      "name": "LTX-2.x Community License Agreement",
+      "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+    },
     "order": 4,
     "names": [
       { "match": "distill", "name": "Distillé" }
     ]
+  },
+  "usages": {
+    "camera": { "rang": 10 }
   },
   "tasks": ["refilm_video"],
   "shown": ["fps", "hfov"],
@@ -311,6 +319,5 @@
     "references": [
       { "id": "source", "role": "refilm_source", "required": true, "name": "Vidéo à refilmer" }
     ]
-  },
-  "preference": -1
+  }
 }

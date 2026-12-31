@@ -11,6 +11,8 @@ use serde_json::{Map, Value, json};
 pub mod modeles;
 
 use crate::passages::arrangeur::bobine::{self as lecture, Lien, Piste, a_creer, lien, secondes_de_prise};
+use crate::regle::Candidat;
+use crate::usages::usage_de;
 
 /// Une prise à créer dure entre ces secondes, celles-ci d'ordinaire (`TODO_LIMITS`).
 const COURTE: f64 = 1.0;
@@ -70,11 +72,6 @@ fn modele_choisi(plan: &Value) -> Option<&str> {
     plan.pointer("/todo/model")
         .and_then(Value::as_str)
         .filter(|famille| !famille.is_empty())
-}
-
-/// La place d'un modèle dans l'ordre des fiches ; après tous les autres sans elle.
-fn rang(modele: &Value) -> f64 {
-    modele.get("order").and_then(Value::as_f64).unwrap_or(f64::MAX)
 }
 
 fn longueur(plan: &Value) -> f64 {
@@ -149,31 +146,47 @@ impl<'a> Projet<'a> {
     }
 
     /// Le modèle d'un plan. Le sien quand il en a un : parti, aucun ne prend sa place (`demande` le dit). Sans choix,
-    /// celui d'ordinaire (le premier dans l'ordre des fiches, `order`) s'il est prêt, sinon le premier prêt qui le fait
-    /// tel qu'il est, sinon celui d'ordinaire encore, son téléchargement offert.
+    /// celui de la règle (`regle`), qu'il soit là ou à télécharger. Les sujets n'y comptent pas : un film ne change pas de
+    /// modèle d'un plan à l'autre pour un membre de plus.
     fn modele(&self, plan: &Value, verbe: &str) -> Option<&'a Value> {
         if let Some(choisi) = modele_choisi(plan) {
             return self.modeles.iter().find(|m| m.get("family") == Some(&json!(choisi)));
         }
-        let mut en_ordre: Vec<&'a Value> = self.modeles.iter().collect();
-        en_ordre.sort_by(|a, b| rang(a).total_cmp(&rang(b)));
-        let usuel = en_ordre.first().copied();
-        let pret = |m: &&Value| {
-            m.get(verbe)
-                .is_some_and(|v| v.is_object() && v.get("missing").is_none() && v.get("unavailable").is_none())
-        };
         let a = |cote: &str| js::vrai(plan.pointer(&format!("/photos/{cote}")));
-        let place = |m: &'a Value, role: &str| m.pointer(&format!("/{verbe}/roles/{role}"));
+        let usage = usage_de(match verbe {
+            "extend_video" => "extend",
+            _ if a("end") => "between",
+            _ if a("start") => "animate",
+            _ => "video",
+        })?;
+        let sien = |m: &'a Value| m.get(verbe).filter(|v| v.is_object() && v.get("unavailable").is_none());
+        let role = |m: &'a Value, role: &str| sien(m).and_then(|v| v.pointer(&format!("/roles/{role}")));
         // Sans image de début, pas un modèle qui en demande une.
-        let part = |m: &&'a Value| a("start") || place(m, "start_image").is_none_or(|r| !js::vrai(r.get("required")));
-        let prend = |m: &&'a Value| {
-            let compte = |role: &str| place(m, role).map_or(0.0, |r| nombre(r, "count"));
-            part(m) && (!a("start") || compte("start_image") > 0.0) && (!a("end") || compte("end_image") > 0.0)
+        let part = |m: &'a Value| {
+            sien(m).is_some() && (a("start") || role(m, "start_image").is_none_or(|r| !js::vrai(r.get("required"))))
         };
-        usuel
-            .filter(|m| pret(m) && part(m))
-            .or_else(|| en_ordre.into_iter().find(|m| pret(m) && prend(m)))
-            .or(usuel)
+        let candidat = |m: &'a Value| {
+            let prend = |cote: &str, place: &str| !a(cote) || role(m, place).is_some_and(|r| nombre(r, "count") > 0.0);
+            Candidat {
+                prises: ["start", "end"]
+                    .iter()
+                    .filter(|cote| a(cote) && prend(cote, &format!("{cote}_image")))
+                    .count(),
+                // (Plus long que ce qu'il fait d'un coup : en plusieurs prises, s'il prolonge.)
+                entier: prend("start", "start_image")
+                    && prend("end", "end_image")
+                    && (m.get("extend_video").is_some_and(Value::is_object)
+                        || au_plus(Some(m), verbe).is_none_or(|longue| longueur(plan) <= longue + 1e-9)),
+                ..Candidat::d_une_famille(m, usage)
+            }
+        };
+        let meilleur = |fait: bool| {
+            self.modeles
+                .iter()
+                .filter(|m| !fait || part(m))
+                .min_by(|x, y| candidat(x).comparer(&candidat(y)))
+        };
+        meilleur(true).or_else(|| meilleur(false))
     }
 
     /// La ligne « Toujours » des membres qu'un plan contient (`castOf`, `castArgs`) : nommés dans son texte ou posés à la

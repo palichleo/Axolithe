@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { poserLesFiches } from '../public/fiches.mjs';
 import { details, hasPrompt } from '../public/media-details.mjs';
 import { givenWord, roleWord } from '../public/media-window.mjs';
-import { capacites } from '../public/camera/geste.mjs';
 import { ballFor, cameraFor } from '../public/camera-gesture.mjs';
 
 const FICHES = [
@@ -38,15 +37,12 @@ test('les réglages montrés d’une prise, les mots de ses pièces : ceux que l
   assert.equal(givenWord('source_video', { mediaType: 'video', parameters: { pipeline: 'loupe' } }), 'Upscale');
 });
 
-test('ce que la caméra conseille : les modèles dont la fiche le fait, par leur nom', () => {
+test('ce que la caméra ne fait pas : dit, sans nommer qui le ferait (sa licence peut avoir des conditions)', () => {
   poserLesFiches(FICHES);
-  assert.equal(
-    capacites({ cas: 'video', camera: true }).raisons.tour,
-    'Pour tourner autour du sujet : Relevé avec une image de début, ou Neuve 3.',
-  );
-  const dos = cameraFor('turn', { end: { azimuth: 180, elevation: 0, distance: 1 } }, 'Loupe');
-  assert.match(dos.why, /Neuve 3 peut créer une image de dos\./);
-  assert.match(cameraFor(true, ballFor({ move: 'orbit_left', speed: 'normal' }), 'Loupe').why, /Neuve 3 le sait\.$/);
+  const dits = [cameraFor('turn', { end: { azimuth: 180, elevation: 0, distance: 1 } }, 'Loupe').why, cameraFor(true, ballFor({ move: 'orbit_left', speed: 'normal' }), 'Loupe').why];
+  for (const why of dits) {
+    assert.match(why, /^Loupe /);
+    assert.doesNotMatch(why, /Neuve 3|Relevé/);
+  }
   poserLesFiches([]);
-  assert.equal(capacites({ cas: 'video', camera: true }).raisons.tour, 'Aucun modèle ne tourne autour du sujet.');
 });

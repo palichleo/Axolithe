@@ -3,7 +3,7 @@ import unittest
 
 import torch
 
-from runner.models import wan_scail2
+from runner.models import adapters, wan_scail2
 
 TEXT, IMAGE = 32, 8
 
@@ -54,7 +54,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(len(wan_scail2.names(model)), 1)
         name = 'model.diffusion_model.' + layer + '.diff_b'
         base = {layer + '.bias': {'shape': [8]}}
-        self.assertEqual(wan_scail2.lora_differences({name: {'shape': [8]}}, base), {layer + '.bias': name})
+        found, lacking, left = adapters.find({name: {'shape': [8]}}, base)
+        self.assertEqual((list(found), lacking, left), ([layer + '.bias'], {}, []))
 
     def test_a_zero_strength_lora_is_not_opened(self):
         from runner.pipelines.wan_scail2 import OWN_LORAS, loras_of
@@ -75,16 +76,14 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(assigned([right], {0: left}, 2), {1: 0})
 
     def test_the_preflight_refuses_a_lora_with_the_wrong_shape(self):
-        from runner.models.wan_scail2 import validate_lora
-
         name = 'blocks.0.self_attn.q'
         base = {name + '.weight': {'shape': [8, 8]}}
         down, up = name + '.lora_down.weight', name + '.lora_up.weight'
         entries = {down: {'shape': [2, 8]}, up: {'shape': [8, 2]}}
-        validate_lora(entries, base)
+        adapters.check(entries, base)
         for shape in ([2, 4], [2]):
             with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, 'Incompatible LoRA target/pair'):
-                validate_lora({**entries, down: {'shape': shape}}, base)
+                adapters.check({**entries, down: {'shape': shape}}, base)
 
 
 class CharacterKeyTests(unittest.TestCase):

@@ -17,11 +17,21 @@ def msr_index(job):
     return next((index for index, item in enumerate(job['loras']) if is_msr(header(item['path']))), None)
 
 
+def check_lora(entries, model):
+    """Refuses a LoRA that is not for this model, from the headers of the two files."""
+    from runner.models import adapters
+    from runner.models.ltx25 import called
+
+    if is_msr(entries):
+        validate_msr(entries, model)
+    else:
+        adapters.check(entries, model, called())
+
+
 def validate_loras(job, headers):
     """The LoRAs of an LTX2.5 job: one MSR LoRA at most, required by subject references; every
-    other one is a style, whose pairs must belong to this model (runner.models.lora_keys)."""
+    other one is a style, whose layers must be those of this model (runner.models.adapters)."""
     from runner.models.headers import header
-    from runner.models.lora_keys import validate_lora
     from runner.said import about
 
     files = [header(item['path']) for item in job['loras']]
@@ -32,13 +42,13 @@ def validate_loras(job, headers):
         raise ValueError('This LTX2.5 executor supports one MSR LoRA at a time')
     for item, entries in zip(job['loras'], files):
         with about(item['path']):
-            if is_msr(entries):
-                validate_msr(entries, headers)
-            else:
-                validate_lora(entries, headers['model'])
+            check_lora(entries, headers['model'])
 
 
-def validate_msr(entries, headers):
+def validate_msr(entries, model):
+    from runner.models import adapters
+    from runner.models.ltx25 import called
+
     metadata = entries.get('__metadata__', {})
     required = {
         'reference_slot_embedding_enabled': 'True',
@@ -61,21 +71,8 @@ def validate_msr(entries, headers):
         if entries.get(name, {}).get('shape') != shape:
             raise ValueError('Invalid learned MSR slot: ' + key)
         accepted.add(name)
-    count = 0
-    for key, spec in entries.items():
-        if not key.endswith('.lora_A.weight'):
-            continue
-        stem = key.removesuffix('.lora_A.weight')
-        other = stem + '.lora_B.weight'
-        base = headers['model'].get('model.' + stem + '.weight', {}).get('shape', [])
-        a = spec['shape']
-        b = entries.get(other, {}).get('shape', [])
-        if len(base) != 2 or len(a) != 2 or len(b) != 2 or a[0] < 1 or a[0] != b[1] or [b[0], a[1]] != base:
-            raise ValueError('Invalid MSR LoRA pair: ' + key)
-        accepted.update((key, other))
-        count += 1
-    if not count or entries.keys() - accepted:
-        raise ValueError('Unsupported MSR LoRA tensors')
+    # Beside its slots, a LoRA like any other.
+    adapters.check({key: entry for key, entry in entries.items() if key not in accepted}, model, called())
     return entries
 
 

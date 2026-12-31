@@ -22,7 +22,7 @@ import { ecrireAvecSesComptes } from './composants/compte.mjs';
  */
 export function wholeWhenCut(element, cut = element, entier = null) {
   element.addEventListener?.('pointerover', () => {
-    if (cut.scrollWidth > cut.clientWidth + 1) element.dataset.tip = entier ?? (cut.value || cut.textContent);
+    if (cut.scrollWidth > cut.clientWidth + 1 || cut.scrollHeight > cut.clientHeight + 1) element.dataset.tip = entier ?? (cut.value || cut.textContent);
     else delete element.dataset.tip;
   });
 }

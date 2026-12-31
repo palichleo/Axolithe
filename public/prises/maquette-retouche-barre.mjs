@@ -20,8 +20,9 @@ export function placeDeLaBarre(rect, part, ecran, barre) {
   return { x: Math.max(ECART, Math.min(rect.x * part, large - barre.largeur - ECART)), y: Math.max(ECART, y) };
 }
 
-/** `zone` : le cadre de la prise ; `essayer(propriete, valeur)`, `choisir(propriete, valeur)`, `annuler()`. */
-export function barreDeRetouche({ zone, essayer, choisir, annuler }) {
+/** `zone` : le cadre de la prise ; `essayer(propriete, valeur)`, `choisir(propriete, valeur)`, `annuler()` ; `plus` : d'autres
+ * boutons, avant « Annuler ». */
+export function barreDeRetouche({ zone, essayer, choisir, annuler, plus = [] }) {
   const pastilles = Object.fromEntries(
       ['texte', 'fond'].map(propriete => [
         propriete,
@@ -29,7 +30,7 @@ export function barreDeRetouche({ zone, essayer, choisir, annuler }) {
       ]),
     ),
     defaire = bouton({ mot: RETOUCHE.annuler, icone: 'annule', action: annuler }),
-    barre = noeud('div', { classe: 'maquette-retouche-barre', role: 'toolbar', 'aria-label': RETOUCHE.mot, hidden: true }, pastilles.texte, pastilles.fond, defaire),
+    barre = noeud('div', { classe: 'maquette-retouche-barre', role: 'toolbar', 'aria-label': RETOUCHE.mot, hidden: true }, pastilles.texte, pastilles.fond, ...plus, defaire),
     couche = noeud('div', { classe: 'maquette-retouche' }, barre);
   let dernier = null;
   function placer() {

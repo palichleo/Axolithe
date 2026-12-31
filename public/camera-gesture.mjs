@@ -27,7 +27,6 @@ import {
   cameraOf,
   cameraOff,
 } from './camera.mjs';
-import { nomsDesModeles, orList } from './fiches.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const number = (value, otherwise) =>
@@ -205,7 +204,7 @@ export function ballFor(value) {
 /**
  * The camera a take was made with, from its sheet (`parameters`), as a draft of the Studio holds it, `{ move, speed, ball }`;
  * null when it had none, or one no longer made. (22/12) A video guided by the relief of its image keeps its very ball
- * (`guide_camera`): the plateau opens on it as it was. A model that reads the camera itself (Wan 2.2 Caméra) keeps how
+ * (`guide_camera`): the ball opens on it as it was. A model that reads the camera itself (Wan 2.2 Caméra) keeps how
  * far it went (`camera_speed`), more finely than the three speeds of the words.
  */
 export function cameraKept(parameters) {
@@ -268,9 +267,8 @@ export function ballAs(value, kind) {
 /**
  * What a model is given of a ball, and what the Studio says of it: `{ name, state, why, choice }`.
  * - `name`: what is recognised, in a few words, never a degree.
- * - `state`: 'ok'; 'off' when the model will not do it (the take goes without it: nothing is given); 'warn' when
- *   it was never tried with that model.
- * - `why`: the reason, for the bubble only.
+ * - `state`: 'ok'; 'off' when the model will not do it (the take goes without it: nothing is given).
+ * - `why`: the reason, for the bubble only; `limit`: what the model cannot do, alone, for the ball that stops there.
  * - `choice`: `{ move, speed }` to send (public/camera.mjs reads it), null for nothing.
  * `camera` is what the Studio is told of the model (axolithe-agent/catalogue.rs): true for a video whose prompt is given
  * the sentence, `{ moves, speed }` for one that reads the camera itself, 'angle' or 'turn' for an image to make or
@@ -286,12 +284,9 @@ export function cameraFor(camera, value, model = '') {
     if (at.view === 'front' && at.height === 'level' && at.shot === 'medium')
       return { name, state: 'ok', why: '', choice: null };
     // (Tried on 22/12: asked for the back, Qwen-Image-Edit stops at the side.)
-    if (camera === 'turn' && at.view.startsWith('back')) {
-      const [fait] = nomsDesModeles(item => item.camera?.create_image === 'angle'),
-        dos = fait ? ` ${fait} peut créer une image de dos.` : '';
-      return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle.${dos}`, choice: null };
-    }
-    return { name, state: 'warn', why: `Pas toujours suivi par ${model}.`, choice: { move, speed: 'normal' } };
+    if (camera === 'turn' && at.view.startsWith('back'))
+      return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle.`, limit: `${model} ne passe pas derrière le sujet.`, choice: null };
+    return { name, state: 'ok', why: '', choice: { move, speed: 'normal' } };
   }
   const made = gestureMove(ball),
     choice = { move: made.move, speed: made.speed },
@@ -303,12 +298,11 @@ export function cameraFor(camera, value, model = '') {
   }
   if (camera !== true) return { name, state: 'off', why: '', choice: null };
   if (cameraOff(made.move)) {
-    const what = made.move.startsWith('orbit') ? 'tourner autour du sujet' : 'faire monter ou descendre la caméra',
-      qui = orList(nomsDesModeles(item => item.parameters?.camera?.choices?.includes(made.move)));
+    const what = made.move.startsWith('orbit') ? 'tourner autour du sujet' : 'faire monter ou descendre la caméra';
     return {
       name,
       state: 'off',
-      why: `${model} ne sait pas ${what} : la vidéo partira sans ce mouvement.${qui ? ` ${qui} le sait.` : ''}`,
+      why: `${model} ne sait pas ${what} : la vidéo partira sans ce mouvement.`,
       choice: null,
     };
   }

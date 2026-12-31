@@ -659,13 +659,7 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
     let retenus = etat.createur.styles_retenus(&styles).await;
     let presets =
         axolithe_create::prereglages::tous(reglages::lire(&etat.base, Cle::PrereglagesStudio).await?.as_ref());
-    let video = {
-        let catalogue = Catalogue {
-            workflows: &workflows,
-            familles: &etat.catalogue.familles,
-        };
-        catalogue.modeles_video(false)
-    };
+    let video = super::catalogue::modeles_video(&etat).await;
     let mut vue = Map::new();
     vue.insert("enabled".into(), json!(active));
     vue.insert("tools".into(), Value::Object(outils));
@@ -679,6 +673,10 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
     }
     vue.insert("styles".into(), json!(styles));
     vue.insert("stylesHeld".into(), Value::Object(retenus));
+    vue.insert(
+        "styleHalves".into(),
+        Value::Object(super::loras::moities(&etat, &styles)),
+    );
     vue.insert("presets".into(), Value::Object(presets));
     vue.insert("video".into(), json!(video));
     if moteur.state != EtatMoteur::Ready && !moteur.recovering {
@@ -960,7 +958,20 @@ async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Re
         Some(_) | None => proposee,
     };
     if estimation {
-        return ok(&etat.createur.prevue(&etat.distant, &taillee).await);
+        // Ce que la page changerait ensuite sur la proposition (sa taille, un réglage) : la durée est celle de ce qui sera fait.
+        // (Un modèle qui manque, ou en ligne : sa proposition n'est pas gardée ici, rien à réviser.)
+        let gardee = taillee
+            .get("requestId")
+            .and_then(Value::as_str)
+            .is_some_and(|id| etat.createur.connait(id));
+        let revue = match demande.get("edits").filter(|_| gardee) {
+            Some(edits) if edits.as_object().is_some_and(|e| !e.is_empty()) => {
+                let revision = json!({ "requestId": taillee["requestId"], "approvalToken": taillee["approvalToken"], "edits": edits });
+                etat.createur.reviser(&revision).await?
+            }
+            _ => taillee,
+        };
+        return ok(&etat.createur.prevue(&etat.distant, &revue).await);
     }
     ok(&taillee)
 }

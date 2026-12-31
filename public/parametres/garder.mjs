@@ -104,6 +104,7 @@ export function reglagesGardes(axolithe) {
       dirty: () => Object.keys(state.llmDrafts || {}).length > 0,
       save: saveLLMMemory,
       revert: showKeptLLMMemory,
+      say: axolithe.refusDeLaMemoire,
     });
     // The room and the watermark (Interface, Génération), with the other preferences.
     axolithe.settingsAutosave.part('room', {

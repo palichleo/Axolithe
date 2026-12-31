@@ -76,5 +76,5 @@ export function versions(studio) {
     box.append(less, shown, more);
     return box;
   }
-  return { triesFollowPage, anotherTry, giveBackSeed, triesStepper };
+  return { triesFollowPage, triesHeld, anotherTry, giveBackSeed, triesStepper };
 }

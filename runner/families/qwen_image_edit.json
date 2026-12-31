@@ -6,10 +6,18 @@
     "name": "Qwen-Image-Edit",
     "does": "Retoucher une image avec des mots, d’après une à trois images.",
     "group": "image",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 3,
     "names": [
       { "match": "2511", "name": "2511" }
     ]
+  },
+  "usages": {
+    "image_edit": { "rang": 20 }
   },
   "tasks": ["create_image"],
   "shown": ["steps", "cfg"],
@@ -177,17 +185,8 @@
   },
   "loras": {
     "max": 8,
-    "strength": {
-      "type": "number",
-      "min": -4,
-      "max": 4
-    },
-    "signature": [
-      {
-        "key": "(?:^|\\.)transformer_blocks\\.\\d+\\.attn\\.to_q\\.lora_(?:A|down)\\.weight$",
-        "shape": [null, 3072]
-      }
-    ]
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["qwen", "^qi$"]
   },
   "template": {
     "name": "Qwen-Image-Edit 2511",
@@ -259,8 +258,6 @@
       }
     ]
   },
-  "preference": -1,
-  "chatFirst": ["create_image"],
   "prompts": {
     "create_image": "An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
   }

@@ -258,17 +258,24 @@ class Layer:
         self.location, self.adapters = location, adapters
 
 
+def made_of(down, up):
+    """What the pool keeps of a layer's LoRAs: what they make of it, and its precision."""
+    from runner.models.adapters.form import Change, Pair
+
+    return Change([Pair(down, up)]).settled(down.dtype), down.dtype
+
+
 class WithoutTests(unittest.TestCase):
     """(0.6.534) The refining pass of a video guided in two passes runs without its IC-LoRA."""
 
     def model(self):
         import torch
 
-        alone = Layer(('model', 'a'), [('lora-1', 'down', 'up', 1.0)])
-        shared = Layer(('model', 'b'), [('lora-0', 'down', 'up', 1.0), ('lora-1', 'down', 'up', 0.5)])
-        other = Layer(('model', 'c'), [('lora-0', 'down', 'up', 1.0)])
+        alone = Layer(('model', 'a'), [('lora-1', 1.0, 'its layer')])
+        shared = Layer(('model', 'b'), [('lora-0', 1.0, 'its layer'), ('lora-1', 0.5, 'its layer')])
+        other = Layer(('model', 'c'), [('lora-0', 1.0, 'its layer')])
         plain = Layer(('model', 'd'), [])
-        pair = (torch.zeros(4, 2), torch.zeros(2, 4))
+        pair = made_of(torch.zeros(4, 2), torch.zeros(2, 4))
         merged = {layer.location: pair for layer in (alone, shared, other)}
         pool = SimpleNamespace(merged=merged, merged_bytes=96, bytes=1096)
         transformer = SimpleNamespace(modules=lambda: [alone, shared, other, plain])
@@ -280,14 +287,14 @@ class WithoutTests(unittest.TestCase):
         transformer, pool, (alone, shared, other, plain), pair = self.model()
         with ic.without(transformer, pool, 'lora-1') as layers:
             self.assertEqual(layers, 2)
-            self.assertEqual((alone.adapters, shared.adapters), ([], [('lora-0', 'down', 'up', 1.0)]))
-            self.assertEqual(other.adapters, [('lora-0', 'down', 'up', 1.0)])
-            # The shared layer merges the LoRA it keeps again (pool.adapter), for the time being.
+            self.assertEqual((alone.adapters, shared.adapters), ([], [('lora-0', 1.0, 'its layer')]))
+            self.assertEqual(other.adapters, [('lora-0', 1.0, 'its layer')])
+            # The shared layer merges the LoRA it keeps again (pool.change), for the time being.
             self.assertNotIn(shared.location, pool.merged)
-            pool.merged[shared.location] = (torch.zeros(2, 2), torch.zeros(2, 2))
+            pool.merged[shared.location] = made_of(torch.zeros(2, 2), torch.zeros(2, 2))
             pool.merged_bytes += 32
             pool.bytes += 32
-        self.assertEqual(alone.adapters, [('lora-1', 'down', 'up', 1.0)])
+        self.assertEqual(alone.adapters, [('lora-1', 1.0, 'its layer')])
         self.assertEqual(len(shared.adapters), 2)
         self.assertIs(pool.merged[shared.location], pair)
         self.assertEqual((pool.merged_bytes, pool.bytes), (96, 1096))
@@ -303,7 +310,7 @@ class WithoutTests(unittest.TestCase):
         pool.merged_bytes, pool.bytes = 64, 1064
         with ic.without(transformer, pool, 'lora-1'):
             self.assertNotIn(shared.location, pool.merged)
-            pool.merged[shared.location] = (torch.zeros(2, 2), torch.zeros(2, 2))
+            pool.merged[shared.location] = made_of(torch.zeros(2, 2), torch.zeros(2, 2))
             pool.merged_bytes += 32
             pool.bytes += 32
         self.assertNotIn(shared.location, pool.merged)

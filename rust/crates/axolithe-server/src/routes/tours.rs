@@ -236,12 +236,12 @@ impl Creations for CreationsDuServeur {
         .boxed()
     }
 
-    fn modeles_video(&self) -> BoxFuture<'_, Value> {
+    fn table(&self) -> BoxFuture<'_, Vec<Value>> {
         async move {
-            match self.etat() {
-                Ok(etat) => Value::Array(crate::routes::catalogue::modeles_video(&etat).await),
-                Err(_) => Value::Array(Vec::new()),
-            }
+            let Ok(etat) = self.etat() else { return Vec::new() };
+            crate::routes::capacites::entrees_locales(&etat)
+                .await
+                .unwrap_or_default()
         }
         .boxed()
     }
@@ -771,6 +771,9 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         Some(numero) => super::apercus::a_l_ecran(&etat, &conversation, numero).await,
         None => entree.get("screen").filter(|v| !v.is_null()).cloned(),
     };
+    // La version dont ce message emporte les notes.
+    let annotee = axolithe_store::annotations::garde(&message)
+        .and_then(|notes| notes["numero"].as_u64().and_then(|n| u32::try_from(n).ok()));
     let conversation_dite = conversation.clone();
     let nouveau = Nouveau {
         conversation,
@@ -816,6 +819,10 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
     // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.
     let mut vue = etat.boucle().commencer(nouveau).await?;
+    // Parties (ou en attente avec lui) : elles ne partiront pas une seconde fois.
+    if let Some(numero) = annotee {
+        super::apercus::notes_parties(&etat, &conversation_dite, numero).await;
+    }
     if vue.get("enAttente").is_none() {
         super::feuilles::dites(&etat, &reprise).await;
     }

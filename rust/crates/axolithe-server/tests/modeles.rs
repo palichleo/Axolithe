@@ -369,6 +369,90 @@ async fn un_fichier_dflash_se_choisit_verifie_et_se_rend() {
     arreter(lance).await;
 }
 
+/// Un GGUF avec ces tenseurs en 32 bits, sans poids.
+fn avec_tenseurs(chemin: &Path, textes: &[(&str, &str)], tenseurs: &[(&str, [u64; 2])]) -> String {
+    let mots = |mots: &str| [&(mots.len() as u64).to_le_bytes()[..], mots.as_bytes()].concat();
+    let mut octets = [&b"GGUF\x03\0\0\0"[..], &(tenseurs.len() as u64).to_le_bytes()].concat();
+    octets.extend((textes.len() as u64).to_le_bytes());
+    octets.extend(textes.iter().flat_map(|(cle, valeur)| texte(cle, valeur)));
+    for (rang, (nom, [largeur, hauteur])) in tenseurs.iter().enumerate() {
+        octets.extend(mots(nom));
+        octets.extend(2u32.to_le_bytes());
+        octets.extend([largeur.to_le_bytes(), hauteur.to_le_bytes()].concat());
+        octets.extend(0u32.to_le_bytes());
+        octets.extend((rang as u64 * 64).to_le_bytes());
+    }
+    octets.resize(octets.len() + 64 * (tenseurs.len() + 1), 0);
+    std::fs::write(chemin, octets).unwrap();
+    chemin.to_string_lossy().into_owned()
+}
+
+/// Les LoRA d'un LLM : vérifiés quand on les ajoute, gardés à lui, et disparus ils n'empêchent pas de régler le reste.
+#[tokio::test]
+async fn un_lora_se_verifie_quand_on_l_ajoute_et_reste_a_son_llm() {
+    let dossier = axolithe_essais::dossier().unwrap();
+    let ici = dossier.path().join("ici");
+    std::fs::create_dir_all(&ici).unwrap();
+    let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
+    let modele = ici.join("m.gguf");
+    let du_modele = [("general.architecture", "muse"), ("tokenizer.ggml.model", "gpt2")];
+    avec_tenseurs(&modele, &du_modele, &[("blk.0.attn_q.weight", [4, 4])]);
+    let id = ajouter(&lance, "m", &modele, None).await;
+    let lora = |nom: &str, cible: &str| {
+        let entete = [
+            ("general.architecture", "muse"),
+            ("general.type", "adapter"),
+            ("adapter.type", "lora"),
+        ];
+        let (a, b) = (format!("{cible}.lora_a"), format!("{cible}.lora_b"));
+        avec_tenseurs(&ici.join(nom), &entete, &[(&a, [4, 1]), (&b, [1, 4])])
+    };
+    let regler = async |valeurs: Value| {
+        let corps = json!({ "llms": { id.clone(): valeurs } });
+        let (statut, reponse) = demander(&lance, "POST /api/settings", Some(corps)).await;
+        (statut, reponse["code"].clone())
+    };
+    let vus = async |id: &str| demander(&lance, "GET /api/models", None).await.1["settings"][id]["loras"].clone();
+    let bon = lora("bon.gguf", "blk.0.attn_q.weight");
+    let ailleurs = lora("ailleurs.gguf", "blk.1.attn_q.weight");
+    for (chemin, code) in [
+        (ailleurs.clone(), "llm-lora-tenseur-absent"),
+        ("bon.gguf".to_string(), "llm-reglage-inconnu"),
+    ] {
+        assert_eq!(
+            regler(json!({ "loras": [{ "path": chemin }] })).await,
+            (400, json!(code))
+        );
+    }
+    assert_eq!(vus(&id).await, Value::Null);
+    assert_eq!(regler(json!({ "loras": [{ "path": bon }] })).await.0, 200);
+    assert_eq!(vus(&id).await, json!([{ "path": bon, "strength": 1.0, "on": true }]));
+    // Proposés : le sien, puis ceux à côté du modèle, chacun avec ce qui l'en empêche.
+    let (statut, proposes) = demander(&lance, &format!("GET /api/models/loras?id={id}"), None).await;
+    let dits: Vec<(&str, bool)> = proposes["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|un| (un["path"].as_str().unwrap(), un["reason"] == ""))
+        .collect();
+    assert_eq!(
+        (statut, dits),
+        (200, vec![(bon.as_str(), true), (ailleurs.as_str(), false)])
+    );
+    std::fs::remove_file(&bon).unwrap();
+    let coupe = json!([{ "path": bon, "strength": 0.5, "on": false }]);
+    assert_eq!(regler(json!({ "loras": coupe })).await.0, 200);
+    assert_eq!(vus(&id).await, coupe);
+    // Un autre LLM, jamais réglé, n'en hérite pas.
+    let autre = ici.join("autre.gguf");
+    avec_tenseurs(&autre, &du_modele, &[("blk.0.attn_q.weight", [8, 8])]);
+    let autre = ajouter(&lance, "autre", &autre, None).await;
+    assert_eq!(vus(&autre).await, Value::Null);
+    assert_eq!(regler(json!({ "loras": [] })).await.0, 200);
+    assert_eq!(vus(&id).await, Value::Null);
+    arreter(lance).await;
+}
+
 /// Le dossier `mtp_dflash` est fait à la première liste ; une tête MTP posée là se dit sur la page du LLM qu'elle sert, et
 /// part avec lui.
 #[tokio::test]

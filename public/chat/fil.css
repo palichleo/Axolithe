@@ -378,3 +378,24 @@ body > #chat-panel .messages {
 body > #chat-panel .message.assistant {
   margin-top: 14px;
 }
+
+/* Les notes d'une maquette parties avec un message (saisie/notes.mjs), sous ses mots. */
+.message-notes {
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 10px 16px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  overflow-wrap: anywhere;
+}
+.message-notes-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--gris-1);
+}
+.message-notes > ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}

@@ -1,6 +1,7 @@
 /** La demande d'une création, posée puis attendue : ses réglages se changent d'un clic, et la première réponse vaut partout. */
 import { ACCEPTEE, REMPLACEE } from '../../creation-mots.mjs';
 import { A_VERIFIER, demandeDeCreation, verbeDe } from './demande.mjs';
+import { argumentsDe } from './serie.mjs';
 
 /** Sous son cadre : celle que vous lancez vous-même ne prend pas la file de ce qu'Axolithe vous demande. */
 export function sousLeCadre(place) {
@@ -19,12 +20,14 @@ export function sousLeCadre(place) {
  * `ou` : `{ poser(bloc), changer(bloc), retirer() }` ; `redessiner()` : son cadre, après un réglage ; `dansLeStudio()` : le
  * Studio à l'écran la montre aussi, préremplie. Arrêtée avec la réponse (`signal`), elle s'en va.
  */
-export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) {
+export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, retenirLeChoix }) {
   return function demander({ ou, request, signal, acceptee = null, redessiner, dansLeStudio = null, dit = '' }) {
     const retrait = new AbortController();
     let bloc = null,
       // De quoi la retirer du Studio, où elle se montre aussi.
-      auStudio = null;
+      auStudio = null,
+      // Son modèle, pris à la main sur la carte.
+      pris = false;
     return new Promise((suite, arret) => {
       if (signal.aborted) return arret(signal.reason);
       if (acceptee?.aborted) return suite('ailleurs');
@@ -34,6 +37,8 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
         // (Le Studio rend ce qu'elle y avait changé, sauf acceptée.)
         retrait.abort(reponse === 'refuser' ? undefined : ACCEPTEE);
         suite(reponse);
+        // (Gardé pour ses prochaines créations du même usage : choix-du-modele.mjs.)
+        if (pris && reponse === 'creer') void retenirLeChoix?.({ verbe: verbeDe(request), roles: Object.keys(argumentsDe(request.call)), modele: request.workflowId }).catch(() => {});
       };
       acceptee?.addEventListener('abort', () => finir('ailleurs'), { once: true, signal: retrait.signal });
       signal.addEventListener(
@@ -63,9 +68,11 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
         try {
           const { requestId, approvalToken } = request,
             revue = await (await api('tools/revise', { requestId, approvalToken, edits: change })).json();
-          // (Une seule prise n'est pas une série : le serveur n'en dit rien.)
+          // (Une seule prise n'est pas une série, et un modèle jamais utilisé n'a pas de durée : le serveur n'en dit rien.)
           delete request.series;
+          delete request.expected;
           Object.assign(request, revue);
+          pris ||= regle === 'modele';
           if (!retrait.signal.aborted) remontrer(change, regle);
         } catch (erreur) {
           bloc.occuper(false);

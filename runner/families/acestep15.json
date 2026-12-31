@@ -6,12 +6,19 @@
     "name": "ACE-Step 1.5",
     "does": "Musique, avec ou sans paroles.",
     "group": "audio",
+    "license": {
+      "kind": "open",
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html"
+    },
     "order": 1,
     "version": "XL"
   },
+  "usages": {
+    "music": { "rang": 10 }
+  },
   "tasks": ["create_audio"],
   "shown": ["language", "steps", "guidance_scale", "shift"],
-  "chooseFor": "music: a song with sung lyrics, or an instrumental piece",
   "requires": ["torch", "diffusers", "transformers", "accelerate", "safetensors"],
   "components": {
     "musicModel": {

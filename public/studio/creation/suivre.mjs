@@ -27,13 +27,20 @@ export function suivreLaFile(studio) {
     const look = demandees.get(element.id);
     if (!look) return notice(empecheReprise(element));
     newTakeScreen();
+    // Une prise vue d'ailleurs : la caméra ressort sur elle, à cet angle.
+    if (look.vue) {
+      studio.garderLAngle(look.vue.record, look.vue.garde);
+      studio.voirDAilleurs(look.vue.record);
+      etat.failure = element.erreur || '';
+      render();
+      return void file.retirer(element.id).catch(error => notice(error.message));
+    }
     etat.looked ??= asItIs();
     etat.mode = look.mode;
     const draft = drafts[etat.mode];
     for (const key of Object.keys(draft)) if (!(key in look.draft)) delete draft[key];
     Object.assign(draft, structuredClone(look.draft));
-    ({ extending: etat.extending, refilmId: etat.refilmId, finishing: etat.finishing, animated: etat.animated } = look);
-    etat.cameraOpen = false;
+    ({ extending: etat.extending, finishing: etat.finishing, animated: etat.animated } = look);
     etat.pieceOpen = null;
     etat.failure = element.erreur || '';
     render();

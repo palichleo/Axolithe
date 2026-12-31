@@ -646,15 +646,6 @@ export function setupNativeWorkflows(options) {
     // (Tel que la page le tient : un second appui peut attendre que le premier soit gardé.)
     offered: record => (inPage && draft?.id === record.id ? $('native-workflow-enabled').checked : record.enabled !== false),
     setOffered,
-    words: async (model, text) => {
-      try {
-        importStatus('');
-        return await (await api('capabilities/words', { model, text })).json();
-      } catch (failure) {
-        importStatus(failure.message, true);
-        return null;
-      }
-    },
     unhide: async () => {
       try {
         const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());

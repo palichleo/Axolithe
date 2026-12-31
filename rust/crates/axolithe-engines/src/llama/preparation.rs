@@ -52,6 +52,7 @@ impl Moteur {
             interieur.places = 1;
             interieur.laisses.clear();
             interieur.a_relire.clear();
+            interieur.loras = Default::default();
             interieur.avis.clear();
             interieur.carte_occupee = None;
             interieur.progression = None;
@@ -247,7 +248,10 @@ impl Moteur {
             && (choix == Mtp::Always || (choix == Mtp::Auto && lancement.couches_gpu == TOUTES_LES_COUCHES));
         let (moteur, choisi) = (lancement.moteur.clone(), lancement.options.dflash.clone());
         let devineurs = self.dossiers_des_devineurs();
-        let (profil, compte, blocs, tirage, pose) = tokio::task::spawn_blocking(move || {
+        let ses_loras = self
+            .choisir_les_loras(premier.clone(), lancement.options.loras.clone())
+            .await?;
+        let (profil, mut compte, blocs, tirage, pose) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(axolithe_models::contexte::du_modele);
@@ -270,6 +274,14 @@ impl Moteur {
         })
         .await
         .map_err(Probleme::interne)??;
+        // Leur place va avec celle des tenseurs qu'ils corrigent.
+        let fichiers = {
+            let interieur = self.verrou();
+            if let Some(compte) = compte.as_mut() {
+                interieur.loras.peser(compte);
+            }
+            fichiers + interieur.loras.octets()
+        };
         // Le projecteur compte dans le placement de tout modèle du chat, et de ceux qu'Axolithe place lui-même.
         let projecteur = if (lancement.chat || profil.is_some() || compte.is_some()) && !lancement.projecteur.is_empty()
         {
@@ -376,6 +388,7 @@ impl Moteur {
         let perdu = perdu.then_some(Code::MoteurDflashPerdu);
         let avis_moteur = joindre([
             avis_moteur,
+            ses_loras,
             perdu.map(|code| Probleme::new(code).texte()),
             sans.map(|code| Probleme::new(code).texte()),
         ]);

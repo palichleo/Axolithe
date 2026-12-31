@@ -30,3 +30,5 @@ pub use routes::feuilles::CarnetDuServeur;
 /// La mise en service d'un build de llama.cpp installé, appelée par l'installation ; donnée aux essais, qui n'ont
 /// pas de GitHub à qui demander un build.
 pub use routes::llama::mettre_en_service;
+/// Ce qui rend la carte à un autre programme, donné aux essais : ils lui montrent un jeu qui n'existe pas.
+pub use routes::moteurs::au_jeu::Guet;

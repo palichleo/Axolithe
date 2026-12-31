@@ -12,8 +12,8 @@ import { fiche } from '../../fiches.mjs';
 
 export function prolonger(studio) {
   const {
-    etat, $, node, icon, notice, onAnimate, lengthOfRecord, numberOf, refilming, button, toggleWindow, locked,
-    leaveRefilm, pieceWindow, openPiece, modeleQui, takesImages, setMode, current, choose, leaveLook, whyNot, fill,
+    etat, $, node, icon, notice, onAnimate, lengthOfRecord, numberOf, button, toggleWindow, locked,
+    pieceWindow, openPiece, modeleQui, takesImages, setMode, current, choose, leaveLook, whyNot, fill,
     drafts, creationInput, followFormat, render, exclusiveWith, finishOn, answering,
   } = studio;
   /** « 5 » ; « 5 (Le renard) » pour une prise d'un autre projet. */
@@ -35,16 +35,14 @@ export function prolonger(studio) {
    */
   function prolongPiece(workflow, record) {
     const output = record.outputs?.[0] ?? {},
-      // (0.6.240) The same piece for a clip whose camera is changed: « À refilmer ».
-      refilmed = refilming(),
-      said = (refilmed ? WORDS.refilm : WORDS.prolong) + ' · ' + saidOfRecord(record),
+      said = WORDS.prolong + ' · ' + saidOfRecord(record),
       opened = etat.pieceOpen?.role === 'source' && etat.pieceOpen.index === 0,
       tile = node('div', 'studio-slot is-filled'),
       pick = button('studio-slot-pick', '', () => toggleWindow('source', 0)),
       preview = node('img'),
       mark = node('span', 'studio-slot-badge'),
       piece = node('div', 'studio-piece studio-prolong' + (opened ? ' is-open' : '')),
-      word = node('span', 'studio-piece-word', refilmed ? WORDS.refilm : WORDS.prolong);
+      word = node('span', 'studio-piece-word', WORDS.prolong);
     tile.dataset.slot = 'source-0';
     pick.title = said;
     pick.setAttribute('aria-label', said);
@@ -57,11 +55,11 @@ export function prolonger(studio) {
     preview.alt = '';
     preview.draggable = false;
     mark.setAttribute('aria-hidden', 'true');
-    mark.append(icon(refilmed ? 'camera' : 'forward'));
+    mark.append(icon('forward'));
     pick.append(seen ? preview : icon('video'), mark);
     tile.append(pick);
-    const remove = button('studio-slot-remove', '', leaveRefilm, 'close');
-    remove.setAttribute('aria-label', refilmed ? 'Retirer la vidéo à refilmer' : 'Retirer la vidéo à prolonger');
+    const remove = button('studio-slot-remove', '', leaveProlong, 'close');
+    remove.setAttribute('aria-label', 'Retirer la vidéo à prolonger');
     remove.title = 'Retirer';
     tile.append(remove);
     word.setAttribute('aria-hidden', 'true');
@@ -73,12 +71,12 @@ export function prolonger(studio) {
         pane = pieceWindow(workflow, {
           role: 'source',
           index: 0,
-          label: refilmed ? WORDS.refilm : 'À prolonger',
+          label: 'À prolonger',
           media: 'video',
           said: saidOfRecord(record),
-          about: (refilmed ? 'Angle changé de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + numeroDe(record, take) : 'la vidéo') + (what ? ' : ' + what : ''),
+          about: 'Suite de ' + (Number.isInteger(take) ? 'la prise ' + numeroDe(record, take) : 'la vidéo') + (what ? ' : ' + what : ''),
           change: false,
-          foot: { text: 'Retirer', run: leaveRefilm },
+          foot: { text: 'Retirer', run: leaveProlong },
         }),
         focus = etat.pieceFocus;
       etat.pieceFocus = false;
@@ -90,6 +88,12 @@ export function prolonger(studio) {
       });
     }
     return piece;
+  }
+  /** A continuation left, by its × and by « Retirer »: a new video. */
+  function leaveProlong() {
+    etat.extending = null;
+    etat.pieceOpen = null;
+    render();
   }
   /** Celui avec lequel « Modifier » part d'une image. */
   const editor = () => modeleQui('image', item => takesImages(item, 'source'));
@@ -137,7 +141,7 @@ export function prolonger(studio) {
   }
   /** A creation of the Sortie (of any conversation of the project) in a slot of the mode shown. */
   function putCreation(record, role, index = 0) {
-    (drafts[etat.mode].inputs[role] ??= [])[index] = creationInput(record);
+    studio.avecLImage(() => ((drafts[etat.mode].inputs[role] ??= [])[index] = creationInput(record)));
     etat.failure = '';
     followFormat(role);
     render();
@@ -154,10 +158,10 @@ export function prolonger(studio) {
    * prompt, « Décrivez le mouvement… » when it is empty; the picture flies from the screen to its case. Not while a
    * proposal of Axolithe waits.
    */
-  function animateImage(record) {
+  function animateImage(record, frame = null) {
     const video = animator();
     // Les fichiers déposés et les modèles de chat sans vision gardent le départ manuel.
-    if (onAnimate(record)) return;
+    if (!frame && onAnimate(record)) return;
     const draft = drafts.video;
     // Where it flies from: the picture of the screen (the take of Image), before Vidéo is drawn.
     const from = flightStart();
@@ -178,7 +182,7 @@ export function prolonger(studio) {
       format = input.width && input.height ? nearestFormat(input.width, input.height, made.length ? made : FORMATS) : null;
     // Its format, whatever was chosen before: the video starts from the picture.
     if (format) Object.assign(draft, { format: format.id, size: null, formatChosen: false });
-    (draft.inputs.start_image ??= [])[0] = input;
+    (draft.inputs.start_image ??= [])[0] = frame ? { ...input, source: { ...input.source, frame } } : input;
     etat.failure = '';
     render();
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -196,20 +200,21 @@ export function prolonger(studio) {
       same = from?.resource !== undefined ? 'file:' + from.resource === etat.animated : from?.output === etat.animated;
     return same && start.preview ? start : null;
   }
+  /** Un modèle de cet ordinateur prolonge une vidéo. */
+  const prolonge = () => (etat.info?.tools?.extend_video ?? []).some(item => !item.unavailable && !item.missing);
   /** « Prolonger » : la suite d'une vidéo, dans Vidéo d'où qu'on la demande. */
   function extendTake(record) {
+    // Aucun modèle d'ici ne prolonge : celui qui anime une image repart de la dernière.
+    if (!prolonge()) return animateImage(record, 'last');
     if (etat.mode !== 'video') setMode('video');
     etat.extending = record;
     etat.finishing = null;
-    // (0.6.244) Continued, not filmed again: the same clip whose camera was being changed (or was, a
-    // moment ago) is an ordinary clip again.
-    etat.refilmId = null;
     etat.failure = '';
     render();
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
   return {
     saidOfRecord, prolongPiece, editor, transformOf, sourceOf, editImage, objectFrom, objectImage, putCreation,
-    animator, animateImage, animatedStart, extendTake,
+    animator, animateImage, animatedStart, extendTake, prolonge,
   };
 }

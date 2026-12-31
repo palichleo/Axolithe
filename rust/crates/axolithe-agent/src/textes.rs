@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 const TACHES: &str = include_str!("../textes/tasks.json");
+const USAGES: &str = include_str!("../textes/usages.json");
 const TACHES_CAPABLES: &str = include_str!("../textes/tasks-capable.json");
 const CONSIGNES: &str = include_str!("../textes/consignes.json");
 
@@ -68,6 +69,12 @@ pub fn consignes() -> &'static Consignes {
 pub fn taches() -> &'static Map<String, Value> {
     static CELLULE: OnceLock<Map<String, Value>> = OnceLock::new();
     lu(&CELLULE, TACHES)
+}
+
+/// textes/usages.json : ce qu'on demande à Axolithe.
+pub(crate) fn usages() -> &'static [crate::usages::Usage] {
+    static CELLULE: OnceLock<Vec<crate::usages::Usage>> = OnceLock::new();
+    lu(&CELLULE, USAGES)
 }
 
 /// lib/tasks-capable.json : les mots des verbes pour un grand modèle.

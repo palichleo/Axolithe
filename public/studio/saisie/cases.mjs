@@ -60,13 +60,14 @@ export function cases(studio) {
           (avant === tenu() ? 'Axolithe propose une création ici.' : partie(avant) + ' Déposez-la de nouveau dans sa case.'),
       );
     const [resource] = imported;
-    (drafts[etat.mode].inputs[role] ??= [])[index] = {
+    const posee = {
       source: { resource: resource.id },
       preview: resource.previewUrl || resource.originalUrl,
       name: `${resource.label} · ${resource.name}`,
       width: resource.width,
       height: resource.height,
     };
+    studio.avecLImage(() => ((drafts[etat.mode].inputs[role] ??= [])[index] = posee));
     // (0.6.188) What was said of the creation before it is no longer true (« Ajoutez l’image de début. »): gone,
     // as when a take is put there (putCreation). It stayed under « Générer », lit again.
     etat.failure = '';

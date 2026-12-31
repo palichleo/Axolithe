@@ -455,3 +455,24 @@ body[data-chat='open'] .composer-tools .model-choice {
     display: none;
   }
 }
+
+/* Les notes d'une maquette (saisie/notes.mjs) : une ligne, et sa croix toujours là. */
+.attachment.is-notes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 5px 0 12px;
+}
+.attachment-notes {
+  min-width: 0;
+  font-size: var(--t-base);
+}
+.attachment.is-notes > button {
+  position: static;
+  flex: none;
+  opacity: 1;
+  background: none;
+}

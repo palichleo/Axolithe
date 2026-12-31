@@ -1195,8 +1195,8 @@ impl Creations for FaussesCreations {
         SANS.lit_une_consigne(appel, conversation)
     }
 
-    fn modeles_video(&self) -> BoxFuture<'_, Value> {
-        SANS.modeles_video()
+    fn table(&self) -> BoxFuture<'_, Vec<Value>> {
+        SANS.table()
     }
 
     fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {

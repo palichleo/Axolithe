@@ -40,6 +40,7 @@ import { icone } from './composants/noeud.mjs';
 import { animer, avancer, vif } from './vivant/vif.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
+import { reglerLaCarteRendue } from './parametres/carte-rendue.mjs';
 import { setupContextControl, setupSamplingControl } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -72,6 +73,7 @@ import { suivreLeFil } from './chat/vide.mjs';
 import { sansCurseurPerdu } from './fenetre/curseur.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
 import { creationsDuChat } from './chat/creations/creations.mjs';
+import { choixDuModele } from './choix-du-modele.mjs';
 import { gestesDesPrises } from './chat/creations/gestes.mjs';
 import { prisesDuFil } from './chat/creations/prise.mjs';
 import { filmsDuChat } from './chat/film/films.mjs';
@@ -92,6 +94,7 @@ import { modelesLocaux } from './parametres/llm/modele.mjs';
 import { registre, UNTITLED } from './conversations/registre.mjs';
 import { commandes } from './page/commandes.mjs';
 import { piecesJointes } from './chat/saisie/joindre.mjs';
+import { notesDansLaSaisie } from './chat/saisie/notes.mjs';
 import { brouillons, leftKey } from './conversations/brouillons.mjs';
 import { enregistrement } from './conversations/enregistrer.mjs';
 import { conversationsDeCote } from './conversations/de-cote.mjs';
@@ -99,6 +102,7 @@ import { filDuChat, pinChat } from './chat/fil/ecrire.mjs';
 import { relecture, savedUser } from './chat/fil/relire.mjs';
 import { messagesQuiAttendent } from './chat/saisie/attendre.mjs';
 import { pageDUnLLM, REPONSES } from './parametres/llm/page.mjs';
+import { lorasDuLLM } from './parametres/llm/loras.mjs';
 import { supprimerUnLLM } from './parametres/llm/supprimer.mjs';
 import { reglagesGardes } from './parametres/garder.mjs';
 import { moteurs, GENERATION_FOLDERS, isGreyed } from './parametres/moteurs.mjs';
@@ -203,8 +207,8 @@ const axolithe = {
   ensureConversation: async () => (state.conversationId ||= state.createdHere = idNeuf(state)),
 };
 for (const partie of [
-  avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
-  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes, pagesDAilleurs,
+  avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, notesDansLaSaisie, brouillons, enregistrement, conversationsDeCote,
+  filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, lorasDuLLM, reglagesGardes, moteurs, logosDesParametres, listeDesLLM, pagesDesComptes, pagesDAilleurs,
   reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, supprimerUnLLM, memoireDeLaPage, extensionsDeLaPage,
   ouverture, dicteeDuChat, axolitheAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
@@ -370,7 +374,7 @@ const projectUI = (axolithe.projectUI = setupProjectNavigation({
   // (0.6.937) After the question that takes the place of its line in the panel: to the bin.
   removeConversation: item => putInBin(item),
   // A move or a deletion refused during a work, said (0.6.81).
-  notice: text => notice(text),
+  notice: (text, geste) => notice(text, geste),
   // The conversation open, renamed from the fil: its new name at once.
   setTitle: title => setConversationTitle(title),
   // A project renamed or deleted: the library on screen says it too.
@@ -433,6 +437,7 @@ document.addEventListener?.('keydown', event => {
 // What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
 $('prompt').addEventListener('input', () => {
   axolithe.tabsUI.ecrit($('prompt').value);
+  axolithe.carteRendue.ecrit();
   if (!state.demarree) state.ecritAuDepart = $('prompt').value;
 });
 // (Écrit pendant l'ouverture, avant que cette page ne soit lue : scene.js. Sans le clavier, c'est le navigateur qui l'a remis.)
@@ -464,6 +469,7 @@ const assetsUI = (axolithe.assetsUI = setupAssets({
   onBusy: () => updateControls(),
   versions: state.maquettes.versions,
   feuilles: state.feuilles.versions,
+  notesJointes: axolithe.notesJointes,
   // Une question sur ce que montre la vue, posée dans la saisie : l'utilisateur l'envoie.
   demander: texte => {
     const saisie = $('prompt');
@@ -615,10 +621,13 @@ const dictationUI = (axolithe.dictationUI = setupDictationSettings({
 $('settings').addEventListener('close', () => dictationUI.close());
 // Paramètres › Application › Cartes graphiques (graphics-cards-ui.mjs): kept with the preferences at each choice.
 axolithe.graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
+axolithe.rendreLaCarte = reglerLaCarteRendue({ bascule: $('yield-card'), state, changer: patch => changePreferences(patch) });
 // Asked through the state, as the Studio is: from here on, and never by a piece of the page that runs without it.
 state.paintGraphicsCards = paintGraphicsCards;
 const lesPrises = prisesDuDepart(api);
+const retenirLeChoix = choixDuModele({ api, notice: (texte, geste) => notice(texte, geste) });
 const studioUI = (axolithe.studioUI = setupStudio({
+  retenirLeChoix,
   api: lesPrises.studio,
   node,
   icon,
@@ -1255,6 +1264,7 @@ state.creations = creationsDuChat({
   quandAvance: chatTake,
   quandBouge: () => scrollToBottom(),
   notice,
+  retenirLeChoix,
 });
 // Les films du Chat (chat/film/) : ils s'y écrivent, s'y créent et s'y lisent ; dans le Studio, c'est la même bobine.
 state.films = filmsDuChat({

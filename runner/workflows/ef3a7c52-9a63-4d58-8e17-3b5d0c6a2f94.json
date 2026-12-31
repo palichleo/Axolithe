@@ -5,7 +5,7 @@
   "pipeline": "pi_h3",
   "mediaType": "video",
   "name": "pi H3",
-  "description": "Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent.",
+  "description": "Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Pas de sujets de référence ni de vidéo à prolonger.",
   "components": {
     "model": {
       "policy": "fixed",

@@ -62,7 +62,7 @@ test('a model that reads the words is given the sentence the menu gave, to the l
         assert.deepEqual([now.state, now.why], ['ok', '']);
       } else {
         assert.equal(now.state, 'off', id);
-        assert.match(now.why, /^LTX 2\.5 ne sait pas (tourner autour du sujet|faire monter ou descendre la caméra) : la vidéo partira sans ce mouvement\. Wan 2\.2 Caméra le sait\.$/);
+        assert.match(now.why, /^LTX 2\.5 ne sait pas (tourner autour du sujet|faire monter ou descendre la caméra) : la vidéo partira sans ce mouvement\.$/);
       }
       // Its name: that of the list, without its speed; never a degree.
       assert.equal(now.name, cameraLabel({ move: id }), id);
@@ -138,8 +138,8 @@ test('the angle of an image: eight sides, four heights, three distances; named i
   const turned = cameraFor('turn', { end: { azimuth: 45, elevation: 30, distance: 1 } }, 'Qwen-Image-Edit');
   assert.deepEqual(turned, {
     name: '3/4 droit, plongée',
-    state: 'warn',
-    why: 'Pas toujours suivi par Qwen-Image-Edit.',
+    state: 'ok',
+    why: '',
     choice: { move: 'turn:front_right:elevated:medium', speed: 'normal' },
   });
   assert.equal(cameraSentence(turned.choice), '将镜头向右旋转45度 Rotate the camera 45 degrees to the right. Elevated shot.');
@@ -148,12 +148,12 @@ test('the angle of an image: eight sides, four heights, three distances; named i
   const at = azimuth => cameraFor('turn', { end: { azimuth, elevation: 0, distance: 1 } }, 'Qwen-Image-Edit');
   for (const azimuth of [-45, -90]) assert.match(cameraSentence(at(azimuth).choice), /^Show the same scene from another camera angle: (front-left quarter|left side) view/);
   for (const azimuth of [135, 180, -135])
-    assert.deepEqual([at(azimuth).state, at(azimuth).choice, at(azimuth).why], ['off', null, 'Qwen-Image-Edit ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.']);
+    assert.deepEqual([at(azimuth).state, at(azimuth).choice, at(azimuth).why], ['off', null, 'Qwen-Image-Edit ne passe pas derrière le sujet : l’image partira sans cet angle.']);
   // Nothing written: the prompt is the name of the angle alone.
   assert.deepEqual(['3/4 droit, plongée', ' 3/4 droit, plongée ', 'Vue de trois quarts', ''].map(prompt => angleAlone(prompt, turned.choice)), [true, true, false, false]);
   // An image to make (Krea 2, MOSS Image): its one pose at the start.
   const made = cameraFor('angle', { start: { azimuth: -45, elevation: -20, distance: 1 } }, 'Krea 2');
-  assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Pas toujours suivi par Krea 2.']);
+  assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'ok', '']);
   assert.equal(cameraSentence(made.choice), 'Camera angle: front-left quarter view, low-angle shot, medium shot.');
   assert.equal(cameraLabel(made.choice), '3/4 gauche, contre-plongée');
   // Seen as it is: named, nothing given.

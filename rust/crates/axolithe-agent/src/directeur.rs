@@ -9,9 +9,11 @@ use serde_json::{Map, Value, json};
 use crate::catalogue::{Clips, schema_de_role, tache_capable};
 use crate::choix::Choix;
 use crate::film::mots_du_clip;
-use crate::garde::{Donnees, autres, donnees_du_role, note_detour, note_personne, verifier};
-use crate::table::{ROLE_ENGLISH, USAGES, defaut_implicite, dit_de, mot_du_role};
+use crate::garde::{Donnees, autres, donnees_du_role, note_detour, note_parti, note_personne, verifier};
+use crate::regle::Candidat;
+use crate::table::{ROLE_ENGLISH, dit_de, mot_du_role};
 use crate::textes::taches;
+use crate::usages::{Usage, usage_de, usages};
 use crate::valeur::{champ, defini, liste, texte, vaut, vrai};
 use axolithe_core::{Code, Probleme};
 
@@ -24,10 +26,29 @@ pub fn usage_pour(verbe: &str, donnees: &Donnees) -> Option<&'static str> {
         } else {
             "image"
         }),
-        "create_video" => Some(if donne("start_image") { "animate" } else { "video" }),
+        "create_video" => Some(if donne("end_image") {
+            "between"
+        } else if donne("start_image") {
+            "animate"
+        } else if donne("reference") {
+            "subjects"
+        } else {
+            "video"
+        }),
         "create_audio" => None,
-        autre => USAGES.iter().find(|usage| usage.verb == autre).map(|usage| usage.id),
+        autre => usages()
+            .iter()
+            .find(|usage| usage.verb == autre)
+            .map(|usage| usage.id.as_str()),
     }
+}
+
+/// L'usage d'une demande : celui que le modèle de chat dit (`use`), quand ce qu'elle donne n'en veut pas un autre.
+pub fn usage_de_la_demande(verbe: &str, arguments: &Map<String, Value>, donnees: &Donnees) -> Option<&'static Usage> {
+    let donne = usage_pour(verbe, donnees).and_then(usage_de);
+    let dit = arguments.get("use").and_then(Value::as_str).and_then(usage_de);
+    dit.filter(|dit| dit.verb == verbe && donne.is_none_or(|donne| dit.dans.as_deref() == Some(&donne.id)))
+        .or(donne)
 }
 
 /// Le nom par lequel un modèle CLOUD se passe dans `workflow` : « Nom (CLOUD) » quand un modèle local porte le
@@ -93,8 +114,8 @@ pub fn diriger(
     if nomme.is_some_and(|n| vaut(Some(n), "where", "local")) || (dit.is_some() && nomme.is_none()) {
         return Ok(None);
     }
-    let usage = usage_pour(verbe, donnees);
-    let defaut = usage.and_then(|usage| defauts.get(usage));
+    let usage = usage_de_la_demande(verbe, arguments, donnees);
+    let defaut = usage.and_then(|usage| defauts.get(&usage.id));
     let pris = if !a_la_main && vrai(champ(defaut, "explicit")) {
         trouver(entrees, champ(defaut, "id"))
     } else {
@@ -165,13 +186,18 @@ pub fn diriger(
             Dirige::Local { arguments, notes }
         }
     };
+    let exclus = [texte(Some(choisi), "id").unwrap_or_default()];
+    let suivants = autres(entrees, verbe, donnees, &exclus, usage);
     let refus = verifier(choisi, verbe, donnees);
     if refus.ok {
-        return Ok(Some(vers(choisi, Vec::new())));
+        // Son choix n'est plus sur cet ordinateur : un modèle qui y est le remplace pour cette fois, et la carte le dit.
+        let parti = vaut(Some(choisi), "where", "local") && !Candidat::de_l_entree(choisi, None).la();
+        let present = suivants.iter().find(|autre| vaut(Some(autre), "where", "local"));
+        return Ok(Some(match present.filter(|_| parti && nomme.is_none()) {
+            Some(autre) => vers(autre, vec![note_parti(choisi, autre)]),
+            None => vers(choisi, Vec::new()),
+        }));
     }
-    let premier = usage.and_then(|usage| defaut_implicite(usage, entrees));
-    let exclus = [texte(Some(choisi), "id").unwrap_or_default()];
-    let suivants = autres(entrees, verbe, donnees, &exclus, premier.as_deref());
     let Some(autre) = suivants.first() else {
         return Err(Probleme::new(Code::AgentPersonne).avec("note", note_personne(&refus)));
     };
@@ -182,10 +208,12 @@ pub fn diriger(
 pub fn premiers(entrees: &[Value], defauts: &Map<String, Value>) -> Map<String, Value> {
     let mut resultat = Map::new();
     for verbe in taches().keys() {
-        let usage = USAGES
+        let choisi = usages()
             .iter()
-            .find(|u| u.verb == verbe && u.role.is_none() && vrai(champ(defauts.get(u.id), "explicit")));
-        let entree = usage.and_then(|u| trouver(entrees, champ(defauts.get(u.id), "id")));
+            .filter(|u| u.verb == *verbe && u.role.is_none() && u.dans.is_none())
+            .filter_map(|u| defauts.get(&u.id))
+            .find(|defaut| vrai(champ(Some(defaut), "explicit")));
+        let entree = trouver(entrees, champ(choisi, "id"));
         if let Some(entree) = entree.filter(|e| vaut(Some(e), "where", "local")) {
             resultat.insert(verbe.clone(), champ(Some(entree), "id").cloned().unwrap_or(Value::Null));
         }
@@ -194,22 +222,21 @@ pub fn premiers(entrees: &[Value], defauts: &Map<String, Value>) -> Map<String, 
 }
 
 /// La page Modèles : une ligne par usage (PAR DÉFAUT, AUSSI), et chaque modèle avec ce qu'il prend (`table()`).
-pub fn table_de_la_page(
-    entrees: &[Value],
-    choix: &Choix,
-    defauts: &Map<String, Value>,
-    cloud_actif: bool,
-    lecture: bool,
-) -> Value {
-    let usages: Vec<Value> = USAGES
-        .iter()
+pub fn table_de_la_page(entrees: &[Value], defauts: &Map<String, Value>, cloud_actif: bool, lecture: bool) -> Value {
+    // Un usage qui en précise un autre ne se montre que si l'utilisateur lui a donné son modèle : de quoi le changer.
+    let sien = |usage: &Usage| {
+        let defaut = defauts.get(&usage.id);
+        vrai(champ(defaut, "explicit")) && !vrai(champ(defaut, "inherited"))
+    };
+    let montres = || usages().iter().filter(|usage| usage.dans.is_none() || sien(usage));
+    let lignes: Vec<Value> = montres()
         .map(|usage| {
             let modeles: Vec<&Value> = entrees
                 .iter()
-                .filter(|e| crate::valeur::contient(champ(Some(e), "usages"), usage.id))
+                .filter(|e| crate::valeur::contient(champ(Some(e), "usages"), &usage.id))
                 .filter_map(|e| champ(Some(e), "id"))
                 .collect();
-            let defaut = defauts.get(usage.id).cloned().unwrap_or(Value::Null);
+            let defaut = defauts.get(&usage.id).cloned().unwrap_or(Value::Null);
             let aussi: Vec<Value> = modeles
                 .iter()
                 .filter(|id| Some(**id) != champ(Some(&defaut), "id"))
@@ -221,7 +248,7 @@ pub fn table_de_la_page(
             ligne.insert("verb".into(), json!(usage.verb));
             ligne.insert(
                 "hand".into(),
-                json!(champ(taches().get(usage.verb), "hand") == Some(&Value::Bool(true))),
+                json!(champ(taches().get(&usage.verb), "hand") == Some(&Value::Bool(true))),
             );
             ligne.insert("default".into(), defaut);
             ligne.insert("also".into(), Value::Array(aussi));
@@ -235,11 +262,24 @@ pub fn table_de_la_page(
         .iter()
         .map(|entree| {
             let mut objet = entree.as_object().cloned().unwrap_or_default();
-            for cle in ["kindText", "chatFirst", "preference"] {
-                objet.shift_remove(cle);
+            let dit = objet.shift_remove("rule");
+            let dits = champ(dit.as_ref(), "usages");
+            if let Some(Value::Array(siens)) = objet.get_mut("usages") {
+                // Ce que cette version sait faire (`gestures`), usages précis compris : ce que sa fiche dit et que ses entrées permettent.
+                let gestes: Vec<Value> = siens
+                    .iter()
+                    .filter(|id| {
+                        dits.is_none_or(Value::is_null) || crate::valeur::possede(dits, id.as_str().unwrap_or_default())
+                    })
+                    .cloned()
+                    .collect();
+                siens.retain(|id| montres().any(|usage| id == &usage.id));
+                objet.insert("gestures".into(), Value::Array(gestes));
+            }
+            if let Some(licence) = champ(dit.as_ref(), "license").filter(|l| l.is_object()) {
+                objet.insert("license".into(), licence.clone());
             }
             let id = texte(Some(entree), "id").unwrap_or_default();
-            objet.insert("words".into(), choix.words.get(id).cloned().unwrap_or(Value::Null));
             let dits: Map<String, Value> = champ(Some(entree), "uses")
                 .and_then(Value::as_object)
                 .into_iter()
@@ -247,35 +287,18 @@ pub fn table_de_la_page(
                 .map(|(verbe, _)| (verbe.clone(), dit_de(entree, verbe)))
                 .collect();
             objet.insert("said".into(), Value::Object(dits));
-            let pour: Vec<Value> = USAGES
-                .iter()
-                .filter(|usage| texte(defauts.get(usage.id), "id") == Some(id))
+            let pour: Vec<Value> = montres()
+                .filter(|usage| texte(defauts.get(&usage.id), "id") == Some(id))
                 .map(|usage| json!(usage.id))
                 .collect();
             objet.insert("defaultFor".into(), Value::Array(pour));
             Value::Object(objet)
         })
         .collect();
-    json!({"usages": usages, "models": modeles, "cloud": {"on": cloud_actif, "reading": lecture}})
+    json!({"usages": lignes, "models": modeles, "cloud": {"on": cloud_actif, "reading": lecture}})
 }
 
 // ——— Ce qu'Axolithe lit de la table (lib/model-prompt.mjs) ———
-
-fn usage_en_anglais(id: &str) -> &str {
-    match id {
-        "image" => "a new image from a description",
-        "image_edit" => "changing an image",
-        "video" => "a video from a description",
-        "animate" => "animating an image",
-        "extend" => "continuing a video",
-        "replace" => "replacing a character",
-        "music" => "music",
-        "sound" => "sound effects",
-        "upscale" => "upscaling",
-        "interpolate" => "smoothing a video",
-        autre => autre,
-    }
-}
 
 /// `x.toFixed(chiffres)` de JavaScript : arrondi de la valeur exacte, une moitié vers le plus grand.
 fn a_virgule_fixe(x: f64, chiffres: usize) -> String {
@@ -458,67 +481,6 @@ fn lignes_des_noms(description: &str) -> Vec<&str> {
     partie.split('\n').filter(|ligne| ligne.starts_with("- ")).collect()
 }
 
-crate::motif!(defaut_de_modele, r"(?<![A-Za-z0-9_])(Modèle [^.:;]*?) par défaut,?", "");
-crate::motif!(
-    defaut_nomme,
-    r"\s*:?\s*([^.:;]+?) est l[’'][^.:;]*? par défaut(?=\.)",
-    ""
-);
-crate::motif!(pas_lettre, r"[^\p{L}\p{N}]+", "u");
-
-/// Les lignes de la liste sans ce qui dit « par défaut » un modèle qui ne l'est pas (`withoutOtherDefaults`).
-fn sans_autres_defauts(description: &str, entrees: &[Value], gardes: &[&Value]) -> String {
-    let nu = |texte: &str| crate::motifs::remplacer_tout(pas_lettre(), &texte.to_lowercase(), "");
-    let nomme = |sujet: &str, nom: &str| {
-        let (s, n) = (nu(sujet), nu(nom));
-        !s.is_empty() && (n.contains(&s) || s.contains(&n))
-    };
-    description
-        .split('\n')
-        .map(|ligne| {
-            if !ligne.starts_with("- ") {
-                return ligne.to_string();
-            }
-            let sien = entrees.iter().find(|e| {
-                vaut(Some(e), "where", "local")
-                    && (ligne.starts_with(&format!("- {}: ", crate::valeur::dit(champ(Some(e), "id"))))
-                        || ligne.starts_with(&format!("- {}. ", crate::valeur::dit(champ(Some(e), "name")))))
-            });
-            let mut sortie = String::new();
-            let mut fin = 0;
-            for trouve in defaut_nomme().captures_iter(ligne).flatten() {
-                let tout = trouve.get(0).map_or(0..0, |m| m.range());
-                let sujet = trouve.get(1).map_or("", |m| m.as_str());
-                sortie.push_str(&ligne[fin..tout.start]);
-                if gardes
-                    .iter()
-                    .any(|e| nomme(sujet, &crate::valeur::dit(champ(Some(e), "name"))))
-                {
-                    sortie.push_str(&ligne[tout.clone()]);
-                }
-                fin = tout.end;
-            }
-            sortie.push_str(&ligne[fin..]);
-            let est_garde = sien.is_some_and(|s| gardes.iter().any(|g| std::ptr::eq(*g, s)));
-            if sien.is_some() && !est_garde {
-                let mut remplace = String::new();
-                let mut fin = 0;
-                for trouve in defaut_de_modele().captures_iter(&sortie).flatten() {
-                    let tout = trouve.get(0).map_or(0..0, |m| m.range());
-                    remplace.push_str(&sortie[fin..tout.start]);
-                    remplace.push_str(trouve.get(1).map_or("", |m| m.as_str()));
-                    fin = tout.end;
-                }
-                remplace.push_str(&sortie[fin..]);
-                remplace
-            } else {
-                sortie
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// L'outil d'un verbe que seuls des modèles CLOUD font (`buildTool`).
 fn outil_cloud(verbe: &str, nuages: &[&Value], disponibles: Option<&Value>, capable: bool) -> Option<Value> {
     let tache = if capable {
@@ -642,13 +604,12 @@ pub fn cree_en_ligne(entrees: &[Value]) -> bool {
 }
 
 /// Les outils tels qu'Axolithe les reçoit, d'après la table (`adaptTools`) : changés en place, la longueur d'un
-/// clip avec eux. `entrees` : la table, mots de l'utilisateur appliqués ; `defauts` : `{usage: {id, explicit}}`.
+/// clip avec eux. `entrees` : la table ; `defauts` : `{usage: {id, explicit}}`.
 pub fn adapter(
     outils: &mut Vec<Value>,
     clips: &mut Option<Clips>,
     entrees: &[Value],
     defauts: &Map<String, Value>,
-    mots: &Map<String, Value>,
     disponibles: Option<&Value>,
     capable: bool,
 ) {
@@ -666,29 +627,20 @@ pub fn adapter(
             .copied()
             .filter(|e| vrai(champ(champ(Some(e), "uses"), verbe)))
             .collect();
-        let usages: Vec<&crate::table::Usage> = USAGES.iter().filter(|u| u.verb == verbe).collect();
-        let choisis: Vec<&&crate::table::Usage> = usages
+        let usages: Vec<&Usage> = usages().iter().filter(|u| u.verb == *verbe).collect();
+        let choisis: Vec<&&Usage> = usages
             .iter()
             .filter(|u| {
-                let defaut = defauts.get(u.id);
+                let defaut = defauts.get(&u.id);
                 vrai(champ(defaut, "explicit"))
+                    && !vrai(champ(defaut, "inherited"))
                     && par_id(champ(defaut, "id")).is_some_and(|e| vrai(champ(Some(e), "offered")))
             })
             .collect();
         let rang = outils
             .iter()
             .position(|o| texte(champ(Some(o), "function"), "name") == Some(verbe.as_str()));
-        let reecrit = rang.is_some_and(|rang| {
-            let description = texte(champ(Some(&outils[rang]), "function"), "description").unwrap_or_default();
-            lignes_des_noms(description).iter().any(|ligne| {
-                entrees.iter().any(|e| {
-                    vaut(Some(e), "where", "local")
-                        && texte(Some(e), "id").is_some_and(|id| mots.contains_key(id))
-                        && ligne.contains(&format!("{}. ", crate::valeur::dit(champ(Some(e), "name"))))
-                })
-            })
-        });
-        if nuages.is_empty() && choisis.is_empty() && !reecrit {
+        if nuages.is_empty() && choisis.is_empty() {
             continue;
         }
         let rang = match rang {
@@ -712,43 +664,10 @@ pub fn adapter(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        for entree in entrees {
-            let id = texte(Some(entree), "id").unwrap_or_default();
-            let original = texte(Some(entree), "original").filter(|o| !o.is_empty());
-            if vaut(Some(entree), "where", "local")
-                && let (Some(mot), Some(original)) = (mots.get(id).and_then(Value::as_str), original)
-            {
-                let nom = crate::valeur::dit(champ(Some(entree), "name"));
-                let avant = format!("{nom}. {original}");
-                let apres = format!("{nom}. {mot}");
-                description = description
-                    .split('\n')
-                    .map(|ligne| {
-                        if ligne.starts_with("- ") && ligne.contains(&avant) {
-                            ligne.replacen(&avant, &apres, 1)
-                        } else {
-                            ligne.to_string()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-            }
-        }
-        if !choisis.is_empty() {
-            let gardes: Vec<&Value> = usages
-                .iter()
-                .filter_map(|u| par_id(champ(defauts.get(u.id), "id")))
-                .collect();
-            description = sans_autres_defauts(&description, entrees, &gardes);
-        }
         let lignes: Vec<String> = nuages
             .iter()
             .map(|e| {
-                let id = texte(Some(e), "id").unwrap_or_default();
-                let quand = mots.get(id).map_or_else(
-                    || crate::valeur::dit(champ(Some(e), "description")),
-                    |m| crate::valeur::dit(Some(m)),
-                );
+                let quand = crate::valeur::dit(champ(Some(e), "description"));
                 format!("- {}. {quand} ({})", etiquette_cloud(e), peut_dire(e, verbe))
             })
             .collect();
@@ -822,7 +741,7 @@ pub fn adapter(
         let dits: Vec<String> = choisis
             .iter()
             .filter_map(|u| {
-                let entree = par_id(champ(defauts.get(u.id), "id"))?;
+                let entree = par_id(champ(defauts.get(&u.id), "id"))?;
                 let qui = if vaut(Some(entree), "where", "cloud") {
                     etiquette_cloud(entree)
                 } else {
@@ -837,7 +756,7 @@ pub fn adapter(
                 };
                 Some(format!(
                     "Default for {}: {qui}; it {}.{plus}",
-                    usage_en_anglais(u.id),
+                    u.english,
                     peut_dire(entree, verbe)
                 ))
             })
@@ -872,92 +791,6 @@ pub fn adapter(
     }
 }
 
-/// Le modèle par défaut choisi pour l'usage d'un appel, à la place d'un workflow que l'utilisateur n'a pas nommé
-/// (`withChosenDefault` de lib/unnamed-workflow.mjs), sans le test des mots de l'utilisateur, que fait l'appelant
-/// (`axolithe_create::modele_nomme::nomme`, avec `noms_d_appel`). Rien : l'appel reste tel quel.
-pub fn defaut_choisi(
-    arguments: &Map<String, Value>,
-    verbe: &str,
-    entrees: &[Value],
-    defauts: &Map<String, Value>,
-) -> Option<DefautChoisi> {
-    let dit = arguments.get("workflow").and_then(Value::as_str)?;
-    let passe = entrees
-        .iter()
-        .find(|e| {
-            vaut(Some(e), "where", "local")
-                && (texte(Some(e), "id") == Some(dit) || texte(Some(e), "name") == Some(dit))
-        })
-        .or_else(|| {
-            entrees.iter().find(|e| {
-                vaut(Some(e), "where", "cloud")
-                    && (texte(Some(e), "id") == Some(dit) || nom_d_appel_cloud(e, entrees) == dit)
-            })
-        })?;
-    if !vrai(champ(champ(Some(passe), "uses"), verbe)) {
-        return None;
-    }
-    let donnees: Vec<(String, Vec<Map<String, Value>>)> = champ(taches().get(verbe), "roles")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter_map(|(role, _)| {
-            let valeur = arguments.get(role)?;
-            let liste: Vec<&Value> = match valeur {
-                Value::Array(l) => l.iter().collect(),
-                autre @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_)) => {
-                    vec![autre]
-                }
-            };
-            let sources: Vec<Map<String, Value>> = liste
-                .iter()
-                .filter(|v| v.is_object() || v.is_array())
-                .map(|_| Map::new())
-                .collect();
-            (!sources.is_empty()).then(|| (role.clone(), sources))
-        })
-        .collect();
-    let usage = if verbe == "create_audio" {
-        let sortes: Vec<&crate::table::Usage> = USAGES
-            .iter()
-            .filter(|u| u.verb == verbe && crate::valeur::contient(champ(Some(passe), "usages"), u.id))
-            .collect();
-        if sortes.len() == 1 { Some(sortes[0].id) } else { None }
-    } else {
-        usage_pour(verbe, &donnees)
-    };
-    let choisi = usage.and_then(|u| defauts.get(u));
-    let entree = if vrai(champ(choisi, "explicit")) {
-        trouver(entrees, champ(choisi, "id"))
-    } else {
-        None
-    }?;
-    if champ(Some(entree), "id") == champ(Some(passe), "id") {
-        return None;
-    }
-    let mut reste = arguments.clone();
-    reste.shift_remove("workflow");
-    if verbe == "create_audio" {
-        let nom = if vaut(Some(entree), "where", "cloud") {
-            json!(nom_d_appel_cloud(entree, entrees))
-        } else {
-            champ(Some(entree), "id").cloned().unwrap_or(Value::Null)
-        };
-        reste.insert("workflow".into(), nom);
-    }
-    Some(DefautChoisi {
-        arguments: reste,
-        noms: noms_d_appel(passe),
-    })
-}
-
-/// Ce que `defaut_choisi` propose, et les noms du modèle passé que les messages de l'utilisateur peuvent dire.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DefautChoisi {
-    pub arguments: Map<String, Value>,
-    pub noms: Vec<String>,
-}
-
 /// Les noms par lesquels l'utilisateur appelle un modèle (`calledBy`) : ce qui est entre parenthèses dans son nom,
 /// sinon son nom sans « Upscale », « Musique »…, et sa famille.
 pub fn noms_d_appel(entree: &Value) -> Vec<String> {
@@ -972,8 +805,7 @@ pub fn noms_d_appel(entree: &Value) -> Vec<String> {
 
 crate::motif!(generique, r"^(?:upscale|musique|bruitages|interpoler)\s+", "i");
 
-/// L'état de la table tel que le directeur le lit (`state()`) : les entrées (mots de l'utilisateur appliqués, prix
-/// lus par l'appelant), les choix, et le défaut de chaque usage qui en découle.
+/// L'état de la table tel que le directeur le lit (`state()`) : les entrées (prix lus par l'appelant), les choix, et le défaut de chaque usage qui en découle.
 #[derive(Debug, Clone, Default)]
 pub struct Etat {
     pub entrees: Vec<Value>,
@@ -982,7 +814,7 @@ pub struct Etat {
 }
 
 impl Etat {
-    /// `entrees` : celles de la table (`table::entrees_de_la_table`), passées par `appliquer_mots` puis par les prix
+    /// `entrees` : celles de la table (`table::entrees_locales`, puis les modèles en ligne), prix lus
     /// du cloud ; les défauts se lisent ensuite (`defaultsOf`).
     pub fn nouveau(entrees: Vec<Value>, choix: Choix) -> Etat {
         let defauts = crate::table::defauts(&entrees, &choix);
@@ -990,16 +822,6 @@ impl Etat {
             entrees,
             choix,
             defauts,
-        }
-    }
-}
-
-/// « Quand il le choisit » réécrit : la description qu'Axolithe lit d'un modèle (`state()`).
-pub fn appliquer_mots(entrees: &mut [Value], choix: &Choix) {
-    for entree in entrees {
-        let id = texte(Some(entree), "id").unwrap_or_default().to_string();
-        if let (Some(mots), Some(objet)) = (choix.mots_de(&id).map(str::to_string), entree.as_object_mut()) {
-            objet.insert("description".into(), json!(mots));
         }
     }
 }

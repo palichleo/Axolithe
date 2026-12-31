@@ -1,7 +1,8 @@
 /**
  * La maquette vivante dans la carte du milieu : une seule à la fois, sous son image fixe le temps de s'ouvrir, réduite pour
- * tenir (`part`), à sa vraie taille quand elle y tient. Arrêtée, elle dit pourquoi à sa place, avec « Rouvrir ». Retouchée à
- * la main (ou plus), elle se rouvre là où l'on en était, l'ancienne restant à l'écran le temps que la nouvelle s'ouvre.
+ * tenir (`part`), à sa vraie taille quand elle y tient. Arrêtée, elle dit pourquoi à sa place, avec « Rouvrir ». Ouverte avec
+ * un `suffixe` (à retoucher, annotée), elle parle par le port ; rouverte ainsi, elle reprend là où l'on en était, l'ancienne
+ * restant à l'écran le temps que la nouvelle s'ouvre.
  */
 import { ARRETS } from '../chat/apercu/mots.mjs';
 import { ouvrirUneMaquette } from '../chat/apercu/cadre.mjs';
@@ -13,7 +14,7 @@ import { signe } from '../composants/signe.mjs';
  * `frame` : le cadre de la prise ; `quandChange()` : ouverte ou arrêtée ; `surEchap()` : Échap, tapé dans la maquette ;
  * `surLien(vers)` : un lien vers une autre de ses pages y a été cliqué ; `ouvrir` : cadre.mjs.
  */
-export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, surLien = () => {}, ouvrir = ouvrirUneMaquette }) {
+export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, surLien = () => {}, relier = () => {}, ouvrir = ouvrirUneMaquette }) {
   let ici = null;
   /** Axolithe revient à l'écran : celle qui l'attendait s'ouvre. */
   function revenue() {
@@ -39,12 +40,12 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     ici?.hote?.classList.add('prete');
     enleverAvant();
   }
-  /** La même, rouverte à retoucher (`retouche` : reçoit son cadre ouvert) ou telle quelle (null). */
-  function rouvrirComme(retouche) {
+  /** La même, rouverte avec `suffixe`, ou telle quelle (''). */
+  function rouvrirComme(suffixe) {
     if (!ici) return;
     enleverAvant();
     const { cadre, hote } = ici;
-    Object.assign(ici, { retouche, place: cadre?.place ?? ici.place, cadre: null, hote: null, avant: null });
+    Object.assign(ici, { suffixe, place: cadre?.place ?? ici.place, cadre: null, hote: null, avant: null });
     if (cadre) ici.avant = () => (cadre.fermer(), hote.remove());
     else hote?.remove();
     partir({ rouvrir: true });
@@ -81,15 +82,15 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     }
     ici.cadre = ouvrir({
       hote,
-      adresse: maquette.adresse + (page ? `&page=${page.split('#').map(encodeURIComponent).join('#')}` : '') + (ici.retouche ? '&retouche=1' : ''),
+      adresse: maquette.adresse + (page ? `&page=${page.split('#').map(encodeURIComponent).join('#')}` : '') + ici.suffixe,
       place,
       nom,
       ...ecran,
       // (Sans `title` : sa bulle passerait sur la maquette. Son nom est celui de l'hôte.)
       titre: '',
       rouvrir,
-      // (Retouchée, elle ne se montre qu'une fois qu'elle le dit : avant, un clic la ferait réagir.)
-      surPret: () => (ici.retouche ? ici.retouche(ici.cadre) : montree()),
+      // (Avec un port, elle ne se montre qu'une fois qu'elle le tient : avant, un clic la ferait réagir.)
+      surPret: () => (ici.suffixe ? relier(ici.cadre) : montree()),
       // Tout ce qu'elle peut demander, et seulement quand le clavier est chez elle : elle peut avoir écrit ce message elle-même.
       surMessage: ({ quoi, vers }) => {
         if (ici !== sienne || document.activeElement !== ici.cadre?.element) return;
@@ -121,9 +122,9 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
      * `maquette` (chat/apercu/maquettes.mjs, `enPrise`) ; `nom` : celui que `cadre.mjs` attend ; `page` : une autre de ses pages,
      * avec son ancre ; `place` : où l'on en était dans la version d'avant.
      */
-    montrer(maquette, nom, ecran, part, { page = '', place = '' } = {}) {
+    montrer(maquette, nom, ecran, part, { page = '', place = '', suffixe = '' } = {}) {
       fermer();
-      ici = { maquette, nom, ecran, part, page, place, retouche: null };
+      ici = { maquette, nom, ecran, part, page, place, suffixe };
       partir();
     },
     /** Une autre de ses pages, depuis le haut. */
@@ -133,11 +134,11 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     },
     /** Sa page et sa place, pour la version suivante. */
     ou: () => (ici ? { page: ici.page, place: ici.cadre?.place ?? ici.place } : {}),
-    retoucher: relier => rouvrirComme(relier),
-    /** Celle qu'on retouche a répondu : elle se montre. */
+    rouvrir: suffixe => ici && rouvrirComme(suffixe),
+    /** Celle qui tient son port a répondu : elle se montre. */
     montree,
-    /** La retouche close : la maquette telle qu'elle est gardée. */
-    reprendre: () => ici?.retouche && rouvrirComme(null),
+    /** Avec quoi elle est ouverte. */
+    suffixe: () => ici?.suffixe ?? '',
     placer: (ecran, part) => ici && placer(ecran, part),
     relancer() {
       if (!ici) return;

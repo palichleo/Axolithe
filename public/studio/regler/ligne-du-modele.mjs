@@ -13,7 +13,7 @@ import { missingSize } from '../telecharger.mjs';
 
 export function ligneDuModele(studio) {
   const {
-    etat, node, icon, notice, drafts, current, render, whyNot, answering, select, locked, button, saveButtonFor, choose,
+    etat, node, icon, notice, drafts, current, render, whyNot, answering, select, locked, button, saveButtonFor, prendre,
     aiTarget,
   } = studio;
   // (0.6.477) The boxes of MOSS Image (public/layout-editor.mjs): their piece, their windows, the frame they are drawn
@@ -154,7 +154,7 @@ export function ligneDuModele(studio) {
               : ''),
       ]),
       workflow.id,
-      choose,
+      prendre,
     );
     // Greyed, with its reason in its bubble: never left out unexplained.
     list.forEach((item, index) => {

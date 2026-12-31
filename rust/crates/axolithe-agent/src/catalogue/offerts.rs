@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use super::Catalogue;
 use super::entrees::Fournies;
+use crate::regle::Candidat;
 use crate::textes::taches;
+use crate::usages::usage_de;
 use crate::valeur::{champ, liste, texte, vaut, vrai};
 
 /// Une liste de modèles ne va pas plus loin.
@@ -22,6 +24,22 @@ pub struct ModeleOffert {
 }
 
 impl Catalogue<'_> {
+    /// Une suite se fait en animant la dernière image : aucun modèle d'ici ne prolonge une vidéo, et un modèle d'ici, ou libre, part
+    /// d'une image.
+    pub fn suite_en_animant(&self) -> bool {
+        // (Là, même quand son moteur se prépare.)
+        let ici = |nom: &'static str| {
+            self.workflows.iter().filter(move |w| {
+                champ(Some(w), "enabled") != Some(&Value::Bool(false))
+                    && self.candidat(w, None).la()
+                    && self.sert(w, nom)
+            })
+        };
+        let anime = |w: &&Value| !self.places(w, "start_image", "create_video").is_empty();
+        let nouveaux = self.a_proposer("create_video");
+        ici("extend_video").next().is_none() && ici("create_video").chain(nouveaux).any(|w| anime(&w))
+    }
+
     /// Les modèles de ce verbe pour ces entrées, `actuel` compris : ceux qui la font d'abord, le préféré en tête, puis
     /// ceux qui ne la font pas. `a_la_main` : ceux qu'Axolithe ne choisit pas y sont aussi.
     pub fn modeles_du_verbe(&self, nom: &str, entrees: &Fournies, actuel: &str, a_la_main: bool) -> Vec<ModeleOffert> {
@@ -31,7 +49,8 @@ impl Catalogue<'_> {
             .and_then(|_| entrees.iter().find(|(role, _)| role == "source"))
             .and_then(|(_, sources)| sources.first())
             .and_then(|source| source.get("media"));
-        let mut lus: Vec<(bool, f64, ModeleOffert)> = Vec::new();
+        let usage = crate::directeur::usage_pour(nom, entrees).and_then(usage_de);
+        let mut lus: Vec<(bool, Candidat, ModeleOffert)> = Vec::new();
         for workflow in self.workflows {
             let id = texte(Some(workflow), "id").unwrap_or_default();
             let sien = id == actuel;
@@ -54,7 +73,7 @@ impl Catalogue<'_> {
             };
             lus.push((
                 eteint.is_some(),
-                self.preference(workflow),
+                self.candidat(workflow, usage),
                 ModeleOffert {
                     workflow: id.to_string(),
                     nom: etiquette.to_string(),
@@ -62,7 +81,7 @@ impl Catalogue<'_> {
                 },
             ));
         }
-        lus.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+        lus.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.comparer(&b.1)));
         let mut modeles: Vec<ModeleOffert> = lus.into_iter().map(|(_, _, modele)| modele).collect();
         if let Some(rang) = modeles
             .iter()

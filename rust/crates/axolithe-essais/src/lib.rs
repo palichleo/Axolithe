@@ -1,6 +1,6 @@
 //! Ce que les bancs d'essai partagent : un dossier temporaire effacé quand le fil de l'essai se termine, l'attente d'un
-//! état (`attente`), des ports à eux (`port`), le harnais des programmes à leur propre `main` (`ensemble`),
-//! un faux serveur MCP (`faux_mcp`).
+//! état (`attente`), des ports à eux (`port`), un client qui garde sa connexion (`client`), le harnais des programmes à leur propre `main`
+//! (`ensemble`), un faux serveur MCP (`faux_mcp`).
 //!
 //! Un `TempDir` lâché dans le corps d'un essai est effacé trop tôt : `#[tokio::test]` ne coupe les tâches qu'après
 //! le corps, et ce qu'elles tiennent encore (la base, le verrou du serveur) empêche Windows de l'effacer, sans que
@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 mod attente;
+pub mod client;
 mod ensemble;
 pub mod faux_atelier;
 pub mod faux_mcp;

@@ -114,6 +114,8 @@ pub struct Instantane {
     pub inactif: bool,
     /// La carte du moteur qui tourne, s'il en a reçu une.
     pub carte: Option<String>,
+    /// Le numéro de son programme, tant qu'il tourne.
+    pub processus: Option<u32>,
 }
 
 /// Le moteur des créations, vu d'ici. Se clone : toutes les copies pilotent le même moteur.
@@ -132,6 +134,7 @@ impl Moteur {
             etat: EtatMoteurCreation::arrete(),
             inactif: false,
             carte: None,
+            processus: None,
         });
         let (bibliotheques, _) = broadcast::channel(16);
         let pilote = Pilote {
@@ -319,6 +322,7 @@ enum Arret {
 
 struct Processus {
     generation: u64,
+    pid: u32,
     /// Son entrée : lâchée, elle est fermée.
     ecrivain: Option<mpsc::UnboundedSender<(String, String)>>,
     arret: Option<oneshot::Sender<Arret>>,
@@ -420,6 +424,7 @@ impl Pilote {
                 | EtatMoteur::Unavailable
                 | EtatMoteur::Installing => None,
             },
+            processus: self.processus.as_ref().map(|processus| processus.pid),
         };
         self.instantane.send_if_modified(|ancien| {
             let change = *ancien != instantane;
@@ -597,9 +602,11 @@ impl Pilote {
             })
             .abort_handle()
         };
+        let pid = enfant.pid();
         tokio::spawn(suivre(generation, enfant, ordres, arret_recu));
         self.processus = Some(Processus {
             generation,
+            pid,
             ecrivain: Some(ecrivain),
             arret: Some(arret),
             pret: false,

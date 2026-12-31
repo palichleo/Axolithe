@@ -14,7 +14,9 @@ use super::entrees::{Fournies, ou_liste};
 use super::route::nom_de_lora;
 use crate::camera::{genre_d_angle, prend_la_camera};
 use crate::politiques::{effectif, politique_faite};
+use crate::regle::{Candidat, dit_par_la_fiche};
 use crate::textes::taches;
+use crate::usages::{usage_de, usage_du_verbe, usages};
 use crate::valeur::{champ, contient, defini, dit, fini, liste, possede, texte, vaut, vrai};
 
 /// Les verbes dont le Studio liste les modèles même absents de cet ordinateur (`CREATES`).
@@ -36,10 +38,6 @@ pub struct ContexteStudio<'a> {
     /// Le modèle choisi par défaut pour chaque verbe (`firsts`).
     pub premiers: Option<&'a Map<String, Value>>,
     pub noms_des_loras: Option<&'a HashMap<String, String>>,
-}
-
-fn ordre_par_preference<'c>(catalogue: &'c Catalogue<'_>) -> impl Fn(&&Value, &&Value) -> std::cmp::Ordering + 'c {
-    move |a, b| catalogue.preference(b).total_cmp(&catalogue.preference(a))
 }
 
 impl<'a> Catalogue<'a> {
@@ -111,9 +109,7 @@ impl<'a> Catalogue<'a> {
             .collect();
         let mut moteur = Map::new();
         for nom in ["upscale", "interpolate"] {
-            let mut servants = self.servants(nom, &attendent);
-            servants.sort_by(ordre_par_preference(self));
-            for workflow in servants {
+            for workflow in self.du_meilleur(self.servants(nom, &attendent), usage_du_verbe(nom)) {
                 for place in self.places(workflow, "source", "") {
                     let Some(media) = self.media_de_place(workflow, place) else {
                         continue;
@@ -141,9 +137,8 @@ impl<'a> Catalogue<'a> {
     /// longueur et celles qu'il laisse choisir ; rien quand aucun ne part d'une image.
     pub fn animation(&self) -> Option<Value> {
         let prets = self.prets();
-        let mut servants = self.servants("create_video", &prets);
-        servants.sort_by(ordre_par_preference(self));
-        let workflow = servants
+        let workflow = self
+            .du_meilleur(self.servants("create_video", &prets), usage_de("animate"))
             .into_iter()
             .find(|w| self.a_une_place(w, "start_image", "create_video", "image"))?;
         let spec_famille = champ(champ(self.famille(workflow), "parameters"), "frames");
@@ -188,8 +183,9 @@ impl<'a> Catalogue<'a> {
     }
 
     /// Les modèles dont une prise de la Bobine peut être faite, un par famille vidéo (`videoModels`). `chat` : pour la
-    /// carte d'une proposition d'Axolithe.
-    pub fn modeles_video(&self, chat: bool) -> Vec<Value> {
+    /// carte d'une proposition d'Axolithe. `choisis` : le modèle choisi par usage (`choix.defaults`). `places` : le rang de chacun
+    /// dans la règle, par usage ; la page prend le premier qui fait la prise.
+    pub fn modeles_video(&self, chat: bool, choisis: &Map<String, Value>) -> Vec<Value> {
         let a_telecharger: Vec<&Value> = self
             .workflows
             .iter()
@@ -308,31 +304,61 @@ impl<'a> Catalogue<'a> {
                 familles.push(famille);
             }
         }
-        let mut modeles: Vec<(f64, String, Value)> = familles
+        let video = usage_du_verbe("create_video");
+        let mut modeles: Vec<([f64; 2], String, Value)> = familles
             .into_iter()
             .map(|famille| {
                 let manifeste = self.familles.manifestes.get(famille);
                 let nom = texte(champ(manifeste, "model"), "name")
                     .filter(|n| !n.is_empty())
                     .unwrap_or(famille);
-                let preference = defini(manifeste, "preference").and_then(Value::as_f64).unwrap_or(0.0);
+                let mut dit = dit_par_la_fiche(manifeste);
+                let siens = |id: &Value| {
+                    self.workflows
+                        .iter()
+                        .any(|w| Self::pipeline(w) == famille && champ(Some(w), "id") == Some(id))
+                };
+                let preferes: Vec<&str> = usages()
+                    .iter()
+                    .filter(|usage| {
+                        let voulu = choisis.get(&usage.id).or_else(|| choisis.get(usage.dans.as_deref()?));
+                        voulu.is_some_and(siens)
+                    })
+                    .map(|usage| usage.id.as_str())
+                    .collect();
+                dit["preferred"] = json!(preferes);
+                let rang = video.map_or([0.0; 2], |usage| usage.rang(champ(Some(&dit), "usages")));
                 let modele = json!({
                     "family": famille,
-                    "order": champ(champ(manifeste, "model"), "order"),
+                    "rule": dit,
                     "name": nom,
                     "sound": vrai(champ(champ(manifeste, "parameters"), "audio")),
                     "create_video": choisi(famille, "create_video"),
                     "extend_video": choisi(famille, "extend_video"),
                 });
-                (preference, famille.to_string(), modele)
+                (rang, famille.to_string(), modele)
             })
             .filter(|(_, _, modele)| vrai(modele.get("create_video")))
             .collect();
         modeles.sort_by(|a, b| {
-            b.0.total_cmp(&a.0)
+            b.0[0]
+                .total_cmp(&a.0[0])
                 .then_with(|| axolithe_models::bibliotheque::comparer_noms(&a.1, &b.1))
         });
-        modeles.into_iter().map(|(_, _, modele)| modele).collect()
+        let mut modeles: Vec<Value> = modeles.into_iter().map(|(_, _, modele)| modele).collect();
+        for usage in usages()
+            .iter()
+            .filter(|u| matches!(u.verb.as_str(), "create_video" | "extend_video"))
+        {
+            let mut ordre: Vec<usize> = (0..modeles.len()).collect();
+            ordre.sort_by(|a, b| {
+                Candidat::d_une_famille(&modeles[*a], usage).comparer(&Candidat::d_une_famille(&modeles[*b], usage))
+            });
+            for (place, rang) in ordre.into_iter().enumerate() {
+                modeles[rang]["places"][&usage.id] = json!(place);
+            }
+        }
+        modeles
     }
 
     /// Les modèles de la carte d'une proposition vidéo d'Axolithe (`choices`) ; rien pour un autre verbe.
@@ -341,7 +367,7 @@ impl<'a> Catalogue<'a> {
         if nom != "create_video" && nom != "extend_video" {
             return None;
         }
-        let listes = self.modeles_video(true);
+        let listes = self.modeles_video(true, &Map::new());
         let suites: Vec<String> = listes
             .iter()
             .filter(|m| vrai(m.get("extend_video")) && !vrai(champ(m.get("extend_video"), "unavailable")))
@@ -594,18 +620,18 @@ impl<'a> Catalogue<'a> {
                 && !finition
                 && vrai(champ(champ(champ(Some(tache), "roles"), "source"), "required"));
             let refilm = nom == "refilm_video";
-            let trie = |liste: Vec<&'a Value>, par_mene: bool| self.trier(liste, nom, par_mene);
+            let trie = |liste: Vec<&'a Value>| self.du_meilleur(liste, usage_du_verbe(nom));
             let mut servants: Vec<&Value> = Vec::new();
-            servants.extend(trie(self.servants(nom, &prets), true));
-            servants.extend(trie(self.servants(nom, &sans_materiel), true));
+            servants.extend(trie(self.servants(nom, &prets)));
+            servants.extend(trie(self.servants(nom, &sans_materiel)));
             if refilm {
-                servants.extend(trie(self.servants(nom, &a_telecharger), false));
+                servants.extend(trie(self.servants(nom, &a_telecharger)));
             }
             if CREE.contains(&nom) {
-                servants.extend(trie(self.servants(nom, &telechargeables), true));
+                servants.extend(trie(self.servants(nom, &telechargeables)));
             }
             if finition {
-                servants.extend(trie(self.servants(nom, &en_attente), false));
+                servants.extend(trie(self.servants(nom, &en_attente)));
             }
             if let Some(premier) = contexte.premiers.and_then(|p| p.get(nom)) {
                 let sien = servants
@@ -757,14 +783,7 @@ impl<'a> Catalogue<'a> {
             "does".into(),
             defini(champ(manifeste, "model"), "does").cloned().unwrap_or(json!("")),
         );
-        entree.insert(
-            "for".into(),
-            defini(manifeste, "chooseFor").cloned().unwrap_or(json!("")),
-        );
-        entree.insert(
-            "styled".into(),
-            json!(champ(manifeste, "styles") == Some(&Value::Bool(true))),
-        );
+        entree.insert("styled".into(), json!(axolithe_models::loras::pris(manifeste)));
         entree.insert(
             "layout".into(),
             json!(
@@ -1175,22 +1194,6 @@ fn camera_propre_prend(manifeste: Option<&Value>, parametres: Option<&Value>, ve
 }
 
 impl Catalogue<'_> {
-    /// Les workflows d'un verbe dans l'ordre du Studio : celui qui mène le chat d'abord pour une vidéo, puis la famille
-    /// préférée.
-    fn trier<'w>(&self, mut liste: Vec<&'w Value>, nom: &str, par_mene: bool) -> Vec<&'w Value> {
-        let mene = |w: &Value| i64::from(nom == "create_video" && contient(champ(self.famille(w), "chatFirst"), nom));
-        if par_mene {
-            liste.sort_by(|a, b| {
-                mene(b)
-                    .cmp(&mene(a))
-                    .then_with(|| self.preference(b).total_cmp(&self.preference(a)))
-            });
-        } else {
-            liste.sort_by(ordre_par_preference(self));
-        }
-        liste
-    }
-
     /// Le LoRA dont dépendent les références de sujet d'un workflow (`referenceLora`), par son rang.
     pub(crate) fn lora_lie(&self, workflow: &Value) -> Option<usize> {
         let lu: axolithe_models::workflows::Workflow = serde_json::from_value(workflow.clone()).ok()?;

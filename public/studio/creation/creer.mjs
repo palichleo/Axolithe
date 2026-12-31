@@ -53,7 +53,7 @@ export function creer(studio) {
     let wanted;
     try {
       wanted = onTake ?? request();
-      if (!onTake) etat.poses[etat.mode] = ecritDans(drafts[etat.mode]);
+      if (!onTake && !etat.vue) etat.poses[etat.mode] = ecritDans(drafts[etat.mode]);
       // (0.6.909) Asked for a place of the track: said with the request, laid once made.
       const slot = !onTake && etat.mode === 'image' && !wanted.finish ? slotNow() : null;
       if (slot) wanted = { ...wanted, slot: { id: slot.id, side: slot.side } };
@@ -72,17 +72,19 @@ export function creer(studio) {
     // (0.6.554) A creation that is not the proposal's (a proposal goes by approve): what Axolithe set and its summary
     // go. Stopped, they stayed (the mock-up, c4), and stayed on during a take of the user's own, for good if it failed.
     etat.lit = null;
+    if (!onTake) studio.garderLeModele(wanted);
     // (0.6.254) « − 3 + »: three takes one after the other. Not a take of the Bobine nor an action on a take, which make
     // one; a take of the Bobine puts the tries back to 1. (0.6.260) Nor the page Agrandir (Interpoler): it made the same
     // enlargement three times.
     triesFollowPage();
-    const total = onTake || wanted.finish ? 1 : etat.tries,
+    const total = onTake || wanted.finish || etat.vue ? 1 : etat.tries,
       versions = total > 1 ? crypto.randomUUID() : '',
       look = onTake ? null : lookNow();
     if (reel) etat.tries = 1;
     etat.failure = '';
     etat.billed = '';
-    if (!onTake) etat.cameraOpen = false;
+    // (Partie : la prise d'origine est là, inchangée, et le formulaire revient.)
+    if (!onTake) studio.rangerLaCamera();
     const flown = [];
     for (let at = 1; at <= total; at++) flown.push(sendOne({ wanted: at === 1 ? wanted : anotherTry(wanted), look, reel, versions, series: total > 1 ? { at, total } : null }));
     // (Une prise de la bobine rend la prise faite, ou dit pourquoi il n'y en a pas.)
@@ -140,6 +142,7 @@ export function creer(studio) {
     let followed = null,
       queued = () => {};
     if (reel && etat.info) {
+      studio.rangerLaCamera();
       leaveLook();
       followed = { before: asItIs() };
       etat.mode = MODE_OF_VERB[wanted.verb] ?? etat.mode;

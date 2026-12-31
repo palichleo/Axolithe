@@ -103,6 +103,11 @@ impl Moteur {
         self.verrou().pose.clone()
     }
 
+    /// Le numéro de son programme, tant qu'il tourne.
+    pub fn processus(&self) -> Option<u32> {
+        self.verrou().processus
+    }
+
     /// Où lui parler, une fois prêt.
     pub fn adresse(&self) -> Option<Adresse> {
         let interieur = self.verrou();

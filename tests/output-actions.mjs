@@ -54,7 +54,7 @@ test('the actions under the screen of the Studio: icons only, their name and hel
     'Upscale : agrandir et affiner les détails',
     'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
   ]);
-  assert.deepEqual(videoRow.children.map(button => button.children[0].name), ['prol', 'angle', 'upsc', 'fluid']);
+  assert.deepEqual(videoRow.children.map(button => button.children[0].name), ['prol', 'cam', 'upsc', 'fluid']);
   assert.ok(
     videoRow.children.every(button => button.disabled),
     'disabled until the server answers',

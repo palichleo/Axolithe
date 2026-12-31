@@ -514,6 +514,15 @@ codes! {
     DflashAttendu => "dflash-attendu", 400;
     DflashAutreModele => "dflash-autre-modele", 400;
     DflashAbime => "dflash-abime", 400;
+    LlmLoraAbsent => "llm-lora-absent", 400;
+    LlmLoraAttendu => "llm-lora-attendu", 400;
+    LlmLoraAutreModele => "llm-lora-autre-modele", 400;
+    LlmLoraAlora => "llm-lora-alora", 400;
+    LlmLoraAbime => "llm-lora-abime", 400;
+    LlmLoraVide => "llm-lora-vide", 400;
+    LlmLoraIncomplet => "llm-lora-incomplet", 400;
+    LlmLoraTenseurAbsent => "llm-lora-tenseur-absent", 400;
+    LlmLoraTaille => "llm-lora-taille", 400;
     ModeleAArreter => "modele-a-arreter", 409;
     ModeleFichiersChanges => "modele-fichiers-changes", 409;
     ModeleFichierOuvert => "modele-fichier-ouvert", 409;
@@ -673,7 +682,6 @@ codes! {
     // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
     AgentUsageInconnu => "agent-usage-inconnu", 400;
     AgentModeleInconnu => "agent-modele-inconnu", 404;
-    AgentMotsTropLongs => "agent-mots-trop-longs", 400;
     AgentModeleCloudInconnu => "agent-modele-cloud-inconnu", 400;
     AgentNeFaitPasCela => "agent-ne-fait-pas-cela", 400;
     AgentModeleSansPrix => "agent-modele-sans-prix", 400;
@@ -975,11 +983,14 @@ codes! {
     MoteurCartePleine => "moteur-carte-pleine", 400;
     MoteurCartePleineCouches => "moteur-carte-pleine-couches", 400;
     MoteurCarteOccupee => "moteur-carte-occupee", 400;
+    MoteurCarteRendue => "moteur-carte-rendue", 400;
     MoteurMtpAbsent => "moteur-mtp-absent", 400;
     MoteurMtpInconnu => "moteur-mtp-inconnu", 400;
     MoteurMtpSansPlace => "moteur-mtp-sans-place", 400;
     MoteurMtpRefuse => "moteur-mtp-refuse", 400;
     MoteurDflashPerdu => "moteur-dflash-perdu", 400;
+    MoteurLoraEcarte => "moteur-lora-ecarte", 400;
+    MoteurLorasRefuses => "moteur-loras-refuses", 500;
     MoteurDit => "moteur-dit", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;
@@ -1099,6 +1110,14 @@ codes! {
     ChoixFormatLibre => "choix-format-libre", 200;
     ChoixSansLeSon => "choix-sans-le-son", 200;
     ModeleAbsentIci => "modele-absent-ici", 409;
+    FaitSansLeSon => "fait-sans-le-son", 200;
+    FaitMieuxClasses => "fait-mieux-classes", 200;
+    AucunModeleLibre => "aucun-modele-libre", 409;
+    PrisPourLesSujets => "pris-pour-les-sujets", 200;
+    PrisPourLaDuree => "pris-pour-la-duree", 200;
+    PrisPourTout => "pris-pour-tout", 200;
+    SuiteAPart => "suite-a-part", 200;
+    ChoixRetenu => "choix-retenu", 200;
     ModeleSansCesEntrees => "modele-sans-ces-entrees", 400;
     NombreInvalide => "nombre-invalide", 400;
     NombrePasIci => "nombre-pas-ici", 400;
@@ -1338,6 +1357,15 @@ codes! {
     MaquettePartImage => "maquette-part-image", 400;
     ImageDebutInvalide => "image-debut-invalide", 400;
     IcloraRetenu => "iclora-retenu", 400;
+    LoraAutreModele => "lora-autre-modele", 400;
+    LoraIncomplet => "lora-incomplet", 400;
+    LoraTypeInconnu => "lora-type-inconnu", 400;
+    LoraPartieInconnue => "lora-partie-inconnue", 400;
+    LoraPasUnLora => "lora-pas-un-lora", 400;
+    LoraGuide => "lora-guide", 400;
+    LoraDitPour => "lora-dit-pour", 400;
+    LoraMoitieSeule => "lora-moitie-seule", 400;
+    LoraDejaPris => "lora-deja-pris", 400;
     // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
     ArrangeIllisible => "arrange-illisible", 502;
     ArrangePasDePlan => "arrange-pas-de-plan", 502;

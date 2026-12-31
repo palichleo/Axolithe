@@ -7,8 +7,16 @@
     "name": "Real-ESRGAN",
     "does": "Agrandir une image ou une vidéo.",
     "group": "retouch",
+    "license": {
+      "kind": "open",
+      "name": "BSD-3-Clause",
+      "url": "https://spdx.org/licenses/BSD-3-Clause.html"
+    },
     "order": 2,
     "version": "×2 Plus"
+  },
+  "usages": {
+    "upscale": { "rang": 10 }
   },
   "tasks": ["upscale"],
   "evenSides": true,

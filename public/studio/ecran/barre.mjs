@@ -204,7 +204,7 @@ export function barreDeLEcran(studio) {
     etat.aimed = etat.aimed.filter(([element]) => !lists.includes(element));
     // Upscale, Interpoler : rien n'est à choisir, leur place dit ce qui sera fait (« 1:1 · Auto » ne disait rien).
     const finish = finishOn(),
-      model = finish ? null : shapeModel(workflow);
+      model = finish || etat.vue ? null : shapeModel(workflow);
     let picker = null;
     if (finish) {
       shapePicker.close();

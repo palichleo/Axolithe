@@ -115,7 +115,7 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 - **Créer en parlant.** Demandez en français : Axolithe propose le modèle, le format et la durée, vous changez ce que vous voulez, puis vous lancez. Une création refusée ou ratée garde ses réglages.
 - **Créer à la main, dans le Studio.** Vidéo, image, son ou objet 3D, avec vos images de départ et une file d'attente. Une prise se modifie, s'anime, s'agrandit ; une vidéo devient plus fluide.
 - **Faire un film, plan par plan.** Un plan raté se refait seul. La bobine se lit et s'exporte.
-- **Bouger la caméra** sur un plateau, à la souris ou aux flèches, avec les modèles qui le permettent.
+- **Bouger la caméra** autour du sujet, à la souris ou au clavier, avec les modèles qui le permettent.
 - **Confier un travail à un agent.** Il lit, cherche, écrit et modifie des fichiers, lance des commandes, cherche sur le web et partage le travail entre des sous-agents pendant que vous lui parlez. Il lit Word, Excel, PowerPoint et PDF, et suit `AGENTS.md` ou `CLAUDE.md`. Chaque étape se relit ; un clic remet vos fichiers comme avant.
 - **Le brancher à vos outils.** Extensions **MCP** et **skills** (`SKILL.md`, le format ouvert).
 - **Dessiner une page ou un écran** : du vrai HTML, vivant, dans la conversation. Chaque version est gardée.

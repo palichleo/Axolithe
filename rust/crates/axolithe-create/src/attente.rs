@@ -261,20 +261,13 @@ impl Createur {
         let images = axolithe_agent::valeur::fini(parametres.get("frames")).unwrap_or(0.0);
         let fps = axolithe_agent::valeur::fini(parametres.get("fps")).unwrap_or(0.0);
         let secondes = (!gardee.suite() && images > 0.0 && fps > 0.0).then(|| (images / fps * 1000.0).round() / 1000.0);
-        let attendue = self
-            .durees()
-            .await
-            .attendue(gardee.workflow.id(), &parametres, gardee.entrees.len());
         let mut vue = Map::new();
         vue.insert("workflowName".into(), json!(gardee.workflow.nom()));
         if let Some(s) = secondes {
             vue.insert("seconds".into(), axolithe_core::json::nombre(s));
         }
-        if let Some(a) = attendue {
-            vue.insert(
-                "expected".into(),
-                json!({ "seconds": axolithe_core::json::nombre(a.secondes), "exact": a.exacte }),
-            );
+        if let Some(s) = gardee.carte.duree {
+            vue.insert("expected".into(), axolithe_core::json::nombre(s));
         }
         Value::Object(vue)
     }

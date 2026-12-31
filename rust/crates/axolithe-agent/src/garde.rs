@@ -2,9 +2,13 @@
 //! proposée avec ce modèle ; elle passe par un modèle qui sait le faire, et la carte le dit ; sans aucun, rien n'est
 //! proposé et Axolithe dit pourquoi. Les modèles sont les entrées de la table (`table.rs`), en JSON.
 
+use axolithe_core::Code;
+use axolithe_core::textes::texte as phrase;
 use serde_json::{Map, Value};
 
+use crate::regle::Candidat;
 use crate::table::{ROLE_WORDS, mot_du_role};
+use crate::usages::Usage;
 use crate::valeur::{champ, liste, texte, vaut, vrai};
 
 /// Ce qu'une demande donne, par rôle du verbe : chaque source avec son `media` (`givenOf`, résolu par l'appelant).
@@ -155,13 +159,13 @@ pub fn verifier(entree: &Value, verbe: &str, donnees: &Donnees) -> Verdict {
     }
 }
 
-/// Les modèles qui savent faire ce qui est demandé, du plus naturel au moins (`alternatives`).
+/// Les modèles prêts qui savent faire ce qui est demandé, ceux de cet ordinateur d'abord, du meilleur au moins bon (`regle`).
 pub fn autres<'a>(
     entrees: &'a [Value],
     verbe: &str,
     donnees: &Donnees,
     exclus: &[&str],
-    premier: Option<&str>,
+    usage: Option<&Usage>,
 ) -> Vec<&'a Value> {
     let mut trouves: Vec<&Value> = entrees
         .iter()
@@ -172,23 +176,10 @@ pub fn autres<'a>(
                 && verifier(entree, verbe, donnees).ok
         })
         .collect();
-    let rang = |entree: &Value| {
-        [
-            f64::from(u8::from(vaut(Some(entree), "where", "local"))),
-            f64::from(u8::from(premier.is_some() && texte(Some(entree), "id") == premier)),
-            crate::valeur::defini(Some(entree), "preference")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
-        ]
-    };
     trouves.sort_by(|a, b| {
-        let (x, y) = (rang(a), rang(b));
-        x.iter()
-            .zip(y.iter())
-            .find(|(u, v)| u != v)
-            .map_or(std::cmp::Ordering::Equal, |(u, v)| {
-                v.partial_cmp(u).unwrap_or(std::cmp::Ordering::Equal)
-            })
+        let ici = |entree: &Value| vaut(Some(entree), "where", "local");
+        let candidat = |entree| Candidat::de_l_entree(entree, usage);
+        ici(b).cmp(&ici(a)).then_with(|| candidat(a).comparer(&candidat(b)))
     });
     trouves
 }
@@ -204,6 +195,17 @@ pub fn note_detour(refus: &Verdict, autre: &Value) -> String {
         "{} : la proposition passe par {}{cloud}.",
         refus.dit,
         crate::valeur::dit(champ(Some(autre), "name"))
+    )
+}
+
+/// La même, quand le modèle choisi n'est plus sur cet ordinateur.
+pub fn note_parti(choisi: &Value, autre: &Value) -> String {
+    let nom = |entree| crate::valeur::dit(champ(Some(entree), "name"));
+    let absent = phrase(Code::ModeleAbsentIci, &[("nom", nom(choisi))]);
+    format!(
+        "{} : la proposition passe par {}.",
+        absent.trim_end_matches('.'),
+        nom(autre)
     )
 }
 

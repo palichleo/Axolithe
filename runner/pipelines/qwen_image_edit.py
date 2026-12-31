@@ -133,12 +133,18 @@ def check(job, family):
             raise ValueError('Qwen-Image-Edit : la largeur et la hauteur vont ensemble.')
 
 
+def check_lora(entries, model):
+    """Refuses a LoRA that is not for this model, from the headers of the two files."""
+    from runner.models import adapters
+
+    adapters.check(entries, model)
+
+
 def preflight(job, config):
     """File-level checks run on CPU before the chat model is unloaded (the images given are
     checked by runner.engine, after this)."""
     from runner.models import conditioning, qwen_image, qwen_image_text
     from runner.models.headers import header
-    from runner.models.lora_keys import validate_lora
     from runner.said import about
 
     if not Path(job['components']['tokenizer']).is_dir():
@@ -160,7 +166,7 @@ def preflight(job, config):
             qwen_image_text.validate_layout(header(job['components']['textEncoder']))
         for item in loras:
             with about(item['path']):
-                validate_lora(header(item['path']), model)
+                check_lora(header(item['path']), model)
         CHECKED.add(repr(stamps))
 
 

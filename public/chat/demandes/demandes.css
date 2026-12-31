@@ -117,6 +117,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.demande-temps {
+  align-self: center;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* Une demande hors de vue. */
 .rappel {

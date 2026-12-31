@@ -585,6 +585,23 @@ impl MoteurPython {
         }
     }
 
+    /// Ce qu'une famille prend de ces LoRA (`loras`, runner/models/adapters/library.py), d'après leurs en-têtes : `{ chemin:
+    /// { reason, about } | { madeFor } | {} }`. Rien d'un moteur qui n'est pas prêt, ou qui travaille : redemandé plus tard.
+    pub async fn juger_les_loras(&self, demande: Value) -> Option<Value> {
+        let etat = self.0.moteur.etat();
+        if etat.state != EtatMoteur::Ready || etat.busy {
+            return None;
+        }
+        let jugee = self
+            .0
+            .moteur
+            .demander(Methode::Loras, demande, OptionsDemande::default());
+        jugee
+            .await
+            .inspect_err(|probleme| tracing::warn!("LoRA d'une famille : {probleme}"))
+            .ok()
+    }
+
     /// La carte rendue ; avec `reserve` (octets : le modèle de chat qui revient), les fichiers gardés en mémoire
     /// vive partent jusqu'à lui laisser sa place et 2 Gio à côté.
     pub async fn liberer(&self, reserve: Option<u64>, delai: Option<Duration>) -> Result<Value, Probleme> {

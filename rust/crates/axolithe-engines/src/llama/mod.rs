@@ -35,6 +35,7 @@ mod invites;
 mod journal;
 mod lancement;
 mod lecture;
+mod lora;
 pub mod occupee;
 mod options;
 mod ouverture;
@@ -138,6 +139,8 @@ struct Interieur {
     demarrage: Option<Demarrage>,
     /// Le programme qui tourne (son numéro) et ce qui le tue.
     enfant: Option<(u64, Annulation)>,
+    /// Le numéro que le système donne à ce programme.
+    processus: Option<u32>,
     /// Le programme (son numéro) dont la ligne « offloaded N/N layers to GPU » dira que le modèle est entier sur sa
     /// carte.
     entier_si_dit: Option<u64>,
@@ -154,6 +157,8 @@ struct Interieur {
     chute: Option<Chute>,
     /// Les conversations dont la demande suivante ne reprend rien de ce qui en a été lu (deraillement.rs).
     a_relire: BTreeSet<u64>,
+    /// Les LoRA chargés avec lui, aux forces du moment (lora.rs).
+    loras: lora::Charges,
 }
 
 pub struct Moteur {
@@ -293,6 +298,7 @@ impl Moteur {
                 adresse: None,
                 demarrage: None,
                 enfant: None,
+                processus: None,
                 entier_si_dit: None,
                 partie_si_dit: None,
                 a_l_etroit: None,
@@ -300,6 +306,7 @@ impl Moteur {
                 laisses: Vec::new(),
                 chute: None,
                 a_relire: BTreeSet::new(),
+                loras: lora::Charges::default(),
             }),
             numeros: AtomicU64::new(1),
             suffisants: Mutex::default(),

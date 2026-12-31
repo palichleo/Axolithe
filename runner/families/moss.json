@@ -6,8 +6,17 @@
     "name": "MOSS Image",
     "does": "Affiches, mises en page, texte dans l’image.",
     "group": "image",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 2,
     "version": "SFT"
+  },
+  "usages": {
+    "image": { "rang": 10 },
+    "with_text": { "rang": 20 }
   },
   "tasks": ["create_image"],
   "shown": ["steps", "cfg", "shift"],
@@ -131,6 +140,11 @@
     "shift": 5
   },
   "roles": {},
+  "loras": {
+    "max": 8,
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["moss"]
+  },
   "template": {
     "name": "MOSS Image",
     "description": "Create an image with MOSS Image, strong at layouts, posters and text written in the picture.",
@@ -189,6 +203,5 @@
     },
     "loras": [],
     "references": []
-  },
-  "chooseFor": "a poster, or text written in the picture"
+  }
 }

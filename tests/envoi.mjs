@@ -64,6 +64,9 @@ test('ce qui était collé part avec le message (`message.colle`), et un message
   };
   assert.deepEqual(await part({ colle: [[4, 8]] }), { role: 'user', content: 'Lis ceci', colle: [[4, 8]] });
   assert.deepEqual(await part({}), { role: 'user', content: 'Lis ceci' });
+  // Les notes d'une maquette aussi.
+  const notes = { numero: 1, version: 1, nom: 'a.html', liste: [{ ligne: 1, balise: 'p', mots: 'en vert' }] };
+  assert.deepEqual(await part({ notes }), { role: 'user', content: 'Lis ceci', notes });
   const garde = { role: 'user', content: 'Lis ceci', colle: [[4, 8]] };
   assert.deepEqual(savedUser(garde).colles, ['ceci']);
   assert.deepEqual(savedUser({ ...garde, content: [{ type: 'text', text: 'Lis ceci' }] }).colles, ['ceci']);

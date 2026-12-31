@@ -25,7 +25,7 @@ export const ACTIONS = [
     verb: 'refilm_video',
     label: 'Changer d’angle',
     tip: 'Changer d’angle : la même scène, vue d’un autre angle',
-    icon: 'angle',
+    icon: 'cam',
     media: ['video'],
     missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
@@ -43,7 +43,7 @@ export const ACTIONS = [
     id: 'reangle',
     label: 'Changer d’angle',
     tip: 'Changer d’angle : la même image, vue d’un autre angle',
-    icon: 'angle',
+    icon: 'cam',
     media: ['image'],
   },
   {
@@ -116,6 +116,8 @@ export function outputActions({
   // (0.6.600) Why an action without a verb of the server cannot be pressed now ('' when it can): its reason in its
   // bubble.
   refuse = () => '',
+  // Le bouton que cet écran fait lui-même pour une action (`propre(action, record)`), ou null : celui d'ici.
+  propre = () => null,
 }) {
   let available = null,
     loaded = 0,
@@ -147,6 +149,11 @@ export function outputActions({
     row.setAttribute('aria-label', 'Actions sur cette prise');
     const buttons = [];
     for (const action of ACTIONS.filter(item => item.media.includes(media))) {
+      const sien = propre(action, record);
+      if (sien) {
+        row.append(sien);
+        continue;
+      }
       const button = node('button', 'output-action output-action-' + action.id);
       // (0.6.261) In the column of the Studio, a greyed one still answers (`greyable`: its `disabled` said by
       // aria-disabled), as « Générer »: the keys reach it, its reason is shown at its focus and said (`onGreyed`) at

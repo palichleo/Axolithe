@@ -6,8 +6,16 @@
     "name": "RIFE",
     "does": "Interpoler une vidéo.",
     "group": "retouch",
+    "license": {
+      "kind": "open",
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html"
+    },
     "order": 3,
     "version": "4.26"
+  },
+  "usages": {
+    "interpolate": { "rang": 10 }
   },
   "tasks": ["interpolate"],
   "shown": ["multiplier", "mode"],

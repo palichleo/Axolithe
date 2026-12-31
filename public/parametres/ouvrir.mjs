@@ -93,6 +93,7 @@ export function ouvertureDesParametres(axolithe) {
           if (historyChanged) void refreshHistory().catch(error => notice(error.message));
           // Read after what was still being kept (kept, above): what the server holds now.
           axolithe.graphicsUI.load(initial.preferences.gpus);
+          axolithe.rendreLaCarte.montrer(initial.preferences.yieldCard);
         }
         $('engine-path').value = state.config.enginePath || '';
         // What the fields of the generation hold now is what is kept (the part « generation » compares to it).
@@ -198,47 +199,48 @@ export function ouvertureDesParametres(axolithe) {
   /** « Localiser » un fichier, dans la fenêtre du système : le moteur, un modèle, son projecteur. */
   function ecouterLocaliser() {
     for (const button of document.querySelectorAll('[data-file-kind]'))
-      button.onclick = async () => {
+      button.onclick = () => {
         if (state.operation || button.disabled || isGreyed(button) || !$('settings').open) return;
         const kind = button.dataset.fileKind,
           // (Un fichier DFLASH se cherche à côté du modèle, comme un modèle.)
           id = { engine: 'engine-path', projector: 'projector-path' }[kind] ?? 'model-path';
-        const controller = new AbortController();
-        state.filePicker = controller;
-        state.operation = true;
-        $('config-error').hidden = true;
-        updateControls();
-        try {
-          const result = await (
-            await api('files/choose', { kind: kind === 'dflash' ? 'model' : kind, initialPath: $(id).value }, { signal: controller.signal })
-          ).json();
-          if (!controller.signal.aborted && $('settings').open && result.path) {
-            if (kind === 'dflash') {
-              axolithe.reglerLeLLM({ dflash: result.path });
-              showPathEnds();
-              return;
-            }
-            $(id).value = result.path;
-            showPathEnds();
+        return choisirUnFichier(kind === 'dflash' ? 'model' : kind, $(id).value, chemin => {
+          if (kind === 'dflash') axolithe.reglerLeLLM({ dflash: chemin });
+          else {
+            $(id).value = chemin;
             // (0.6.800) A file chosen is kept at once (once this choice is over, further down).
             void keepSetting(kind === 'engine' ? 'engine' : 'llm');
           }
-        } catch (error) {
-          if (!controller.signal.aborted && $('settings').open) {
-            $('config-error').textContent = error.message;
-            $('config-error').hidden = false;
-          }
-        } finally {
-          if (state.filePicker === controller) {
-            state.filePicker = null;
-            state.operation = false;
-            updateControls();
-          }
-        }
+          showPathEnds();
+        });
       };
+  }
+  /** La fenêtre du système, ouverte sur `depart` ; le fichier choisi est rendu à `prendre`. */
+  async function choisirUnFichier(kind, depart, prendre) {
+    if (state.operation || !$('settings').open) return;
+    const controller = new AbortController();
+    state.filePicker = controller;
+    state.operation = true;
+    $('config-error').hidden = true;
+    updateControls();
+    try {
+      const result = await (await api('files/choose', { kind, initialPath: depart }, { signal: controller.signal })).json();
+      if (!controller.signal.aborted && $('settings').open && result.path) prendre(result.path);
+    } catch (error) {
+      if (!controller.signal.aborted && $('settings').open) {
+        $('config-error').textContent = error.message;
+        $('config-error').hidden = false;
+      }
+    } finally {
+      if (state.filePicker === controller) {
+        state.filePicker = null;
+        state.operation = false;
+        updateControls();
+      }
+    }
   }
   return {
     openExaKey, tokenSaved, requestSettingsClose, openSettings, parametresFermes, openFound, paintGraphicsCards, openCloudLit,
-    ecouterLocaliser,
+    ecouterLocaliser, choisirUnFichier,
   };
 }

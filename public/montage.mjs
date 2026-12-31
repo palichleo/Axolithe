@@ -236,6 +236,8 @@ export function setupMontage({
   // of each), the longest it makes, `unavailable` (the reason this computer cannot run it) or `missing` (its files to
   // download); null for a verb it does not make. Empty: the server chooses, and the card names what it answered.
   videoModels = () => [],
+  // Un modèle pris à la main, gardé pour les prises suivantes (choix-du-modele.mjs).
+  retenirLeChoix,
   // (0.6.464, relecture des lots 5 et 6, n° 9) Reads those models again (the tools of the Studio, /api/studio): once a
   // download made here ends, or the settings closed (toolsChanged), a model there now is no longer said missing in their list.
   relist = async () => {},
@@ -939,8 +941,9 @@ export function setupMontage({
     // (0.6.519) An empty bobine nobody sized takes the format and the size of the first video laid on it.
     next = firstShape(next);
     remember(montage, group);
-    // (0.6.461) A take to create laid by this change is made with the model last chosen.
-    settle(stamped(next), { select, still });
+    const dit = amene(montage, next);
+    settle(next, { select, still });
+    if (dit) notice(dit);
   }
   /** Why the bobine cannot be changed now ('' when it can). */
   function refusal() {
@@ -2770,9 +2773,6 @@ export function setupMontage({
     } catch (error) {
       problem = error.message;
     }
-    // (0.6.510) A film of the Chat laid before the Studio has read its models (the Bobine opened from the Chat on a
-    // page that never showed it): read first, so that its takes are named LTX 2.5 (chatStamped).
-    if (fromChat && arranging === mine && !(videoModels() ?? []).length) await relist().catch(() => {});
     // (Let go meanwhile: stopped, the page left, another bobine come in its place.)
     if (arranging !== mine) return { stopped: true };
     arranging = null;
@@ -2790,9 +2790,7 @@ export function setupMontage({
     asks = [...asks, { request: asked, say: plan.say ?? '' }].slice(-ASKS);
     if (result.montage !== before) {
       remember(before);
-      // (0.6.461) The takes it lays are made with the model last chosen. (0.6.510) Those of a film of the Chat with
-      // the model the Chat proposes its videos with, LTX 2.5 (his answer of 28/11): each card keeps its list.
-      montage = recast(fromChat ? chatStamped(result.montage, before) : stamped(result.montage, before));
+      montage = recast(result.montage);
       pending = true;
       await keep();
     }
@@ -3451,6 +3449,8 @@ export function setupMontage({
       suite,
       verb: suite ? 'extend_video' : 'create_video',
       family: familyOf(plan),
+      // Choisi pour elle ; sinon il suit ce qu'on lui donne (bobine/modeles.mjs, defaultFamily).
+      own: Boolean(plan.todo.model),
       words,
       continued: continued ? continued.id : null,
       waits: Boolean(suite && before && isTodo(before)),
@@ -3482,8 +3482,7 @@ export function setupMontage({
       simple.to = (plan.from ?? 0) + patch.to;
     if (typeof patch.model === 'string' && patch.model !== plan.todo.model) {
       simple.model = patch.model;
-      // (0.6.461, B04) The model chosen for it is the one the next takes are laid with, as its card chose it.
-      retenir(patch.model);
+      retenir(patch.model, plan);
     }
     // (0.6.600, lot 5) A sound to create: its model is a workflow, kept for the next one.
     if (typeof patch.workflow === 'string' && patch.workflow !== plan.todo.workflow) {
@@ -3655,7 +3654,7 @@ export function setupMontage({
     ...{ annoncer, entrouvrir, importFile, knowSound, refusal },
     ...{ lightFrom, lightScreen, linked, newId, notice, now, percent, popOf, refused, say, sayActs, sayBar, sayPlan, showTake, stateOf, takeLabel, timers },
     ...{ titleBar, trackName, travel, uncarry, update },
-    ...{ longestFor, videoModels, workflowOf, modelFor, estimate, relist, argsOf, filmSize, tellElement, frameTo, takeFilm },
+    ...{ retenirLeChoix, longestFor, videoModels, workflowOf, modelFor, estimate, relist, argsOf, filmSize, tellElement, frameTo, takeFilm },
     ...{ side, relister, switchTo, removeOpen, discard, rename },
   };
   // L'état de la bobine que ces modules lisent, et ce qu'ils en changent.
@@ -3685,7 +3684,7 @@ export function setupMontage({
   };
   for (const [name, [get, set]] of Object.entries(etat)) Object.defineProperty(b, name, { get, set });
   const rendre = fonctions => (Object.assign(b, fonctions), fonctions);
-  const { limits, familyOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir } = setupModeles(b),
+  const { limits, familyOf, abilities, modelName, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir, amene } = setupModeles(b),
     { formatTo, shapeTo, firstShape, sayFormat, sizeLines, sizeRefused, chooseSize, heldWhy, pickerNow } = setupTaille(Object.assign(b, { verbOf, familyOf })),
     { filmKey, paintPiece, relireLesFilms } = setupFilms(b),
     { openMenu, closeMenu, placeMenu, paintMenu, menuOuvert, nomEnMain } = setupMenu(b),

@@ -220,6 +220,7 @@ async function settingsUI({
     prisesDuFil: () => () => {},
     gestesDesPrises: () => () => {},
     creationsDuChat: () => ({ suit: () => false, recu: () => false, finir() {} }),
+    choixDuModele: () => async () => {},
     filmsDuChat: () => ({ relire: () => false, aSaPrise: () => false, tient: () => false, suivre() {} }),
     retourALOnglet: () => ({ garder() {}, reprendre: async () => false }),
     setupLibrary: () => ({
@@ -255,6 +256,7 @@ async function settingsUI({
       close() {},
     }),
     // Application › Cartes graphiques: no card here, nothing kept of its own (tests/graphics-cards.mjs).
+    reglerLaCarteRendue: () => ({ montrer() {} }),
     setupGraphicsCards: () => ({ load() {}, show() {}, dirty: () => false, save: async () => null, revert() {} }),
     // (0.6.800) The settings save themselves: the real queue and the real watch of their fields.
     donner,

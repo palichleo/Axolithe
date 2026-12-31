@@ -14,6 +14,7 @@ from runner.engine import (
     diagnostics,
     frames,
     generate,
+    loras,
     make_scene,
     preflight,
     release,
@@ -120,6 +121,7 @@ def _serve(config, source, destination):
                     'frames',
                     'make_scene',
                     'place',
+                    'loras',
                     'release',
                     'unload',
                     'shutdown',
@@ -128,7 +130,7 @@ def _serve(config, source, destination):
                     raise ValueError('Unsupported worker method')
                 if not isinstance(params, dict):
                     raise ValueError('Worker params must be an object')
-                if method not in ('preflight', 'generate', 'frames', 'make_scene', 'place', 'release') and params:
+                if method not in ('preflight', 'generate', 'frames', 'make_scene', 'place', 'loras', 'release') and params:
                     raise ValueError('This method accepts no parameters')
 
                 def progress(**data):
@@ -143,7 +145,7 @@ def _serve(config, source, destination):
 
                 # One thread imports at a time: what the worker imports in the background stands
                 # aside for a request that needs the libraries, and goes on after it.
-                imports = ('preflight', 'generate', 'frames', 'make_scene', 'place')
+                imports = ('preflight', 'generate', 'frames', 'make_scene', 'place', 'loras')
                 turn = warm.aside() if method in imports else nullcontext()
                 with redirect_stdout(sys.stderr), turn:
                     if method == 'diagnostics':
@@ -158,6 +160,8 @@ def _serve(config, source, destination):
                         result = make_scene(params, config)
                     elif method == 'place':
                         result = place(params, config)
+                    elif method == 'loras':
+                        result = loras(params, config)
                     elif method == 'unload':
                         result = unload()
                     elif params:

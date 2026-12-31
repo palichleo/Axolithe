@@ -2,9 +2,8 @@
 
 import functools
 
-from runner.models import naming
+from runner.models import adapters, naming
 from runner.models.headers import header
-from runner.models.lora_keys import validate_lora
 from runner.models.precision import scale_fits
 from runner.said import about
 
@@ -48,6 +47,11 @@ def validate_signature(role, header):
             raise ValueError('Incompatible ' + role + ' checkpoint: ' + key)
 
 
+def check_lora(entries, model):
+    """Refuses a LoRA that is not for this model, from the headers of the two files."""
+    adapters.check(entries, model, called())
+
+
 def validate_krea2_components(job):
     """Checks Krea2 tensor signatures, INT8 scales and LoRA targets before any GPU work."""
     # The tokenizer is a folder, not a checkpoint: it is checked by preflight and the pipeline.
@@ -66,5 +70,5 @@ def validate_krea2_components(job):
                         raise ValueError('Missing/incompatible INT8 scale: ' + key)
     for item in job['loras']:
         with about(item['path']):
-            validate_lora(header(item['path']), headers['model'], called())
+            check_lora(header(item['path']), headers['model'])
     return headers

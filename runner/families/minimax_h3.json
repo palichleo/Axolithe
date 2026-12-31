@@ -6,12 +6,24 @@
     "name": "MiniMax H3",
     "does": "Vidéos de 5 à 15 s, avec le son.",
     "group": "video",
+    "license": {
+      "kind": "conditions",
+      "name": "MiniMax H3 Community License Agreement",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE"
+    },
     "order": 2,
     "names": [
-      { "match": "omni", "name": "Omni" },
-      { "match": "^(?!.*ref2va).*fl2va", "name": "De base" }
+      { "match": "omni", "name": "Omni", "usages": ["video", "subjects", "extend"] },
+      { "match": "^(?!.*ref2va).*fl2va", "name": "De base", "usages": ["video", "animate", "between"] }
     ],
     "downloads": ["minimax_h3_fl2va_pruned_int8_convrot.safetensors"]
+  },
+  "usages": {
+    "video": { "rang": 30 },
+    "animate": { "rang": 30 },
+    "between": {},
+    "subjects": {},
+    "extend": { "rang": 10 }
   },
   "tasks": ["create_video", "extend_video"],
   "shown": ["stage", "steps", "fps", "audio"],

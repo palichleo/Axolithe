@@ -6,17 +6,25 @@
     "name": "Krea 2",
     "does": "Photos, illustrations, retouche d’une image.",
     "group": "image",
+    "license": {
+      "kind": "conditions",
+      "name": "Krea 2 Community License Agreement v.1",
+      "url": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/LICENSE.pdf"
+    },
     "order": 1,
     "names": [
       { "match": "turbo", "name": "Turbo" }
     ]
+  },
+  "usages": {
+    "image": { "rang": 20 },
+    "image_edit": { "rang": 10 }
   },
   "tasks": ["create_image"],
   "shown": ["steps", "cfg", "denoise", "expandPrompt"],
   "camera": { "create_image": "angle" },
   "hardware": { "cuda": true },
   "memory": { "works": 3.4, "least": 3.4 },
-  "styles": true,
   "sizes": {
     "skip": 2,
     "further": {
@@ -156,21 +164,8 @@
   },
   "loras": {
     "max": 32,
-    "strength": {
-      "type": "number",
-      "min": -4,
-      "max": 4
-    },
-    "signature": [
-      {
-        "key": "(?:^|\\.)lora_A\\.weight$",
-        "shape": [null, null]
-      },
-      {
-        "key": "(?:^|\\.)lora_B\\.weight$",
-        "shape": [null, null]
-      }
-    ]
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["krea[-_ ]?2"]
   },
   "features": ["promptTemplate", "promptExpansion"],
   "promptExpansionDefault": {
@@ -265,6 +260,5 @@
         "required": false
       }
     ]
-  },
-  "preference": 1
+  }
 }

@@ -2,7 +2,7 @@
 //! règle de style la sienne, dans une propriété à nous que la page relit (`--axolithe-regle`, « fichier@accolade »). Rien
 //! d'autre ne change, et aucune ligne n'est ajoutée.
 
-use super::super::balises::balises;
+use super::super::balises::{Balise, balises};
 use super::css;
 
 /// Un nom de fichier sans rien qui ferme un texte CSS ; la page le relit (`decodeURIComponent`).
@@ -42,19 +42,28 @@ fn regles(css_: &str, nom: &str, depuis: usize) -> impl Iterator<Item = (usize, 
     })
 }
 
-/// Une page HTML (sans sa marque d'ordre des octets), nommée `nom`.
+fn place(balise: &Balise<'_>) -> (usize, String) {
+    (
+        balise.apres_le_nom,
+        format!(" data-axolithe-place=\"{}\"", balise.debut),
+    )
+}
+
+/// Une page HTML (sans sa marque d'ordre des octets), nommée `nom`, à retoucher.
 pub fn page(html: &str, nom: &str) -> String {
     let mut ajouts = Vec::new();
     for balise in balises(html) {
-        ajouts.push((
-            balise.apres_le_nom,
-            format!(" data-axolithe-place=\"{}\"", balise.debut),
-        ));
+        ajouts.push(place(&balise));
         if balise.nom().eq_ignore_ascii_case("style") {
             ajouts.extend(regles(&html[balise.contenu.clone()], nom, balise.contenu.start));
         }
     }
     avec(html, ajouts)
+}
+
+/// La même sans ses règles, quand seules les places des éléments servent (les notes).
+pub fn places(html: &str) -> String {
+    avec(html, balises(html).map(|balise| place(&balise)).collect())
 }
 
 /// Une feuille de style voisine, nommée `nom`.

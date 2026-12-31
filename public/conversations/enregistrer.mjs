@@ -94,6 +94,7 @@ export function enregistrement(axolithe) {
       if (state.disablingHistory) await historiqueEcrit();
       const { preferences } = await (await api('preferences', patch)).json();
       state.saveHistory = preferences.saveHistory;
+      state.yieldCard = preferences.yieldCard ?? state.yieldCard;
       await refreshHistory().catch(error => notice(error.message));
       return true;
     } catch (error) {

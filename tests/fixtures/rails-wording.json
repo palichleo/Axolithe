@@ -7,7 +7,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -93,6 +93,14 @@
          "maxItems": 2,
          "description": "Images whose subject, character or style must be reused."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "with_text",
+          "image"
+         ],
+         "description": "What is made. with_text: a poster, or text written in the picture. image: any other picture."
+        },
         "workflow": {
          "type": "string",
          "enum": [
@@ -100,7 +108,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -154,7 +162,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début : Wan 2.2 en anime une ; LTX 2.5 et MiniMax H3 font aussi le son. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Pas de sujets de référence ni de vidéo à prolonger. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -162,7 +170,7 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound, since the clip has sound: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
+         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound when the model makes it: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
         },
         "start_image": {
          "type": "object",
@@ -617,13 +625,21 @@
          "maxLength": 8000,
          "description": "The sound, written for an audio model that knows nothing of this conversation, in English. For music: a comma-separated list of tags, then one sentence: genre and era, mood, tempo in BPM, key if it matters, the instruments, the voice (female or male, its tone, sung or rapped) or \"instrumental\", and the production (lo-fi, live room, polished studio). For a sound effect: one or two sentences saying what makes the sound, the material, the action and its rhythm, the place and its acoustics (small room, open field, street), how near it is, and what comes before or after. Only concrete, audible things: a word like \"epic\" or \"beautiful\" alone says little. Never put the lyrics here."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "music",
+          "sound"
+         ],
+         "description": "What is made. music: a song with sung lyrics, or an instrumental piece. sound: sound effects, noises and ambiences, without music or singing."
+        },
         "workflow": {
          "type": "string",
          "enum": [
           "Bruitages (MOSS-SoundEffect v2)",
           "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -669,7 +685,7 @@
        },
        "required": [
         "prompt",
-        "workflow"
+        "use"
        ],
        "additionalProperties": false
       }
@@ -679,7 +695,7 @@
      "type": "function",
      "function": {
       "name": "upscale",
-      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -849,7 +865,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. (accepts: source)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -859,6 +875,14 @@
          "maxLength": 8000,
          "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For Qwen-Image-Edit: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "with_text",
+          "image"
+         ],
+         "description": "What is made. with_text: a poster, or text written in the picture. image: any other picture."
+        },
         "workflow": {
          "type": "string",
          "enum": [
@@ -866,7 +890,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -913,7 +937,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début : Wan 2.2 en anime une ; LTX 2.5 et MiniMax H3 font aussi le son. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Pas de sujets de référence ni de vidéo à prolonger. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début. (accepts: start_image)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -921,7 +945,7 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound, since the clip has sound: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
+         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound when the model makes it: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
         },
         "workflow": {
          "type": "string",
@@ -1002,13 +1026,21 @@
          "maxLength": 8000,
          "description": "The sound, written for an audio model that knows nothing of this conversation, in English. For music: a comma-separated list of tags, then one sentence: genre and era, mood, tempo in BPM, key if it matters, the instruments, the voice (female or male, its tone, sung or rapped) or \"instrumental\", and the production (lo-fi, live room, polished studio). For a sound effect: one or two sentences saying what makes the sound, the material, the action and its rhythm, the place and its acoustics (small room, open field, street), how near it is, and what comes before or after. Only concrete, audible things: a word like \"epic\" or \"beautiful\" alone says little. Never put the lyrics here."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "music",
+          "sound"
+         ],
+         "description": "What is made. music: a song with sung lyrics, or an instrumental piece. sound: sound effects, noises and ambiences, without music or singing."
+        },
         "workflow": {
          "type": "string",
          "enum": [
           "Bruitages (MOSS-SoundEffect v2)",
           "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -1054,7 +1086,7 @@
        },
        "required": [
         "prompt",
-        "workflow"
+        "use"
        ],
        "additionalProperties": false
       }
@@ -1066,7 +1098,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1180,6 +1212,14 @@
          "maxItems": 2,
          "description": "Images whose subject, character or style must be reused."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "with_text",
+          "image"
+         ],
+         "description": "What is made. with_text: a poster, or text written in the picture. image: any other picture."
+        },
         "workflow": {
          "type": "string",
          "enum": [
@@ -1187,7 +1227,7 @@
           "Qwen-Image-Edit",
           "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -1241,7 +1281,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début : Wan 2.2 en anime une ; LTX 2.5 et MiniMax H3 font aussi le son. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- Wan 2.2 Texte. Faire une vidéo de 2 à 5 secondes depuis un texte seul, sans le son. Elle ne prend pas d’image de début. (accepts: prompt only)\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Pas de sujets de référence ni de vidéo à prolonger. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1249,7 +1289,7 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound, since the clip has sound: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
+         "description": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound when the model makes it: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model."
         },
         "start_image": {
          "anyOf": [
@@ -1770,13 +1810,21 @@
          "maxLength": 8000,
          "description": "The sound, written for an audio model that knows nothing of this conversation, in English. For music: a comma-separated list of tags, then one sentence: genre and era, mood, tempo in BPM, key if it matters, the instruments, the voice (female or male, its tone, sung or rapped) or \"instrumental\", and the production (lo-fi, live room, polished studio). For a sound effect: one or two sentences saying what makes the sound, the material, the action and its rhythm, the place and its acoustics (small room, open field, street), how near it is, and what comes before or after. Only concrete, audible things: a word like \"epic\" or \"beautiful\" alone says little. Never put the lyrics here."
         },
+        "use": {
+         "type": "string",
+         "enum": [
+          "music",
+          "sound"
+         ],
+         "description": "What is made. music: a song with sung lyrics, or an instrumental piece. sound: sound effects, noises and ambiences, without music or singing."
+        },
         "workflow": {
          "type": "string",
          "enum": [
           "Bruitages (MOSS-SoundEffect v2)",
           "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
         "seed": {
          "type": "integer",
@@ -1822,7 +1870,7 @@
        },
        "required": [
         "prompt",
-        "workflow"
+        "use"
        ],
        "additionalProperties": false
       }
@@ -1832,7 +1880,7 @@
      "type": "function",
      "function": {
       "name": "upscale",
-      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {

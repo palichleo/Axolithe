@@ -1,30 +1,23 @@
 /*
  * L'utilisateur retouche sa maquette à la main : un texte écrit sur place, une couleur. Une pièce de `sonde.js`, que copie.rs n'y
- * met, avec couleurs.js, que dans le cadre qu'il retouche : la maquette ne réagit plus à ses propres clics. La page d'Axolithe
- * donne un port au cadre (`retoucher`) : tout passe par lui, et la maquette ne l'a jamais.
+ * met, avec couleurs.js, que dans le cadre qu'il retouche : la maquette ne réagit plus à ses propres clics. Tout passe par
+ * le port (port.js) ; ce qui est choisi y est posé (`choix`), pour qui en a besoin.
  *   reçoit { quoi: 'couleur', propriete, valeur, fini }, { quoi: 'annuler', id }, { quoi: 'finir' }
- *   envoie { quoi: 'prete' } (le port reçu : plus rien ne réagit), { quoi: 'finie' } (après finir : ce qui était en cours
- *          d'écriture est parti), { quoi: 'choix', rect, couleurs } (rien de choisi : rect null), { quoi: 'rect', rect }, { quoi: 'retouche', id,
+ *   envoie { quoi: 'finie' } (après finir : ce qui était en cours d'écriture est parti), { quoi: 'choix', rect, couleurs } (rien de choisi : rect null), { quoi: 'rect', rect }, { quoi: 'retouche', id,
  *          retouche }, { quoi: 'echap' }, { quoi: 'annuler' } (Ctrl+Z)
  */
-({ page, couleur }) => {
-  // Tenus avant que la maquette ne tourne : elle ne peut pas les remplacer pour prendre le port.
-  const lire = nom => Object.getOwnPropertyDescriptor(MessageEvent.prototype, nom).get,
-    [source, donnees, ports] = ['source', 'data', 'ports'].map(lire),
-    arreter = Event.prototype.stopImmediatePropagation,
-    poster = MessagePort.prototype.postMessage,
-    ecouterLePort = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage').set;
-  const couleurs = (null /* couleurs */)({ couleur }),
+({ port, couleur }) => {
+  const arreter = Event.prototype.stopImmediatePropagation,
+    couleurs = (null /* couleurs */)({ couleur }),
     BLANCS = /^([\t\n\f\r ]*)([^]*?)([\t\n\f\r ]*)$/,
     MUETS = /^(script|style|textarea|option|title|noscript)$/,
     faites = new Map();
-  let port = null,
-    suivant = 0,
+  let suivant = 0,
     choisi = null,
     saisie = null,
     essai = null,
     traits = null;
-  const dire = message => port && poster.call(port, message);
+  const { dire } = port;
 
   // --- Ce qu'on voit : un trait fin sous la souris, un autre autour de ce qui est choisi.
   function poserLesTraits() {
@@ -51,11 +44,12 @@
   };
   function montrerLeChoix() {
     if (!choisi?.isConnected) choisi = null;
+    port.choix.element = choisi;
     tracer(traits.choix, choisi);
     dire(choisi ? { quoi: 'choix', rect: rectDe(choisi), couleurs: couleurs.de(choisi) } : { quoi: 'choix', rect: null });
   }
   function bouger() {
-    if (!port) return;
+    if (!port.relie()) return;
     traits.survol.style.display = 'none';
     tracer(traits.choix, choisi);
     if (choisi?.isConnected) dire({ quoi: 'rect', rect: rectDe(choisi) });
@@ -151,19 +145,18 @@
     montrerLeChoix();
   }
 
-  function recevoir(evenement) {
-    const message = donnees.call(evenement);
-    if (message?.quoi === 'finir') {
-      finirLaSaisie(true);
-      dire({ quoi: 'finie' });
-    } else if (message?.quoi === 'couleur') colorer(message);
-    else if (message?.quoi === 'annuler') {
-      finirLaSaisie(false);
-      faites.get(message.id)?.();
-      faites.delete(message.id);
-      montrerLeChoix();
-    }
-  }
+  port.sur('port', () => traits || poserLesTraits());
+  port.sur('finir', () => {
+    finirLaSaisie(true);
+    dire({ quoi: 'finie' });
+  });
+  port.sur('couleur', colorer);
+  port.sur('annuler', message => {
+    finirLaSaisie(false);
+    faites.get(message.id)?.();
+    faites.delete(message.id);
+    montrerLeChoix();
+  });
 
   // --- La maquette ne réagit plus : tout ce qui vient de la souris et du clavier s'arrête ici.
   function choisir(evenement) {
@@ -173,6 +166,8 @@
     if (!(cible instanceof Element)) return;
     const noeud = texteSous(cible, x, y);
     choisi = noeud ? noeud.parentElement : cible;
+    const { left, top, width, height } = choisi.getBoundingClientRect();
+    Object.assign(port.choix, { x: width ? (x - left) / width : 0, y: height ? (y - top) / height : 0 });
     essai = null;
     montrerLeChoix();
     if (noeud && ecrivable(noeud)) ouvrirLaSaisie(noeud, x, y);
@@ -196,7 +191,7 @@
     // Ce que le navigateur ferait de lui-même : suivre un lien, ouvrir une liste, prendre le curseur.
     EMPECHES = /^(click|dblclick|auxclick|mousedown|contextmenu|dragstart|submit)$/;
   function retenir(evenement) {
-    if (!port) return;
+    if (!port.relie()) return;
     arreter.call(evenement);
     const { type } = evenement,
       dansLaSaisie = Boolean(saisie) && evenement.composedPath().includes(saisie.element);
@@ -212,18 +207,4 @@
   for (const type of RETENUS) window.addEventListener(type, retenir, { capture: true });
   window.addEventListener('scroll', bouger, { capture: true, passive: true });
   window.addEventListener('resize', bouger);
-  window.addEventListener(
-    'message',
-    evenement => {
-      if (source.call(evenement) !== page || donnees.call(evenement)?.axolithe !== 'apercu' || donnees.call(evenement).quoi !== 'retoucher') return;
-      arreter.call(evenement);
-      const [recu] = ports.call(evenement);
-      if (!recu) return;
-      port = recu;
-      ecouterLePort.call(port, recevoir);
-      if (!traits) poserLesTraits();
-      dire({ quoi: 'prete' });
-    },
-    true,
-  );
 }

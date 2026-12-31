@@ -30,6 +30,7 @@ use crate::versions::{self, GARDE, creer, lire_ordinaire};
 
 mod copies;
 mod ecart;
+pub mod notes;
 mod retouche;
 mod retrait;
 pub mod vue;

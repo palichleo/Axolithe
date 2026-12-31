@@ -5,11 +5,13 @@
 
 use std::path::Path;
 
+use axolithe_models::besoin::Mesure;
 use axolithe_models::placement::{Memoire, Placement, Savoir};
 use axolithe_models::profils::{self, Dense, Lancement, PART_A_MESURER, PART_SEULE};
 use serde_json::{Value, json};
 
 use super::choix::AMesurer;
+use super::lora::Charges;
 use super::part::{Part, Voie, compte};
 use super::{Lancement as Demande, Moteur};
 use crate::reglages::ConfigLlm;
@@ -53,7 +55,15 @@ pub(super) fn reglage(demande: &Demande) -> String {
         demande.projecteur,
         demande.contexte,
         demande.couches_gpu,
-        demande.options,
+        demande.options.sans_les_loras(),
+        // Ce qu'ils pèsent compte, pas leurs forces.
+        demande
+            .options
+            .loras
+            .0
+            .iter()
+            .map(|lora| &lora.path)
+            .collect::<Vec<_>>(),
         octets(&demande.modele),
         octets(&demande.projecteur),
     ])
@@ -147,7 +157,10 @@ impl Moteur {
         let modele = axolithe_models::gguf::morceaux(Path::new(&config.model_path))
             .into_iter()
             .next()?;
-        let disposition = axolithe_models::gguf::disposition(&modele, axolithe_models::gguf::LIMITE_DISPOSITION)?;
+        let mut disposition = axolithe_models::gguf::disposition(&modele, axolithe_models::gguf::LIMITE_DISPOSITION)?;
+        // Ses LoRA prennent leur place comme à l'ouverture (lora.rs) : un gros peut demander une carte de plus.
+        let (loras, _) = Charges::choisir(&modele, &config.options.loras);
+        loras.peser(&mut disposition);
         let nom = modele.to_string_lossy();
         let moteur = Path::new(&config.engine_path);
         let connue = (1..=cartes.len()).find_map(|cartes| {
@@ -162,6 +175,11 @@ impl Moteur {
                 cartes,
                 un_exemplaire: false,
             })
+        });
+        // Un compte du moteur ne les charge pas ; l'estimation les a avec ses tenseurs.
+        let connue = connue.map(|mesure| Mesure {
+            poids: mesure.poids + loras.octets(),
+            ..mesure
         });
         let mesure = connue.or_else(|| axolithe_models::moe::estimer(&disposition, f64::from(config.context_size)));
         let blocs = disposition

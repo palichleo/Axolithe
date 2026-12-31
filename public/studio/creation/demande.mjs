@@ -12,13 +12,14 @@ import { inputMissing } from '../valeurs.mjs';
 export function demande(studio) {
   const {
     etat, drafts, current, verbOf, finishOn, outputSource, finishFactor, heldObject, refilming, turned, offered,
-    refilmRefusal, orbitState, refilmChoice, boxes, ballIn, sayCamera, maquette, stageOf, loraArgs,
+    vueRefusee, orbitState, refilmChoice, boxes, ballIn, sayCamera, maquette, stageOf, loraArgs,
   } = studio;
-  function request() {
+  /** `pour` : un texte à la place du sien, pour seulement demander combien de temps elle prendrait ; rien n'est alors écrit. */
+  function request(pour) {
     const draft = drafts[etat.mode],
       workflow = current(),
       verb = verbOf(),
-      prompt = draft.prompt.trim();
+      prompt = pour ?? draft.prompt.trim();
     if (!workflow) throw Error('Aucun modèle prêt pour cette création.');
     // (0.6.256) Agrandir, Interpoler: the take, the model of the page named, its factor; no prompt, no setting.
     const finish = finishOn();
@@ -28,6 +29,9 @@ export function demande(studio) {
       if (factor !== null) args[workflow.finish.key] = factor;
       return { verb, args, edits: {}, styles: [], finish: { verb: finish.verb, record: finish.record } };
     }
+    // Une prise vue d'ailleurs : le bouton est gris et dit pourquoi ; ses touches viennent quand même ici.
+    const held = etat.vue ? vueRefusee(workflow) : '';
+    if (held) throw Error(held);
     // (0.6.555) Objet 3D: its image and its settings, no prompt (none is sent: its tool has none).
     if (promptless(etat.mode)) {
       const lacking = inputMissing(workflow, draft.inputs, null) || heldObject();
@@ -58,9 +62,6 @@ export function demande(studio) {
     // (0.6.240) « Changer la caméra »: the pose held, or the one of the end with the one of the start. No
     // prompt: the one in the draft is of another video, and the server knows the one of the clip.
     if (refilming()) {
-      // (A camera the model does not make: « Changer la caméra » is greyed and says it; its keys still come here.)
-      const held = refilmRefusal(workflow);
-      if (held) throw Error(held);
       Object.assign(args, orbitArgs(orbitState(workflow).state), { intention: 'Angle changé, demandé dans le Studio.' });
       // (0.6.250) The size it is filmed again at, chosen on its bar.
       const { size } = refilmChoice(workflow);
@@ -136,7 +137,7 @@ export function demande(studio) {
       // (0.6.102) Within the bounds of the workflow, as the field then shows it: beyond them, the
       // nearest one. A switch is on or off (« false » went as the number 0, refused).
       const made = settingValue(setting, value);
-      store[setting.key] = made;
+      if (pour === undefined) store[setting.key] = made;
       // What the workflow fixes holds Axolithe: changed here, it is the user's own change of the
       // proposal (as on its card in the Chat), sent with the size it fixes too. As it is, nothing goes.
       if (setting.fixed) {

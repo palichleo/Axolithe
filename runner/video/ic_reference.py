@@ -47,6 +47,11 @@ def downscale_factor(entries):
     return factor
 
 
+def reads_a_guide(entries):
+    """Whether a LoRA (its header) says it reads reference videos: an IC-LoRA."""
+    return FACTOR in (entries.get('__metadata__') or {})
+
+
 def guides(job):
     """The reference videos of a job, in its order (the order the IC-LoRA reads them in)."""
     return [ref for ref in job['references'] if ref['role'] == ROLE]
@@ -110,7 +115,7 @@ def validate(job):
 def without(transformer, pool, source):
     """The model without one of its LoRAs (`source`, the name of its store in `pool`) for a while:
     its layers leave it out, the others keep theirs. A layer it shares with other LoRAs reads
-    theirs from a pair merged for the time being (pool.adapter keeps one pair a layer), which
+    theirs from a change merged for the time being (pool.change keeps one a layer), which
     leaves the GPU after. Yields how many layers it was taken off."""
     changed = []
     for module in transformer.modules():
@@ -126,11 +131,11 @@ def without(transformer, pool, source):
     finally:
         for module, adapters, merged, shared in changed:
             if shared:
-                # (0.6.549) The pair merged meanwhile (its other LoRAs without this one) never stays, whether the
+                # (0.6.549) What was merged meanwhile (its other LoRAs without this one) never stays, whether the
                 # layer had one before or not: kept, the next video would read that layer without the IC-LoRA.
                 made = pool.merged.pop(module.location, None)
                 if made is not None:
-                    size = sum(value.numel() * value.element_size() for value in made)
+                    size = made[0].bytes()
                     pool.merged_bytes -= size
                     pool.bytes -= size
                 if merged is not None:

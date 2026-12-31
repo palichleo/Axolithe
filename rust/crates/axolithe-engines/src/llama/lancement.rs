@@ -284,8 +284,10 @@ impl Moteur {
             (cle, facon)
         });
         let ouvert = self.ouvert(contexte, devine);
+        let loras = self.verrou().loras.clone();
         if let Some(debuts) = &self.debuts {
-            debuts.ouvrir(ouvert.as_ref().map(|ouvert| ouvert.modele.clone()));
+            let lu = ouvert.clone().map(|ouvert| ouvert.avec(&loras.empreinte()));
+            debuts.ouvrir(lu.map(|ouvert| ouvert.modele));
         }
         let (entier_a_la_main, entier_si_dit) =
             entier_sur_sa_carte(contexte, couches, carte, prise, a_verifier, ajustable);
@@ -315,6 +317,7 @@ impl Moteur {
                 .iter()
                 .flat_map(|devineur| devineur.arguments(cartes.len(), placement.ajuste)),
         );
+        args.extend(loras.arguments());
         let variable = super::lire_variable("LLAMA_ARG_CACHE_RAM");
         self.reserve
             .noter_la_place(rangeables(&args, variable.as_deref().and_then(|v| v.to_str())));
@@ -438,6 +441,7 @@ impl Moteur {
         {
             let mut interieur = self.verrou();
             interieur.enfant = Some((id, tuer.clone()));
+            interieur.processus = Some(enfant.pid());
             interieur.entier_si_dit = entier_si_dit.then_some(id);
             interieur.partie_si_dit = (ajustable && !prevu && !placement.entier && occupee.is_none()).then_some(id);
         }

@@ -160,19 +160,21 @@ class WeightPool:
         self.order = []
         self.host = {}
         self.adapters = adapters
-        # The LoRAs of each layer: which ones (`adapted`, said by the layer when it is built),
-        # and their matrices once on the GPU (`merged`), where they stay.
+        # The LoRAs of each layer: which ones (`adapted`, said by the layer when it is built), and
+        # what they make of it once on the GPU (`merged`), where it stays (runner.models.adapters.form).
         self.adapted = {}
-        # Each LoRA file's pairs for the layers of the model, read once (see lora_layers).
+        # What each LoRA file has for the tensors of the model, read once (see lora_layers), and how many of the
+        # tensors that are no layer here it changed as they were laid (see moved).
         self.lora_cache = {}
+        self.moves = {}
         self.called = called
         # The keys of each store, listed once (see keys), and what it says of its precisions.
         self.listed = {}
         self.noted = {}
         self.merged = {}
         self.merged_bytes = 0
-        # What a LoRA adds to a layer's bias beside its pair (`diff_b` tensors), by layer, on
-        # the GPU: a few values a layer, set by the family when it builds the model.
+        # What is added to a layer's bias, by layer, on the GPU: set by a family that keeps the bias of one
+        # file with the weight of another (runner.models.minimax_h3).
         self.shifts = {}
         self.device = 'cuda'
         # What streaming costs: `first` is the first copy of each tensor, whose pages come from
@@ -313,21 +315,27 @@ class WeightPool:
         return keys
 
     def _unmerged(self):
-        """Bytes the LoRAs will take on the GPU once there (preload puts them first): their pairs
+        """Bytes the LoRAs will take on the GPU once there (preload puts them first): their matrices
         as the files give them, in the bfloat16 they are kept in. Left out, the pool was counted
         to keep that much more of the model than it does (1.2 GiB for LTX 2.5's subject LoRA),
-        and what it then copies at every step was not all in page-locked RAM."""
-        total = 0
+        and what it then copies at every step was not all in page-locked RAM.
+
+        A difference as large as its layer is there only when it fits in the share (see change)."""
+        held = self.bytes
         for location, adapters in self.adapted.items():
             if location in self.merged:
                 continue
-            for source, down, up, _strength in adapters:
-                store = self.stores[source]
-                for key in (down, up):
+            for source, _strength, one in adapters:
+                for role, key in one.keys.items():
+                    if role == 'alpha':
+                        continue
                     # The shape alone where the store gives it without reading the tensor.
+                    store = self.stores[source]
                     shape = store.get_slice(key).get_shape() if hasattr(store, 'get_slice') else None
-                    total += 2 * (math.prod(shape) if shape is not None else store.get_tensor(key).numel())
-        return total
+                    size = 2 * (math.prod(shape) if shape is not None else store.get_tensor(key).numel())
+                    if role != 'diff' or held + size <= self.limit:
+                        held += size
+        return held - self.bytes
 
     def bundle(self, location):
         if watch is not None:
@@ -530,49 +538,80 @@ class WeightPool:
         self.ahead[following] = (result, done, size)
         self.ahead_bytes += size
 
-    def adapter(self, location, adapters, dtype=None):
-        """The LoRAs of one layer as a single pair (down, up), on the GPU for good.
+    def change(self, location, adapters, dtype=None):
+        """What the LoRAs of one layer make of it, as one (runner.models.adapters.form), on the GPU for good.
 
-        Their down matrices are stacked and their up matrices set side by side, each scaled by
-        its strength: the layer then pays two small products whatever the number of LoRAs,
-        instead of two per LoRA with their matrices copied from RAM at every step (three LoRAs
-        cost a Krea 2 step 0.77 s that way, more than ComfyUI's patched weights).
+        Their pairs are stacked, each scaled by its strength: the layer then pays two small
+        products whatever the number of LoRAs, instead of two per LoRA with their matrices copied
+        from RAM at every step (three LoRAs cost a Krea 2 step 0.77 s that way, more than
+        ComfyUI's patched weights). Of the matrices as large as the layer, those that fit in the
+        share stay there; the others are copied each time the layer runs.
         """
+        from runner.models import adapters as kinds
+
         dtype = dtype or self.torch.bfloat16
         found = self.merged.get(location)
-        if found is None or found[0].dtype != dtype:
-            torch = self.torch
-            previous_size = sum(value.numel() * value.element_size() for value in (found or ()))
-            downs, ups = [], []
-            for source, down, up, strength in adapters:
-                store = self.stores[source]
-                downs.append(store.get_tensor(down).to(self.device, dtype=dtype))
-                ups.append(store.get_tensor(up).to(self.device, dtype=dtype) * strength)
-            found = (torch.cat(downs, dim=0), torch.cat(ups, dim=1))
-            size = sum(value.numel() * value.element_size() for value in found)
-            self.merged[location] = found
-            self.merged_bytes += size - previous_size
-            self.bytes += size - previous_size
-        return found
+        if found is None or found[1] != dtype:
+            before = found[0].bytes() if found else 0
+            made = kinds.joined(
+                kinds.changed(one, self.stores[source], self._plain, strength, self.device, dtype)
+                for source, strength, one in adapters
+            ).settled(dtype)
+            self.merged_bytes += made.bytes() - before
+            self.bytes += made.bytes() - before
+            for whole in made.wholes():
+                size = whole.matrix.numel() * dtype.itemsize
+                if self.bytes + size <= self.limit:
+                    whole.lay(self.device, dtype)
+                    self.merged_bytes += size
+                    self.bytes += size
+            found = self.merged[location] = made, dtype
+        return found[0]
+
+    def _plain(self, key):
+        """A tensor of the model as the plain values it stands for, for an adapter that reads it."""
+        return self.notes('model').plain(key, self.device, self.torch.float32)
 
     def lora_layers(self, source):
-        """{layer: (down, up, alpha)} of one LoRA file for the layers of the model, whatever the
-        tool that named its tensors (runner.models.lora_keys); read once."""
+        """{tensor of the model: what one LoRA file has for it}, whatever its kind and the tool that wrote it
+        (runner.models.adapters.find); read once."""
         found = self.lora_cache.get(source)
         if found is None:
-            from runner.models.lora_keys import lora_pairs
+            from runner.models import adapters
 
-            targets = {key.removeprefix('model.diffusion_model.') for key in self.stores['model'].keys()}
-            found = self.lora_cache[source] = lora_pairs(self.stores[source].keys(), targets, self.called)[0]
+            files = [adapters.described(self.stores[name]) for name in (source, 'model')]
+            found = self.lora_cache[source] = adapters.find(*files, self.called)[0]
         return found
+
+    def loras_of(self, key):
+        """[(LoRA, strength, what it has for it)] of a tensor of the model's file."""
+        key = key.removeprefix('model.diffusion_model.')
+        held = [(source, strength, self.lora_layers(source).get(key, ())) for source, strength in self.adapters]
+        return [(source, strength, one) for source, strength, ones in held for one in ones]
+
+    def moved(self, key, value):
+        """A tensor of the model that is no layer here (a norm, a table, a convolution), `value`, with what the LoRAs
+        add to it, once and for all."""
+        held = self.loras_of(key) if self.adapters else ()
+        if not held:
+            return value
+        from runner.models import adapters as kinds
+
+        for source in {source for source, *_ in held}:
+            self.moves[source] = self.moves.get(source, 0) + 1
+        changes = [
+            (one, kinds.changed(one, self.stores[source], self._plain, strength, value.device, value.dtype))
+            for source, strength, one in held
+        ]
+        return kinds.moved(value, key, changes)
 
     def applied(self):
         """{LoRA: layers of the model it changes} once the model is built, the LoRAs in the order
-        given. A LoRA may hold pairs for layers this pool does not serve (a connector read
-        once, a vector): they are not applied, and this is how to tell."""
-        counts = dict.fromkeys((source for source, _strength in self.adapters), 0)
+        given, the tensors that are no layer included (`moved`). A LoRA may be for layers this pool
+        does not serve (a connector read once): they are not applied, and this is how to tell."""
+        counts = {source: self.moves.get(source, 0) for source, _strength in self.adapters}
         for adapters in self.adapted.values():
-            for source, *_ in adapters:
+            for source in {source for source, *_ in adapters}:
                 counts[source] += 1
         return counts
 
@@ -585,7 +624,7 @@ class WeightPool:
         """
         # The LoRAs first: they are small and every step needs them; the model takes what is left.
         for location, adapters in self.adapted.items():
-            self.adapter(location, adapters)
+            self.change(location, adapters)
         pieces = self._pieces()
         following = dict(zip(pieces, list(pieces.values())[1:]))
         try:
@@ -767,18 +806,7 @@ def load_streamed(model, names, pool):
             self.out_features, self.in_features = weight.shape
             if notes.packed(location[1].removesuffix('.weight')):
                 self.in_features = pool.parts(location)[0]['steps'].shape[1] * precision.GRAIN
-            self.adapters = []
-            if location[0] == 'model':
-                stem = location[1].removesuffix('.weight').removeprefix('model.diffusion_model.')
-                for source, strength in pool.adapters:
-                    found = pool.lora_layers(source).get(stem + '.weight')
-                    if found:
-                        down, up, alpha = found
-                        store = pool.stores[source]
-                        # The pair is scaled by alpha / rank when the file gives an alpha.
-                        scale = store.get_tensor(alpha).item() / store.get_slice(down).get_shape()[0] if alpha else 1
-                        self.adapters.append((source, down, up, strength * scale))
-
+            self.adapters = pool.loras_of(location[1]) if pool.adapters and location[0] == 'model' else []
             if self.adapters:
                 pool.adapted[self.location] = self.adapters
 
@@ -794,16 +822,16 @@ def load_streamed(model, names, pool):
             wide intermediate is never written out, nor the branch before its sum. Any other
             weight computes the same in separate steps.
 
-            The layer's LoRAs read the activated rows and add up(down(rows)) to the result, in
-            the product itself (addmm_), scaled by the gate when the branch is summed in the
-            kernel: written out and added afterwards, that term was a pass over the layer's
-            whole output for each LoRA layer (LTX 2.5 with its subject LoRA, ten layers a block:
-            1.2 s a step where the same video takes 0.7 without)."""
+            The layer's LoRAs read the activated rows and add their terms to the result
+            (runner.models.adapters.form), scaled by the gate when the branch is summed in the
+            kernel. One that multiplies what the weight reads or gives has the activation, the
+            bias or the sum done apart."""
             bundle = pool.bundle(self.location)
             weight, scale, bias = bundle['weight'], bundle.get('scale'), bundle.get('bias')
-            shift = pool.shifts.get(self.location)
-            if shift is not None:
-                bias = shift if bias is None else bias + shift.to(bias.dtype)
+            change = pool.change(self.location, self.adapters, value.dtype) if self.adapters else None
+            for shift in (pool.shifts.get(self.location), change and change.bias):
+                if shift is not None:
+                    bias = shift if bias is None else bias + shift.to(bias.dtype)
             quantized = weight.dtype == torch.int8
             steps = bundle.get('steps')
             rows = value
@@ -822,7 +850,12 @@ def load_streamed(model, names, pool):
                     raise ValueError('Unknown activation ' + act)
                 if not quantized:
                     value, act = rows, None
-            summed = quantized and residual is not None
+            if change is not None and change.before:
+                value, act = change.read(rows), None
+            turned = change is not None and bool(change.after)
+            apart, bias = (bias, None) if turned else (None, bias)
+            summed = quantized and residual is not None and not turned
+            joined = dict(residual=residual, residual_scale=gate) if summed else {}
             if steps is not None:
                 # 4 or 6 bits a weight, brought back to 8-bit integers as the kernel reads them.
                 result = pool.kernels.w4a8_int8_linear(
@@ -835,10 +868,9 @@ def load_streamed(model, names, pool):
                     convrot_groupsize=self.rotation,
                     out_dtype=value.dtype,
                     input_act=act,
-                    residual=residual,
-                    residual_scale=gate,
+                    **joined,
                 )
-            elif quantized and (act is not None or residual is not None):
+            elif quantized and (act is not None or summed):
                 result = pool.kernels.int8_linear(
                     value,
                     weight,
@@ -848,8 +880,7 @@ def load_streamed(model, names, pool):
                     bool(self.rotation),
                     self.rotation or 256,
                     input_act=act,
-                    residual=residual,
-                    residual_scale=gate,
+                    **joined,
                 )
             elif quantized:
                 result = torch.ops.comfy_kitchen.int8_linear(
@@ -867,12 +898,11 @@ def load_streamed(model, names, pool):
                 if scale is not None:
                     weight = weight * scale.to(value.dtype)
                 result = F.linear(value, weight, None if bias is None else bias.to(value.dtype))
-            if self.adapters:
-                down, up = pool.adapter(self.location, self.adapters, rows.dtype)
-                if summed:
-                    up = up * gate.to(up.dtype)[:, None]
-                low = F.linear(rows, down)
-                result.reshape(-1, result.shape[-1]).addmm_(low.reshape(-1, low.shape[-1]), up.t())
+            if turned:
+                result = change.turned(result)
+                result = result if apart is None else result.add_(apart.to(result.dtype))
+            if change is not None:
+                change.add(rows, result, gate if summed else None)
             if residual is not None and not summed:
                 result = torch.addcmul(residual, result, gate)
             return result
@@ -902,6 +932,7 @@ def load_streamed(model, names, pool):
             continue
         source, key, part = names[name]
         value = pool.notes(source).plain(key, 'cuda', torch.bfloat16, part=part)
+        value = pool.moved(key, value) if source == 'model' else value
         set_module_tensor_to_device(model, name, 'cuda', value=value, dtype=torch.bfloat16)
     # Parameters were cast above; keep generated RoPE/filter buffers at their native precision.
     return model.eval().to(device='cuda')

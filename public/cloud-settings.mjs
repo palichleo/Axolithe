@@ -385,7 +385,7 @@ export function setupCloudSettings({
     element.setAttribute('aria-checked', String(Boolean(on)));
     return reason ? greyed(element, reason) : element;
   }
-  /** Un groupe (le dessin des Paramètres) : son titre en petites capitales, son « ? », puis sa carte. */
+  /** Un groupe (parametres/bloc.css) : son titre, son « ? », puis sa carte. */
   function section(title, help = '') {
     const block = node('section', 'settings-block cloud-block');
     block.append(node('h3', '', title));
@@ -642,7 +642,7 @@ export function setupCloudSettings({
           'Ce qu’Axolithe a dépensé en créations avec chaque compte. Ce que dit le service lui-même est dans la ' +
             'page du compte.',
         );
-        top.append(node('span', 'cloud-mono cloud-total', amountOf(cloud)));
+        top.append(node('span', 'cloud-mono bloc-bout', amountOf(cloud)));
         parts.push(
           top,
           card(

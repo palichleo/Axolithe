@@ -20,24 +20,6 @@
 #settings .cloud-row .settings-row-name {
   min-width: 0;
 }
-/* Un titre, son « ? », son total au bout, puis sa carte. */
-#settings .settings-page.reg-cloud.neuf .cloud-block {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: 6px;
-}
-#settings .settings-page.reg-cloud.neuf .cloud-block > .settings-card {
-  grid-column: 1 / -1;
-}
-#settings .settings-page.reg-cloud.neuf .cloud-block > .cloud-total {
-  grid-column: 3;
-  justify-self: end;
-}
-/* Le total des dépenses tombe au droit des montants ; l'intitulé, lui, reste au bord des autres intitulés. */
-#settings .settings-page.reg-cloud.neuf .cloud-block:has(.cloud-spend) > .cloud-total {
-  padding-right: 18px;
-}
 #settings .cloud-row .settings-row-name small {
   white-space: nowrap;
   overflow: hidden;
@@ -322,7 +304,7 @@
 }
 /* L'accord de la première activation (planche « CloudAccord »). */
 #settings .cloud-accord {
-  padding: 18px 20px 14px;
+  padding: 18px 18px 14px;
 }
 #settings .cloud-accord-head {
   display: flex;
@@ -359,7 +341,8 @@
 #settings .cloud-points li.is-warm svg {
   color: var(--ivoire);
 }
-#settings .cloud-accord .cloud-row {
+#settings .settings-page.neuf .cloud-accord .cloud-row {
+  padding-inline: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
 }
 #settings .cloud-accord-foot {
@@ -390,9 +373,6 @@
   accent-color: var(--accent);
 }
 @media (max-height: 759px) {
-#settings .cloud-empty {
-    padding: 12px 16px;
-  }
 #settings .cloud-spend {
     min-height: 38px;
   }
@@ -422,6 +402,14 @@
 #settings .cloud-head .settings-head-button > svg {
   width: 15px;
   height: 15px;
+}
+#settings .cloud-pages {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-top: 1px solid var(--fil);
+  color: var(--gris-1);
 }
 #settings .llm-page-turn > svg {
   width: 14px;

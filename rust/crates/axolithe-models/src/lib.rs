@@ -10,6 +10,8 @@
 //! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
 //! - `effort` : la force de réflexion des modèles dont le gabarit lit `reasoning_effort`.
 //! - `reglages` : les mots devinés et le tirage (température, top P, top K), réglés pour un LLM.
+//! - `loras` : les LoRA de l'utilisateur, d'après la fiche d'une famille, et leurs moitiés.
+//! - `loras_llm` : les LoRA ajoutés à un LLM, vérifiés par leur en-tête avant de l'ouvrir.
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
 //! - `reunis` : un modèle en plusieurs fichiers, ou livré en dossier entier, réuni en un seul.
 //! - `rangement` : les noms qu'un fichier donne à ses poids, ramenés à ceux du moteur, et ce qu'une fiche en attend.
@@ -51,6 +53,8 @@ pub mod gguf;
 pub mod lab;
 pub mod leger;
 pub mod llama;
+pub mod loras;
+pub mod loras_llm;
 pub mod moe;
 pub mod noms;
 pub mod origine;

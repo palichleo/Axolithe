@@ -187,13 +187,21 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   display: none;
 }
 #settings #settings-form .settings-page.neuf {
+  --ecart: 30px; /* d'un bloc à l'autre */
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: var(--ecart);
   width: min(860px, 100% - 48px);
   max-width: none;
   margin: 0 auto;
   padding: 44px 0 70px;
+}
+/* Une fenêtre basse : tout se resserre, dans chaque page pareil. */
+@media (max-height: 760px) {
+  #settings #settings-form :is(.settings-page.neuf, .settings-search-results) {
+    --ecart: 20px;
+    padding-block: 28px 44px;
+  }
 }
 /* Une fenêtre étroite : la boule touche le bord de la page, dont la dernière ligne remonte au-dessus d'elle. */
 @media (max-width: 1264px) {
@@ -314,26 +322,9 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* ------------------------------------------------------------------------------------------------ une page refaite */
-#settings .settings-page.neuf .settings-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-#settings .settings-page.neuf .settings-block > h3 {
-  margin: 0;
-  color: var(--gris-1);
-  font: 400 var(--t-petit) / 1.5 var(--sans);
-}
+/* (Le bloc lui-même, son titre et son noir : bloc.css.) */
 #settings .settings-page.neuf .settings-card {
-  margin: 0;
   overflow: hidden;
-  border: 0;
-  border-radius: var(--r-bloc);
-  background: var(--noir);
 }
 #settings .settings-page.neuf .settings-card > [data-settings-item] + [data-settings-item] {
   border-top: 1px solid var(--fil);
@@ -364,7 +355,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* « ? », à côté de ce qu'il explique : un seul dessin dans toutes les pages, gris ; sa bulle au survol et au clavier. */
-#settings :is(.help-tip, .mx-help) {
+#settings .help-tip {
   display: inline-block;
   position: static;
   flex: none;
@@ -381,7 +372,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   cursor: default;
   user-select: none;
 }
-#settings :is(.help-tip, .mx-help):is(:hover, :focus-visible) {
+#settings .help-tip:is(:hover, :focus-visible) {
   color: var(--ivoire);
 }
 /* Un bouton au bout d'une ligne (maquette) : 34 px. */
@@ -394,9 +385,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* ------------------------------------------------------------------------------------------------ Interface */
-#settings .reg-tuiles {
-  padding: 18px;
-}
 #settings .reg-scenes,
 #settings .reg-teintes {
   display: grid;
@@ -507,7 +495,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings .reg-jauges {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
 }
 #settings .reg-jauges[data-card='false'] {
   grid-template-columns: minmax(0, 1fr);
@@ -520,16 +507,19 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   flex-direction: column;
   min-width: 0;
   height: 112px;
-  overflow: hidden;
-  border-radius: var(--r-bloc);
-  background: var(--noir);
+}
+#settings .reg-jauge + .reg-jauge {
+  border-left: 1px solid var(--fil);
+}
+#settings .reg-jauges[data-card='false'] > .reg-jauge {
+  border: 0;
 }
 #settings .reg-jauge-tete {
   display: flex;
   justify-content: space-between;
   gap: 10px;
   margin: 0;
-  padding: 16px 16px 0;
+  padding: 14px 18px 0;
   color: var(--gris-1);
   font-size: var(--t-bouton);
 }
@@ -580,10 +570,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 #settings .reg-jauge .live-band-piece[data-who='dictation'] {
   background: var(--gris-1);
-}
-#settings .reg-liberer {
-  display: flex;
-  justify-content: flex-end;
 }
 #settings .reg-application .settings-fieldset {
   margin: 0;
@@ -673,16 +659,13 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* Où tourne chaque moteur : un tableau, une case par moteur et par carte. */
-#settings .reg-application .gpu-card {
-  padding: 0 18px;
-}
 #settings .reg-application .gpu-head,
 #settings .reg-application .gpu-rows > .gpu-row {
   display: grid;
   grid-template-columns: minmax(120px, 1.6fr) repeat(var(--gpu-cols, 3), minmax(0, 1fr));
   align-items: center;
   gap: 0;
-  padding: 0;
+  padding: 0 18px;
 }
 #settings .reg-application .gpu-head {
   min-height: 62px;
@@ -773,14 +756,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* ---------------------------------------------------------------------------------- la Corbeille et les Journaux */
-#settings .reg-application h3 .help-tip {
-  margin-left: 6px;
-}
-#settings .history-trash-empty {
-  margin: 0;
-  padding: 18px;
-  color: var(--gris-2);
-}
 #settings .history-trash-list {
   margin: 0;
   padding: 0;
@@ -1035,8 +1010,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings .settings-found {
   margin: 22px 0 0;
   padding: 0;
-  border-radius: var(--r-bloc);
-  background: var(--noir);
   list-style: none;
 }
 #settings .settings-found-row {

@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use crate::bibliotheque::{absolu_partout, nettoye};
+use crate::loras_llm::Loras;
 
 /// « Deviner les mots suivants (MTP) », avec la tête que certains modèles ont pour cela, ou le fichier DFLASH posé à
 /// côté d'eux.
@@ -66,6 +67,11 @@ pub type TopK = Nombre<1, 200>;
 impl<const PAR_UN: u16, const MAX: u16> Nombre<PAR_UN, MAX> {
     pub const fn choisi(parts: u16) -> Self {
         Nombre(Some(parts))
+    }
+
+    /// Celui que l'utilisateur a choisi, en unités ; rien : `defaut`.
+    pub fn ou(self, defaut: f64) -> f64 {
+        self.0.map_or(defaut, |parts| f64::from(parts) / f64::from(PAR_UN))
     }
 
     /// Celui que l'utilisateur a choisi, tel qu'il part au modèle.
@@ -135,6 +141,8 @@ pub struct Options {
     pub tirage: Tirage,
     #[serde(skip_serializing_if = "automatique")]
     pub dflash: Dflash,
+    #[serde(skip_serializing_if = "automatique")]
+    pub loras: Loras,
 }
 
 fn automatique<T: Default + PartialEq>(valeur: &T) -> bool {
@@ -146,9 +154,10 @@ const TEMPERATURE: &str = "temperature";
 const TOP_P: &str = "topP";
 const TOP_K: &str = "topK";
 pub(crate) const DFLASH: &str = "dflash";
+pub(crate) const LORAS: &str = "loras";
 
 /// Les noms de ces réglages.
-pub const CLES: [&str; 5] = [MTP, TEMPERATURE, TOP_P, TOP_K, DFLASH];
+pub const CLES: [&str; 6] = [MTP, TEMPERATURE, TOP_P, TOP_K, DFLASH, LORAS];
 
 /// Le réglage `cle` de `objet`, `avant` quand il n'y est pas ; son nom, quand sa valeur n'existe pas.
 fn un<T: for<'de> Deserialize<'de>>(
@@ -171,6 +180,14 @@ impl Options {
         }
     }
 
+    /// Les mêmes, sans ses LoRA : leurs forces se changent modèle ouvert (`llama::lora`).
+    pub fn sans_les_loras(&self) -> Options {
+        Options {
+            loras: Loras::default(),
+            ..self.clone()
+        }
+    }
+
     /// Ceux de `objet` : une valeur inconnue y est automatique, sans gêner les autres.
     pub fn relire(objet: &Map<String, Value>) -> Options {
         fn garde<T: Default + for<'de> Deserialize<'de>>(objet: &Map<String, Value>, cle: &'static str) -> T {
@@ -184,6 +201,7 @@ impl Options {
                 top_k: garde(objet, TOP_K),
             },
             dflash: garde(objet, DFLASH),
+            loras: garde(objet, LORAS),
         }
     }
 
@@ -195,6 +213,7 @@ impl Options {
             (TOP_P, json!(self.tirage.top_p)),
             (TOP_K, json!(self.tirage.top_k)),
             (DFLASH, json!(self.dflash)),
+            (LORAS, json!(self.loras)),
         ]
         .into_iter()
         .map(|(cle, valeur)| (cle.to_string(), valeur))
@@ -212,6 +231,7 @@ impl Options {
                 top_k: un(objet, TOP_K, avant.tirage.top_k)?,
             },
             dflash: un(objet, DFLASH, avant.dflash)?,
+            loras: un(objet, LORAS, avant.loras)?,
         })
     }
 }

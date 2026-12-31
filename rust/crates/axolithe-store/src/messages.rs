@@ -193,6 +193,7 @@ pub fn normaliser(entree: Option<&Value>, image: &mut Image<'_>) -> Result<Vec<V
 
 fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme> {
     let colle = crate::colle::garde(message);
+    let annotations = crate::annotations::garde(message);
     let Some(message) = message.as_object() else {
         return Err(probleme(Code::RoleHistoriqueInvalide));
     };
@@ -247,6 +248,10 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     // Ce que l'utilisateur y a collé sans l'écrire.
     if let Some(colle) = colle {
         forme.insert(crate::colle::CHAMP.into(), colle);
+    }
+    // Les notes qu'il a posées sur une maquette, parties avec ces mots.
+    if let Some(annotations) = annotations {
+        forme.insert(crate::annotations::CHAMP.into(), annotations);
     }
     if role == "assistant" {
         if message.get("planned") == Some(&Value::Bool(true)) {

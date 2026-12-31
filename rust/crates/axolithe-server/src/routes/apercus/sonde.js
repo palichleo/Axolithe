@@ -7,7 +7,7 @@
  *   { quoi: 'echap' }                   Échap, tapé dans la maquette, qui ne s'en sert pas : aucune autre touche ne sort d'ici
  *   { quoi: 'page', vers }              un lien vers une autre page de la maquette, cliqué
  *   { quoi: 'place', place }            où l'on en est, pour la version suivante : elle la reçoit dans le nom de son cadre
- * Retouchée à la main, elle parle aussi par un port que la page lui donne (retouche/retouche.js).
+ * Retouchée à la main, ou annotée, elle parle aussi par un port que la page lui donne (port.js).
  */
 (() => {
   'use strict';
@@ -21,9 +21,14 @@
     place = window.name;
   moi.remove();
   window.name = '';
-  // Dans le cadre que l'utilisateur retouche (retouche/) : avant tout le reste, pour que rien ne réagisse à ses clics.
-  const RETOUCHE = null /* retouche */;
-  RETOUCHE?.({ page, couleur: ecriture => couleur(ecriture) });
+  // Ce qui parle à la page par un port à part, avant tout le reste : la retouche (retouche/) retient les clics de la maquette,
+  // les notes (notes/) suivent ce qu'elles montrent.
+  const PORT = null /* port */,
+    port = PORT?.({ page }),
+    RETOUCHE = null /* retouche */,
+    NOTES = null /* notes */;
+  RETOUCHE?.({ port, couleur: ecriture => couleur(ecriture) });
+  NOTES?.({ port });
   /** Une ligne de cette copie : celle du fichier de la maquette, ou d'un de ses voisins. */
   const vraie = copie => {
     let ligne = copie - decalage,

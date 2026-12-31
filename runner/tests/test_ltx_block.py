@@ -364,6 +364,8 @@ class StreamedLinearTests(unittest.TestCase):
             self.assertEqual(both.dtype, torch.bfloat16)
 
     def test_a_lora_adds_its_term_to_the_product_whatever_goes_with_it(self):
+        from runner.models.adapters.form import Change, Pair
+
         torch.manual_seed(0)
         value = lambda *shape: torch.randn(*shape, dtype=torch.bfloat16, device='cuda')  # noqa: E731
         down, up = value(8, 256) * 0.1, value(64, 8) * 0.1
@@ -377,10 +379,10 @@ class StreamedLinearTests(unittest.TestCase):
         )
         for weight, scale in weights:
             linear = self.linear(weight, scale)
-            self.pool.adapter = lambda location, adapters, dtype=None: (down, up)
+            self.pool.change = lambda location, adapters, dtype=None: Change([Pair(down, up)]).settled(dtype)
             with self.subTest(weight=weight.dtype), torch.no_grad():
                 plain, activated = linear(rows), linear(gelu)
-                linear.adapters = [('lora', 'down', 'up', 1.0)]
+                linear.adapters = [('lora', 1.0, 'its layer')]
                 self.assertLess(relative(linear(rows), plain + term(rows)), 0.02)
                 # The LoRA reads the activated rows, as the weight does.
                 self.assertLess(relative(linear(rows, act='gelu_tanh'), activated + term(gelu)), 0.02)

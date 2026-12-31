@@ -204,6 +204,13 @@ impl Createur {
         if route.workflow.get("ready") == Some(&Value::Bool(false)) {
             return Ok(Routee::Manque(route.workflow));
         }
+        if let Some(fait) = route
+            .fait
+            .clone()
+            .filter(|_| !axolithe_agent::catalogue::deja_dit(&contexte.messages))
+        {
+            notes.push(fait);
+        }
         Ok(Routee::Faite(Box::new(route)))
     }
 

@@ -9,7 +9,7 @@ import { mediaOf } from '../valeurs.mjs';
 
 export function laBobine(studio) {
   const {
-    etat, api, node, icon, notice, oublierAvis, viewOutput, showArchives, onCast, waitForModel, ensureConversation,
+    etat, api, node, icon, notice, oublierAvis, retenirLeChoix, viewOutput, showArchives, onCast, waitForModel, ensureConversation,
     file, queueBlock, enCours, project, projects, nameOf, refresh, render, composerTool, outputSource, whyNot, reelActs, removeAll,
     carrying, load, conversation,
   } = studio;
@@ -178,6 +178,7 @@ export function laBobine(studio) {
     // make.
     workflowOf: (verb, id) => (etat.info?.tools?.[verb] ?? []).find(item => item.id === id) ?? null,
     videoModels: () => bobineModels(),
+    retenirLeChoix,
     // (0.6.464) Read again once a download made in the Bobine ends, or the settings closed: its list said a model missing
     // that was there. (The Studio reads them so too, when it comes on screen.)
     relist: () => load(),

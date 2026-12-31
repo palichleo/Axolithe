@@ -1,15 +1,12 @@
 //! Les choix de l'utilisateur sur ses modèles (lib/model-choices.mjs) : le modèle par défaut d'un usage
-//! (`defaults`), « Quand il le choisit » réécrit (`words`), les modèles CLOUD ajoutés à sa liste (`added`) et s'ils
+//! (`defaults`), les modèles CLOUD ajoutés à sa liste (`added`) et s'ils
 //! sont proposés à Axolithe (`offered`). Gardés dans la base (ligne `model-choices` des réglages, ce qu'était
 //! data/model-choices.json) ; ici, leur lecture vérifiée et chaque changement, sans écrire : l'appelant écrit.
 
 use serde_json::{Map, Value, json};
 
-use crate::table::usage_de;
+use crate::usages::usage_de;
 use axolithe_core::{Code, Probleme};
-
-/// « Quand il le choisit » tient en autant de caractères (`WORDS_MAX`).
-pub const MOTS_MAX: usize = 2000;
 
 /// Un identifiant de modèle : un workflow, ou `cloud:…` (`ID`).
 pub fn identifiant_valide(id: &str) -> bool {
@@ -26,7 +23,6 @@ pub fn identifiant_valide(id: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Choix {
     pub defaults: Map<String, Value>,
-    pub words: Map<String, Value>,
     pub added: Vec<String>,
     pub offered: Map<String, Value>,
 }
@@ -50,17 +46,6 @@ impl Choix {
                 choix.defaults.insert(usage, json!(id));
             }
         }
-        for (id, texte) in objet("words") {
-            if identifiant_valide(&id)
-                && let Some(texte) = texte
-                    .as_str()
-                    .filter(|t| !axolithe_store::js::sans_espaces_autour(t).is_empty())
-            {
-                choix
-                    .words
-                    .insert(id, json!(axolithe_store::texte::debut(texte, MOTS_MAX)));
-            }
-        }
         choix.added = donnees
             .and_then(|d| d.get("added"))
             .and_then(Value::as_array)
@@ -80,19 +65,15 @@ impl Choix {
 
     /// Rien de choisi : la table n'a rien à changer.
     pub fn vides(&self) -> bool {
-        self.defaults.is_empty() && self.words.is_empty()
-    }
-
-    /// Le mot réécrit d'un modèle, s'il y en a un.
-    pub fn mots_de(&self, id: &str) -> Option<&str> {
-        self.words.get(id).and_then(Value::as_str)
+        self.defaults.is_empty()
     }
 }
 
-/// Ce qui s'écrit : `{ version: 1, ...le reste du fichier, avec le changement }`, l'ordre des clés gardé.
+/// Ce qui s'écrit : `{ version: 1, ...le reste du fichier, avec le changement }`, l'ordre des clés gardé. Une clé que ce code ne
+/// connaît pas reste : `words`, les textes que l'utilisateur avait écrits sous « Quand il le choisit » jusqu'à la 0.7.380.
 fn ecrit(avant: Option<&Value>, change: impl FnOnce(&mut Map<String, Value>)) -> Value {
     let mut suivant = Map::new();
-    for cle in ["defaults", "words", "added", "offered"] {
+    for cle in ["defaults", "added", "offered"] {
         suivant.insert(cle.into(), if cle == "added" { json!([]) } else { json!({}) });
     }
     if let Some(Value::Object(avant)) = avant {
@@ -134,38 +115,6 @@ pub fn poser_le_defaut(avant: Option<&Value>, usage: &Value, id: Option<&Value>)
             }
         }
         suivant.insert("defaults".into(), Value::Object(defauts));
-    }))
-}
-
-/// « Quand il le choisit » d'un modèle ; rien ou vide : le texte d'origine (`setWords`).
-pub fn poser_les_mots(avant: Option<&Value>, id: &Value, texte: Option<&Value>) -> Result<Value, Probleme> {
-    let Some(id) = id.as_str().filter(|id| identifiant_valide(id)) else {
-        return Err(Probleme::new(Code::AgentModeleInconnu).statut(400));
-    };
-    let texte = match texte {
-        None | Some(Value::Null) => None,
-        Some(Value::String(t))
-            if axolithe_store::js::longueur(t) <= MOTS_MAX && !t.contains(['\0', '\u{7}', '\u{1b}']) =>
-        {
-            Some(t.clone())
-        }
-        Some(_) => return Err(Probleme::new(Code::AgentMotsTropLongs).avec("max", MOTS_MAX)),
-    };
-    Ok(ecrit(avant, |suivant| {
-        let mut mots = objet_de(suivant, "words");
-        match texte
-            .as_deref()
-            .map(axolithe_store::js::sans_espaces_autour)
-            .filter(|t| !t.is_empty())
-        {
-            None => {
-                mots.shift_remove(id);
-            }
-            Some(t) => {
-                mots.insert(id.to_string(), json!(t));
-            }
-        }
-        suivant.insert("words".into(), Value::Object(mots));
     }))
 }
 
@@ -215,4 +164,17 @@ pub fn poser_l_offre(avant: Option<&Value>, id: &Value, offert: &Value) -> Resul
         offerts.insert(id, json!(offert == &Value::Bool(true)));
         suivant.insert("offered".into(), Value::Object(offerts));
     }))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn un_choix_garde_les_textes_d_avant_qu_il_ne_lit_plus() {
+        let avant = json!({"version": 1, "defaults": {}, "words": {"krea": "Pour les portraits."}});
+        let apres = poser_le_defaut(Some(&avant), &json!("image"), Some(&json!("krea"))).unwrap();
+        assert_eq!(apres["words"], avant["words"]);
+        assert_eq!(Choix::lire(Some(&apres)).defaults["image"], "krea");
+    }
 }

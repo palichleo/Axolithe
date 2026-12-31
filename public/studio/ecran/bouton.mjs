@@ -9,8 +9,8 @@ import { greyable, inputMissing, missingRole } from '../valeurs.mjs';
 export function boutonCreer(studio) {
   const {
     etat, node, blocked, elsewhere, gpuBlocked, sayTip, file, drafts, finishOn, current, dictating, undictated,
-    answering, refilming, turned, boxes, turnable, enChemin, engineStarts, telechargement, elseHeld, pageHeld,
-    refilmRefusal, finishHeld, whyNot, away, ownWork, aiTarget, button,
+    answering, turned, boxes, turnable, enChemin, engineStarts, telechargement, elseHeld, pageHeld,
+    vueRefusee, motDeLaVue, finishHeld, whyNot, away, ownWork, aiTarget, button,
   } = studio;
   let called = null; // (0.6.253) { element, timer }: what was lit by a press on « Générer » greyed
   const heldObject = () => {
@@ -55,9 +55,10 @@ export function boutonCreer(studio) {
       return;
     // (0.6.253) Nor while the chat answers: greyed by the form with that reason (`chatBusy`).
     if (!etat.ai && blocked()) return;
+    if (etat.vue) return griserLaVue(go);
     // (0.6.256) Agrandir, Interpoler: lit with their take, whatever the prompt of the page.
     const finish = finishOn(),
-      blank = !finish && !drafts[etat.mode].prompt.trim() && !refilming() && !promptless(etat.mode) && !turned(),
+      blank = !finish && !drafts[etat.mode].prompt.trim() && !promptless(etat.mode) && !turned(),
       // (0.6.188) Nor lit by the prompt alone while an input its model cannot do without is missing.
       missing = blank || finish ? '' : inputMissing(current(), drafts[etat.mode].inputs, etat.extending) || heldObject();
     go.disabled = blank || Boolean(missing);
@@ -67,6 +68,13 @@ export function boutonCreer(studio) {
     go.title = blank ? blankWhy() : missing || `${word} (${MODIFIER}+Entrée)`;
     // (0.6.477) Nor while a box placed for MOSS Image lacks its words, or the layout is too long (layout-editor.mjs).
     if (!blank && !missing && !finish) boxes.grey(go, current());
+  }
+  /** Une prise vue d'ailleurs : le bouton attend que la caméra ait tourné, et dit pourquoi le modèle ne fait pas cet angle. */
+  function griserLaVue(go) {
+    const held = vueRefusee();
+    go.disabled = Boolean(held);
+    go.title = held || `${motDeLaVue().bulle} (${MODIFIER}+Entrée)`;
+    go.classList.toggle('is-unavailable', Boolean(held));
   }
   /** (0.6.253) What « Générer » says without a prompt: what to describe first (the continuation, in Vidéo). */
   // A character put in a video: its wand writes the prompt, as request() says it.
@@ -119,18 +127,18 @@ export function boutonCreer(studio) {
     if (etat.enriching) return { text: 'Axolithe enrichit votre texte…' };
     const chat = free && !etat.ai ? pageHeld() : '';
     if (chat) return { text: chat };
-    if (refilming()) {
-      const held = refilmRefusal(workflow);
-      if (held) return { text: held };
-    }
     if (!free) return null;
+    if (etat.vue) {
+      const held = vueRefusee(workflow);
+      return held ? { text: held } : null;
+    }
     // (0.6.256) Agrandir, Interpoler: nothing to write, nothing to give but the take of the page. (0.6.450) Unless
     // no size of the page can be made on the card of this computer.
     if (finishOn()) {
       const held = finishHeld(workflow);
       return held ? { text: held } : null;
     }
-    if (!draft.prompt.trim() && !refilming() && !promptless(etat.mode) && !turned()) return { text: blankWhy(), light: 'prompt' };
+    if (!draft.prompt.trim() && !promptless(etat.mode) && !turned()) return { text: blankWhy(), light: 'prompt' };
     const role = missingRole(workflow, draft.inputs, etat.extending);
     // (0.6.555) The image of Objet 3D refused for its background: its case lit, the reason said.
     if (!role && heldObject()) return { text: heldObject(), light: 'source' };
@@ -213,10 +221,11 @@ export function boutonCreer(studio) {
         'studio-go-label',
         next
           ? 'Créer ensuite'
-              // (22/12) « Changer d'angle » : « Créer », le même mot que sous le plateau de la caméra, à sa droite.
               : finish
                 ? FINISH[finish.verb].go
-                : cloudStudio.cloudGo(workflow, draft) || 'Créer',
+                : etat.vue
+                  ? motDeLaVue().mot
+                  : cloudStudio.cloudGo(workflow, draft) || 'Créer',
       ),
       fill = node('span', 'studio-go-bar');
     etat.goButton = go;
@@ -234,7 +243,7 @@ export function boutonCreer(studio) {
     const blank =
       !draft.prompt.trim() &&
         !etat.checking &&
-        !refilming() &&
+        !etat.vue &&
         !finish &&
         !promptless(etat.mode) &&
         !turned() &&
@@ -273,19 +282,8 @@ export function boutonCreer(studio) {
       go.title = tooLarge;
       go.classList.add('is-unavailable');
     }
-    // (0.6.240) Nor a camera its model does not make, nor the one of a clip too long for it: greyed, its tooltip
-    // says which, and it follows the plateau in place (refilmGate, called by its gestures).
-    etat.refilmGate = null;
-    if (refilming() && !etat.working && !next && !go.disabled) {
-      const lit = go.title;
-      etat.refilmGate = () => {
-        const held = refilmRefusal(workflow);
-        go.disabled = Boolean(held);
-        go.title = held || lit;
-        go.classList.toggle('is-unavailable', Boolean(held));
-      };
-      etat.refilmGate();
-    }
+    // Une prise vue d'ailleurs : pas avant que la caméra ait tourné, ni là où son modèle ne va pas. Suit la boule (goable).
+    if (etat.vue && !etat.working && !next && !go.disabled) griserLaVue(go);
     // The only model of this mode cannot run here: « Créer » is greyed and says why.
     if (workflow.unavailable) {
       go.title = workflow.unavailable;

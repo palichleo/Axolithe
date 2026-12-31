@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use axolithe_core::chemins::Dossiers;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Place, Politique};
 use axolithe_engines::llama::carte::EtatCarte;
+use axolithe_essais::client::Client;
 use axolithe_essais::faux_atelier::{
     self, petit_devineur, petit_modele, petit_modele_en_huit, petite_vision, types_de,
 };
@@ -29,8 +30,6 @@ use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 const GO: u64 = 1 << 30;
 /// Ce qui n'est pas pour un modèle sur une petite carte où rien d'autre ne tourne, en Mio : la marge d'Axolithe, et ce que le moteur prend à
@@ -195,6 +194,7 @@ struct Reponse {
 struct Essai {
     racine: Dossier,
     lance: Lance,
+    client: Client,
 }
 
 fn carte(octets: u64) -> CarteLue {
@@ -255,6 +255,11 @@ impl Disques for DisquesDits {
 }
 
 impl Essai {
+    fn sur(racine: Dossier, lance: Lance) -> Essai {
+        let client = Client::nouveau(lance.adresse, &lance.etat.jeton);
+        Essai { racine, lance, client }
+    }
+
     /// Un serveur dont la première carte a 8 Go, et un llama.cpp d'Axolithe avec ses outils, réglé par `regle`. Tout s'y fait au processeur,
     /// par ces outils.
     async fn nouveau(regle: &Value) -> Essai {
@@ -325,7 +330,7 @@ impl Essai {
         let public = racine.path().join("public");
         fs::create_dir_all(&public).unwrap();
         let lance = Essai::lancer(&racine, public).await;
-        let essai = Essai { racine, lance };
+        let essai = Essai::sur(racine, lance);
         let moteur = essai.moteur();
         fs::create_dir_all(&moteur).unwrap();
         for outil in ["llama-server"].into_iter().chain(faux_atelier::OUTILS) {
@@ -345,12 +350,14 @@ impl Essai {
     }
 
     async fn rouvrir_avec_la_fabrique(self) -> Essai {
-        let Essai { racine, lance } = self;
+        let Essai { racine, lance, client } = self;
+        // (Une connexion gardée ferait attendre la fermeture.)
+        drop(client);
         lance.etat.arret.annuler();
         lance.fini.await.unwrap();
         drop(lance.verrou);
         let lance = Essai::lancer(&racine, racine.path().join("public")).await;
-        let essai = Essai { racine, lance };
+        let essai = Essai::sur(racine, lance);
         essai.avec_python().await;
         essai
     }
@@ -442,26 +449,10 @@ impl Essai {
     }
 
     async fn demander(&self, ligne: &str, corps: &str) -> Reponse {
-        let mut flux = TcpStream::connect(self.lance.adresse).await.unwrap();
-        let demande = format!(
-            "{ligne} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\r\n{corps}",
-            corps.len(),
-            self.lance.adresse.port(),
-            self.lance.etat.jeton
-        );
-        flux.write_all(demande.as_bytes()).await.unwrap();
-        let mut octets = Vec::new();
-        let lu = tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets)).await;
-        lu.unwrap().unwrap();
-        let fin = octets.windows(4).position(|m| m == b"\r\n\r\n").unwrap();
-        let tete = String::from_utf8_lossy(&octets[..fin]).to_string();
-        assert!(
-            !tete.to_ascii_lowercase().contains("transfer-encoding: chunked"),
-            "{tete}"
-        );
+        let reponse = self.client.demander(ligne, corps).await.unwrap();
         Reponse {
-            statut: tete.split(' ').nth(1).unwrap().parse().unwrap(),
-            corps: serde_json::from_slice(&octets[fin + 4..]).unwrap_or(Value::Null),
+            statut: reponse.statut,
+            corps: serde_json::from_slice(&reponse.corps).unwrap_or(Value::Null),
         }
     }
 

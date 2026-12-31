@@ -1,7 +1,8 @@
 //! La maquette telle qu'elle s'ouvre : la version gardée, avec trois ajouts que son fichier n'a pas. Chaque balise porte sa
 //! ligne (`data-axolithe-ligne`), pour dire au modèle où est un défaut ; ses fichiers voisins sont dans la page même
 //! (`axolithe_outils::apercu::integrer`) ; et le script d'Axolithe (`sonde.js`) passe avant tout le reste, pour répondre à la page et
-//! relever ce qui ne va pas. Celle qu'on retouche porte en plus la place de chaque balise et de chaque règle de style.
+//! relever ce qui ne va pas. Celle qu'on retouche porte en plus la place de chaque balise et de chaque règle de style, celle d'une
+//! version annotée la place de chaque balise.
 
 use axolithe_outils::apercu::a_la_main::marques as a_retoucher;
 use axolithe_outils::apercu::balises::balises;
@@ -17,11 +18,16 @@ const ACTIONS: [(&str, &str); 5] = [
     ("null /* chercher */", include_str!("actions/chercher.js")),
     ("null /* mains */", include_str!("actions/mains.js")),
 ];
-/// Ses retouches à la main, quand l'utilisateur la retouche : de même.
-const RETOUCHE: [(&str, &str); 2] = [
+/// Le port par lequel la page lui parle à part, ce qu'on y retouche à la main, et ses notes : de même.
+const PORT: (&str, &str) = ("null /* port */", include_str!("port.js"));
+const NOTES: (&str, &str) = ("null /* notes */", include_str!("notes/notes.js"));
+const RETOUCHE: [(&str, &str); 4] = [
+    PORT,
     ("null /* retouche */", include_str!("retouche/retouche.js")),
     ("null /* couleurs */", include_str!("retouche/couleurs.js")),
+    NOTES,
 ];
+const ANNOTE: [(&str, &str); 2] = [PORT, NOTES];
 /// Sa place pour les lignes que les voisins ajoutent : `[la première, combien de plus, le fichier]`.
 const AJOUTS: &str = "[/* ajouts */]";
 
@@ -31,8 +37,10 @@ pub(super) enum Cadre {
     Regarde,
     /// L'agent y joue des gestes, dans un cadre que personne ne voit.
     Essaye,
-    /// L'utilisateur la retouche à la main.
+    /// L'utilisateur la retouche à la main, ou y pose des notes.
     Retouche,
+    /// La version porte des notes : on les y relit.
+    Annote,
 }
 
 /// Le script d'une maquette, avec ce que son cadre en fait.
@@ -41,6 +49,7 @@ fn sonde(cadre: Cadre) -> String {
         Cadre::Regarde => &[][..],
         Cadre::Essaye => &ACTIONS[..],
         Cadre::Retouche => &RETOUCHE[..],
+        Cadre::Annote => &ANNOTE[..],
     };
     pieces.iter().fold(SONDE.to_owned(), |script, (place, piece)| {
         script.replacen(place, piece.trim(), 1)
@@ -50,8 +59,10 @@ fn sonde(cadre: Cadre) -> String {
 /// La page `nom` de la maquette, prête à s'ouvrir dans `cadre`. `voisin` : le contenu d'un fichier gardé avec elle.
 pub(super) fn a_ouvrir(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Option<Vec<u8>>, cadre: Cadre) -> String {
     let html = html.strip_prefix('\u{feff}').unwrap_or(html);
-    if cadre != Cadre::Retouche {
-        return preparee(html, nom, voisin, cadre);
+    match cadre {
+        Cadre::Regarde | Cadre::Essaye => return preparee(html, nom, voisin, cadre),
+        Cadre::Annote => return preparee(&a_retoucher::places(html), nom, voisin, cadre),
+        Cadre::Retouche => {}
     }
     // Les places à retoucher sont comptées sur les fichiers tels qu'ils sont, avant que rien ne les change.
     let mut marque = |nom: &str| voisin(nom).map(|contenu| feuille_marquee(nom, contenu));
@@ -212,7 +223,7 @@ mod essais {
         assert!(a_ouvrir("<p>x</p>").starts_with("<script>"));
         assert!(a_ouvrir("<!-- x --><p>x</p>").starts_with("<script>"));
         // Il ne se ferme pas lui-même, avec ou sans les gestes et les retouches.
-        for script in [sonde(Cadre::Regarde), sonde(Cadre::Essaye), sonde(Cadre::Retouche)] {
+        for script in [Cadre::Regarde, Cadre::Essaye, Cadre::Retouche, Cadre::Annote].map(sonde) {
             assert!(!script.to_ascii_lowercase().contains("</script") && !script.contains("<!--"));
         }
     }
@@ -222,15 +233,17 @@ mod essais {
         let ouverte = |cadre| a_ouvrir("<p>x</p>", "a.html", &mut |_| None, cadre);
         assert!(ouverte(Cadre::Regarde).contains(&SONDE.replace(AJOUTS, "[]")));
         // Chaque pièce a trouvé sa place, une seule fois.
-        for (cadre, pieces) in [(Cadre::Essaye, &ACTIONS[..]), (Cadre::Retouche, &RETOUCHE[..])] {
+        for (cadre, pieces) in [
+            (Cadre::Essaye, &ACTIONS[..]),
+            (Cadre::Retouche, &RETOUCHE[..]),
+            (Cadre::Annote, &ANNOTE[..]),
+        ] {
             let prete = ouverte(cadre);
             for (place, piece) in pieces {
                 assert!(!prete.contains(place), "{place}");
-                assert_eq!(
-                    prete.matches(piece.trim()).count(),
-                    usize::from(*place != pieces[0].0),
-                    "{place}"
-                );
+                // (Une pièce qui en reçoit une autre n'y est plus telle quelle.)
+                let entiere = usize::from(!piece.contains("null /* "));
+                assert_eq!(prete.matches(piece.trim()).count(), entiere, "{place}");
             }
         }
         // Les places ne sont marquées que là : les feuilles voisines aussi.
@@ -247,6 +260,11 @@ mod essais {
         assert!(
             !regardee.contains("data-axolithe-place=") && !regardee.contains("--axolithe-regle:\""),
             "{regardee}"
+        );
+        let annotee = a_ouvrir(html, "a.html", &mut feuille, Cadre::Annote);
+        assert!(
+            annotee.contains("data-axolithe-place=\"32\"") && !annotee.contains("--axolithe-regle:\""),
+            "{annotee}"
         );
     }
 

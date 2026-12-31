@@ -63,9 +63,9 @@ fn refuser(appel: Value, probleme: Probleme) -> Result<Option<Demande>, Probleme
     }
 }
 
-/// Les arguments remis d'aplomb (`withTakes`, `refsToIds`, `withoutUnnamedWorkflow`, `withChosenDefault`) ; ce qui
+/// Les arguments remis d'aplomb (`withTakes`, `refsToIds`, `withoutUnnamedWorkflow`) ; ce qui
 /// est refusé en route l'est après les images montrées et le prompt renvoyé (`takeError`).
-async fn arguments_d_aplomb(lu: &Lecture<'_>, nom: &str, arguments: &mut String) -> Result<(), Probleme> {
+async fn arguments_d_aplomb(lu: &Lecture<'_>, arguments: &mut String) -> Result<(), Probleme> {
     let conversation = texte_de(lu.demande, "conversationId");
     *arguments = axolithe_agent::prises::prises_en_sorties(
         arguments,
@@ -78,16 +78,15 @@ async fn arguments_d_aplomb(lu: &Lecture<'_>, nom: &str, arguments: &mut String)
     let du_studio = lu.demande.get("inStudio") == Some(&Value::Bool(true));
     let messages = Value::Array(lu.page.to_vec());
     if !du_studio && arguments.contains("\"workflow\"") {
-        let modeles = lu.creations.modeles_video().await;
-        *arguments = axolithe_create::modele_nomme::sans_workflow_non_nomme(arguments, nom, &messages, &modeles);
-    }
-    if !du_studio
-        && arguments.contains("\"workflow\"")
-        && let Some(etat) = lu.directeur
-        && !etat.choix.defaults.is_empty()
-    {
-        *arguments =
-            axolithe_create::defaut_choisi::avec_defaut_choisi(arguments, nom, &messages, &etat.entrees, &etat.defauts);
+        let lues;
+        let entrees = match lu.directeur {
+            Some(etat) => &etat.entrees,
+            None => {
+                lues = lu.creations.table().await;
+                &lues
+            }
+        };
+        *arguments = axolithe_create::modele_nomme::sans_workflow_non_nomme(arguments, &messages, entrees);
     }
     Ok(())
 }
@@ -164,7 +163,7 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
     if nom == "create_image" {
         arguments = images::sans_images_en_trop(&arguments, images::images_demandees(lu.page));
     }
-    let erreur_des_prises = arguments_d_aplomb(&lu, &nom, &mut arguments).await.err();
+    let erreur_des_prises = arguments_d_aplomb(&lu, &mut arguments).await.err();
     let mut lu_appel = appel.clone();
     lu_appel.arguments = arguments.clone();
     let natif = crate::passage::appel_natif(&lu_appel)?;

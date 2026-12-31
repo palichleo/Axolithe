@@ -97,24 +97,20 @@ def validate_adapter(header, adapter):
     replaces it, what a replaced layer reads beside its weight, or its pixel head (checked by
     runner.models.minimax_h3_dwd). Whether it was tuned on this very model is another check, which
     reads values (fits_base): MiniMax's Ref2VA has every shape of FL2VA."""
-    from runner.models.lora_keys import lora_pairs
+    from runner.models import adapters
 
     if pdd_heads(header) > 1 or has_gates(header):
         raise ValueError(
             'pi H3 se calcule avec le modèle MiniMax H3 de base (FL2VA) : le modèle choisi est un modèle '
             'distillé (FastH3), qui a déjà ses propres étapes.'
         )
-    ours = [key for key in adapter if key != '__metadata__' and not key.startswith(PIXEL_HEAD)]
-    pairs, left = lora_pairs(ours, {key for key in header if key != '__metadata__'})
+    ours = {key: entry for key, entry in adapter.items() if not key.startswith(PIXEL_HEAD)}
+    found, lacking, left = adapters.find(ours, header)
     wrong = ValueError(
         'Ce fichier n’est pas un adaptateur pi H3 pour MiniMax H3 : ses couches ne sont pas les siennes.'
     )
-    if not pairs:
+    if not found or lacking or adapters.misfit(found, ours, header):
         raise wrong
-    for target, (down, up, _alpha) in pairs.items():
-        low, high = adapter[down]['shape'], adapter[up]['shape']
-        if len(low) != 2 or len(high) != 2 or low[0] != high[1] or [high[0], low[1]] != header[target]['shape']:
-            raise wrong
     whole = set(replaced(adapter))
     for key in left:
         if key in whole:

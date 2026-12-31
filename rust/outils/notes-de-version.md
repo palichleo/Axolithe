@@ -1,7 +1,7 @@
 Axolithe : un seul programme, avec son installeur, pour Windows et pour Linux. Une version d’essai pour Mac.
 
 - **Le Chat crée.** Images, vidéos, sons, objets 3D et films, demandés en français, avec leurs réglages sous les yeux avant de lancer.
-- **Le Studio**, pour tout régler à la main ; la caméra se pousse sur un plateau ; un film se monte plan par plan.
+- **Le Studio**, pour tout régler à la main ; la caméra se tourne autour du sujet ; un film se monte plan par plan.
 - **Le Lab** fait d'un modèle de chat une version à la taille de votre carte, la plus proche possible de l'original.
 - **Un agent** qui lit, écrit et cherche, dans les limites que vous choisissez.
 - Tout tourne sur votre ordinateur. Rien ne part ailleurs sans que vous l'ayez choisi.

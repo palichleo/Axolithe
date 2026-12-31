@@ -1,7 +1,7 @@
 /**
- * Une séance de retouche à la main : la maquette s'ouvre avec de quoi la retoucher (`&retouche=1`) et un port que la page seule
- * tient ; chaque retouche part au serveur avec toutes celles d'avant, comptées depuis la version ouverte, qui en garde une seule
- * version pour la séance. Close, l'agent le lit. Rien de ce que dit la maquette n'est cru : chaque champ est relu.
+ * Une séance de retouche à la main : la maquette s'ouvre avec de quoi la retoucher (`&retouche=1`) et parle par le port
+ * (maquette-port.mjs) ; chaque retouche part au serveur avec toutes celles d'avant, comptées depuis la version ouverte, qui en
+ * garde une seule version pour la séance. Close, l'agent le lit. Rien de ce que dit la maquette n'est cru : chaque champ est relu.
  */
 import { RETOUCHE } from '../chat/apercu/mots.mjs';
 import { barreDeRetouche } from './maquette-retouche-barre.mjs';
@@ -48,19 +48,20 @@ export function retoucheLue(retouche) {
 }
 
 /**
- * `zone` : le cadre de la prise ; `cadre` : la maquette vivante (maquette-cadre.mjs) ; `versions` ; `part()` et `ecran()` : la
- * réduction et la taille de la maquette ; `quandChange()` : la séance s'ouvre ou se ferme ; `quandFinie(record)` : close, le
- * serveur l'a ; `notice(texte)`.
+ * `zone` : le cadre de la prise ; `cadre` : la maquette vivante (maquette-cadre.mjs) ; `port` ; `versions` ; `part()` et `ecran()` :
+ * la réduction et la taille de la maquette ; `quandChange()` : la séance s'ouvre ou se ferme ; `quandFinie(record, numero)` :
+ * close, le serveur l'a, `numero` étant la version qu'elle laisse ; `notice(texte)` ; `plus` : ce que la barre porte en plus.
  */
-export function retoucheDeLaMaquette({ zone, cadre, versions, part, ecran, quandChange, quandFinie, notice }) {
+export function retoucheDeLaMaquette({ zone, cadre, port, versions, part, ecran, quandChange, quandFinie, notice, plus = [] }) {
   let seance = null;
   const barre = barreDeRetouche({
     zone,
+    plus,
     essayer: (propriete, valeur) => poster({ quoi: 'couleur', propriete, valeur, fini: false }),
     choisir: (propriete, valeur) => poster({ quoi: 'couleur', propriete, valeur, fini: true }),
     annuler: () => annuler(),
   });
-  const poster = message => seance?.port?.postMessage(message);
+  const poster = message => seance?.prete && port.dire(message);
 
   /** La liste entière, à la suite des envois d'avant ; `fin` : la séance est close. */
   function envoyer(sienne, fin = false) {
@@ -97,38 +98,33 @@ export function retoucheDeLaMaquette({ zone, cadre, versions, part, ecran, quand
     void envoyer(seance);
   }
 
-  function recevoir(sienne, message) {
-    if (seance !== sienne || !message || typeof message !== 'object') return;
-    const { quoi } = message;
-    if (quoi === 'prete') cadre.montree();
-    else if (quoi === 'choix') {
-      const rect = rectLu(message.rect),
-        couleurs = couleursLues(message.couleurs);
-      if (rect && couleurs) barre.montrer(couleurs, rect, part(), ecran());
-      else barre.cacher();
-    } else if (quoi === 'rect') {
-      const rect = rectLu(message.rect);
-      if (rect) barre.placer(rect, part(), ecran());
-    } else if (quoi === 'retouche') {
-      const retouche = retoucheLue(message.retouche);
-      if (!retouche || !entier(message.id)) return;
-      sienne.liste.push({ id: message.id, retouche });
-      barre.annulable(true);
-      void envoyer(sienne);
-    } else if (quoi === 'finie') sienne.finie?.();
-    else if (quoi === 'echap') void finir();
-    else if (quoi === 'annuler') annuler();
-  }
-  /** La maquette est ouverte : elle reçoit son port. Rouverte pendant la séance, elle montrerait la version d'avant : on ferme. */
-  function relier(element) {
+  // La maquette répond : prête. Rouverte pendant la séance, elle montrerait la version d'avant : on ferme.
+  port.sur('prete', () => {
     if (!seance) return;
-    if (seance.port) return void finir();
-    const { port1, port2 } = new MessageChannel(),
-      sienne = seance;
-    port1.onmessage = ({ data }) => recevoir(sienne, data);
-    seance.port = port1;
-    element.envoyer({ quoi: 'retoucher' }, [port2]);
-  }
+    if (seance.prete) void finir();
+    else seance.prete = true;
+  });
+  port.sur('choix', message => {
+    if (!seance) return;
+    const rect = rectLu(message.rect),
+      couleurs = couleursLues(message.couleurs);
+    if (rect && couleurs) barre.montrer(couleurs, rect, part(), ecran());
+    else barre.cacher();
+  });
+  port.sur('rect', message => {
+    const rect = seance && rectLu(message.rect);
+    if (rect) barre.placer(rect, part(), ecran());
+  });
+  port.sur('retouche', message => {
+    const retouche = retoucheLue(message.retouche);
+    if (!seance || !retouche || !entier(message.id)) return;
+    seance.liste.push({ id: message.id, retouche });
+    barre.annulable(true);
+    void envoyer(seance);
+  });
+  port.sur('finie', () => seance?.finie?.());
+  port.sur('echap', () => void finir());
+  port.sur('annuler', () => annuler());
 
   /** `sansEnvoi` : rien n'est plus à envoyer (le fichier a changé, Axolithe répond). */
   async function finir({ sansEnvoi = false } = {}) {
@@ -136,8 +132,8 @@ export function retoucheDeLaMaquette({ zone, cadre, versions, part, ecran, quand
     if (!sienne || sienne.ferme) return;
     sienne.ferme = true;
     // Un texte encore en cours d'écriture est gardé, comme d'un clic ailleurs.
-    if (sienne.port && !sansEnvoi) {
-      sienne.port.postMessage({ quoi: 'finir' });
+    if (sienne.prete && !sansEnvoi) {
+      port.dire({ quoi: 'finir' });
       await new Promise(ok => {
         sienne.finie = ok;
         setTimeout(ok, DERNIER_MOT);
@@ -145,11 +141,10 @@ export function retoucheDeLaMaquette({ zone, cadre, versions, part, ecran, quand
     }
     seance = null;
     barre.retirer();
-    sienne.port?.close();
     quandChange();
     if (!sansEnvoi && (sienne.liste.length || sienne.numero !== null)) await envoyer(sienne, true);
     else await sienne.file;
-    quandFinie(sienne.record);
+    quandFinie(sienne.record, sienne.numero ?? sienne.record.maquette.numero);
   }
 
   return {
@@ -159,9 +154,9 @@ export function retoucheDeLaMaquette({ zone, cadre, versions, part, ecran, quand
     commencer(record) {
       if (seance) return;
       const [page] = (cadre.ou().page || '').split('#');
-      seance = { record, page: page && page !== record.maquette.nom ? page : '', liste: [], numero: null, file: Promise.resolve(), port: null };
+      seance = { record, page: page && page !== record.maquette.nom ? page : '', liste: [], numero: null, file: Promise.resolve(), prete: false };
       barre.annulable(false);
-      cadre.retoucher(relier);
+      cadre.rouvrir('&retouche=1');
       try {
         if (!localStorage.getItem(DEJA_DITE)) notice(RETOUCHE.dite);
         localStorage.setItem(DEJA_DITE, '1');

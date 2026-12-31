@@ -31,6 +31,7 @@ pub mod a_reprendre;
 pub mod accords;
 mod aides;
 pub mod allege;
+pub mod annotations;
 pub mod apercus;
 pub mod arrivees;
 mod base;

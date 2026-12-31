@@ -18,6 +18,7 @@ from runner.see_through import shown
 from runner.models import forgotten
 from runner.models.headers import header
 from runner.pipelines.sampling import applied_denoise, simple_sigmas, start_latents
+from runner.models.krea2_headers import check_lora  # noqa: F401 (asked of every family)
 
 # What is left in the file on purpose (runner.models.forgotten).
 forgotten.leaves('krea2 model')
@@ -292,16 +293,8 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
             if value.numel() != parameter.numel():
                 raise ValueError('Transformer shape mismatch: ' + key)
             value = value.reshape(parameter.shape)
-            # A LoRA may move a norm's scale too: its product is added here, once.
-            # Names of their own: `source`, `scale` and others name the picture further on.
-            for lora, lora_strength in adapters:
-                moved = pool.lora_layers(lora).get(rename[key])
-                if moved:
-                    lora_down, lora_up, lora_alpha = (
-                        stores[lora].get_tensor(name).to(device).float() if name else None for name in moved
-                    )
-                    rate = lora_alpha.item() / lora_down.shape[0] if lora_alpha is not None else 1
-                    value = value.float() + lora_strength * rate * (lora_up @ lora_down).reshape(parameter.shape)
+            # A LoRA may move a norm's scale too: what it says is added here, once.
+            value = pool.moved(rename[key], value)
             set_module_tensor_to_device(transformer, key, device, value=value, dtype=dtype)
         transformer = load_streamed(transformer, names, pool)
         forgotten.built('krea2 model', files['transformer'])

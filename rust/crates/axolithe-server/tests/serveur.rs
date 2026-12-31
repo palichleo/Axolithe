@@ -235,7 +235,12 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
     assert_eq!(complet["tours"], true);
     assert!(complet["families"].is_array());
     assert_eq!(complet["config"]["contextSize"], 32768);
-    assert_eq!(complet["preferences"], json!({ "saveHistory": true }));
+    // Éteint au départ. Sur un système qui ne dit pas quand un autre programme a besoin de la carte, la page le grise.
+    let rendue = json!(cfg!(any(windows, target_os = "linux")).then_some(false));
+    assert_eq!(
+        complet["preferences"],
+        json!({ "saveHistory": true, "yieldCard": rendue })
+    );
     assert_eq!(complet["generation"]["maxIterations"], 100);
     assert_eq!(complet["instructions"], "");
     assert_eq!(complet["models"], json!([]));
@@ -245,7 +250,7 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
     let moteur = corps.as_object_mut().unwrap().remove("runner").unwrap();
     assert_eq!(
         corps.to_string(),
-        r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null,"toolJob":null,"modelsFolderMissing":""}"#
+        r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null,"toolJob":null,"modelsFolderMissing":"","cardGiven":null}"#
     );
     // Le moteur des créations : arrêté ; sur une machine qui ne peut pas créer (sans carte NVIDIA, un Mac), il le
     // dit dès que le matériel est lu.
@@ -346,7 +351,7 @@ async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
         .lines()
         .filter(|l| !l.is_empty())
         .collect();
-    assert_eq!(anciennes.len(), 179);
+    assert_eq!(anciennes.len(), 178);
     let code = [
         include_str!("../src/routes/agent.rs"),
         include_str!("../src/routes/bobines.rs"),

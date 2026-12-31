@@ -10,6 +10,8 @@ from runner import hardware, preview
 from runner.memory import memory
 from runner.models import forgotten, ltx25_colours
 from runner.video import dialogue
+from runner.video.ic_reference import reads_a_guide as guides  # noqa: F401 (asked of a family that has some)
+from runner.video.msr import check_lora  # noqa: F401 (asked of every family)
 
 # What is left in the file on purpose (runner.models.forgotten).
 forgotten.leaves(
@@ -346,6 +348,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
     from runner.models import conditioning
     from runner.models.headers import header
     from runner.models.ltx25 import (
+        called,
         validate_layout,
         video_encoder,
         latent_upscaler,
@@ -502,7 +505,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             return min(config['cacheGiB'], kept) if 'cacheGiB' in config else kept
 
         if not again:
-            loaded.hot = WeightPool(loaded.stores, 0, adapters=loaded.adapters, ahead_gib=AHEAD_GIB)
+            loaded.hot = WeightPool(loaded.stores, 0, adapters=loaded.adapters, ahead_gib=AHEAD_GIB, called=called())
         hot = loaded.hot
         cold = WeightPool(stores, 0)
         ahead = None

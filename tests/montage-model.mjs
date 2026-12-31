@@ -688,12 +688,12 @@ test('les prises qu’une bobine montre : ses plans, leurs photos, ce qu’ils r
   assert.deepEqual(sourcesOf({}), []);
 });
 
-test('le modèle d’une prise à créer : le premier dans l’ordre des fiches ; un modèle choisi et parti est dit, aucun autre ne prend sa place', async () => {
+test('le modèle d’une prise à créer : le premier de la règle du serveur ; un modèle choisi et parti est dit, aucun autre ne prend sa place', async () => {
   const { MODEL_GONE, setupModeles, usualFamily } = await import('../public/bobine/modeles.mjs');
   const roles = { start_image: { count: 1 } },
     listed = [
-      { family: 'second', name: 'Second', order: 2, create_video: { roles }, extend_video: null },
-      { family: 'premier', name: 'Premier', order: 1, create_video: { roles }, extend_video: null },
+      { family: 'second', name: 'Second', places: { video: 1 }, create_video: { roles }, extend_video: null },
+      { family: 'premier', name: 'Premier', places: { video: 0 }, create_video: { roles }, extend_video: null },
     ],
     plan = (id, todo) => ({ id, at: 0, from: 0, to: 5, kind: 'video', todo: { prompt: 'Une barque', ...todo } }),
     montage = { plans: [plan('a', {}), plan('b', { model: 'disparu' })], sounds: [] },

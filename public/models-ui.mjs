@@ -323,7 +323,7 @@ export function setupModelsUI(kit) {
     }
     const rows = rowsOf(capabilities, context()),
       card = node('div', 'mx-card mx-table'),
-      help = node('span', 'mx-help', '?'),
+      help = node('span', 'help-tip', '?'),
       cloud = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.where === 'cloud'));
     help.tabIndex = 0;
     help.setAttribute('role', 'img');
@@ -474,14 +474,12 @@ export function setupModelsUI(kit) {
       [...tabs.children].find(tab => tab.dataset.kind === kind)?.focus?.();
     };
 
-    const who = node('section', 'mx-group mx-who'),
-      yours = node('section', 'mx-group mx-yours'),
-      offered = node('section', 'mx-group mx-yours mx-offered'),
-      head = node('h3', 'mx-group-title', 'Qui fait quoi');
-    head.append(help);
-    who.append(head, card);
-    yours.append(node('h3', 'mx-group-title', 'Vos modèles'), list_, none);
-    offered.append(node('h3', 'mx-group-title', 'À télécharger'), offered_);
+    const who = node('section', 'settings-block mx-who'),
+      yours = node('section', 'settings-block mx-yours'),
+      offered = node('section', 'settings-block mx-yours mx-offered');
+    who.append(node('h3', '', 'Qui fait quoi'), help, card);
+    yours.append(node('h3', '', 'Vos modèles'), list_, none);
+    offered.append(node('h3', '', 'À télécharger'), offered_);
     const foot = node('div', 'mx-legend');
     // (Decision of 05/12: a word of the cloud only when an account brings its models.)
     if (cloud) {
@@ -538,11 +536,11 @@ export function setupModelsUI(kit) {
       chip?.focus?.();
     },
   };
-  /** A group of the page: its title in small capitals, then its card. */
+  /** A group of the page (parametres/bloc.css): its title, then its card. */
   function group(title, ...lines) {
-    const block = node('section', 'mx-group'),
+    const block = node('section', 'settings-block'),
       card = node('div', 'mx-card');
-    block.append(node('h3', 'mx-group-title', title));
+    block.append(node('h3', '', title));
     card.append(...lines.filter(Boolean));
     block.append(card);
     return block;
@@ -608,49 +606,6 @@ export function setupModelsUI(kit) {
     if (['download', 'downloading'].includes(state.state)) return 'À télécharger d’abord.';
     return '';
   }
-  /** « Quand il le choisit »: the text Axolithe reads, kept as it is typed; « Rétablir » its words of origin. */
-  function whenBlock(entry) {
-    const block = node('div', 'mx-when'),
-      area = node('textarea', 'mx-zone'),
-      headline = node('div', 'mx-label'),
-      reset = button('Rétablir', () => save(null), 'mx-btn bouton doux mx-reset-words'),
-      said = node('span', 'mx-saved');
-    let timer = null,
-      kept = entry.description ?? '';
-    area.id = 'model-when';
-    area.value = kept;
-    area.rows = 5;
-    area.maxLength = 2000;
-    area.setAttribute('aria-label', 'Quand Axolithe le choisit');
-    area.placeholder = entry.original || '';
-    reset.title = 'Reprendre le texte d’origine : ' + (entry.original || '');
-    reset.hidden = !entry.words;
-    said.setAttribute('role', 'status');
-    async function save(text) {
-      clearTimeout(timer);
-      if (text !== null && text.trim() === kept.trim()) return;
-      // (Un autre réglage gardé pendant ce temps redessine la page : avec ce qui vient d'y être écrit.)
-      const before = entry.description;
-      if (text !== null) entry.description = kept = text;
-      const answer = await kit.words(entry.id, text);
-      if (!answer) return void (entry.description = kept = before ?? '');
-      kept = answer.words ?? '';
-      entry.description = kept;
-      entry.words = answer.changed ? kept : null;
-      if (text === null) area.value = kept;
-      reset.hidden = !answer.changed;
-      said.textContent = answer.changed ? 'Enregistré' : 'Texte d’origine';
-    }
-    area.oninput = () => {
-      said.textContent = '';
-      clearTimeout(timer);
-      timer = setTimeout(() => void save(area.value), 900);
-    };
-    area.onblur = () => save(area.value);
-    headline.append(node('span', '', 'Quand il le choisit'), said, reset);
-    block.append(headline, area);
-    return block;
-  }
   /** Les lignes de « Il sert à », une par usage. */
   function purposeRows(entry, className) {
     const rows = [],
@@ -705,25 +660,24 @@ export function setupModelsUI(kit) {
       words.append(why);
     }
     head.append(words, record || entry.where === 'cloud' ? offerSwitch(entry, record, held) : node('span'));
-    body.append(whenBlock(entry));
     block.append(head, body);
     block.dataset.off = String(Boolean(held) || !offeredNow(entry, record));
-    const section = node('section', 'mx-group mx-offer');
-    section.append(node('h3', 'mx-group-title', 'Axolithe'), block);
+    const section = node('section', 'settings-block mx-offer');
+    section.append(node('h3', '', 'Axolithe'), block);
     return section;
   }
 
   /** « Ses réglages de départ » : réglés dans la page, enregistrés à chaque changement ; « Rétablir » ceux d'Axolithe. */
   function settingsGroup(entry, record) {
     const name = nameOf(entry, kit.get().lines),
-      section = node('section', 'mx-group mx-starting'),
-      title = node('h3', 'mx-group-title', 'Ses réglages de départ');
+      section = node('section', 'settings-block mx-starting');
+    section.append(node('h3', '', 'Ses réglages de départ'));
     if (record?.customized) {
       const reset = kit.resetControl(record, name);
-      reset.className = 'mx-btn bouton doux model-reset';
-      title.append(reset);
+      reset.className = 'mx-btn bouton doux model-reset bloc-bout';
+      section.append(reset);
     }
-    section.append(title, kit.settings(record, name));
+    section.append(kit.settings(record, name));
     return section;
   }
   /** The version used: its name in mono, UTILISÉE, and « Changer » when there are others. */
@@ -813,19 +767,18 @@ export function setupModelsUI(kit) {
         }
         return row;
       });
-    const block = node('section', 'mx-group'),
+    const block = node('section', 'settings-block'),
       card = node('div', 'mx-card'),
-      title = node('h3', 'mx-group-title mx-group-head', 'Son compte et son prix'),
+      title = node('h3', '', 'Son compte et son prix'),
       take = button('Retirer de vos modèles', async () => {
         if (!(await send('cloud/models', { model: entry.id, added: false }))) return;
         back.go();
         renderTable();
         renderAdd();
-      }, 'mx-btn bouton doux mx-group-action');
+      }, 'mx-btn bouton doux bloc-bout');
     take.title = 'Il reste au catalogue de son compte : « Modèles en ligne » le remet.';
     card.append(...lines);
-    title.append(take);
-    block.append(title, card);
+    block.append(title, take, card);
     title.title = 'Le prix exact s’affiche avant chaque création, et rien ne part sans votre accord.';
     return block;
   }
@@ -847,8 +800,8 @@ export function setupModelsUI(kit) {
     if (!list.children.length) return null;
     const card = node('div', 'mx-card mx-know-card');
     card.append(list);
-    const block = node('section', 'mx-group'),
-      title = node('h3', 'mx-group-title', 'À savoir');
+    const block = node('section', 'settings-block'),
+      title = node('h3', '', 'À savoir');
     block.append(title, card);
     if (entry.maker) title.title = 'Son fabricant : ' + entry.maker;
     return block;
@@ -906,7 +859,7 @@ export function setupModelsUI(kit) {
   function downloadBlock(entry, record, state, offer) {
     const name = nameOf(entry, kit.get().lines),
       { downloads } = kit.get(),
-      block = node('section', 'mx-ai mx-get'),
+      block = node('section', 'settings-block mx-ai mx-get'),
       head = node('div', 'mx-ai-head'),
       mark = node('span', 'mx-ai-mark'),
       words = node('div', 'mx-about'),
@@ -1032,8 +985,9 @@ export function setupModelsUI(kit) {
         lines.push(confirmBlock({ id: download.id }, download.offer));
     }
     card.append(...lines);
-    const block = node('section', 'mx-group');
-    block.append(node('h3', 'mx-group-title', 'Versions'), card);
+    const block = node('section', 'settings-block');
+    // (Sans titre : celui de la page dit déjà « Versions de … ».)
+    block.append(card);
     return block;
   }
 
@@ -1274,7 +1228,7 @@ export function setupModelsUI(kit) {
   /** Its download, at the head of its page while it lacks a file: its size, « Télécharger », or its advance. */
   function voiceGet(state) {
     const { model, job } = voice,
-      block = node('section', 'mx-ai mx-get'),
+      block = node('section', 'settings-block mx-ai mx-get'),
       head = node('div', 'mx-ai-head'),
       mark = node('span', 'mx-ai-mark'),
       words = node('div', 'mx-about'),
@@ -1445,12 +1399,12 @@ export function setupModelsUI(kit) {
    * the card of an account scrolls by itself when its catalogue is long.
    */
   function cloudGroup(account) {
-    const block = node('section', 'mx-group'),
+    const block = node('section', 'settings-block'),
       card = node('div', 'mx-card'),
       models = catalogs[account.id],
       chips = node('div', 'mx-chips mx-cloud-chips'),
       inList = new Set((capabilities?.models ?? []).filter(entry => entry.where === 'cloud').map(entry => entry.id));
-    block.append(node('h3', 'mx-group-title', 'Cloud · par votre compte ' + account.name));
+    block.append(node('h3', '', 'Cloud · par votre compte ' + account.name));
     if (!models)
       card.append(line('Catalogue illisible', 'Son service ne répond pas : il est relu à la prochaine ouverture.'));
     else {

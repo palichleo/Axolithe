@@ -7,6 +7,11 @@
     "name": "Wan 2.2 Texte",
     "does": "Faire une vidéo depuis un texte, sans le son.",
     "group": "video",
+    "license": {
+      "kind": "open",
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
     "order": 6,
     "names": [
       {
@@ -15,6 +20,9 @@
       }
     ],
     "section": "Wan 2.2"
+  },
+  "usages": {
+    "video": { "rang": 10 }
   },
   "tasks": ["create_video"],
   "shown": ["steps", "cfg", "shift", "fps"],
@@ -249,6 +257,16 @@
   },
   "requiredParameters": ["prompt", "seed", "width", "height", "steps", "frames", "fps"],
   "roles": {},
+  "loras": {
+    "max": 8,
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["wan[-_ ]?2[._]?2", "^wan$"],
+    "parts": {
+      "high": { "component": "model", "label": "bruit fort", "match": "(?:^|[^a-z])(?:high|hn)(?:[ _-]?noise)?(?:[^a-z]|$)" },
+      "low": { "component": "modelLow", "label": "bruit faible", "match": "(?:^|[^a-z])(?:low|ln)(?:[ _-]?noise)?(?:[^a-z]|$)" }
+    },
+    "ignore": "(?:high|low)[ _-]?(?:v?ram|mem(?:ory)?|res(?:olution)?)(?:[^a-z]|$)"
+  },
   "template": {
     "name": "Wan 2.2 text to video",
     "description": "Makes a clip of 2 to 5 seconds from a text alone, without sound.",
@@ -330,6 +348,5 @@
     },
     "loras": [],
     "references": []
-  },
-  "preference": -1
+  }
 }

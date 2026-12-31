@@ -31,6 +31,7 @@ pub mod lab_chat;
 pub mod lab_etude;
 pub mod lectures;
 pub mod llama;
+pub mod loras;
 pub mod machine;
 pub mod maquette;
 pub mod medias;
@@ -78,6 +79,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(file::routes())
         .merge(film::vue::routes())
         .merge(maquette::routes())
+        .merge(loras::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(apercus::routes())

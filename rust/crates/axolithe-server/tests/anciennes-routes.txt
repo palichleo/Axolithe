@@ -152,7 +152,6 @@ POST /api/downloads/token
 GET /api/model-licenses
 GET /api/capabilities
 POST /api/capabilities/default
-POST /api/capabilities/words
 POST /api/config
 POST /api/settings
 POST /api/start

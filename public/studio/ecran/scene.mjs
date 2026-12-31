@@ -10,7 +10,7 @@ import { dureeDite } from '../../durees.mjs';
 export function scene(studio) {
   const {
     etat, node, icon, gpuBlocked, gpuMade, drafts, current, finishOn, formShape, readoutText, screenMode, animatedStart,
-    screenShape, lightFrame, loupe, result, enlarged, forgetMedia, boxes, sayBlank, refilming, carrying, objectImage,
+    screenShape, lightFrame, loupe, result, enlarged, forgetMedia, boxes, sayBlank, carrying, objectImage,
     inspect, inspectFile, reshape, castMark, underWay, kept, ownRuns, shapeOf, workingStart, hushScreen, sayScreen,
     montage, lookAt, lookOf, render,
   } = studio;
@@ -55,10 +55,11 @@ export function scene(studio) {
       draft: JSON.parse(JSON.stringify(drafts[etat.mode])),
       follows: Boolean(current()?.follows),
       extending: etat.mode === 'video' ? etat.extending : null,
-      refilmId: etat.mode === 'video' ? etat.refilmId : null,
+      // Une prise vue d'ailleurs : laquelle, et d'où, pour la rouvrir telle quelle.
+      vue: etat.vue ? { record: etat.vue.record, garde: studio.angleDeLaVue() } : null,
       finishing: finishOn() ? { ...etat.finishing } : null,
       animated: etat.animated,
-      looked: Boolean(etat.looked),
+      looked: Boolean(etat.looked) && !etat.vue,
       shape: formShape(),
       readout: readoutText(current(), { asked: true }),
     };
@@ -201,7 +202,7 @@ export function scene(studio) {
     box.append(frame, over, future);
     // (0.6.477) The boxes of MOSS Image over the frame while they are drawn, the eye of a take made with them
     // (layout-editor.mjs); not while a take is made, nor over a picture of another page.
-    if (!etat.working && !gpuBlocked() && !refilming() && !start && !finishOn())
+    if (!etat.working && !gpuBlocked() && !etat.cameraOpen && !start && !finishOn())
       boxes.layer(over, { blank: Boolean(etat.blankLines), record: last });
     screen.append(box);
     // A take of the Sortie, or a file of the computer, dropped on the screen: shown there with what
@@ -264,6 +265,8 @@ export function scene(studio) {
    */
   function railTake() {
     // (0.6.466) Of the mode on the screen: that of the take of the Studio being made, the form free meanwhile.
+    // (Une prise vue d'ailleurs garde les siennes : « Changer d'angle » range la caméra, les autres s'effacent.)
+    if (etat.vue) return etat.vue.record;
     const mode = screenMode(),
       continued = underWay() ? underWay().extending : etat.extending;
     const onScreen = etat.working ? (kept[mode] ?? ownRuns().find(item => mediaOf(item) === mode) ?? null) : onStage();

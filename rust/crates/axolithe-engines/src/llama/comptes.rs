@@ -113,6 +113,15 @@ impl Comptes {
         Some(self.une?.vers(*compte, f64::from(places - 1) / f64::from(jalon - 1)))
     }
 
+    /// Les mêmes, avec `octets` de poids en plus que son moteur ne compte pas (lora.rs).
+    fn alourdi(mut self, octets: f64) -> Self {
+        let comptes = self.plusieurs.iter_mut().flatten();
+        for mesure in self.une.iter_mut().chain(comptes) {
+            mesure.poids += octets;
+        }
+        self
+    }
+
     pub fn a_plusieurs(&self) -> bool {
         self.plusieurs.is_some()
     }
@@ -136,8 +145,12 @@ impl Moteur {
         let mut variables = contexte.variables.clone();
         environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
         let sondes = &*self.options.sondes;
+        // `llama-fit-params` ne charge pas les LoRA : leur poids s'ajoute à ce qu'il compte.
+        let loras = self.verrou().loras.octets();
         tokio::select! {
-            comptes = Comptes::demander(sondes, contexte.a_mesurer(), contexte.plusieurs_places, en_un, &variables) => Ok(comptes),
+            comptes = Comptes::demander(sondes, contexte.a_mesurer(), contexte.plusieurs_places, en_un, &variables) => {
+                Ok(comptes.map(|comptes| comptes.alourdi(loras)))
+            }
             () = contexte.arret.annulee() => Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
         }
     }
@@ -228,6 +241,25 @@ mod essais {
                     calcul: part * (1000.0 + jetons / 1024.0) + if places > 1.0 { 425.0 } else { 0.0 },
                 })
             })
+        }
+    }
+
+    /// Ses LoRA, que `llama-fit-params` ne charge pas : à une place comme à plusieurs.
+    #[test]
+    fn le_poids_des_lora_s_ajoute_a_ce_que_le_moteur_compte() {
+        let mesure = Mesure {
+            poids: 100.0,
+            contexte: 10.0,
+            calcul: 1.0,
+        };
+        let comptes = Comptes {
+            une: Some(mesure),
+            plusieurs: Some([mesure; JALONS.len()]),
+            par_place: 0.0,
+        };
+        let alourdis = comptes.alourdi(5.0);
+        for places in [1, AU_PLUS] {
+            assert_eq!(alourdis.a(places), Some(Mesure { poids: 105.0, ..mesure }));
         }
     }
 

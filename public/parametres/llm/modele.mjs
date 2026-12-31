@@ -8,7 +8,7 @@ export const memoryOf = values => ({
   maxOutputTokens: values?.maxOutputTokens ?? null,
   gpuLayers: values?.gpuLayers,
   ...Object.fromEntries(
-    ['mtp', 'temperature', 'topP', 'topK', 'dflash'].filter(key => values?.[key] != null).map(key => [key, values[key]]),
+    ['mtp', 'temperature', 'topP', 'topK', 'dflash', 'loras'].filter(key => values?.[key] != null).map(key => [key, values[key]]),
   ),
 });
 

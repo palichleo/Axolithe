@@ -14,9 +14,12 @@ use axolithe_models::workflows::regles::{composant_remplacant, lora_fait};
 use serde_json::{Map, Value, json};
 
 use super::entrees::{Fournies, Laissee, ou_liste, reference_de, sujets_pris};
+use super::faits::Demande;
 use super::{Catalogue, FORMATS, RESERVES};
+use crate::directeur::usage_de_la_demande;
 use crate::json::nombre_js;
 use crate::politiques::{effectif, roles_seulement};
+use crate::regle::Candidat;
 use crate::textes::{consignes, taches};
 use crate::valeur::{champ, contient, defini, dit, entier_sur, fini, liste, possede, texte, vaut, vrai};
 
@@ -31,6 +34,8 @@ const PAS_PRIS: [(&str, &str, &str); 4] = [
 ];
 /// Une vidéo demandée bien plus longue que ce que son modèle fait d'un coup (`FILM_BEYOND`).
 const AU_DELA_D_UN_CLIP: f64 = crate::film::AU_DELA;
+/// « 15 secondes » se dit d'une vidéo de 14,4 : à moins d'une seconde près, c'est la longueur demandée.
+const PRES_DE_LA_DUREE: f64 = 1.0;
 
 /// L'origine d'une prise source (`originOf`) : le workflow et la famille qui l'ont faite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +65,8 @@ pub struct Route {
     /// Le format demandé, quand le workflow le prend.
     pub format: Option<String>,
     pub laissees: Vec<EntreeLaissee>,
+    /// Un fait sur le modèle pris, à dire une fois par conversation (`faits`).
+    pub fait: Option<String>,
 }
 
 /// Comment un appel est routé.
@@ -75,12 +82,12 @@ pub struct OptionsRoute<'a> {
 }
 
 /// Un workflow qui ferait l'appel : ses entrées, ses places vides, ce qu'il laisse, combien il en prend, s'il prend tout.
-struct Candidat {
+struct Essai {
     references: Vec<Map<String, Value>>,
     vides: usize,
     laissees: Vec<(String, Laissee, Map<String, Value>)>,
     prises: usize,
-    complete: i64,
+    entier: bool,
 }
 
 /// Ce qu'un placement donne (`assign`) : les entrées, les places vides ; ou pourquoi pas.
@@ -258,6 +265,17 @@ impl Catalogue<'_> {
         }
     }
 
+    /// Il fait une vidéo de cette longueur d'un coup, au plus près ; rien de demandé, il la fait.
+    fn tient_la_duree(&self, workflow: &Value, nom: &str, secondes: Option<f64>) -> bool {
+        let (Some(secondes), true) = (secondes, vaut(Some(workflow), "mediaType", "video")) else {
+            return true;
+        };
+        Self::chronometre(workflow)
+            && self
+                .images_pour(workflow, secondes, nom == "extend_video")
+                .is_ok_and(|(_, faites)| (faites - secondes).abs() <= PRES_DE_LA_DUREE)
+    }
+
     /// Le workflow d'un appel et ses arguments (`route`). `arguments` et `fournies` : ce que `sources` a rendu,
     /// chaque source avec son `media`.
     pub fn router(
@@ -314,7 +332,7 @@ impl Catalogue<'_> {
                     && self.sert(w, nom)
             })
             .collect();
-        if servants.is_empty() {
+        if servants.is_empty() && a_la_main {
             servants = self.a_telecharger(nom);
         } else if a_la_main
             && let Some(Value::String(id)) = workflow_dit
@@ -382,12 +400,28 @@ impl Catalogue<'_> {
             workflow: &'w Value,
             references: Vec<Map<String, Value>>,
             laissees: Vec<(String, Laissee, Map<String, Value>)>,
-            rang: Vec<i64>,
-            deplacee: bool,
+            candidat: Candidat,
         }
         let mut meilleur: Option<Meilleur> = None;
+        // Celui qu'on aurait pris sans regarder s'il prend tout.
+        let mut usuel: Option<(&Value, Candidat, Demande)> = None;
         let source_donnee = fournie("source");
-        for workflow in servants.iter().copied() {
+        let usage = usage_de_la_demande(nom, arguments, fournies);
+        // La demande continue ou finit une prise : le modèle qui l'a faite la garde.
+        let suite = matches!(texte(Some(tache), "output"), Some("source")) || nom == "extend_video";
+        let secondes = fini(arguments.get("duration"));
+        // Un modèle libre à télécharger, quand il est seul à prendre toute la demande.
+        let autres: Vec<&Value> = if a_la_main {
+            Vec::new()
+        } else {
+            let deja = |w: &&Value| servants.iter().any(|s| std::ptr::eq(*s, *w));
+            self.a_proposer(nom).into_iter().filter(|w| !deja(w)).collect()
+        };
+        for (workflow, offert) in servants
+            .iter()
+            .map(|w| (*w, true))
+            .chain(autres.into_iter().map(|w| (w, false)))
+        {
             if choisi && nomme.is_some_and(|n| !std::ptr::eq(n, workflow)) {
                 continue;
             }
@@ -402,7 +436,6 @@ impl Catalogue<'_> {
                 ));
                 continue;
             }
-            let mene = !a_la_main && self.mene(workflow, nom);
             let est_nomme = nomme.is_some_and(|n| std::ptr::eq(n, workflow));
             let essais: Vec<&Fournies> = std::iter::once(fournies).chain(deplacees.as_ref()).collect();
             for (rang_essai, donnees) in essais.into_iter().enumerate() {
@@ -417,18 +450,18 @@ impl Catalogue<'_> {
                         })
                     })
                     .collect();
-                let mut candidat: Option<Candidat> = None;
+                let mut essai: Option<Essai> = None;
                 if let Assignation::Faite { references, vides } = &assignation
                     && a_part.len() <= 1
                 {
-                    candidat = Some(Candidat {
+                    essai = Some(Essai {
                         references: references.clone(),
                         vides: *vides,
                         laissees: Vec::new(),
                         prises: compte,
-                        complete: 1,
+                        entier: self.tient_la_duree(workflow, nom, secondes),
                     });
-                } else if partielle {
+                } else if partielle && offert {
                     let placement = self.placer(workflow, donnees, nom);
                     if placement.manque.is_none() && (choisi || !placement.placees.is_empty()) {
                         let references = placement
@@ -458,12 +491,12 @@ impl Catalogue<'_> {
                             })
                             .collect();
                         let vides = liste(Some(workflow), "references").len() - placement.placees.len();
-                        candidat = Some(Candidat {
+                        essai = Some(Essai {
                             references,
                             vides,
                             laissees,
                             prises: placement.placees.len(),
-                            complete: 0,
+                            entier: false,
                         });
                     }
                 }
@@ -474,15 +507,15 @@ impl Catalogue<'_> {
                 {
                     manque_du_nomme = Some(manque.clone());
                 }
-                let Some(Candidat {
+                let Some(Essai {
                     references,
                     vides,
                     laissees,
                     prises,
-                    complete,
-                }) = candidat
+                    entier,
+                }) = essai
                 else {
-                    if rang_essai > 0 {
+                    if rang_essai > 0 || !offert {
                         continue;
                     }
                     match &assignation {
@@ -506,51 +539,43 @@ impl Catalogue<'_> {
                     }
                     continue;
                 };
-                let pret = i64::from(champ(Some(workflow), "ready") != Some(&Value::Bool(false)));
-                let suite = if nom == "extend_video" { affinite(workflow) } else { 0 };
-                let preference = self.preference(workflow);
-                let donnee_telle = i64::from(rang_essai == 0);
-                let mut rang: Vec<i64> = if video_du_chat {
-                    vec![
-                        i64::from(est_nomme),
-                        suite,
-                        i64::from(mene),
-                        pret,
-                        complete,
-                        prises as i64,
-                        donnee_telle,
-                        affinite(workflow),
-                    ]
-                } else {
-                    vec![
-                        i64::from(est_nomme && complete == 1),
-                        pret,
-                        complete,
-                        prises as i64,
-                        suite,
-                        donnee_telle,
-                        i64::from(mene),
-                        affinite(workflow),
-                    ]
+                let toutes = laissees.is_empty();
+                if !offert && !entier {
+                    continue;
+                }
+                let candidat = Candidat {
+                    nomme: est_nomme && (toutes || video_du_chat),
+                    suite: if suite { affinite(workflow) } else { 0 },
+                    entier,
+                    prises,
+                    telles: rang_essai == 0,
+                    vides,
+                    ..self.candidat(workflow, usage)
                 };
-                // La préférence de la famille est un nombre (peut-être pas entier) : comparée à part, au millième.
-                rang.push((preference * 1000.0).round() as i64);
-                rang.push(-(vides as i64));
-                let mieux = match &meilleur {
-                    None => true,
-                    Some(avant) => rang
-                        .iter()
-                        .zip(&avant.rang)
-                        .find(|(a, b)| a != b)
-                        .is_some_and(|(a, b)| a > b),
+                let d_habitude = Candidat {
+                    entier: true,
+                    prises: 0,
+                    ..candidat
                 };
+                if usuel
+                    .as_ref()
+                    .is_none_or(|(_, avant, _)| d_habitude.comparer(avant).is_lt())
+                {
+                    let demande = Demande {
+                        laisse_un_sujet: laissees.iter().any(|(role, ..)| role == "reference"),
+                        trop_court: !self.tient_la_duree(workflow, nom, secondes),
+                    };
+                    usuel = Some((workflow, d_habitude, demande));
+                }
+                let mieux = meilleur
+                    .as_ref()
+                    .is_none_or(|avant| candidat.comparer(&avant.candidat).is_lt());
                 if mieux {
                     meilleur = Some(Meilleur {
                         workflow,
                         references,
                         laissees,
-                        rang,
-                        deplacee: rang_essai > 0,
+                        candidat,
                     });
                 }
             }
@@ -559,6 +584,13 @@ impl Catalogue<'_> {
             return Err(self.aucun(nom, fournies, &servants, a_la_main, video_du_chat, raisons));
         };
         let workflow = meilleur.workflow;
+        let de_lui_meme = !a_la_main && !choisi && nomme.is_none();
+        if de_lui_meme && !meilleur.candidat.proposable() {
+            let fait = usage.map_or("fait cela", |usage| usage.can.as_str());
+            if let Some(dit) = self.aucun_libre(nom, fait) {
+                return Err(refus(Code::BoucleDit).avec("message", dit));
+            }
+        }
         let nom_du_workflow = texte(Some(workflow), "name").unwrap_or_default();
         let mut route = Map::new();
         route.insert(
@@ -566,6 +598,15 @@ impl Catalogue<'_> {
             champ(Some(workflow), "id").cloned().unwrap_or(Value::Null),
         );
         let mut notes = Vec::new();
+        if de_lui_meme
+            && meilleur.candidat.entier
+            && let Some((autre, _, demande)) = &usuel
+            && !std::ptr::eq(*autre, workflow)
+        {
+            let sujets = references_fournies.map_or(0, Vec::len);
+            notes.push(Self::seul_a_tout_prendre(workflow, sujets, secondes, demande));
+        }
+        let fait = de_lui_meme.then(|| self.fait_a_dire(nom, workflow, usage)).flatten();
         if let Some(nomme) = nomme
             && !std::ptr::eq(nomme, workflow)
         {
@@ -579,7 +620,7 @@ impl Catalogue<'_> {
                 }
             });
         }
-        if meilleur.deplacee {
+        if !meilleur.candidat.telles {
             let plusieurs = references_fournies.is_some_and(|r| r.len() > 1);
             notes.push(format!(
                 "{} est prise comme image à modifier : {nom_du_workflow} part d’elle.",
@@ -594,7 +635,7 @@ impl Catalogue<'_> {
         if !meilleur.laissees.is_empty() {
             let video = texte(Some(tache), "output") == Some("video") || nom == "extend_video";
             let preneurs: Vec<String> = if video {
-                self.modeles_video(true)
+                self.modeles_video(true, &Map::new())
                     .iter()
                     .filter(|modele| {
                         let entree = champ(Some(modele), nom);
@@ -627,7 +668,7 @@ impl Catalogue<'_> {
         match arguments.get("duration").filter(|d| !d.is_null()) {
             Some(duree) => {
                 let secondes = fini(Some(duree)).filter(|s| *s > 0.0 && *s <= 120.0);
-                let Some(secondes) = secondes.filter(|_| duree.is_number()) else {
+                let (Some(secondes), true) = (secondes, vaut(Some(workflow), "mediaType", "video")) else {
                     return Err(refus(Code::DureeDeLAppelInvalide));
                 };
                 if !chronometre {
@@ -778,6 +819,7 @@ impl Catalogue<'_> {
             graine,
             format,
             laissees,
+            fait,
         })
     }
 

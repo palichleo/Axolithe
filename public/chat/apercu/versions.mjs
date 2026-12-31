@@ -62,6 +62,14 @@ export function versionsDesMaquettes({ api, voir = regarder }) {
       poser(conversation, versions);
       return seance;
     },
+    /** Les notes posées sur une version : `{ nom, version, notes }`. */
+    notes: async (conversation, numero) => (await api(adresse(conversation, `/${numero}/notes`))).json(),
+    /** Un geste sur elles (routes/apercus/annoter.rs) ; rend la liste, et les versions se relisent. */
+    async annoter(conversation, numero, corps) {
+      const lues = await (await api(adresse(conversation, `/${numero}/notes`), corps)).json();
+      await gardees.lire(conversation).catch(() => {});
+      return lues;
+    },
     code: async (conversation, numero) => (await (await api(adresse(conversation, `/${numero}/code`))).json()).code,
     ouvrirLeDossier: (conversation, numero) => api(adresse(conversation, `/${numero}/dossier`), {}),
     /** Son relevé en français, en lignes de journal (releve.mjs) ; rien quand la conversation n'en garde pas. */

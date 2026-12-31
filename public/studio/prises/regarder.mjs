@@ -49,10 +49,8 @@ export function regarder(studio) {
     }
     for (const key of Object.keys(kept)) delete kept[key];
     Object.assign(kept, before.kept);
-    // (0.6.321) With the clip in hand, whether its camera was being changed: « Prolonger » of it while another take
-    // was looked at, then « Revenir », and « Changer la caméra » came back as « Générer la suite ».
-    const { mode, advanced, pinned, extending, refilmId, finishing, animated, poses } = before;
-    Object.assign(etat, { mode, advanced, pinned, extending, refilmId, finishing, animated, poses });
+    const { mode, advanced, pinned, extending, finishing, animated, poses } = before;
+    Object.assign(etat, { mode, advanced, pinned, extending, finishing, animated, poses });
   }
   /** Why a creation of this kind cannot be put on the screen now, or '' when it can. */
   function cannotLook(kind) {

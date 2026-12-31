@@ -8,8 +8,7 @@
 //! - `monde` : ce que la création lit et fait hors d'elle (le catalogue, le moteur, le modèle de chat), que le serveur
 //!   implémente.
 //! - `distant` : les créations faites par un service distant (OpenRouter, Runware), leur accord, leur prix, leur
-//!   registre des dépenses, et leurs modèles dans le Studio (lib/cloud/, lib/studio-cloud.mjs) ; `defaut_choisi` : le
-//!   modèle par défaut choisi pour un usage.
+//!   registre des dépenses, et leurs modèles dans le Studio (lib/cloud/, lib/studio-cloud.mjs).
 //! - `reglages`, `prereglages`, `durees`, `modele_nomme`, `styles`, `distribution`, `etapes` : les réglages de la
 //!   génération et du Studio, la durée d'une création, le modèle nommé d'une vidéo, les LoRA de l'utilisateur, la
 //!   Distribution d'une prise, les étapes du moteur dites en mots.
@@ -21,7 +20,6 @@ pub mod attente;
 pub(crate) mod cadre;
 pub mod choix;
 pub mod createur;
-pub mod defaut_choisi;
 pub mod demande;
 pub mod distant;
 pub mod distribution;

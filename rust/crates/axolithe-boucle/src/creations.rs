@@ -108,7 +108,7 @@ pub trait Creations: Send + Sync {
     /// Une consigne pour un modèle qui retouche les images données (`readsInstruction`).
     fn lit_une_consigne<'a>(&'a self, appel: &'a Value, conversation: &'a str) -> BoxFuture<'a, bool>;
     /// Les modèles qui font des vidéos, comme le catalogue les liste (`videoModels`).
-    fn modeles_video(&self) -> BoxFuture<'_, Value>;
+    fn table(&self) -> BoxFuture<'_, Vec<Value>>;
     /// Les prises rangées pour cet appel dans cette conversation, la plus ancienne d'abord.
     fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>>;
     /// Le prompt d'un personnage mis dans une vidéo, écrit d'après la vidéo et son image (`withScenePrompt`) : les
@@ -222,8 +222,8 @@ impl Creations for SansCreations {
         async { false }.boxed()
     }
 
-    fn modeles_video(&self) -> BoxFuture<'_, Value> {
-        async { Value::Array(Vec::new()) }.boxed()
+    fn table(&self) -> BoxFuture<'_, Vec<Value>> {
+        async { Vec::new() }.boxed()
     }
 
     fn prises_de_l_appel<'a>(&'a self, _conversation: &'a str, _appel: &'a str) -> BoxFuture<'a, Vec<Value>> {

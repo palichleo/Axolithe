@@ -1,4 +1,5 @@
 import { ballFor, ballOf } from '../public/camera-gesture.mjs';
+import { capacites } from '../public/camera/geste.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const STUDIO_ID = '57ad1000-0000-4000-8000-000000000001';
@@ -889,30 +890,38 @@ async function studioPage(tools, routes = {}, options = {}) {
   const before = Object.fromEntries(Object.keys(globals).map(key => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
   const { setupStudio } = await import('../public/studio.mjs'),
-    { capacites, poser } = await import('../public/camera/geste.mjs');
-  // (22/12) The plateau of the camera (public/camera/plateau.mjs) draws on a canvas, which this page has not: what the
-  // Studio tells it (`told`), and a hand on it (`hand`, a ball), kept as the real one keeps it (geste.mjs, poser).
-  const tables = [],
-    makePlateau = asked => {
-      const table = Object.assign(new Element('section', 'plateau'), { told: { ...asked }, aimed: 0 });
-      let ball = poser(asked.boule, capacites(asked));
-      Object.assign(table, {
-        boule: () => ball,
-        mettre: now => {
-          Object.assign(table.told, now);
-          if ('boule' in now) ball = poser(now.boule, capacites(table.told));
-        },
-        fermer: () => (table.closed = true),
-        viser: () => table.aimed++,
-        hand: next => {
-          ball = poser(next, capacites(table.told));
-          table.told.change(ball);
-        },
-        done: () => table.told.termine(ball),
-      });
-      tables.push(table);
-      return table;
+    { poser } = await import('../public/camera/geste.mjs');
+  // La caméra sortie (public/camera/sortie.mjs) dessine sur des toiles, que cette page n'a pas : ce que le Studio lui dit (`told`),
+  // et une main sur elle (`hand`, une boule), gardée comme la vraie la garde (geste.mjs, poser).
+  const makeCamera = asked => {
+    const element = new Element('section', 'camera-sortie'),
+      told = { ...asked };
+    let ball = poser(asked.boule, capacites(asked));
+    const camera = {
+      element,
+      trajet: null,
+      told,
+      aimed: 0,
+      boule: () => ball,
+      mettre: now => {
+        Object.assign(told, now);
+        if ('boule' in now) ball = poser(now.boule, capacites(told));
+      },
+      fermer: () => {
+        camera.closed = true;
+        element.remove?.();
+        element.parentNode?.replaceChildren?.(...element.parentNode.children.filter(child => child !== element));
+      },
+      viser: () => camera.aimed++,
+      montrer: () => (camera.shown = (camera.shown ?? 0) + 1),
+      hand: next => {
+        ball = poser(next, capacites(told));
+        told.change(ball);
+      },
     };
+    element.camera = camera;
+    return camera;
+  };
   const asked = [],
     notices = [],
     revealed = [],
@@ -935,6 +944,7 @@ async function studioPage(tools, routes = {}, options = {}) {
   };
   const studio = setupStudio({
     onAccount: options.onAccount,
+    retenirLeChoix: options.retenirLeChoix,
     api: async (route, body) => {
       asked.push([route, body]);
       // (0.6.480) The generation engine while it is not ready (options.engine), as the server says it when asked; the
@@ -997,7 +1007,7 @@ async function studioPage(tools, routes = {}, options = {}) {
     ensureConversation: async () => options.conversation?.() ?? 'c1',
     reveal: () => revealed.push(true),
     pace: 0,
-    makePlateau,
+    makeCamera,
     enCours: enCoursVu((tag, className) => new Element(tag, className)),
     run: options.run ?? directRun,
     ...(options.openStudio ? { openStudio: options.openStudio } : {}),
@@ -1017,16 +1027,15 @@ async function studioPage(tools, routes = {}, options = {}) {
     said,
     pageKeys,
     pagePointers,
-    /** The plateau of the camera on the screen, undefined when it is closed. */
-    table: () => page['studio-body'].find('plateau')[0],
-    tables,
+    /** The camera out on the screen, undefined when it is put away. */
+    table: () => page['studio-body'].find('camera-sortie')[0]?.camera,
     runs,
     // (Une bobine encore en train de se lire se dessine après la fin de l'essai : ses éléments se font, nulle part.)
     restore: () => Object.assign(globalThis, before, { document: before.document ?? { createElement: tag => new Element(tag), createElementNS: (_space, tag) => new Element(tag) } }),
     /** Opens a mode by its tab ('image', 'video', 'audio', 'object'): (0.6.600) Vidéo · Image · Son · 3D since. */
     mode: id => page['studio-kinds'].children.find(tab => tab.dataset.mode === id).onclick(),
     /** The prompt of the Entrée block. */
-    prompt: () => page['studio-body'].find('studio-prompt-field')[0].children[0],
+    prompt: () => page['studio-body'].find('studio-prompt-field')[0]?.children[0] ?? page['studio-body'].find('vue-demande')[0],
   };
 }
 const sizes = { width: { min: 256, max: 2048, multipleOf: 32 }, height: { min: 256, max: 2048, multipleOf: 32 } };
@@ -4208,10 +4217,12 @@ test('« Axolithe » (« Agent » before), at the top left of the page, opens th
     const group = body.find('studio-go-group')[0],
       go = body.find('studio-go')[0];
     // (0.6.888) The Studio makes no button of its own for Axolithe (its pill is in the bar): [« − 1 + » | « Créer »]
-    // at the foot of the prompt.
+    // at the foot of the prompt. Avant eux, la place du temps prévu, vide tant que le serveur n'en dit rien.
     const [glass] = body.find('studio-go-glass'),
-      [tries] = body.find('studio-tries');
-    assert.deepEqual([group.children, glass.children, body.find('studio-agent')], [[tries, glass], [go], []]);
+      [tries] = body.find('studio-tries'),
+      [time] = body.find('studio-time');
+    assert.deepEqual([group.children, glass.children, body.find('studio-agent')], [[time, tries, glass], [go], []]);
+    assert.equal(time.textContent, '');
     assert.equal(tries.attributes['aria-label'], 'Nombre de versions');
     assert.deepEqual(tries.find('studio-tries-count').map(count => count.textContent), ['1']);
     // (0.6.454) The number alone, no × before it (27/11, « je veux juste le numero »), between one less and one more.
@@ -4223,6 +4234,30 @@ test('« Axolithe » (« Agent » before), at the top left of the page, opens th
     assert.deepEqual([body.find('axolithe-rule').length, body.find('is-output').length], [0, 0]);
   } finally {
     restore();
+  }
+});
+
+test('à côté de « Créer », le temps prévu par le serveur, de toutes les versions, demandé une fois par réglage', async () => {
+  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
+    estimated = [];
+  const page = await studioPage({ create_image: [image] }, { 'tools/action': body => (body.estimate ? (estimated.push(body), { expected: 34 }) : {}) });
+  const time = () => page.body.find('studio-time')[0].textContent,
+    step = at => page.body.find('studio-tries')[0].children[at].onclick();
+  try {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(time(), 'environ 35 s');
+    assert.deepEqual([estimated.length, estimated[0].studio, estimated[0].name, estimated[0].arguments.width], [1, true, 'create_image', 1024]);
+    step(2);
+    assert.equal(time(), 'environ 1 min 10');
+    // Le texte écrit n'y change rien : rien n'est redemandé.
+    const prompt = page.prompt();
+    prompt.value = 'Un renard';
+    prompt.oninput();
+    step(0);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.deepEqual([time(), estimated.length], ['environ 35 s', 1]);
+  } finally {
+    page.restore();
   }
 });
 
@@ -4256,8 +4291,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     named = () => buttons().map(button => [button.className.split(' ')[1], button.children[1].textContent, button.disabled, button.title]);
   try {
     await settle();
-    // An image: « Changer d’angle » (0.6.600, his choice 13 of 04/12: greyed with why without Qwen Image Edit),
-    // « Agrandir », « Animer », in icons at the left of the bar under the screen; « Créer » keeps its glass alone.
+    // An image: « Modifier », « Changer d’angle » (greyed with why without a model that turns it), « Upscale », « Animer », in icons at the left of the bar under the screen; « Créer » keeps its glass alone.
     assert.equal(body.dataset.mode, 'image');
     assert.equal(rail().length, 1);
     assert.deepEqual(body.find('studio-go-group')[0].find('output-action'), []);
@@ -4273,7 +4307,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
       ];
     assert.deepEqual(named(), [
       ['output-action-edit', 'Modifier', true, edit],
-      ['output-action-reangle', 'Changer d’angle', true, words[0] + '\n' + reangle],
+      ['output-action-reangle', 'Changer d’angle', true, reangle],
       ['output-action-upscale', 'Upscale', false, words[1]],
       ['output-action-animate', 'Animer', true, words[2] + '\nAucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
@@ -4293,8 +4327,8 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     await body.find('studio-go')[0].onclick();
     await settle();
     const waits = 'Attendez la fin de la génération en cours.';
-    // (0.6.555) « Objet 3D » too, and (0.6.600) « Changer d’angle » of an image.
-    assert.deepEqual(held, [[false, 'output-actions', [true, edit], ...words.map(said => [true, said + '\n' + waits])]]);
+    // (0.6.555) « Objet 3D » too, and « Changer d’angle ».
+    assert.deepEqual(held, [[false, 'output-actions', [true, edit], [true, waits], ...words.slice(1).map(said => [true, said + '\n' + waits])]]);
     // Lit again: the words alone.
     assert.equal(named()[2][3], words[1]);
     assert.equal(rail()[0].inert, false);
@@ -4302,14 +4336,14 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
       named().map(([, , greyed]) => greyed),
       [true, true, false, true, true],
     );
-    // A clip: its four, in that order.
+    // A clip: its four, in that order (no model here films one again).
     page.mode('video');
     await settle();
     assert.deepEqual(
       named().map(([, name, greyed]) => [name, greyed]),
       [
         ['Prolonger', false],
-        ['Changer d’angle', false],
+        ['Changer d’angle', true],
         ['Upscale', false],
         ['Interpoler', true],
       ],
@@ -8105,7 +8139,9 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
   }
   // No workflow continues a video: « Prolonger » is greyed and says why (in its bubble, 0.6.600: in the menu of its
   // take); pressed, the Studio stays.
+  // (Un modèle qui n'anime pas une image non plus : l'essai suivant dit ce qui se passe avec un.)
   const alone = continuing({ more: false });
+  alone.tools.create_video = alone.tools.create_video.map(clip => ({ ...clip, roles: {} }));
   alone.runs.reverse();
   page = await studioPage(alone.tools, {}, { runs: alone.runs });
   try {
@@ -8119,6 +8155,59 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
     assert.equal(body.find('studio-go').length, 1, 'the Studio is still there');
     assert.equal(prises(page).length, 2);
     assert.deepEqual(prolonged(body), []);
+  } finally {
+    page.restore();
+  }
+});
+
+test('sans modèle choisi, le Studio suit ce qu’on lui donne : la place « Début » se montre, et l’image posée amène le modèle qui la prend', async () => {
+  const { tools, runs } = continuing({ more: false }),
+    anime = tools.create_video[0];
+  tools.create_video = [{ ...anime, id: 't', name: 'Wan 2.2 Texte', roles: {} }, { ...anime, id: 'i', name: 'Wan 2.2' }];
+  const page = await studioPage(tools, {}, { runs });
+  try {
+    page.mode('video');
+    const pick = () => page.body.find('studio-model-pick')[0];
+    assert.equal(pick().value, 't');
+    assert.equal(page.body.find('studio-slot').some(tile => tile.dataset.slot === 'start_image-0' && tile.dataset.off === undefined), true);
+    takeMenuOf(page, 'fox').entry('Animer').onclick();
+    assert.equal(pick().value, 'i');
+  } finally {
+    page.restore();
+  }
+});
+
+test('aucun modèle ne prolonge, un modèle anime une image : « Prolonger » repart de la dernière image du clip ; le modèle pris dans la liste est gardé une fois la création partie', async () => {
+  const { tools, runs } = continuing({ more: false }),
+    gardes = [];
+  tools.create_video.push({ ...tools.create_video[0], id: 'w', name: 'Wan 2.2' });
+  const page = await studioPage(
+    tools,
+    {
+      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
+      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
+    },
+    { runs, retenirLeChoix: async choix => void gardes.push(choix) },
+  );
+  try {
+    const { body, asked } = page;
+    assert.equal(prolonger(page).attributes['aria-disabled'], undefined);
+    prolonger(page).onclick();
+    assert.deepEqual([body.dataset.mode, prolonged(body)], ['video', []]);
+    page.prompt().value = 'il s’arrête';
+    page.prompt().oninput();
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    const [, action] = asked.find(([route]) => route === 'tools/action');
+    assert.equal(action.name, 'create_video');
+    assert.deepEqual(action.arguments.start_image, { output: 'film', frame: 'last' });
+    // Le modèle en main n'a pas été choisi : rien n'est gardé.
+    assert.deepEqual(gardes, []);
+    body.find('studio-model-pick')[0].value = 'w';
+    body.find('studio-model-pick')[0].onchange();
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    assert.deepEqual(gardes, [{ verbe: 'create_video', roles: ['start_image'], modele: 'w' }]);
   } finally {
     page.restore();
   }
@@ -8222,17 +8311,18 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
     page.mode('video');
     second().onclick();
     await settle();
+    page.table().hand(ballOf({ start: { azimuth: 45 } }));
     // Never made here: nothing to say, and its tools are not read again for it.
     assert.deepEqual([said().hidden, read()], [true, 1]);
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
     await settle();
-    assert.deepEqual([body.find('studio-refilm').length, read()], [0, 1]);
+    assert.deepEqual([body.find('vue-passage').length, read()], [0, 1]);
     // The camera of that clip changed again: its tools are read again, and the bar says what it took here.
     second().onclick();
     await settle();
     assert.deepEqual([read(), said().hidden, said().textContent, said().dataset.warn], [2, false, 'Environ 4 min 30 sur cet ordinateur.', 'false']);
     // (Read once: not again at each change of camera.)
-    page.table().told.annule();
+    page.table().told.ranger();
     second().onclick();
     await settle();
     assert.equal(read(), 2);
@@ -8242,7 +8332,6 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
 });
 
 test('(0.6.244) a continuation Axolithe proposes of the clip whose camera was being changed is a continuation', async () => {
-  // (Before: the clip stayed « À refilmer », its camera beside it, under a proposal that continues it.)
   const { tools, runs } = continuing(),
     film = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
   Object.assign(tools.extend_video[0], { inputs: { source_video: 'source' } });
@@ -8251,10 +8340,10 @@ test('(0.6.244) a continuation Axolithe proposes of the clip whose camera was be
   try {
     page.mode('video');
     cameraOf(page).onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Créer']);
+    assert.deepEqual([body.find('vue-passage').length, body.find('studio-go-label')[0].textContent], [1, 'Refilmer cette vidéo']);
     const answer = studio.propose(continuation(), new AbortController().signal);
     await until(setAndWaiting(page));
-    assert.deepEqual([body.find('studio-refilm').length, page.table(), prolonged(body).length], [0, undefined, 1]);
+    assert.deepEqual([body.find('vue-passage').length, page.table(), prolonged(body).length], [0, undefined, 1]);
     assert.match(prolonged(body)[0], /^À prolonger · /);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -10327,14 +10416,14 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
       schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
       plans: [{ id: 'a', at: 0, kind: 'video', todo: { prompt: 'Il lève les yeux.', ...(model ? { model } : {}) }, from: 0, to: 12, frame: 'fit', volume: 1, ...(bare ? {} : { photos: { start: { conversationId: 'c0', runId: 'p1', output: 0 } } }) }],
     }),
-    absent = { ...ltxModel, create_video: { ...ltxModel.create_video, missing: true } };
+    absent = { ...ltxModel, places: { video: 1, animate: 1 }, create_video: { ...ltxModel.create_video, missing: true } };
   // (0.6.600) How many parts the take is made in: « 2 × 06.00 s » in its line of « À créer » before.
   for (const [video, model, named, duration, parts, start, bare = false] of [
     // LTX 2.5 here: twelve seconds in two parts of six, from its image of start.
     [[ltxModel, minimax], undefined, 'l', 6, 2, true],
-    // (0.6.464, relecture des lots 5 et 6, n° 1) Not on this computer, and MiniMax H3, here, does not take the image of
-    // start: LTX 2.5 named all the same, the only one that makes the take as it is; the server offers its download.
-    [[absent, minimax], undefined, 'l', 6, 2, true],
+    // Not on this computer: a licence with conditions is never offered by itself. MiniMax H3, here, makes the take without
+    // its image of start, which it says (« elle reste là, mais n’est pas envoyée »).
+    [[absent, minimax], undefined, 'v', 12, 1, false],
     // Without its image: MiniMax H3, here, makes it as it is; no download is offered for LTX 2.5, which nobody named.
     [[absent, minimax], undefined, 'v', 12, 1, false, true],
     // MiniMax H3 chosen in its card: one part (it makes 14,375 s at once), without the image of start it does not take.
@@ -10598,9 +10687,9 @@ function lineOf(body) {
     on: toggle?.attributes['aria-checked'] === 'true',
   };
 }
-test('(0.6.257, 22/12) the camera before a video: its line under the images, its switch, the plateau in the place of the take, what is sent; greyed under a model that does not take it', async () => {
-  // (Maquette « toute l'interface », fiche § 8) The ball, its window and the cube are gone: one line that says what is
-  // set, and the plateau (public/camera/). What it gives the model is what the ball gave (tests/camera-gesture.mjs).
+test('(0.6.257, 22/12) the camera before a video: its line under the images, its switch, the ball out on the screen, what is sent; greyed under a model that does not take it', async () => {
+  // One line that says what is set, and the ball (public/camera/), out on the screen. What it gives the model is in
+  // tests/camera-gesture.mjs.
   const image = { count: 1, media: ['image'] },
     shape = {
       limits: sizes,
@@ -10685,12 +10774,12 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
         page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
         await settle();
       },
-      // The plateau, opened by its line when it is closed; a hand on it.
+      // The camera, brought out by its line when it is put away; a hand on it.
       table = () => page.table() ?? (now().open.onclick(), page.table()),
       hand = (move, speed = 'normal') => table().hand(ballFor({ move, speed })),
       escape = () => page.pageKeys.forEach(listen => listen({ key: 'Escape', target: globalThis.document.body, preventDefault() {}, stopPropagation() {} }));
     // The Studio opens on the settings of the newest take of its conversation: its camera with them, sent as it was.
-    assert.deepEqual([now().on, now().name.textContent, page.prompt().value], [true, 'Panoramique vers le haut, rapide', 'Le phare s’allume.']);
+    assert.deepEqual([now().on, now().name.textContent, page.prompt().value], [true, 'Panoramique vers le haut rapide', 'Le phare s’allume.']);
     await generate();
     assert.deepEqual(camera(), ['tilt_up', 'fast']);
 
@@ -10701,7 +10790,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     ]);
     assert.deepEqual([now().block.attributes['aria-label'], now().open.children[1].textContent, now().open.dataset.ai], ['Caméra', 'Caméra', 'camera-move']);
     assert.deepEqual([now().toggle.attributes.role, now().toggle.attributes['aria-label'], now().toggle.title], ['switch', 'Caméra choisie', 'Désactiver : le modèle choisit']);
-    // Off: nothing of it is sent; on again, as it was. The screen is not drawn again for it.
+    // Off: nothing of it is sent, nor drawn again; on again, as it was, and the ball comes out to say it.
     const frame = body.find('studio-frame')[0];
     now().toggle.onclick();
     assert.deepEqual([now().said, now().on, now().toggle.title], [['Au choix du modèle', 'model', ''], false, 'Activer']);
@@ -10709,25 +10798,27 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     await generate();
     assert.deepEqual(camera(), [undefined, undefined]);
     now().toggle.onclick();
-    assert.equal(now().name.textContent, 'Panoramique vers le haut, rapide');
+    assert.deepEqual([now().name.textContent, page.table().told.cas], ['Panoramique vers le haut rapide', 'video']);
     now().toggle.onclick();
+    assert.equal(page.table(), undefined, 'forgotten: nothing left to set');
 
-    // Its button opens the plateau over the take, which waits behind it; opening it chooses nothing.
+    // Its button brings it out over the take, which waits behind it; it chooses nothing by itself.
     now().open.onclick();
     const first = page.table();
-    assert.deepEqual([first.told.cas, first.told.modele, first.told.guide, first.told.relief, first.aimed], ['video', 'LTX 2.5', false, null, 1]);
+    assert.deepEqual([first.told.cas, first.told.modele, first.told.guide, first.told.photo, first.aimed], ['video', 'LTX 2.5', false, null, 1]);
+    // This model turns around the subject with an image alone.
+    assert.equal(capacites(first.told).raisons.cote, 'Pour tourner autour du sujet, donnez une image de début.');
     assert.deepEqual([now().on, now().open.attributes['aria-expanded']], [false, 'true']);
-    assert.ok(first.parentNode.children.every(child => child === first || child.inert));
     // A gesture chooses it: a panoramic, slow, then fast, as the menu gave them. Nothing is written in the prompt.
     hand('pan_left', 'slow');
-    assert.deepEqual([now().on, now().said], [true, ['Panoramique gauche, lent', 'ok', '']]);
-    assert.equal(page.table(), first, 'the same plateau, its gesture not cut');
-    // Drawn again meanwhile: the same plateau still, with what it was told.
+    assert.deepEqual([now().on, now().said], [true, ['Panoramique gauche lent', 'ok', '']]);
+    assert.equal(page.table(), first, 'the same one, its gesture not cut');
+    // Drawn again meanwhile: the same one still, with what it was told.
     studio.render();
     assert.deepEqual([page.table() === first, first.told.boule.aim.x < 0], [true, true]);
     await generate();
     assert.deepEqual([...camera(), sent().prompt, page.prompt().value], ['pan_left', 'slow', 'Le phare s’allume.', 'Le phare s’allume.']);
-    // The creation gone, the screen shows it: the plateau is closed, its memory given back.
+    // The creation gone, the screen shows it: the camera is put away, its memory given back.
     assert.deepEqual([page.table(), first.closed], [undefined, true]);
     hand('dolly_in');
     await generate();
@@ -10735,20 +10826,17 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     hand('handheld');
     await generate();
     assert.deepEqual(camera(), ['handheld', undefined]);
-    // « Terminé »: closed, kept; Échap the same. Without a gesture, « Terminé » chooses what is shown: a still camera.
-    table().done();
+    // Put away by its icon or by Échap: what is set stays. Back at rest, « Plan fixe » is asked of the model.
+    table().told.ranger();
     assert.deepEqual([page.table(), now().name.textContent], [undefined, 'À l’épaule']);
     table();
     escape();
     assert.deepEqual([page.table(), now().name.textContent], [undefined, 'À l’épaule']);
     table().hand(null);
-    now().toggle.onclick();
-    assert.equal(page.table(), undefined, 'forgotten: nothing left to set');
-    table().done();
     assert.deepEqual([now().on, now().name.textContent], [true, 'Plan fixe']);
     await generate();
     assert.deepEqual(camera(), ['static', undefined]);
-    // Another kind than the video, or a take looked at: the plateau leaves the screen.
+    // Another kind than the video, or a take looked at: the camera is put away.
     table();
     page.mode('image');
     assert.deepEqual([page.table(), body.find('studio-camera-block').length], [undefined, 0]);
@@ -10758,11 +10846,11 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     studio.show(plain);
     assert.deepEqual([page.table(), now().on, now().name.textContent], [undefined, false, 'Au choix du modèle']);
     studio.show(made);
-    assert.deepEqual([page.prompt().value, now().name.textContent], ['Le phare s’allume.', 'Panoramique vers le haut, rapide']);
+    assert.deepEqual([page.prompt().value, now().name.textContent], ['Le phare s’allume.', 'Panoramique vers le haut rapide']);
     // (0.6.212) One made with a movement the words do not hold since then: its prompt, the camera off, none sent.
     studio.show({ ...made, id: 'r3', parameters: { ...made.parameters, camera: { move: 'orbit_left', speed: 'slow' }, camera_prompt: 'The camera orbits.' } });
     assert.deepEqual([page.prompt().value, now().on], ['Le phare s’allume.', false]);
-    // (22/12) One guided by the relief of its image: the plateau opens on its very camera, all its movements.
+    // (22/12) One guided by the relief of its image: the ball opens on its very camera, all its movements.
     const guided = ballOf({ end: { azimuth: 37, elevation: 0, distance: 1 }, shift: { x: 0, y: 20 }, effect: 'handheld' });
     studio.show({ ...made, id: 'r4', parameters: { ...made.parameters, camera: undefined, guide: 'x', guide_camera: guided } });
     assert.equal(now().on, true);
@@ -10772,7 +10860,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     // Wan 2.2: the same line, the same words. Wan 2.2 Caméra reads the camera itself: what is not in its list is said
     // (why in the bubble) and not sent; its two settings as the menu set them.
     model('w');
-    assert.deepEqual(now().said, ['Panoramique vers le haut, rapide', 'ok', '']);
+    assert.deepEqual(now().said, ['Panoramique vers le haut rapide', 'ok', '']);
     model('c');
     assert.deepEqual(now().said.slice(1), ['off', 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.']);
     await generate();
@@ -10804,13 +10892,13 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     now().toggle.onclick();
     assert.equal(now().name.textContent, 'Panoramique gauche');
 
-    // An image of start: the plateau stands on it. (Its relief is not made here: a page without 3D.)
+    // An image of start: the camera shows it. (Its relief is not made here: a page without 3D.)
     body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0').children[0].onclick();
     const picker = page.page['studio-view'].children.find(child => child.tag === 'input');
     picker.files = [{ name: 'debut.png', type: 'image/png' }];
     await picker.onchange();
     await settle();
-    assert.equal(table().told.relief.adresse, '/preview/debut.png');
+    assert.equal(table().told.photo, '/preview/debut.png');
   } finally {
     restore();
   }
@@ -10839,7 +10927,7 @@ test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no l
     lineOf(body).open.onclick();
     page.table().hand(ballFor({ move: 'pan_left', speed: 'normal' }));
     assert.equal(lineOf(body).name.textContent, 'Panoramique gauche');
-    // « Prolonger »: its clip, no camera, the plateau closed; nothing of it is sent.
+    // « Prolonger »: its clip, no camera; nothing of it is sent.
     prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [1, undefined, 0, 0]);
     page.prompt().value = 'Il se lève.';
@@ -10872,7 +10960,7 @@ test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no l
   }
 });
 
-test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau, its angle named and amber (never tried), sent as the angle of the list', async () => {
+test('(0.6.521, 22/12) the angle of an image: the same line and the same ball, its angle named and amber (never tried), sent as the angle of the list; at the front, nothing is asked', async () => {
   // Krea 2 and MOSS Image make an image from where the camera stands (`angle`, its pose at the start of the ball);
   // Qwen-Image-Edit shows its image from another angle (`turn`, the new angle at its end).
   const square = { limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
@@ -10909,21 +10997,21 @@ test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau
     page.prompt().oninput();
     model('k');
     assert.deepEqual([now().block.attributes['aria-label'], now().open.children[1].textContent, now().toggle.attributes['aria-label']], ['Angle', 'Angle', 'Angle choisi']);
+    // At the front there is nothing to ask of the model: its switch brings the ball out, and lights once it has turned.
     now().toggle.onclick();
-    // As it is made without it: « Face », nothing to say, nothing sent.
-    assert.deepEqual(now().said, ['Face', 'ok', '']);
+    assert.deepEqual([Boolean(page.table()), now().on, now().said], [true, false, ['Au choix du modèle', 'model', '']]);
     await generate();
     assert.deepEqual([sent().prompt, 'camera' in sent()], ['Un phare dans la brume', false]);
-    // The camera to the right of the subject: its angle, why in its bubble. Between two angles, the nearest one.
+    // The camera to the right of the subject: its angle. Between two angles, the nearest one.
     at(50);
-    assert.deepEqual([table().told.cas, now().said], ['image', ['3/4 droit', 'warn', 'Pas toujours suivi par Krea 2.']]);
+    assert.deepEqual([table().told.cas, now().said], ['image', ['3/4 droit', 'ok', '']]);
     at(45, 30, 1.6);
-    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Krea 2.']);
+    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'ok', '']);
     await generate();
     assert.deepEqual([sent().prompt, sent().camera, 'camera_speed' in sent()], ['Un phare dans la brume', 'angle:front_right:elevated:wide', false]);
     // Qwen-Image-Edit: the same angle, now the one to show its image from.
     model('q');
-    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Qwen-Image-Edit.']);
+    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'ok', '']);
     await generate();
     assert.equal(sent().camera, 'turn:front_right:elevated:wide');
     // (22/12) Its image and an angle are enough: nothing to write. Behind the subject, or back at the front, there is
@@ -10945,7 +11033,7 @@ test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau
     const before = count();
     for (const side of [180, 0]) {
       at(side);
-      assert.deepEqual([go().disabled, go().title], [true, 'Tournez la caméra, ou décrivez ce qui change.']);
+      assert.equal(go().disabled, true);
       await generate();
       assert.equal(count(), before);
     }
@@ -10953,9 +11041,9 @@ test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau
     assert.equal(go().disabled, false);
     page.prompt().value = 'Un phare dans la brume';
     page.prompt().oninput();
-    // Back to the front, at its distance: nothing to say to the model.
+    // Back to the front, at its distance: the model chooses again.
     at(0);
-    assert.deepEqual(now().said, ['Face', 'ok', '']);
+    assert.deepEqual([now().on, now().said], [false, ['Au choix du modèle', 'model', '']]);
     await generate();
     assert.equal('camera' in sent(), false);
     // Under a model of images that takes no camera: kept, greyed, its line under the pieces; nothing of it sent.
@@ -10974,7 +11062,7 @@ test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau
   }
 });
 
-test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton sur un clip, le clip seul sous le prompt, le plateau sur l’écran, ce qui est envoyé', async () => {
+test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton sur un clip, la colonne dit d’où et vers quoi, la boule sur l’écran, ce qui est envoyé', async () => {
   // A clip filmed again from a camera placed by hand, by a model made for it (verb refilm_video): the same angle from
   // the start to the end, or two, the camera going from the first to the second.
   const { tools, runs } = continuing(),
@@ -11039,86 +11127,78 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
     const [button] = second(page);
     assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer d’angle : la même scène, vue d’un autre angle']);
     button.onclick();
-    // Under the prompt, the clip alone « À refilmer »: no line of time, no other case, no line « Caméra ».
-    const [row] = body.find('studio-refilm');
-    assert.deepEqual([row.className, row.attributes['aria-label'], row.children.map(piece => piece.find('studio-piece-word')[0].textContent)], [
-      'studio-plateau-row studio-frames studio-refilm', 'Vidéo à refilmer', ['À refilmer'],
-    ]);
-    const clip = body.find('studio-prolong')[0];
-    assert.match(clip.find('studio-slot-pick')[0].title, /^À refilmer · /);
-    assert.deepEqual([clip.find('studio-slot-badge')[0].children[0].glyph, clip.find('studio-slot-remove')[0].attributes['aria-label']], ['camera', 'Retirer la vidéo à refilmer']);
-    assert.deepEqual(['studio-span', 'studio-add', 'studio-camera-block'].map(name => body.find(name).length), [0, 0, 0]);
-    // On the screen at once, the plateau: the picture of the clip, its number, what its model holds, both its ends.
+    // La colonne montre d'où l'on part et vers quoi, sans un mot : celui du bouton suffit. La résolution se règle dessous.
+    const { take } = runs.find(run => run.id === 'film').outputs[0];
+    const [photo, , nouvelle] = body.find('vue-passage')[0].children;
+    assert.deepEqual([photo.src, photo.alt, nouvelle.tag, nouvelle.attributes['aria-label']], [runs[1].outputs[0].thumbUrl, 'Prise ' + take, 'canvas', 'Nouvelle vidéo']);
+    assert.equal(body.find('vue-pied')[0].find('studio-refilm-size').length, 1);
+    // Son bouton, resté à sa place parmi les gestes de la prise, est pressé et range la caméra.
+    const geste = () => body.find('geste-camera')[0];
+    assert.deepEqual([geste().attributes['aria-pressed'], geste().children[1].textContent], ['true', 'Ranger la caméra']);
+    assert.deepEqual(['studio-span', 'studio-add', 'studio-camera-block', 'studio-prompt-field', 'studio-tries'].map(name => body.find(name).length), [0, 0, 0, 0, 0]);
+    // On the screen at once, the ball: what its model holds, the picture of the clip, at the front.
     const { told } = page.table();
-    assert.deepEqual([told.cas, told.mouvement, told.refilm, told.relief, page.table().aimed], ['prise', true, bounds, { adresse: runs[1].outputs[0].thumbUrl }, 1]);
-    assert.match(told.titre, /^Changer d’angle, prise \d+$/);
-    // « Générer » is « Changer d’angle », lit without a prompt: the clip says what is filmed.
-    // Its field is empty and closed: the prompt of the video being written is neither shown nor sent.
-    assert.deepEqual(
-      [body.find('studio-go-label')[0].textContent, go().disabled, page.prompt().placeholder, page.prompt().value, page.prompt().disabled],
-      ['Créer', false, 'Rien à écrire : seule la caméra change.', '', true],
-    );
-    // The angle shown at the start is the one that would be sent.
-    const shown = page.table().boule().start;
-    assert.equal(go().title, lit);
-    // The camera of the clip itself: nothing is made of it. Greyed, why in the bubble, in place; its keys make nothing.
-    const near = 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',
-      table = page.table(),
+    assert.deepEqual([told.cas, told.refilm, told.photo, told.etiquette, page.table().aimed], ['prise', bounds, runs[1].outputs[0].thumbUrl, 'Aperçu de la nouvelle vidéo', 1]);
+    // The camera has not turned: « Refilmer cette vidéo » is greyed, why in its bubble; its keys make nothing.
+    const table = page.table(),
       before = count();
-    hand(at(0));
-    assert.deepEqual([go().disabled, go().title, page.table() === table], [true, near, true]);
+    assert.deepEqual([body.find('studio-go-label')[0].textContent, go().disabled, go().title], ['Refilmer cette vidéo', true, 'Tournez d’abord la caméra']);
     await generate();
-    assert.deepEqual([count(), page.said.at(-1), page.table() === table], [before, near, true]);
-    // (Drawn again, « Créer » of the plateau says the same.)
+    assert.deepEqual([count(), page.said.at(-1), page.table() === table], [before, 'Tournez d’abord la caméra', true]);
+    // Where the model does not go: greyed the same way, with its reason.
+    hand(at(90, 30));
     page.studio.render();
-    assert.equal(page.table().told.empeche, near);
+    assert.deepEqual([go().disabled, go().title], [true, 'Hors de ce que le modèle sait faire : il n’a pas appris cet angle.']);
     // The same angle from the start to the end: one pose sent; no prompt, no length, no camera of a new video.
-    hand(shown);
-    assert.deepEqual([go().disabled, go().title], [false, lit]);
+    hand(at(45));
+    page.studio.render();
+    assert.deepEqual([go().disabled, go().title], [false, `Une nouvelle prise, à côté de la prise ${take} (Ctrl+Entrée)`]);
     await generate();
     assert.equal(sent().name, 'refilm_video');
-    assert.deepEqual(sent().arguments.camera, shown);
+    assert.deepEqual(sent().arguments.camera, at(45));
     assert.deepEqual(
       [sent().arguments.intention, JSON.stringify(sent().arguments.source).includes('film'), ...['camera_start', 'prompt', 'duration', 'camera_speed'].map(key => key in sent().arguments)],
       ['Angle changé, demandé dans le Studio.', true, false, false, false, false],
     );
-    // Not made (« rien », here): the plateau is back as it was, and says why.
-    assert.deepEqual([page.table().boule().start, page.table().told.avis], [shown, 'rien']);
-    // Its end moved: both are sent. « Créer » of the plateau is the one of the Studio.
-    hand(at(-45), at(45));
-    page.table().done();
-    await settle();
-    assert.deepEqual([sent().name, sent().arguments.camera_start, sent().arguments.camera], ['refilm_video', at(-45), at(45)]);
-    // « Annuler »: a new video again, the prompt being written back in its field.
+    // Gone: the camera is put away, the form is back. Not made (« rien », here): the angle waits, said by the name of its button.
+    body.find('studio-bar-acts').length || page.studio.render();
+    assert.equal(geste().children[1].textContent, 'Changer d’angle : 3/4 droit');
+    assert.deepEqual([page.table(), body.find('vue-passage').length, page.prompt().value], [undefined, 0, 'un renard court']);
     second(page)[0].onclick();
-    page.table().told.annule();
-    assert.deepEqual(
-      [body.find('studio-refilm').length, page.table(), body.find('studio-go-label')[0].textContent, page.prompt().value, page.prompt().disabled ?? false],
-      [0, undefined, 'Créer', 'un renard court', false],
-    );
+    assert.deepEqual(page.table().boule().start, at(45));
+    // Its end moved: both are sent.
+    hand(at(-45), at(45));
+    await generate();
+    assert.deepEqual([sent().name, sent().arguments.camera_start, sent().arguments.camera], ['refilm_video', at(-45), at(45)]);
+    // (0.6.244) « Prolonger » of the clip whose camera is out: a continuation.
+    second(page)[0].onclick();
     prolonger(page).onclick();
-    assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-go-label')[0].textContent], [1, undefined, 'Créer']);
-    assert.match(prolonged(body)[0], /^À prolonger · /);
+    assert.deepEqual([prolonged(body).length, page.table(), body.find('vue-passage').length, body.find('studio-go-label')[0].textContent], [1, undefined, 0, 'Créer']);
     await generate();
     assert.equal(sent().name, 'extend_video');
-    // (0.6.244) « Prolonger » of the clip whose camera is being changed, without « Annuler » first: a continuation.
-    second(page)[0].onclick();
-    assert.deepEqual([page.table().boule().start, page.table().boule().end], [at(-45), at(45)]);
-    prolonger(page).onclick();
-    assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, undefined, 0, 'Créer']);
-    second(page)[0].onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Créer']);
-    // Nothing written at all: it is made all the same (the clip says what is filmed).
-    page.table().told.annule();
-    page.prompt().value = '';
-    page.prompt().oninput();
-    second(page)[0].onclick();
-    const last = count();
-    await generate();
-    assert.deepEqual([count(), sent().name, 'prompt' in sent().arguments], [last + 1, 'refilm_video', false]);
   } finally {
     page.restore();
   }
+});
+
+test('une vidéo ne se refilme pas ici : « Changer d’angle » est éteint et dit ce qui manque, sans pousser à le prendre', async () => {
+  const { tools, runs } = continuing(),
+    role = { source: { count: 1, media: ['video'], required: true } },
+    absent = restricted => ({ id: 'r', name: 'Refilmeur', verb: 'refilm_video', roles: role, settings: [], unavailable: 'Fichier absent.', missing: { files: [{ name: 'x.safetensors', license: { name: 'L', restricted } }] } }),
+    dit = async refilm_video => {
+      const page = await studioPage({ ...tools, ...(refilm_video ? { refilm_video } : {}) }, {}, { runs });
+      try {
+        page.mode('video');
+        const [geste] = page.body.find('geste-camera');
+        geste.onclick();
+        return [geste.disabled, geste.title, page.table()];
+      } finally {
+        page.restore();
+      }
+    };
+  assert.deepEqual(await dit(null), [true, 'Aucun modèle ne sait changer l’angle d’une vidéo.', undefined]);
+  assert.deepEqual(await dit([absent(true)]), [true, 'Aucun des modèles libres d’Axolithe ne refilme une vidéo. Refilmeur le fait, avec une licence à conditions.', undefined]);
+  assert.deepEqual(await dit([absent(false)]), [true, 'Aucun modèle de cet ordinateur ne refilme une vidéo. Refilmeur le fait.', undefined]);
 });
 
 test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refilmé se choisit ; plus grand est dit plus long, jamais refusé', async () => {
@@ -11129,7 +11209,15 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     routes = { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
     film = refilm => ({ id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm }),
     // (0.6.600) In the menu of its take in the Prises (the second button of its tile in the Sortie before).
-    second = (page, id = 'film') => cameraOf(page, id),
+    // (Its camera out, and turned: without that, nothing is made.)
+    second = (page, id = 'film') => ({
+      onclick() {
+        cameraOf(page, id).onclick();
+        page.table().hand(ballOf({ start: { azimuth: 45 }, end: { azimuth: 45 } }));
+        // (Drawn again: the fake page has no selector for the button as the hand moves.)
+        page.studio.render();
+      },
+    }),
     looked = body => {
       const bar = body.find('studio-bar').find(item => item.dataset.ai === 'refilm-size'),
         [said] = body.find('studio-refilm-said');
@@ -11163,14 +11251,14 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     assert.equal(looked(body).said.hidden, true);
     const [block] = body.find('studio-refilm-size');
     assert.deepEqual(
-      [block.className, block.find('studio-bar-line')[0].title, block.find('studio-bar-label')[0].textContent, block.find('studio-bar-notch').length, looked(body).said.attributes.role],
-      ['studio-set-block studio-set-shape studio-refilm-size', 'La vidéo est ramenée à cette taille avant d’être refilmée. Plus grand : plus long.', 'Résolution', 4, 'status'],
+      [block.className, block.title, block.find('studio-bar-label')[0].textContent, block.find('studio-bar-notch').length, looked(body).said.attributes.role],
+      ['studio-bar-line studio-refilm-size', 'La vidéo est ramenée à cette taille avant d’être refilmée. Plus grand : plus long.', 'Résolution', 4, 'status'],
     );
     // (In the place of the format and the length of a new video: neither is offered for a clip filmed again.)
     assert.deepEqual([body.find('studio-formats').length, body.find('studio-bar').filter(item => ['size', 'duration'].includes(item.dataset.ai)).length], [0, 0]);
     // Its own size, larger: said longer, in the colour of a warning, by how much. Never refused: the button stays lit.
     assert.deepEqual(move(body, 3), ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true']);
-    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Créer', false]);
+    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Refilmer cette vidéo', false]);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.size], ['refilm_video', { width: 1344, height: 768 }]);
     // The smallest: nothing to warn of. Sent as chosen.
@@ -11186,7 +11274,7 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     assert.deepEqual(sent().arguments.size, { width: 768, height: 448 });
     // A clip whose size is not known (a file from elsewhere): no bar, and no size is sent; the server takes its own.
     second(page, 'bare').onclick();
-    assert.deepEqual([body.find('studio-refilm-size').length, body.find('studio-refilm').length], [0, 1]);
+    assert.deepEqual([body.find('studio-refilm-size').length, body.find('vue-passage').length], [0, 1]);
     await generate();
     assert.deepEqual([sent().name, 'size' in sent().arguments], ['refilm_video', false]);
   } finally {
@@ -11804,7 +11892,7 @@ test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Chan
   try {
     const { body } = filming;
     refilmOn(filming);
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-enrich-go').length], [1, 0]);
+    assert.deepEqual([body.find('vue-passage').length, body.find('studio-enrich-go').length], [1, 0]);
     ctrlE(filming);
     await settle();
     assert.deepEqual([sent.length, body.find('studio-error').map(line => line.textContent)], [0, []]);
@@ -11896,44 +11984,44 @@ test('the format stays free during a take of the Studio, for the next request (0
   }
 });
 
-test('« Revenir » gives back « Changer d’angle » as it was, not a continuation of its clip (0.6.321)', async () => {
-  // (Report 4, new point N3 of the sorting: what « Revenir » and the end of a take of the Chat followed give back
-  // kept the clip in hand, not that its camera was being changed. « Prolonger » of that clip while another take was
-  // looked at, then « Revenir »: « À prolonger », « Générer la suite ».)
-  const { tools, runs } = continuing();
-  const page = await studioPage({ ...tools, refilm_video: [refilmer] }, {}, { runs });
+test('une prise vue d’ailleurs met le formulaire de côté : il revient tel qu’il était, et l’angle reste à la prise', async () => {
+  const { tools, runs } = continuing(),
+    qwen = { id: 'q', name: 'Qwen-Image-Edit', family: 'qwen_image_edit', camera: 'turn', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [] },
+    page = await studioPage({ ...tools, create_image: [...(tools.create_image ?? []), qwen], refilm_video: [refilmer] }, {}, { runs });
   try {
-    const { body, studio } = page,
-      shown = () => [body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent];
-    refilmOn(page);
-    assert.deepEqual(shown(), [1, 'Créer']);
-    studio.show(runs[0]);
+    const { body } = page,
+      ecrit = () => [body.dataset.mode, page.prompt().value, body.find('studio-model-pick')[0]?.value],
+      [image, clip] = [runs.find(run => run.mediaType !== 'video'), runs.find(run => run.mediaType === 'video')];
+    page.mode('image');
+    page.prompt().value = 'Une danseuse';
+    page.prompt().oninput();
+    const avant = ecrit();
+    // L'image du projet : son angle, sans toucher à ce qui s'écrit.
+    cameraOf(page, image.id).onclick();
+    assert.deepEqual([body.find('studio-go-label')[0].textContent, body.find('studio-go')[0].disabled], ['Créer cette vue', true]);
+    page.table().hand(ballOf({ start: { azimuth: 45 }, end: { azimuth: 45 } }));
+    page.prompt().value = 'la nuit';
+    page.prompt().oninput();
+    page.table().told.ranger();
+    assert.deepEqual([ecrit(), page.table(), body.find('vue-passage').length], [avant, undefined, 0]);
+    // La vidéo : de même, et rouverte, la première a gardé son angle et ses mots.
+    cameraOf(page, clip.id).onclick();
+    assert.equal(body.dataset.mode, 'video');
+    page.table().told.ranger();
+    assert.deepEqual(ecrit(), avant);
+    cameraOf(page, image.id).onclick();
+    assert.deepEqual([page.table().boule().end.azimuth, page.prompt().value], [45, 'la nuit']);
+    // Un autre onglet, « Prolonger » : le formulaire d'abord, jamais mêlé à la prise.
+    page.mode('video');
+    page.mode('image');
+    assert.deepEqual(ecrit(), avant);
+    cameraOf(page, clip.id).onclick();
     prolonger(page).onclick();
-    assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 5 s']);
-    body.find('studio-look-back')[0].onclick();
-    assert.deepEqual(shown(), [1, 'Créer']);
+    assert.deepEqual([body.find('vue-passage').length, prolonged(body).length, page.table()], [0, 1, undefined]);
   } finally {
     page.restore();
   }
 });
-
-test('the × of « À refilmer » leaves its change of camera: a continuation is one again (0.6.322)', async () => {
-  // (Report 4, point 10, its part `leave`: left by its ×, the clip stayed the one filmed again for the page, and a
-  // continuation of that clip followed from the Chat was shown « À refilmer ».)
-  const { tools, runs } = continuing();
-  const page = await studioPage({ ...tools, refilm_video: [refilmer] }, {}, { runs });
-  try {
-    const { body } = page;
-    refilmOn(page);
-    body.find('studio-prolong')[0].find('studio-slot-remove')[0].onclick();
-    assert.equal(body.find('studio-refilm').length, 0);
-    prolonger(page).onclick();
-    assert.deepEqual([body.find('studio-refilm').length, prolonged(body)], [0, ['À prolonger · PRISE 1 · 5 s']]);
-  } finally {
-    page.restore();
-  }
-});
-
 
 test('« Arrêter » before the server has answered cancels there the request it was making (0.6.324)', async () => {
   // (Report 4, point 11. Pressed during « Préparation… », before tools/action answered: the request stayed waiting on
@@ -13407,7 +13495,7 @@ test('(22/12) une mise à jour attend la création qui se fait, jamais celle que
   }
 });
 
-test('« Changer d’angle » avec un modèle qui garde la forme de l’image : l’écran prend cette forme, pas un carré', async () => {
+test('« Changer d’angle » : l’aperçu a la forme de l’image, pas un carré', async () => {
   const krea = { id: 'k', name: 'Krea 2', seeded: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     qwen = { id: 'q', name: 'Qwen-Image-Edit', seeded: true, camera: 'turn', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [] },
     prise = { id: 'r1', conversationId: 'c1', mediaType: 'image', prompt: 'le phare', parameters: { width: 768, height: 1344 }, outputs: [{ take: 1, originalUrl: '/r1' }] },
@@ -13415,7 +13503,7 @@ test('« Changer d’angle » avec un modèle qui garde la forme de l’image : 
   try {
     await page.studio.act(prise, 'reangle');
     await settle();
-    assert.equal(page.body.find('studio-readout')[0]?.textContent, '9:16');
+    assert.deepEqual(page.table().told.format, { width: 768, height: 1344 });
   } finally {
     page.restore();
   }
@@ -13515,6 +13603,90 @@ test('les LoRA de même nom se disent avec leur dossier ; un LoRA gardé dont le
       'grain',
     ]);
     assert.equal(list.title, 'detail (wan)');
+  } finally {
+    page.restore();
+  }
+});
+
+test('un LoRA que le modèle ne prend pas est grisé, sa raison en bulle ; jamais ajouté de lui-même', async () => {
+  const image = (id, family) => ({ id, family, name: id, styled: true, settings: [], roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, seeded: true });
+  const reponses = {
+    i: { held: { 'a.safetensors': 'Ce LoRA est fait pour un autre modèle.' }, said: { 'b.safetensors': 'D’après son fichier, ce LoRA est fait pour « voisin ».' }, known: true },
+    // Le moteur travaille : rien n'est su, rien n'est grisé, et ce n'est pas redemandé à chaque image.
+    j: { held: {}, said: {}, known: false },
+  };
+  const page = await studioPage(
+    { create_image: [image('i', 'une'), image('j', 'autre')] },
+    { 'studio/loras?workflow=i': () => reponses.i, 'studio/loras?workflow=j': () => reponses.j },
+    { styles: ['a.safetensors', 'b.safetensors', 'c.safetensors'] },
+  );
+  try {
+    const demandes = () => page.asked.filter(([route]) => route.startsWith('studio/loras')).map(([route]) => route.split('=')[1]);
+    await settle();
+    page.body.find('studio-lora-plus')[0].onclick();
+    const liste = () => page.body.find('studio-lora-row')[0].children[0];
+    assert.equal(liste().value, 'b.safetensors');
+    assert.equal(liste().title, 'b · D’après son fichier, ce LoRA est fait pour « voisin ».');
+    assert.deepEqual(liste().options.map(option => [option.value, Boolean(option.disabled), option.title ?? '']), [
+      ['a.safetensors', true, 'Ce LoRA est fait pour un autre modèle.'],
+      ['b.safetensors', false, ''],
+      ['c.safetensors', false, ''],
+    ]);
+    page.body.find('studio-lora-plus')[0].onclick();
+    assert.deepEqual(page.body.find('studio-lora-plus'), []);
+    page.studio.render();
+    assert.deepEqual(demandes(), ['i']);
+    const pick = page.body.find('studio-model-pick')[0];
+    pick.value = 'j';
+    pick.onchange();
+    await settle();
+    page.studio.render();
+    assert.deepEqual(demandes(), ['i', 'j']);
+    page.body.find('studio-lora-plus')[0].onclick();
+    assert.equal(liste().value, 'a.safetensors');
+    assert.ok(liste().options.every(option => !option.disabled));
+  } finally {
+    page.restore();
+  }
+});
+
+test('aucun LoRA du dossier pour ce modèle : dit, rien à ajouter', async () => {
+  const image = { id: 'i', family: 'une', name: 'i', styled: true, settings: [], roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, seeded: true };
+  const page = await studioPage(
+    { create_image: [image] },
+    { 'studio/loras?workflow=i': () => ({ held: { 'a.safetensors': 'Ce fichier est incomplet.' }, said: {}, known: true }) },
+    { styles: ['a.safetensors'] },
+  );
+  try {
+    await settle();
+    assert.deepEqual(page.body.find('studio-lora-plus'), []);
+    assert.equal(page.body.find('studio-lora-note')[0].textContent, 'Aucun LoRA de votre dossier n’est fait pour ce modèle.');
+  } finally {
+    page.restore();
+  }
+});
+
+test('les deux moitiés d’un LoRA font une ligne et une force ; une moitié sans l’autre le dit', async () => {
+  const video = { id: 'v', family: 'deux', name: 'Clip', styled: true, settings: [], roles: {}, size: { width: 768, height: 448 } };
+  const seule = 'Moitié « bruit fort » seulement : celle du modèle « bruit faible » n’est pas dans le dossier.';
+  const page = await studioPage(
+    { create_video: [video] },
+    {},
+    {
+      styles: ['encre_high.safetensors', 'encre_low.safetensors', 'pluie_high.safetensors'],
+      suite: { styleHalves: { deux: { 'encre_high.safetensors': { name: 'encre' }, 'encre_low.safetensors': { of: 'encre_high.safetensors' }, 'pluie_high.safetensors': { note: seule } } } },
+      // Gardé par sa deuxième moitié : la même ligne.
+      presets: { v: { styles: [{ name: 'encre_low.safetensors', strength: 0.5 }], savedAt: 'hier' } },
+    },
+  );
+  try {
+    page.mode('video');
+    const lignes = () => page.body.find('studio-lora-row').map(row => row.children[0]);
+    assert.deepEqual(lignes()[0].children.map(option => option.text ?? option.textContent), ['encre', 'pluie_high']);
+    assert.deepEqual([lignes().length, lignes()[0].value, lignes()[0].title], [1, 'encre_high.safetensors', 'encre']);
+    page.body.find('studio-lora-plus')[0].onclick();
+    assert.deepEqual([lignes()[1].value, lignes()[1].title], ['pluie_high.safetensors', 'pluie_high · ' + seule]);
+    assert.deepEqual(page.body.find('studio-lora-plus'), []);
   } finally {
     page.restore();
   }
@@ -14540,7 +14712,11 @@ test('une action pressée sur la bobine, puis sa page quittée : une autre créa
     }
   };
   // Demandé là : l'image vue d'un autre angle prend la place de la première.
-  assert.deepEqual(await presse(page => void (page.type('de côté'), page.press())), ['Prise 1']);
+  assert.deepEqual(await presse(page => {
+      page.table().hand(ballOf({ start: { azimuth: 90 }, end: { azimuth: 90 } }));
+      page.type('de côté');
+      page.press();
+    }), ['Prise 1']);
   // Quitté pour Vidéo, la même image en « Début » : la vidéo est une prise à part.
   assert.deepEqual(
     await presse(page => {

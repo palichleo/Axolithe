@@ -1,0 +1,193 @@
+/*
+ * La caméra dans le Studio : « Changer d'angle » parmi les gestes d'une prise, la colonne d'une prise vue d'ailleurs, et la ligne
+ * « Caméra » du formulaire. La boule elle-même : camera/sortie.css.
+ */
+
+/* ---------- le geste : l'allure de ses voisins (scene.css). La caméra sortie, eux s'effacent sans rien déplacer, lui la range. */
+.scene .geste-camera {
+  touch-action: none;
+}
+.scene.scene .output-actions:is(:hover, :focus-within) > .geste-camera > span {
+  max-width: 340px;
+}
+.scene.scene .output-actions.neuf-venu > .output-action > span {
+  max-width: 0;
+  padding: 0;
+  opacity: 0;
+}
+.scene.camera-est-sortie .studio-frame-over {
+  z-index: 6;
+}
+.scene.camera-est-sortie .studio-bar-acts {
+  pointer-events: none;
+}
+.scene.camera-est-sortie .output-action:not(.geste-camera) {
+  visibility: hidden;
+}
+.scene.camera-est-sortie .geste-camera {
+  pointer-events: auto;
+}
+.scene.camera-est-sortie :is(.studio-transport > *, .player-line, .studio-under) {
+  display: none;
+}
+.scene.camera-est-sortie .studio-screen-bar {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.scene.camera-est-sortie .studio-tools {
+  grid-column: 2;
+}
+@container scene (max-width: 660px) {
+  .scene.camera-est-sortie .trajet ~ .studio-tools > .studio-true-size {
+    display: none;
+  }
+}
+/* Ce qui est à créer couvre la prise qui était là : sa taille aussi. */
+.scene.camera-couvre .studio-stage {
+  visibility: hidden;
+}
+.scene.camera-couvre .studio-true-size {
+  display: none;
+}
+
+/* ---------- la colonne d'une prise vue d'ailleurs : la prise, une flèche, la nouvelle ; le mot du bouton dit le reste */
+.colonne .vue-titre {
+  justify-content: flex-start;
+  gap: 9px;
+  padding-left: 18px;
+}
+.colonne .vue-titre > b {
+  color: var(--ivoire);
+  font-weight: 500;
+  font-size: var(--t-bouton);
+}
+.colonne .vue-titre > span {
+  overflow: hidden;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colonne .vue-demande {
+  flex: 1 1 60px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 18px 0;
+  overflow: auto;
+  font-size: var(--t-base);
+  line-height: 1.6;
+  scrollbar-width: none;
+}
+.vue-passage {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding: 14px 18px 10px;
+}
+.vue-passage > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--gris-2);
+}
+.vue-passage > :is(img, canvas) {
+  display: block;
+  width: 112px;
+  height: 64px;
+  border-radius: var(--r-petit);
+  background: #090908;
+  object-fit: cover;
+}
+.vue-passage > canvas {
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+}
+/* `--pied` : où finissait « Créer » (camera/refilmer.mjs), moins ce que son pied a déjà dessous : le bouton ne bouge pas. */
+.colonne .vue-pied {
+  flex: none;
+  min-height: max(0px, var(--pied, 0px) - 12px);
+}
+/* Son nom et sa valeur sur une ligne, la barre dessous. */
+.vue-pied > .studio-bar-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 0 18px 6px;
+}
+.vue-pied > .studio-bar-line > .studio-bar-track {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.vue-pied > .studio-refilm-said {
+  margin: 0;
+  padding: 0 18px 12px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 17px;
+}
+
+/* ---------- la ligne « Caméra » sous les images : ce qui est réglé, et son interrupteur. */
+.camera-ligne {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 46px;
+  padding-right: 14px;
+  border-top: 1px solid var(--fil);
+}
+.camera-ligne:has(> .camera-block-open:hover) {
+  background: var(--survol);
+}
+.camera-ligne:has(> .camera-block-open[aria-expanded='true']) {
+  background: var(--choisi);
+}
+.camera-block-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 14px;
+  font-size: var(--t-bouton);
+}
+.camera-block-open > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.camera-block-title {
+  font-weight: 500;
+}
+.camera-block-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.camera-ligne:not(.is-on) .camera-block-name {
+  color: var(--gris-2);
+}
+.camera-ligne.is-off .camera-block-open,
+.camera-block-open[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.camera-block-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  color: var(--gris-1);
+}
+.camera-block-remove:hover {
+  color: var(--ivoire);
+}
+.camera-block-remove > svg {
+  width: 14px;
+  height: 14px;
+}

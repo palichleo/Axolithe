@@ -60,7 +60,7 @@ import time
 from pathlib import Path
 
 from runner import hardware
-from runner.pipelines.wan_scail2 import _one
+from runner.pipelines.wan_scail2 import _one, check_lora
 
 # With the step LoRAs, as the application ships the model; without them: 20 to 40 steps, 3.5.
 STEPS = 4
@@ -184,13 +184,24 @@ def lora_of(job, kind):
     return dict(path=path, strength=strength) if path and strength > 0 else None
 
 
+def loras_of(job):
+    """{model: the LoRAs applied to it}: its own, of the steps, then those of the job. A LoRA of Wan 2.2 often comes in two
+    files, one for each model, which say so in their name; one that says nothing goes to both."""
+    from runner.models.adapters.shared import shared
+    from runner.registry import family
+
+    asked = [item for item in job['loras'] if item['strength']]
+    given = shared(asked, family(job['pipeline'])['loras'])
+    return {kind: ([lora_of(job, kind)] if lora_of(job, kind) else []) + given[kind] for kind in COMPONENTS}
+
+
 def preflight(job, config):
-    from runner.models import wan22, wan_scail2
+    from runner.models import wan22
     from runner.models.headers import header
     from runner.said import about
 
     check(job, None)
-    paths = job['components']
+    paths, loras = job['components'], loras_of(job)
     for kind, component in COMPONENTS.items():
         with about(paths[component]):
             found = header(paths[component])
@@ -203,13 +214,13 @@ def preflight(job, config):
                 f'Le fichier choisi pour le modèle « {SAID[kind]} » de Wan 2.2 est celui du modèle '
                 f'« {SAID[said]} » : échangez les deux fichiers dans les réglages de ce modèle.'
             )
+        for item in loras[kind]:
+            with about(item['path']):
+                # A LoRA of another model (Wan 2.1's has layers this one lacks) is refused by name.
+                check_lora(header(item['path']), found)
         lora = lora_of(job, kind)
         if lora:
-            with about(lora['path']):
-                entries = header(lora['path'])
-                # A LoRA of another model (Wan 2.1's has layers this one lacks) is refused by name.
-                wan_scail2.validate_lora(entries, found)
-            said = wan22.expert(entries, lora['path'])
+            said = wan22.expert(header(lora['path']), lora['path'])
             if said and said != kind:
                 raise ValueError(
                     f'Le LoRA d’étapes choisi pour le modèle « {SAID[kind]} » de Wan 2.2 est celui du modèle '
@@ -318,8 +329,8 @@ class _Expert:
     """One of the two models streamed from its file, opened with a share of its weights on the
     GPU and closed whole."""
 
-    def __init__(self, kind, path, names, lora=None, camera=None, channels=None):
-        self.kind, self.path, self.names, self.lora = kind, path, names, lora
+    def __init__(self, kind, path, names, loras=(), camera=None, channels=None):
+        self.kind, self.path, self.names, self.loras = kind, path, names, loras
         self.channels = channels
         # dict(cameras, width, height) for a model of Fun Camera asked a movement, and what its
         # adapter makes of it (`seen`), kept on the card while the model is open.
@@ -330,7 +341,7 @@ class _Expert:
     def open(self, budget):
         from contextlib import ExitStack
 
-        from runner.models import wan22, wan_block, wan_scail2
+        from runner.models import adapters, wan22, wan_block, wan_scail2
         from runner.models.pool import WeightPool, load_streamed
         from runner.models.residency import open_store
 
@@ -348,17 +359,11 @@ class _Expert:
             del adapter
             torch.cuda.empty_cache()
             camera_seconds = round(time.perf_counter() - began, 2)
-        stores, adapters = {'model': store}, []
-        if self.lora:
-            stores['lora'] = self.stack.enter_context(open_store(self.lora['path']))
-            adapters.append(('lora', self.lora['strength']))
-        self.pool = WeightPool(stores, budget, adapters=adapters, ahead_gib=AHEAD_GIB)
+        stores = {'model': store}
+        loras = adapters.opened(self.stack, stores, self.loras)
+        self.pool = WeightPool(stores, budget, adapters=loras, ahead_gib=AHEAD_GIB, called=wan_scail2.called)
         self.model = load_streamed(
             wan22.architecture(self.channels or wan22.STREAM_CHANNELS), self.names, self.pool
-        )
-        # What a step LoRA adds to the biases and the norms, beside its pairs (runner.models.wan_scail2).
-        differences = sum(
-            wan_scail2.add_differences(self.model, self.pool, source, strength) for source, strength in adapters
         )
         fused, fast = wan_block.fuse(self.model)
         if not fused:
@@ -390,7 +395,6 @@ class _Expert:
             fused_blocks=fused,
             attention='int8' if fast else 'pytorch',
             lora_layers=self.pool.applied(),
-            lora_differences=differences,
         )
         if camera_seconds is not None:
             self.facts['camera_seconds'] = camera_seconds
@@ -414,8 +418,8 @@ class _Expert:
         # The other model is read next, in this video or at the start of the one after: what was
         # locked in RAM of this one leaves now, for the other to have the whole share.
         RESIDENCY.forget(self.path)
-        if self.lora:
-            RESIDENCY.forget(self.lora['path'])
+        for item in self.loras:
+            RESIDENCY.forget(item['path'])
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -524,8 +528,8 @@ def generate(job, config, progress):
         # 3. The steps: the « high noise » model, then the « low noise » one.
         levels = scail.sigmas(steps, shift)
         plan = experts(levels, None if starts else wan22.TEXT_BOUNDARY)
-        # (A step LoRA is counted in the share of its model: the pool puts it on the card first.)
-        loras = {kind: lora_of(job, kind) for kind in COMPONENTS}
+        # (A LoRA is counted in the share of its model: the pool puts it on the card first.)
+        loras = loras_of(job)
         # (What a camera adds to the tokens stays on the card beside them: as many values, in bfloat16.)
         beside = count * wan22.DIM * 2 / GiB if sight else 0.0
         room = max(0.0, hardware.free_bytes(torch) / GiB - working_gib(count) - AHEAD_GIB - beside)
@@ -645,7 +649,8 @@ def generate(job, config, progress):
         frames=frames,
         fps=p['fps'],
         steps_by_expert={kind: plan.count(kind) for kind in COMPONENTS},
-        step_loras=[kind for kind in COMPONENTS if loras[kind]],
+        step_loras=[kind for kind in COMPONENTS if lora_of(job, kind)],
+        loras={kind: [item['id'] for item in held if 'id' in item] for kind, held in loras.items()},
         camera=asked,
         audio=False,
         timeline=timeline,

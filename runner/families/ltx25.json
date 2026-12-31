@@ -6,10 +6,22 @@
     "name": "LTX 2.5",
     "does": "Vidéos et prolongations.",
     "group": "video",
+    "license": {
+      "kind": "conditions",
+      "name": "LTX-2.x Community License Agreement",
+      "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+    },
     "order": 1,
     "names": [
       { "match": "distill", "name": "Distillé" }
     ]
+  },
+  "usages": {
+    "video": { "rang": 40 },
+    "animate": { "rang": 40 },
+    "between": {},
+    "subjects": {},
+    "extend": { "rang": 20 }
   },
   "tasks": ["create_video", "extend_video"],
   "shown": ["stage", "steps", "fps", "audio", "start_strength", "end_strength", "msr_strength"],
@@ -17,7 +29,6 @@
   "account": true,
   "hardware": { "cuda": true },
   "memory": { "works": 5.3, "least": 2.7 },
-  "styles": true,
   "requires": [
     "torch",
     "diffusers",
@@ -299,19 +310,8 @@
   },
   "loras": {
     "max": 8,
-    "strength": {
-      "type": "number",
-      "min": -4,
-      "max": 4
-    },
-    "signature": [
-      {
-        "key": "(?:^|\\.)(?:lora_A|lora_down)\\.weight$"
-      },
-      {
-        "key": "(?:^|\\.)(?:lora_B|lora_up)\\.weight$"
-      }
-    ]
+    "strength": { "type": "number", "min": -4, "max": 4 },
+    "says": ["ltx[-_ ]?2[._]?5", "^ltx[-_ ]?2(?:_v1)?$"]
   },
   "mockup": { "lora": "Layout to Render" },
   "icLoras": [
@@ -480,6 +480,5 @@
       }
     ]
   },
-  "exclusive": [["source"], ["reference", "dialogue"]],
-  "chatFirst": ["create_video", "extend_video"]
+  "exclusive": [["source"], ["reference", "dialogue"]]
 }

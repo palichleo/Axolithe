@@ -236,8 +236,8 @@ class PreflightTests(unittest.TestCase):
             'vae': {'bn.running_mean': {'shape': [128]}, 'decoder.conv_in.weight': {'shape': [512, 32, 3, 3]}},
         }
 
-    def check(self, **components):
-        job = dict(components={**dict(model='model', textEncoder='encoder', vae='vae', tokenizer=str(self.tokenizer)), **components})
+    def check(self, loras=(), **components):
+        job = dict(loras=loras, components={**dict(model='model', textEncoder='encoder', vae='vae', tokenizer=str(self.tokenizer)), **components})
         with patch.object(moss, 'header', lambda path: self.headers[str(path)]):
             return moss.preflight(job, {})
 
@@ -272,6 +272,16 @@ class PreflightTests(unittest.TestCase):
             self.check(vae='wide')
         with patch('importlib.util.find_spec', lambda name: None), self.assertRaisesRegex(RuntimeError, 'comfy-kitchen'):
             self.check()
+
+    def test_a_lora_is_checked_against_the_model_before_anything_is_loaded(self):
+        layer = 'layers.0.proj.o'
+        rows, columns = self.headers['model'][layer + '.weight']['shape']
+        pair = {'.lora_A.weight': {'shape': [4, columns]}, '.lora_B.weight': {'shape': [rows, 4]}}
+        self.headers['style'] = {'transformer.' + layer + end: entry for end, entry in pair.items()}
+        self.headers['foreign'] = {'transformer.blocks.0.attn.o' + end: entry for end, entry in pair.items()}
+        self.assertIsNone(self.check(loras=[dict(id='style', path='style', strength=1)]))
+        with self.assertRaisesRegex(ValueError, 'none of its layers belongs to this model'):
+            self.check(loras=[dict(id='foreign', path='foreign', strength=1)])
 
 
 if __name__ == '__main__':

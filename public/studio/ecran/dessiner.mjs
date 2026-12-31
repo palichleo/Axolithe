@@ -87,9 +87,11 @@ export function dessiner(studio) {
   }
   function render() {
     etat.aimed = [];
+    studio.suivreLEcran();
     studio.kinds();
     // (La bobine a sa hauteur pour une vidéo, ou un de ses plans, et une autre pour le reste.)
-    etat.edges?.pour(etat.mode === 'video' || Boolean(etat.bound));
+    // (Une prise vue d'ailleurs garde la hauteur qu'elle avait : l'écran ne bouge pas quand la caméra sort.)
+    etat.edges?.pour((etat.vue?.avant ?? etat).mode === 'video' || Boolean(etat.bound));
     const body = $('studio-body');
     if (!body) return;
     // The drafts are named after their conversation: at the first drawing, and when a new one gets
@@ -104,7 +106,7 @@ export function dessiner(studio) {
       // seed, a setting): the same one drawn again keeps the focus and the caret. A request of the queue that went or
       // ended took them away, and the next keys went nowhere.
       writing = body.contains?.(focused) ? fieldOf(focused) : null,
-      onTable = etat.table?.element.contains?.(focused) ? focused : null;
+      onTable = etat.table?.camera.element.contains?.(focused) ? focused : null;
     etat.refocusTo = null;
     // The stage leaves with the form it is in, and nothing follows its size any longer: still
     // watched, it was reported once more as it went, with no mode left to read a format from.
@@ -137,6 +139,7 @@ export function dessiner(studio) {
     sketched = false;
     body.replaceChildren(desk);
     studio.keepKinds(body);
+    etat.table?.camera.montrer();
     lightUp();
     // (0.6.600) A field of the window of the Réglages set by Axolithe: its icon wears the light while the window is
     // shut.
@@ -152,8 +155,8 @@ export function dessiner(studio) {
       (focusElse && [...(desk.querySelectorAll?.(focusElse) ?? [])].filter(element => !element.disabled && element.checkVisibility?.() !== false).at(-1));
     regained?.focus?.({ preventScroll: true });
     if (!regained && writing) writeAgain(desk, writing);
-    // (The plateau is the same one, moved with the drawing: what had the focus on it takes it back.)
-    if (etat.table && etat.tableFocus) etat.table.element.viser?.();
+    // (La caméra sortie est la même, déplacée avec le dessin : ce qui y avait le focus le reprend.)
+    if (etat.table && etat.tableFocus) etat.table.camera.viser();
     else if (etat.table && onTable?.isConnected) onTable.focus({ preventScroll: true });
     etat.tableFocus = false;
     // (0.6.540) What Axolithe understood, its words whole in its bubble when they are cut, as long as it is shown.

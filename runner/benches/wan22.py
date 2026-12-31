@@ -2,7 +2,8 @@
 
     python -s -m runner.bench wan22 --model HIGH.safetensors --model-low LOW.safetensors \\
         --text-encoder T.safetensors --vae V.safetensors --reference start_image=FILE --out FOLDER \\
-        [--step-lora HIGH_LORA --step-lora-low LOW_LORA: four steps] [--frames 81] [--size 768x448]
+        [--step-lora HIGH_LORA --step-lora-low LOW_LORA: four steps] [--frames 81] [--size 768x448] \\
+        [--lora FILE:STRENGTH: to the model its name says, high or low, else to both]
     python -s -m runner.bench wan22_camera (the two files of Fun Camera, the rest as wan22) \\
         [--camera orbit_left: a movement of runner.video.camera, each run its own when several
          are given, « none » for no camera read] [--camera-speed 1] [--same-seed]
@@ -10,7 +11,7 @@
 
 import uuid
 
-from runner.benches import _need, _prompt, _size
+from runner.benches import _loras, _need, _prompt, _size
 
 
 def arguments(parser):
@@ -54,7 +55,7 @@ def wan22_job(args, run):
             fps=16,
         ),
         components=components,
-        loras=[],
+        loras=_loras(args),
         references=references,
     )
 

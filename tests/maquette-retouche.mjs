@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { placeDeLaBarre } from '../public/prises/maquette-retouche-barre.mjs';
+import { portDeLaMaquette } from '../public/prises/maquette-port.mjs';
 import { couleursLues, rectLu, retoucheDeLaMaquette, retoucheLue } from '../public/prises/maquette-retouche.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
@@ -43,11 +44,13 @@ function seance(t, refuser = () => null) {
     notices = [],
     finies = [],
     recus = [],
-    montrees = [];
-  let relier, maquette;
+    suffixes = [],
+    port = portDeLaMaquette();
+  let maquette;
   const retouche = retoucheDeLaMaquette({
     zone,
-    cadre: { ou: () => ({ page: 'contact.html#bas' }), retoucher: r => (relier = r), montree: () => montrees.push(true) },
+    port,
+    cadre: { ou: () => ({ page: 'contact.html#bas' }), rouvrir: suffixe => suffixes.push(suffixe) },
     versions: {
       async retoucher(conversation, numero, envoi) {
         envois.push({ conversation, numero, ...structuredClone(envoi) });
@@ -59,33 +62,31 @@ function seance(t, refuser = () => null) {
     part: () => 1,
     ecran: () => ({ largeur: 800, hauteur: 600 }),
     quandChange: () => {},
-    quandFinie: record => finies.push(record),
+    quandFinie: (record, numero) => finies.push([record, numero]),
     notice: mot => notices.push(mot),
   });
   const record = { conversationId: 'c', maquette: { numero: 3, nom: 'a.html' } };
   retouche.commencer(record);
-  relier({
-    envoyer(message, [port]) {
-      assert.deepEqual(message, { quoi: 'retoucher' });
-      maquette = port;
+  assert.deepEqual(suffixes, ['&retouche=1']);
+  port.relier({
+    envoyer(message, [bout]) {
+      assert.deepEqual(message, { quoi: 'port' });
+      maquette = bout;
       maquette.onmessage = ({ data }) => {
         recus.push(data);
         if (data.quoi === 'finir') maquette.postMessage({ quoi: 'finie' });
       };
     },
   });
-  t.after(() => maquette.close());
-  return { retouche, envois, notices, finies, recus, montrees, record, dire: message => maquette.postMessage(message) };
+  maquette.postMessage({ quoi: 'prete' });
+  t.after(() => (maquette.close(), port.fermer()));
+  return { retouche, envois, notices, finies, recus, record, dire: message => maquette.postMessage(message) };
 }
 
 test('chaque retouche part avec celles d’avant, Annuler les renvoie sans la dernière, la fin le dit', async t => {
-  const { retouche, envois, finies, recus, montrees, record, dire } = seance(t);
+  const { retouche, envois, finies, recus, record, dire } = seance(t);
   assert.ok(retouche.ouverte());
-  // Elle ne se montre qu'une fois qu'elle dit tenir son port.
-  assert.equal(montrees.length, 0);
-  dire({ quoi: 'prete' });
   await bientot();
-  assert.equal(montrees.length, 1);
   dire({ quoi: 'retouche', id: 1, retouche: titre });
   await bientot();
   dire({ quoi: 'retouche', id: 2, retouche: fond });
@@ -102,7 +103,7 @@ test('chaque retouche part avec celles d’avant, Annuler les renvoie sans la de
     { conversation: 'c', numero: 3, retouches: [titre], seance: 8, fin: true, page },
   ]);
   assert.deepEqual(recus.map(({ quoi, id }) => [quoi, id]), [['annuler', 2], ['finir', undefined]]);
-  assert.deepEqual([retouche.ouverte(), finies], [false, [record]]);
+  assert.deepEqual([retouche.ouverte(), finies], [false, [[record, 9]]]);
 });
 
 test('une retouche refusée se défait et se dit ; un fichier changé ailleurs arrête la séance sans rien renvoyer', async t => {

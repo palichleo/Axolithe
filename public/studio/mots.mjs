@@ -182,3 +182,9 @@ export const NEXT_TIP = `Créer ensuite : cette demande attendra la fin de celle
 export const RAIL_HELD = 'Attendez la fin de la génération en cours.';
 export const KIND = { video: 'Clip', image: 'Image', audio: 'Son' };
 export const KIND_OF = { audio: 'de son', video: 'de vidéo', image: 'd’image', object: 'd’objet 3D' };
+/** Une prise vue d'ailleurs, par ce qu'elle est : ce qu'elle donne, et le mot du bouton qui la crée. */
+export const NOUVELLE = {
+  image: { vers: 'Nouvelle image', mot: 'Créer cette vue' },
+  video: { vers: 'Nouvelle vidéo', mot: 'Refilmer cette vidéo' },
+};
+export const TOURNEZ = 'Tournez d’abord la caméra';

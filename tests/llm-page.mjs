@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pageDUnLLM, REPONSES, vitesses } from '../public/parametres/llm/page.mjs';
 import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
+import { lorasDuLLM } from '../public/parametres/llm/loras.mjs';
 import { supprimerUnLLM } from '../public/parametres/llm/supprimer.mjs';
 import { setupContextControl, setupSamplingControl } from '../public/settings-controls.mjs';
 import { assembler } from './fixtures/axolithe.mjs';
@@ -48,7 +49,7 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
         demandes.push(route);
         if (options?.signal) signaux.push(options.signal);
         const rendu = await serveur?.(route);
-        return { json: async () => rendu ?? { facts: etat.llmFacts } };
+        return { json: async () => rendu ?? { facts: etat.llmFacts, files: [] } };
       },
       notice: mots => avis.push(mots),
       updateControls() {},
@@ -61,6 +62,7 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
     },
     modelesLocaux,
     pageDUnLLM,
+    lorasDuLLM,
     supprimerUnLLM,
   );
   axolithe.contextControl = setupContextControl($, contextSize => axolithe.reglerLeLLM({ contextSize }));

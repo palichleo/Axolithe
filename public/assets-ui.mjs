@@ -28,6 +28,8 @@ export function setupAssets({
   versions = null,
   // Celles des feuilles de calcul, et une question posée dans la saisie (media-window.mjs, `feuilles`, `demander`).
   feuilles = null,
+  // Les notes d'une maquette dans la saisie (media-window.mjs, `notesJointes`).
+  notesJointes,
   demander,
 }) {
   let items = [],
@@ -99,7 +101,7 @@ export function setupAssets({
   // (0.6.611) The window of a take, wherever a take is opened.
   // (0.6.613) Its references by their id: « #ref3 » in « Vient de ».
   const resourceOf = id => items.find(item => item.id === id) ?? null;
-  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown, cast, versions, feuilles, demander });
+  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown, cast, versions, feuilles, demander, notesJointes });
   // Par qui la fenêtre a été ouverte en dernier : ouverte par le Studio, ses gestes s'y font (studio/gestes.mjs).
   let duStudio = false;
   sync();

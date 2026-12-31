@@ -162,6 +162,8 @@ export function repondre(studio) {
               edits: changed,
             })
           ).json();
+          // (Rien de dit sur sa durée : celle d'avant n'est plus la sienne.)
+          delete request.expected;
           Object.assign(request, revised);
           return revised;
         };

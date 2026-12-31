@@ -74,6 +74,13 @@ impl Suivies {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// L'une d'elles lit, ou n'attend que son tour : entre deux fichiers, elle ne tient aucune place.
+    pub fn avancent(&self) -> bool {
+        self.tenir()
+            .values()
+            .any(|(_, retenue)| matches!(*retenue, "" | "reponse"))
+    }
+
     pub fn arreter(&self, voulue: impl Fn(&Cle) -> bool) {
         for (_, (arret, _)) in self.tenir().extract_if(|cle, _| voulue(cle)) {
             arret.annuler();

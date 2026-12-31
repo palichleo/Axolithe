@@ -171,7 +171,7 @@ export function corriger(studio) {
       setMode(avant.mode);
     }
     if (etat.tries === 1) etat.tries = avant.tries;
-    if (!etat.extending) ({ extending: etat.extending, refilmId: etat.refilmId } = avant);
+    if (!etat.extending) ({ extending: etat.extending } = avant);
     etat.finishing ??= avant.finishing;
   }
   /**

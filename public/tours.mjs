@@ -531,7 +531,7 @@ export async function tourParLeServeur(t) {
       await api('tours', {
         conversationId: talkId,
         project: t.projectId || 'inbox',
-        message: { role: 'user', content: t.content, ...(t.colle ? { colle: t.colle } : {}) },
+        message: { role: 'user', content: t.content, ...(t.colle ? { colle: t.colle } : {}), ...(t.notes ? { notes: t.notes } : {}) },
         ...(t.messages ? { messages: t.messages } : {}),
         copies,
         ...(t.screen ? { screen: t.screen } : {}),

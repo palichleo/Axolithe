@@ -40,6 +40,9 @@
     evenement.preventDefault();
     noter('lien', lien.getAttribute('href'));
   });
+  // Un geste vient de la faire repartir, ou de la quitter.
+  let sEnVa = false;
+  addEventListener('beforeunload', () => (sEnVa = true), true);
   // Un défilement doux prendrait du vrai temps.
   for (const [ou, gestes] of [[window, ['scroll', 'scrollTo', 'scrollBy']], [Element.prototype, ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView']]])
     for (const quoi of gestes) {
@@ -319,6 +322,9 @@
       if (temps.posees().length) await temps.avancer(3000);
       for (const action of actions) {
         const { faits, arret } = (await repondre(action)) ?? (await GESTES[action.geste](action));
+        // Sur un ordinateur occupé, elle met du temps à partir : ce que le geste a changé n'est pas « rien ». Restée là, on continue.
+        if (sEnVa) await new Promise(ok => temps.vrai.attendre(ok, 5000));
+        sEnVa = false;
         dire({ quoi: 'action', demande, faits });
         if (arret) break;
       }

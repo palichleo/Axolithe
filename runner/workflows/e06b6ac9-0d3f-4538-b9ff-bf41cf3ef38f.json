@@ -5,7 +5,7 @@
   "pipeline": "minimax_h3",
   "mediaType": "video",
   "name": "MiniMax H3 Omni",
-  "description": "Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo.",
+  "description": "Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo.",
   "components": {
     "model": {
       "policy": "fixed",

@@ -131,7 +131,6 @@ export function agrandir(studio) {
     // (0.6.260) A page of its own: one try, as after « Animer » (it kept « × 3 » and made three enlargements).
     etat.tries = 1;
     etat.extending = null;
-    etat.refilmId = null;
     etat.finishing = { verb, record, workflow: null, factor: null };
     kept[kind] = record;
     etat.failure = '';

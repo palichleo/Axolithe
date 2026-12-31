@@ -56,13 +56,15 @@ export function dicteeDuChat(axolithe) {
     if (!id || !item || !state.saveHistory) return false;
     const aside = asideOf(id),
       { text = '', images = [], videos = [] } = aside?.draft ?? draftLeft(id) ?? {},
-      sent = { text: placer(text), images, videos };
+      // Les notes d'une maquette qui attendaient dans sa saisie partent avec.
+      notes = axolithe.notesJointes?.prendre(id),
+      sent = { text: placer(text), images, videos, notes };
     if (aside) aside.draft = { text: '', images: [], videos: [] };
     void (async () => {
       try {
         const content = userContent(withVideos(sent.text, videos), await storeAttachments(images, id)),
           colle = axolithe.colles?.prendre(sent.text, sent.text) ?? [],
-          message = { role: 'user', content, ...(colle.length ? { colle } : {}) };
+          message = { role: 'user', content, ...(colle.length ? { colle } : {}), ...(notes ? { notes } : {}) };
         sent.colles = textesColles(sent.text, colle);
         const read = await (
           await api('tours', {
