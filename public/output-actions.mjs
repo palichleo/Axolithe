@@ -98,7 +98,7 @@ const tipOf = (action, reason = '') => (reason ? `${action.tip}\n${reason}` : ac
  * (0.6.506) Its model there, waiting only for the engine of a new installation (`engine` of GET /api/tools/actions):
  * the button is lit, its page of the Studio offers « Télécharger » for the engine. Said as that page says it.
  */
-export const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
+export const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de création.`;
 
 /**
  * `actions(record, index)` builds the row of one take. `onAction(record, index, id)` receives the one pressed;

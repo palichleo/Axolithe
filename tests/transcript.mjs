@@ -55,8 +55,8 @@ test('a call the model wrote as text is not read back from the history', () => {
 
 test('a generation that left no media is told in the user’s words, not the model’s', () => {
   assert.equal(
-    callNote(call('create_video'), result({ status: 'error', message: 'Génération arrêtée.' })),
-    'Vidéo : génération non aboutie (Génération arrêtée).',
+    callNote(call('create_video'), result({ status: 'error', message: 'Création arrêtée.' })),
+    'Vidéo : création non aboutie (Création arrêtée).',
   );
   assert.equal(
     callNote(
@@ -71,7 +71,7 @@ test('a generation that left no media is told in the user’s words, not the mod
   );
   assert.equal(
     callNote(call('upscale'), result({ status: 'cancelled', message: 'L’utilisateur a arrêté cette génération…' })),
-    'Agrandissement : génération arrêtée avant la fin.',
+    'Agrandissement : création arrêtée avant la fin.',
   );
   // The image of a character Axolithe made, seen and declined by the user.
   assert.equal(
@@ -82,21 +82,23 @@ test('a generation that left no media is told in the user’s words, not the mod
     'Remplacement annulé à la vérification du personnage.',
   );
   // Stopped before any result was kept, or a result that belongs to another call.
-  assert.equal(callNote(call('create_audio'), undefined), 'Son : génération interrompue.');
+  assert.equal(callNote(call('create_audio'), undefined), 'Son : création interrompue.');
   assert.equal(
     callNote(call('extend_video'), result({ status: 'success' }, 'other')),
-    'Suite de la vidéo : génération interrompue.',
+    'Suite de la vidéo : création interrompue.',
   );
-  assert.equal(callNote(call('old_verb'), result({ status: 'error' })), 'Génération : génération non aboutie.');
+  assert.equal(callNote(call('old_verb'), result({ status: 'error' })), 'Création : création non aboutie.');
 });
 
 test('a creation that failed is told apart, read back: not one stopped, declined, made, or sent back to the model', () => {
-  const ratee = result({ status: 'error', message: 'La mémoire vidéo a manqué.', note: 'La génération a échoué.' });
+  const ratee = result({ status: 'error', message: 'La mémoire vidéo a manqué.', note: 'La création a échoué.' });
   assert.equal(creationFailed(call('create_image'), ratee), 'La mémoire vidéo a manqué.');
-  assert.equal(creationFailed(call('refilm_video'), result({ status: 'error' })), 'La génération a échoué.');
+  assert.equal(creationFailed(call('refilm_video'), result({ status: 'error' })), 'La création a échoué.');
   assert.equal(creationFailed(call('generate_image'), ratee), 'La mémoire vidéo a manqué.');
   for (const other of [
-    result({ status: 'cancelled', message: 'Génération arrêtée.' }),
+    result({ status: 'cancelled', message: 'Création arrêtée.' }),
+    result({ status: 'error', message: 'Création arrêtée.' }),
+    // Une conversation d’avant le 31/12 garde l’ancien mot.
     result({ status: 'error', message: 'Génération arrêtée.' }),
     result({ status: 'denied' }),
     result({ status: 'success', run_id: 'r1' }),
@@ -515,9 +517,9 @@ test('a creation that lacked a file is told when read back: its message is never
   });
   assert.equal(
     callNote(call('create_video'), result(lacking('LTX 2.5'))),
-    'Vidéo : il manque un fichier à LTX 2.5, rien n’a été généré.',
+    'Vidéo : il manque un fichier à LTX 2.5, rien n’a été créé.',
   );
-  assert.equal(callNote(call('create_audio'), result(lacking())), 'Son : il manque un fichier, rien n’a été généré.');
+  assert.equal(callNote(call('create_audio'), result(lacking())), 'Son : il manque un fichier, rien n’a été créé.');
 });
 
 test('the copies an analysis showed are said gone once their turn is over, never announced again (0.6.342)', () => {
@@ -604,5 +606,5 @@ test('un appel de l’agent relu ne se dit pas « génération interrompue »', 
   // Le plan de travail du modèle non plus : il se montre à part.
   assert.equal(callNote({ ...appel, function: { name: 'todowrite' } }, { role: 'tool', tool_call_id: 'call_0', content: 'Todos cleared' }), '');
   // Une création sans résultat le dit toujours.
-  assert.equal(callNote({ id: 'c', function: { name: 'create_image' } }, undefined), 'Image : génération interrompue.');
+  assert.equal(callNote({ id: 'c', function: { name: 'create_image' } }, undefined), 'Image : création interrompue.');
 });

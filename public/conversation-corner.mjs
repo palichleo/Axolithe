@@ -156,7 +156,7 @@ export function pillView(input = {}) {
   const working = activity.working;
   if (working) {
     const fraction = Number.isFinite(working.fraction) ? Math.max(0, Math.min(1, working.fraction)) : null;
-    return { state: 'working', text: working.label || 'Génération', fraction };
+    return { state: 'working', text: working.label || 'Création', fraction };
   }
   if (input.answering) return { state: 'working', text: input.step || 'Axolithe répond', fraction: null };
   return { state: 'rest', text: title, fraction: null };

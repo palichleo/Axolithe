@@ -158,12 +158,9 @@ async fn boite_avec(
         images,
         VitrineDuServeur::new(etat, conversation),
     );
-    let boite = boite.avec(Box::new(montrer));
-    let boite = if axolithe_outils::feuille::OFFERTE {
-        boite.avec(Box::new(Tableur::new(CarnetDuServeur::new(etat, conversation))))
-    } else {
-        boite
-    };
+    let boite = boite
+        .avec(Box::new(montrer))
+        .avec(Box::new(Tableur::new(CarnetDuServeur::new(etat, conversation))));
     let boite = if axolithe_outils::programmes::OFFERTS {
         boite.avec_programmes(&etat.programmes.pour(conversation))
     } else {

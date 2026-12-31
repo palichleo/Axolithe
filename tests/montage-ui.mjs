@@ -2332,7 +2332,7 @@ test('the creation is paused after the take being made, stopped at once, and end
   assert.deepEqual([asked.length, f.ui.series()], [2, { stage: 'running', done: 1, total: 2 }]);
   f.ui.stopSeries();
   assert.equal(f.halted(), 1);
-  answers[1].reject(new Error('Génération arrêtée.'));
+  answers[1].reject(new Error('Création arrêtée.'));
   await settle();
   await settle();
   assert.deepEqual(
@@ -3573,7 +3573,7 @@ test('(0.6.928) takes of « Prises » chosen by their number, as in the Archives
   assert.deepEqual(marks(), [[id(1), true], [id(3), true], [id(1), 'like'], [id(3), 'like']]);
   assert.deepEqual([act('Favoris'), act('J’aime'), act('Je n’aime pas')].map(button => button.attributes['aria-pressed']), ['true', 'true', 'false']);
   // Supprimer: greyed while a take is made, why under the pointer; else asked above the bar first.
-  held = 'Attendez la fin de la génération en cours pour supprimer.';
+  held = 'Attendez la fin de la création en cours pour supprimer.';
   number(0).onclick({});
   number(0).onclick({});
   assert.deepEqual([act('Supprimer').attributes['aria-disabled'], act('Supprimer').dataset.tip], ['true', held]);
@@ -4297,7 +4297,7 @@ test('a work going on outside the Bobine holds what would ask the card or Axolit
   // création n'a pas pu commencer. ») (0.6.600) « Créer » is the Studio's, greyed there with the same reason (whyNot).
   // (0.6.710) No Éclipse nor field in the fil any more: the writing of the takes (askAgent) is held and said; a request
   // of the conversation waits for the end of the work (tests above).
-  const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
+  const HELD = 'Création en cours dans cette conversation : attendez sa fin.';
   let why = '';
   const { f, asked } = await series({
     texts: ['Il lève les yeux.', ''],
@@ -4355,13 +4355,13 @@ test('a take the Studio refuses to begin is no failure: its reason is said, the 
 
 test('a take stopped from outside the Bobine is a stop, not a failure: nothing is noted, the series ends (0.6.176)', async () => {
   // (Audit of 21/11, A5. « Arrêter » of the Studio or « Interrompre la réponse » of the Chat during a take of
-  // the Bobine: it was noted « Échec · Génération arrêtée. » or « Génération annulée. »; only its own
+  // the Bobine: it was noted « Échec · Création arrêtée. » or « Génération annulée. »; only its own
   // « Arrêter » counted as a stop.)
   const { f, asked, answers } = await series();
   void f.make(0, { all: true });
   await settle();
   const said = f.notices.length;
-  answers[0].reject(Object.assign(new Error('Génération arrêtée.'), { stopped: true }));
+  answers[0].reject(Object.assign(new Error('Création arrêtée.'), { stopped: true }));
   await settle();
   await settle();
   const state = f.ui.state();
@@ -4395,7 +4395,7 @@ test('a creation in pause is not taken up again while a work goes on outside the
   await settle();
   assert.deepEqual(f.ui.series(), { stage: 'paused', done: 1, total: 2 });
   // A creation begins in the Chat meanwhile: « Reprendre » waits for it, and says so.
-  why = 'Génération en cours dans cette conversation : attendez sa fin.';
+  why = 'Création en cours dans cette conversation : attendez sa fin.';
   f.ui.busyChanged();
   // (« Créer » pressed all the same: the series in pause is not begun again, the second take is not asked.)
   void f.make(0, { all: true });
@@ -5390,7 +5390,7 @@ test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and th
   answer(32, { rate: 12, sound: false, levels: [], frames: 0 });
   await settle();
   assert.deepEqual([wave(32), cells(32)[0]], [['flat', 'none'], ['url("/thumb/32")', null]]);
-  waiting.get('/media/films/33').fail(new Error('le Python du moteur de génération est introuvable'));
+  waiting.get('/media/films/33').fail(new Error('le Python du moteur de création est introuvable'));
   await settle();
   assert.deepEqual(wave(33), ['', 'none']);
   // Drawn again (a take chosen): nothing asked again, what was read painted at once.
@@ -6117,7 +6117,7 @@ test('(0.6.510) a film of the Chat while the Bobine creates a take: kept, then o
 });
 
 test('(0.6.510) a work outside holds the request of the new bobine; a receipt opens its bobine again and asks it (0.6.710)', async () => {
-  let why = 'Génération en cours dans cette conversation : attendez sa fin.';
+  let why = 'Création en cours dans cette conversation : attendez sa fin.';
   const asked = [],
     f = await setup({
       busyWith: () => why,

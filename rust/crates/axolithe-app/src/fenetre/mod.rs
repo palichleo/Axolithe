@@ -89,9 +89,10 @@ const DROITS_DE_LA_PAGE: [&str; 5] = [
 /// Le logo de l'écran de démarrage s'efface sur place devant une page qui ne pose pas la scène (dist/scene.js, EFFACE),
 /// puis il se ferme.
 const EFFACEMENT: Duration = Duration::from_millis(470);
-/// Le dessin du logo, celui de la page (public/vivant/logo.mjs) : donné à l'écran de démarrage et à la page avant la scène.
-const LOGO: &str = include_str!("../../../../../public/vivant/axo.js");
-/// La scène du démarrage, posée dans la page et lue par l'écran de démarrage.
+/// La forme du logo, celle de la page (public/vivant/logo.mjs) : donnée à l'écran de démarrage et à la page avant la scène.
+const LOGO: &str = include_str!("../../../../../public/vivant/forme.js");
+/// La scène du démarrage, posée dans la page et lue par l'écran de démarrage : ce qu'elle montre, puis comment elle est posée.
+const FILM: &str = include_str!("../../dist/film.js");
 const SCENE: &str = include_str!("../../dist/scene.js");
 /// Ce que la page dit à la fenêtre par son titre, et le cadre qu'elle sait (voir ces deux fichiers).
 const VEILLE: &str = include_str!("veille.js");
@@ -371,9 +372,9 @@ fn finir(handle: &AppHandle, raison: &str) {
 /// au coin de l'écran, la page se voyait décalée dans un rectangle plus petit, jusqu'à sa remise 240 ms plus tard).
 /// L'écran de démarrage reste donc devant elle jusqu'à ce qu'elle soit à sa place (`affichage`).
 fn relayer(handle: &AppHandle) {
+    let instant = ecoule(handle);
     {
         let etat = etat(handle);
-        let instant = ecoule(handle);
         let mut demarrage = etat.demarrage();
         let premier = demarrage.page.is_none();
         demarrage.page.get_or_insert(instant);
@@ -381,6 +382,10 @@ fn relayer(handle: &AppHandle) {
         if !premier {
             return;
         }
+    }
+    // La page est dessinée : l'écran de démarrage, encore devant elle, allume la même branchie qu'elle.
+    if let Some(ecran) = handle.get_webview("splash") {
+        let _ = ecran.eval(format!("window.axolitheEtape?.('page', {instant})"));
     }
     #[cfg(windows)]
     {
@@ -750,7 +755,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         en_css(fond)
     );
     // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
-    let scene = format!("{LOGO}\n;{SCENE}\n;window.axolitheScene?.dansLaPage({reglages});");
+    let scene = format!("{LOGO}\n;{FILM}\n;{SCENE}\n;window.axolitheScene?.dansLaPage({reglages});");
     let partage = Etat {
         port: AtomicU16::new(cible.port),
         cible,

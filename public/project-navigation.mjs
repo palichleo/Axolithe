@@ -91,7 +91,7 @@ export function setupProjectNavigation({
   // (its take would be written in a conversation gone, or numbered in the project it left; the
   // server refuses while a generation runs or Axolithe answers).
   const busy = () => moving() || state.savingHistory || state.generating || !!state.status.toolJob || Boolean(state.work);
-  const HELD = 'Pendant une génération, une conversation ou un projet ne peut être ni déplacé ni supprimé : attendez sa fin.';
+  const HELD = 'Pendant une création, une conversation ou un projet ne peut être ni déplacé ni supprimé : attendez sa fin.';
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
   const currentProject = () => projects().find(project => project.id === (state.projectId || 'inbox')) ?? projects()[0];
   /** What changes the projects or a conversation, one at a time; the page greyed meanwhile. */

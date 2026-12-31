@@ -43,7 +43,7 @@
   [hidden] {
     display: none;
   }
-  /* Le signe d'Axolithe, immobile au-dessus du titre (scene.mjs le peint et le place). */
+  /* Le signe d'Axolithe, au-dessus du titre (scene.mjs le place). Son dessin déborde du logo de tous les côtés : la mascotte y tient. */
   #signe {
     position: absolute;
     top: 0;
@@ -54,6 +54,17 @@
     align-items: flex-start;
     pointer-events: none;
     transition: translate 0.9s var(--arrive);
+  }
+  #signe > .mascotte {
+    flex: none;
+    width: calc(2.1417 * var(--cote));
+    height: calc(1.5965 * var(--cote));
+    margin-top: calc(-0.298 * var(--cote));
+    transition: transform 0.7s var(--arrive);
+  }
+  /* La mascotte, plus haute que le logo, remonte un peu. */
+  #signe.sortie > .mascotte {
+    transform: translateY(-20px);
   }
   /* ---------- la barre : la version, réduire, fermer */
   .barre {

@@ -26,6 +26,11 @@ pub struct Ligne {
 pub enum Contenu {
     /// Un titre, une réponse, ce qui n'a pas été regardé : des mots.
     Mots(String),
+    /// Une réponse qui ne se dit pas toujours.
+    MotsSi {
+        quand: Quand,
+        mots: String,
+    },
     Donnee {
         valeur: Nombre,
         /// Ses chiffres, tels qu'ils ont été écrits.
@@ -66,6 +71,15 @@ pub enum Contenu {
     },
 }
 
+/// Quand une réponse se dit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Quand {
+    /// `answer if ok` : aucune limite n'est dépassée.
+    Tenue,
+    /// `answer if reste < 0` : `if(reste < 0, 1, 0)` vaut 1.
+    Vrai(Expr),
+}
+
 /// Les lignes d'un tableau.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lignes {
@@ -82,6 +96,35 @@ pub enum Cellules {
 
 fn illisible<T>(dit: impl Into<String>) -> Result<T, Raison> {
     Err(Raison::Illisible(dit.into()))
+}
+
+impl Contenu {
+    /// Les mots d'une réponse, qu'elle se dise toujours ou non.
+    pub fn mots(&self) -> Option<&str> {
+        if let Contenu::Mots(mots) | Contenu::MotsSi { mots, .. } = self {
+            Some(mots)
+        } else {
+            None
+        }
+    }
+}
+
+impl Ligne {
+    /// Sa phrase après celle d'`avant`, qui a le même nom.
+    pub fn a_la_suite_de(&mut self, avant: &Ligne) {
+        let (Some(dite), Contenu::Mots(mots) | Contenu::MotsSi { mots, .. }) =
+            (avant.contenu.mots(), &mut self.contenu)
+        else {
+            return;
+        };
+        let point = if dite.ends_with(['.', '!', '?', '…', ':', ';', ',']) {
+            ""
+        } else {
+            "."
+        };
+        *mots = format!("{dite}{point} {mots}");
+        self.source = format!("{}: {mots}", self.cle);
+    }
 }
 
 /// Ce que le texte d'un appel demande.
@@ -125,6 +168,22 @@ fn mots_de<'a>(ligne: &'a str, mot: &str) -> Option<&'a str> {
         .map(str::trim)
 }
 
+/// `answer if a > b: …` : quand elle se dit, et ses mots.
+fn reponse_si(ligne: &str) -> Option<(&str, &str)> {
+    const DEBUT: &str = "answer if ";
+    let (debut, suite) = ligne.split_at_checked(DEBUT.len())?;
+    let (quand, texte) = suite.split_once(':')?;
+    debut.eq_ignore_ascii_case(DEBUT).then(|| (quand.trim(), texte.trim()))
+}
+
+/// Une réponse sans le libellé qu'un modèle met parfois au bout : « … par mois | Mensualité ». Un morceau qui cite un nombre en est.
+fn sans_libelle(texte: &str) -> &str {
+    match texte.rsplit_once(" | ") {
+        Some((avant, libelle)) if !libelle.contains('{') => sans_libelle(avant).trim_end(),
+        Some(_) | None => texte,
+    }
+}
+
 /// La formule, le libellé, l'aide.
 fn morceaux(ligne: &str) -> (&str, String, String) {
     let mut parts = ligne.splitn(3, '|').map(str::trim);
@@ -154,31 +213,40 @@ fn refusee<T>(cle: Option<Cle>, raison: Raison) -> Result<T, Box<Refus>> {
 
 /// `ligne`, déjà nue.
 pub fn lire(ligne: &str, autour: Autour, lecture: Lecture) -> Result<Ordre, Box<Refus>> {
-    let mots = |cle: Cle, texte: &str| {
+    let des_mots = |cle: Cle, contenu: Contenu| {
         Ok(Ordre::Ligne(Box::new(Ligne {
             cle,
             source: ligne.to_owned(),
             libelle: String::new(),
             aide: String::new(),
-            contenu: Contenu::Mots(texte.to_owned()),
+            contenu,
         })))
     };
-    for (mot, cle) in [
-        ("answer if broken", Cle::ReponseBrisee),
-        ("answer", Cle::Reponse),
-        ("title", Cle::Titre),
-        ("not checked", Cle::PasRegarde),
-    ] {
+    let mots = |cle: Cle, texte: &str| des_mots(cle, Contenu::Mots(texte.to_owned()));
+    if let Some((quand, texte)) = reponse_si(ligne) {
+        let texte = sans_libelle(texte);
+        if quand.eq_ignore_ascii_case("broken") {
+            return mots(Cle::ReponseBrisee, texte);
+        }
+        let cle = Cle::ReponseSi(quand.to_owned());
+        return match une_condition(quand, lecture) {
+            Ok(quand) => des_mots(
+                cle,
+                Contenu::MotsSi {
+                    quand,
+                    mots: texte.to_owned(),
+                },
+            ),
+            Err(raison) => refusee(Some(cle), raison),
+        };
+    }
+    if let Some(texte) = mots_de(ligne, "answer") {
+        return mots(Cle::Reponse, sans_libelle(texte));
+    }
+    for (mot, cle) in [("title", Cle::Titre), ("not checked", Cle::PasRegarde)] {
         if let Some(texte) = mots_de(ligne, mot) {
             return mots(cle, texte);
         }
-    }
-    // « answer if ok: » : par symétrie avec l'autre.
-    if let Some((_, texte)) = ligne
-        .split_once(':')
-        .filter(|(quand, _)| quand.starts_with("answer if"))
-    {
-        return mots(Cle::Reponse, texte.trim());
     }
     if let Some(titre) = ligne.strip_prefix('#') {
         return mots(Cle::Titre, titre.trim_start_matches('#').trim());
@@ -197,6 +265,17 @@ pub fn lire(ligne: &str, autour: Autour, lecture: Lecture) -> Result<Ordre, Box<
         aide,
         contenu,
     })))
+}
+
+/// Ce qui suit `answer if`.
+fn une_condition(texte: &str, lecture: Lecture) -> Result<Quand, Raison> {
+    if texte.eq_ignore_ascii_case("ok") {
+        return Ok(Quand::Tenue);
+    }
+    if !texte.contains(['<', '>', '=', '≤', '≥', '≠']) {
+        return illisible("write answer if a > b: ..., or answer if broken: ... for a limit");
+    }
+    formule(&format!("if({texte}, 1, 0)"), lecture, None).map(Quand::Vrai)
 }
 
 type Lue = Result<(Cle, Contenu), Box<Refus>>;

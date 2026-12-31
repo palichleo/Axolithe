@@ -900,8 +900,7 @@ async fn sans_place_pour_le_moteur_rien_ne_part_et_le_refus_le_dit() {
     let refus = banc.telechargements.commencer(&krea(), true, false).await.unwrap_err();
     assert_eq!(refus.code, Code::TelechargementPlace);
     assert!(
-        refus.texte().contains(" à télécharger et ")
-            && refus.texte().contains("pour installer le moteur de génération"),
+        refus.texte().contains(" à télécharger et ") && refus.texte().contains("pour installer le moteur de création"),
         "{}",
         refus.texte()
     );
@@ -923,7 +922,7 @@ async fn un_moteur_qui_ne_se_prepare_pas_laisse_les_fichiers_et_dit_sa_raison() 
     assert_eq!(fin.state, EtatTache::Error);
     assert!(
         fin.error
-            .starts_with("Les fichiers sont là, mais le moteur de génération n’a pas pu être préparé : "),
+            .starts_with("Les fichiers sont là, mais le moteur de création n’a pas pu être préparé : "),
         "{}",
         fin.error
     );

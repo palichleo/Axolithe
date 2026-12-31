@@ -13,8 +13,9 @@ of the ball to guide LTX 2.5 with « Layout to Render » (runner/families/ltx25.
    - The field of view is assumed: the long side of the image seen under 63° (LONG_SIDE_FOV).
    - The shape: depth = K / disparity, the shift of the disparity taken as zero (11 to 13 % median
      error on the fisherman, whose true depth is known; the best free fit, which needs that truth: 8 %).
-   - What it turns around (the pivot) is what the middle of the image shows, but never beyond three
-     times the near ground (the tenth of the image nearest): else a landscape turned around its mountain.
+   - What it turns around (the pivot) is at the distance of the subject of the image, wherever it is (scene_subject.py):
+     its place is in `shape`, and the page reads the same answer. Without one, what the middle of the image shows, but never
+     beyond three times the near ground (the tenth of the image nearest): else a landscape turned around its mountain.
    - The sky (a disparity under SKY of the 99th percentile) is not drawn; what is far lies on a shell at
      FAR times the distance of the pivot, in one piece.
    The holes behind what the image shows are left as they are: filled (a background pushed back, a
@@ -33,13 +34,15 @@ from pathlib import Path
 import shutil
 import time
 
-VERSION = '3'  # change it when what a scene holds changes
+VERSION = '4'  # change it when what a scene holds changes
 # What the camera is assumed to see of the long side of an image, in degrees (the fisherman's mock-up).
 LONG_SIDE_FOV = 63.0
 # The distance of the pivot (any: see above), what lies beyond FAR times it, and the sky.
 DISTANCE = 4.0
 FAR = 12.0
 SKY = 0.02
+# The shape of the subject is given to the page on a grid of one pixel every SHAPE.
+SHAPE = 2
 # The scenes kept, the most recent first.
 KEPT = 64
 # The files of the depth model, and the only model read there.
@@ -139,10 +142,25 @@ def disparity(image_path, width, height, folder):
     return resized[0, 0].clamp(min=0).numpy().astype(np.float32)
 
 
+def _shape(mask):
+    """A mask as text: its size, then how many pixels are out, in, out… row after row."""
+    import numpy as np
+
+    small = mask[::SHAPE, ::SHAPE]
+    flat = np.concatenate([[False], small.ravel(), [True]])
+    turns = np.flatnonzero(flat[1:] != flat[:-1])
+    if small.flat[-1]:
+        turns = np.append(turns, small.size)
+    runs = np.diff(np.concatenate([[0], turns]))
+    return dict(width=small.shape[1], height=small.shape[0], runs=' '.join(map(str, runs)))
+
+
 def scene(d):
     """The depth of each pixel along the camera's axis from a disparity [H, W] (0: nothing drawn), and
     what the page needs to film it (see the module's docstring)."""
     import numpy as np
+
+    from runner.scene_subject import subject
 
     height, width = d.shape
     d = d.astype(np.float64)
@@ -152,16 +170,21 @@ def scene(d):
     fov = math.degrees(2 * math.atan(long_tan * height / max(width, height)))
     top = np.percentile(d, 99)
     sky = ~valid | (d < SKY * top)
-    r = max(4, width // 96)
-    centre = d[height // 2 - r : height // 2 + r + 1, width // 2 - r : width // 2 + r + 1]
-    centre = centre[centre > SKY * top]
-    centre_d = float(np.median(centre)) if centre.size else float(np.median(d[~sky])) if (~sky).any() else 0.0
-    relative = np.where(sky, np.inf, centre_d / np.maximum(d, 1e-9))
-    near = float(np.percentile(relative[~sky], 10)) if (~sky).any() else 1.0
-    pivot = min(1.0, 3 * near)
-    k = DISTANCE * centre_d / pivot
+    mask = subject(d)
+    if mask is not None:
+        pivot_d, pivot = float(np.median(d[mask])), 1.0
+    else:
+        r = max(4, width // 96)
+        centre = d[height // 2 - r : height // 2 + r + 1, width // 2 - r : width // 2 + r + 1]
+        centre = centre[centre > SKY * top]
+        pivot_d = float(np.median(centre)) if centre.size else float(np.median(d[~sky])) if (~sky).any() else 0.0
+        relative = np.where(sky, np.inf, pivot_d / np.maximum(d, 1e-9))
+        near = float(np.percentile(relative[~sky], 10)) if (~sky).any() else 1.0
+        pivot = min(1.0, 3 * near)
+    k = DISTANCE * pivot_d / pivot
     far = FAR * DISTANCE
     z = np.where(sky, 0.0, np.minimum(k / np.maximum(d, 1e-9), far))
+    behind = z[~sky if mask is None else ~sky & ~mask & (z > DISTANCE)]
     info = dict(
         width=width,
         height=height,
@@ -170,6 +193,9 @@ def scene(d):
         distance=DISTANCE,
         # The pivot of the ball, at DISTANCE in front of the camera.
         subject=[0.0, 0.0, -DISTANCE],
+        # Where the subject is in the image (null: none), and how far what is behind it is, as a whole.
+        shape=None if mask is None else _shape(mask),
+        backdrop=round(float(np.median(behind)), 3) if behind.size else far,
         far=far,
         scale=k,
         sky_share=round(float(sky.mean()), 3),

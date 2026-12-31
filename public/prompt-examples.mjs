@@ -29,7 +29,7 @@ export const EXAMPLES = Object.freeze([
   {
     kind: 'reel',
     text:
-      'Écris-moi un court métrage en 7 plans sur un phare abandonné qui se rallume, puis monte-le dans la Bobine ' +
+      'Écris-moi un court métrage en 7 plans sur une main qui rallume une lampe dans une maison vide, puis monte-le dans la Bobine ' +
       'avec une musique',
   },
   { kind: 'image', text: 'Trois affiches pour un festival de jazz, façon années 70, avec le même saxophoniste de dos' },

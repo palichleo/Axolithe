@@ -99,7 +99,7 @@ export function relecture(axolithe) {
             view.body.replaceChildren(...(told ? [node('div', 'message-step', told)] : []));
           } else
             view.body.textContent = message.content
-              ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
+              ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été créé.'
               : 'Aucune réponse finale reçue.';
           // The takes it names, small under its words.
           if (text) axolithe.citedTakes.show(view, text);

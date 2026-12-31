@@ -37,7 +37,7 @@ export function modelesManquants(axolithe) {
     // user may have left meanwhile, said « Ouvrez la conversation de cette demande » back in it.)
     const many = request.missing.files.length > 1,
       // (0.6.479) Its files all here on a new installation: the engine of generation alone is missing.
-      lacks = request.missing.files.length ? (many ? 'des fichiers' : 'un fichier') : 'le moteur de génération d’Axolithe',
+      lacks = request.missing.files.length ? (many ? 'des fichiers' : 'un fichier') : 'le moteur de création d’Axolithe',
       sentence =
         `${MISSING_FOR[request.tool] ?? 'Pour cette création'}, il me faut ${request.workflowName}, et il lui manque ` +
         `${lacks}. Dès qu’${many ? 'ils sont' : 'il est'} là, je reprends votre demande.`,
@@ -76,7 +76,7 @@ export function modelesManquants(axolithe) {
       onResume: () => {
         if (state.conversationId !== conversationId) return notice('Ouvrez la conversation de cette demande.');
         if (busyHere() || state.preparing || state.status.toolJob)
-          return notice('Attendez la fin de la réponse ou de la génération en cours.');
+          return notice('Attendez la fin de la réponse ou de la création en cours.');
         if ($('prompt').value.trim() || state.images.length || state.videos.length)
           return notice('Envoyez ou effacez d’abord le message en cours d’écriture.');
         const draft = savedUser(original);

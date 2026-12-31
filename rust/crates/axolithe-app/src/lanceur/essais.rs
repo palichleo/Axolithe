@@ -201,7 +201,7 @@ fn une_instance_occupee_n_est_jamais_arretee() {
         Faux::new(move |chemin, flux| {
             if chemin == "/api/shutdown" {
                 arrets.fetch_add(1, Ordering::SeqCst);
-                return json_ecrit(flux, 409, &json!({ "error": "Une génération est en cours." }));
+                return json_ecrit(flux, 409, &json!({ "error": "Une création est en cours." }));
             }
             let mut occupe = bref(true);
             occupe["sourceRevision"] = json!("ancienne");
@@ -213,7 +213,7 @@ fn une_instance_occupee_n_est_jamais_arretee() {
     let echec = trouver_ou_lancer(&cible(faux.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap_err();
     assert_eq!(
         echec.texte(),
-        "Terminez la génération ou l’opération en cours, puis relancez pour charger les derniers fichiers."
+        "Terminez la création ou l’opération en cours, puis relancez pour charger les derniers fichiers."
     );
     assert_eq!(arrets.load(Ordering::SeqCst), 0);
 }

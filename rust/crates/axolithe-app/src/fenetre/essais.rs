@@ -185,8 +185,11 @@ fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
     assert!(scene.contains("dire('scene', 'scène');"));
     assert!(scene.contains("dire('utilisable', 'utilisable');"));
     // Le dessin du logo pose le nom que la scène appelle, et l'écran de démarrage lit bien la scène.
-    assert!(LOGO.contains("globalThis.AXO ??=") && scene.contains("new AXO.Axo("));
-    assert!(include_str!("../../dist/index.html").contains(r#"<script src="scene.js"></script>"#));
+    assert!(LOGO.contains("globalThis.AXO ??=") && FILM.contains("AXO.forme("));
+    let ecran = include_str!("../../dist/index.html");
+    assert!(
+        ecran.contains(r#"<script src="film.js"></script>"#) && ecran.contains(r#"<script src="scene.js"></script>"#)
+    );
     assert_eq!(
         (MONTREE, UTILISABLE, PRET, FERME),
         ("scène", "utilisable", "prêt", "Axolithe · fermé")
@@ -265,10 +268,13 @@ fn pres_de_l_horloge_ivoire_sur_une_barre_sombre_noir_sur_une_claire_a_sa_taille
         (4.0, 48),
     ];
     for (echelle, cote) in tailles {
-        for (claire, encre) in [(false, [0xee, 0xe8, 0xde]), (true, [0x0b, 0x0b, 0x0b])] {
+        for (claire, tete, branchies) in [
+            (false, [0xee, 0xe8, 0xde], [0xb9, 0xb3, 0xa8]),
+            (true, [0x0b, 0x0b, 0x0b], [0x55, 0x52, 0x4e]),
+        ] {
             let image = horloge::dessin(claire, echelle);
             assert_eq!((image.width(), image.height()), (cote, cote), "{echelle}");
-            // Sans tuile (le coin est vide), d'un seul ton.
+            // Sans tuile (le coin est vide) : la tête, et les branchies un ton en dessous.
             assert_eq!(image.rgba()[3], 0);
             let pleins: Vec<&[u8; 4]> = image
                 .rgba()
@@ -277,8 +283,16 @@ fn pres_de_l_horloge_ivoire_sur_une_barre_sombre_noir_sur_une_claire_a_sa_taille
                 .iter()
                 .filter(|point| point[3] == 255)
                 .collect();
+            for ton in [tete, branchies] {
+                assert!(
+                    pleins.iter().any(|point| point[..3] == ton),
+                    "{claire} {cote} : {ton:?}"
+                );
+            }
             assert!(
-                !pleins.is_empty() && pleins.iter().all(|point| point[..3] == encre),
+                pleins
+                    .iter()
+                    .all(|point| [tete, branchies].iter().any(|ton| point[..3] == *ton)),
                 "{claire} {cote}"
             );
         }

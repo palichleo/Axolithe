@@ -832,7 +832,7 @@ impl Environnement {
         ))
         .await
         .map_err(|probleme| en_clair(probleme, "Python"))?;
-        self.avancer("Vérification et mise à jour des bibliothèques de génération…");
+        self.avancer("Vérification et mise à jour des bibliothèques de création…");
         self.etat().chrono.entrer("bibliothèques");
         let projet = self.0.options.projet.to_string_lossy().into_owned();
         let arguments = [

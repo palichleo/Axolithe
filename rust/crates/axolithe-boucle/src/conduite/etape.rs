@@ -38,6 +38,7 @@ impl Vivant {
     /// La même, avec la page du web qu'elle lit ou ce qu'elle y cherche : son bloc le montre dès maintenant.
     pub(super) fn etape_de_l_outil(&self, (nom, genre): (&str, Genre), vise: &str, appel: &str) {
         self.etape_de_l_appel(genre, vise, appel);
+        self.etape_outil(nom);
         if nom == axolithe_outils::web::lire::NOM {
             self.etape_web(crate::agent::page_en_cours(vise));
         }
@@ -46,6 +47,18 @@ impl Vivant {
         }
         if nom == axolithe_outils::anciennes::NOM && genre == Genre::Cherche {
             self.etape_anciennes(Some(Anciennes::Trouvees(Vec::new())));
+        }
+    }
+
+    /// L'outil de l'étape en cours ; gardé pour une recherche seulement.
+    pub(super) fn etape_outil(&self, nom: &str) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.outil = Some(nom.to_string());
         }
     }
 

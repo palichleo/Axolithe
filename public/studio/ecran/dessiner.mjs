@@ -191,7 +191,7 @@ export function dessiner(studio) {
         'p',
         'studio-away-text',
         etat.working
-          ? `La génération de ${name} occupe le Studio jusqu’à sa fin.`
+          ? `La création de ${name} occupe le Studio jusqu’à sa fin.`
           : etat.checking
             ? `L’image d’un personnage attend votre avis dans le Studio de ${name}.`
             : `Une proposition d’Axolithe attend votre accord dans le Studio de ${name}.`,

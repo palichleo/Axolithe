@@ -35,10 +35,12 @@ async function studio(a, { mode = 'Vidéo', famille = 'ltx25', case_ = 'start_im
       const bas = (y - H * 0.62) / H; let p = bas > 0 ? Math.min(14, 0.72 / bas) : 14;
       if (Math.abs(x - L * 0.17) < 24 + Math.max(0, y - H * 0.58) * 1.1 && y > H * 0.28 && y < H * 0.8) p = Math.min(p, 4);
       d[y * L + x] = p; } return d; };
+    // Où est ce sujet, une ligne après l'autre : dehors, dedans, dehors (runner/scene.py, « shape »).
+    const shape = { width: 24, height: 14, runs: [99, ...Array(6).fill([2, 22]).flat(), 2, 91].join(' ') };
     globalThis.fetch = async (quoi, options) => {
       const ou = new URL(quoi.url ?? quoi, location.href).pathname;
       if (ou === '/api/studio/maquette') return json({ loras: {}, depth: '' });
-      if (ou === '/api/studio/scene') return json({ key: 'essai', width: L, height: H, info: { width: L, height: H, fov: 39.341, distance: 4, subject: [0, 0, -4], far: 48 } });
+      if (ou === '/api/studio/scene') return json({ key: 'essai', width: L, height: H, info: { width: L, height: H, fov: 39.341, distance: 4, subject: [0, 0, -4], shape, backdrop: 14, far: 48 } });
       if (ou === '/api/studio/scene/essai') return new Response(relief().buffer);
       return vrai(quoi, options);
     };

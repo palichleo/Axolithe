@@ -307,7 +307,7 @@ export function creer(studio) {
         // (0.6.714) « Annuler » in the window of the price of a CLOUD creation: stopped, nothing paid.
         halted = done.cancelled === true || done.denied === true;
         if (halted) spent = done.error ?? '';
-        throw Error(done.error || 'La génération a échoué.');
+        throw Error(done.error || 'La création a échoué.');
       } else made = done.record.id;
       // (0.6.466) The page of a creation is left only by that very one: the form was free meanwhile. (24/12) Jamais par une
       // création qui ne vient pas du panneau (`look`) : « Refaire », « Relancer », un plan que le serveur fait.
@@ -319,7 +319,7 @@ export function creer(studio) {
       halted ||= controller.signal.aborted;
       // Pas encore dans la file : sa proposition ne reste pas à attendre au serveur.
       if (asks?.requestId && !work.queued && !work.started) api('tools/cancel', { requestId: asks.requestId }).catch(() => {});
-      const said = halted ? spent || 'Génération arrêtée.' : error.message;
+      const said = halted ? spent || 'Création arrêtée.' : error.message;
       // (0.6.555) An object refused for the background of its image: that image keeps « Générer » greyed (objectHeld).
       if (promptless(asked) && !halted && OBJECT_PAGE.refused.test(said) && wanted?.args?.source)
         etat.objectHeld = { key: JSON.stringify(wanted.args.source), reason: said };
@@ -390,7 +390,7 @@ export function creer(studio) {
     }
     // (0.6.142) Asked by the montage: the take made, or why there is none, said there and not on the form.
     // (0.6.176) A stop is told as one (`stopped`): the Bobine notes no failure, as for its own « Arrêter ».
-    if (reel && !result) throw Object.assign(new Error(refused || 'La génération a échoué.'), halted ? { stopped: true } : {});
+    if (reel && !result) throw Object.assign(new Error(refused || 'La création a échoué.'), halted ? { stopped: true } : {});
     return result;
   }
   return { generate, sendOne };

@@ -127,7 +127,7 @@ fn la_liste_dit_la_derniere_creation_ratee_jamais_une_arretee_ni_une_refaite() {
     };
     let resultat =
         |id: &str, contenu: Value| json!({"role": "tool", "tool_call_id": id, "content": contenu.to_string()});
-    let ratee = json!({"status": "error", "message": "La mémoire a manqué.", "note": "La génération a échoué."});
+    let ratee = json!({"status": "error", "message": "La mémoire a manqué.", "note": "La création a échoué."});
     let mut messages = vec![
         message("Un phare"),
         appel("a", "create_image"),

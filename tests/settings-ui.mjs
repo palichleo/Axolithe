@@ -2003,6 +2003,34 @@ test('la ligne du LLM choisi, dans « Vos LLM » : « Lancer » arrêté, « Arr
   assert.deepEqual(draw({ state: 'stopped', remote: true })[0], ['llm-pick', 'llm-edit llm-settings']);
 });
 
+test('(31/12) un LLM dont le fichier est introuvable : « Lancer » grisé avec sa raison, sa ligne aussi quand un autre est choisi', async () => {
+  const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
+    two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
+  const ui = await settingsUI({
+    request: call => (call.route === 'status' || call.route === 'start' || call.route === 'stop' ? Response.json({ state: 'stopped', logs: [] }) : undefined),
+  });
+  await ui.open();
+  ui.state.config = { ...ui.state.config, modelPath: one.modelPath, projectorPath: '' };
+  const draw = etat => {
+    ui.state.status = { logs: [], ...etat };
+    ui.applyModelLibrary({ models: [one, two], detected: [], errors: [], facts: { one: null, two: null } });
+    ui.updateControls();
+    return ui.$('llm-list').children.filter(row => /\bllm-row\b/.test(row.className));
+  };
+  const [tete, autre] = draw({ state: 'stopped' }),
+    lancer = tete.children[1],
+    choisir = autre.children[0];
+  assert.deepEqual([lancer.textContent, lancer.getAttribute('aria-disabled'), lancer.dataset.tip], ['Lancer', 'true', 'Fichier introuvable : C:\\LLMs\\un.gguf']);
+  assert.deepEqual([choisir.getAttribute('aria-disabled'), choisir.dataset.tip], ['true', 'Fichier introuvable : C:\\LLMs\\deux.gguf']);
+  const avant = ui.calls.length;
+  await lancer.onclick();
+  await choisir.onclick();
+  await tick();
+  assert.deepEqual(ui.calls.slice(avant).map(call => call.route), []);
+  // Un moteur en marche s’arrête toujours, même si son fichier n’est plus là.
+  assert.equal(draw({ state: 'ready' })[0].children[1].getAttribute('aria-disabled'), 'false');
+});
+
 test('le logo du LLM : devant celui du chat seulement, le même d’un dessin à l’autre, et il dit ce que fait le modèle', async () => {
   const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
     two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
@@ -2143,7 +2171,7 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
   });
   await ui.open();
   ui.state.config.enginePath = 'D:/llama/llama-server.exe';
-  ui.$('generation-status').textContent = 'Environnement de génération : Prêt';
+  ui.$('generation-status').textContent = 'Environnement de création : Prêt';
   await ui.checkComponents({ again: true });
   for (let turns = 0; turns < 20; turns++) await tick();
   const line = name => [ui.$(name + '-said').dataset.tip, ui.$(name + '-said').dataset.tipLines];
@@ -2163,7 +2191,7 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
   assert.deepEqual(line('llama'), ['Moteur arrêté\nD:/llama/llama-server.exe', 'plain mono']);
   assert.deepEqual(line('dictation'), ['whisper-large-v3-turbo\nEn marche au processeur', 'mono plain']);
   assert.deepEqual(line('python'), [
-    'PyTorch 2.9.0 · CUDA 13.0 · Diffusers 0.36.0 · Transformers 4.57.0\nEnvironnement de génération : Prêt',
+    'PyTorch 2.9.0 · CUDA 13.0 · Diffusers 0.36.0 · Transformers 4.57.0\nEnvironnement de création : Prêt',
     'mono plain',
   ]);
   assert.deepEqual(line('axolithe'), ['Node.js 24.1.0', 'mono']);
@@ -2172,7 +2200,7 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
   ui.updateControls();
   assert.equal(ui.$('python-state').textContent, 'Prêt');
   // An environment that is not there says so on the line, its reason in the bubble.
-  ui.$('generation-status').textContent = 'Environnement de génération : Indisponible · Python introuvable';
+  ui.$('generation-status').textContent = 'Environnement de création : Indisponible · Python introuvable';
   ui.updateControls();
   assert.deepEqual([ui.$('python-state').textContent, ui.$('python-state').dataset.state], ['Indisponible', 'problem']);
   assert.match(ui.$('python-said').dataset.tip, /Python introuvable/);
@@ -2198,6 +2226,10 @@ test('(28/12) un moteur qui manque : « À installer » pour les trois, « Insta
     ['À installer', 'À installer', 'À installer'],
   );
   assert.deepEqual([ui.$('generation-test').textContent, ui.$('dictation-install').hidden], ['Installer', false]);
+  // (31/12) « Installer » a une seule allure, celle de la ligne de llama.cpp.
+  const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.equal(ui.$('generation-test').className, 'bouton creux');
+  for (const id of ['llama-go', 'dictation-install']) assert.match(page, new RegExp(`id="${id}" type="button" class="bouton creux"`), id);
 });
 
 test('(24/12) la ligne de llama.cpp : « Mettre à jour » pour une stable plus récente, jamais pour l’expérimentale, et pas de coche qui mente', async () => {

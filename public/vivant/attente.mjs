@@ -20,13 +20,13 @@ export const peindre = (() => {
     return f(Z) * (1 - w) + f(Z + 1) * w;
   }
   const FOND = '#0A0A09';
-  // la chaleur du logo : un carré qui attend est froid (métal noir), un carré qui calcule est ivoire
+  // la chaleur : un carré qui attend est froid (métal noir), un carré qui calcule est ivoire
   const CH = [[38, 38, 42], [50, 49, 53], [80, 78, 75], [127, 123, 116], [175, 170, 160], [208, 202, 191], [238, 232, 222]], NC = 12;
   const CHALEUR = [...Array(NC + 1).keys()].map(i => { const v = i / NC * (CH.length - 1), n = Math.min(CH.length - 2, Math.floor(v)), f = v - n; return `rgb(${CH[n].map((q, j) => Math.round(q + (CH[n + 1][j] - q) * f)).join(',')})`; });
   // l'image couvre la place, centrée
   const taille = im => [im.naturalWidth || im.videoWidth || im.width, im.naturalHeight || im.videoHeight || im.height];
   function pose(c, im, W, H) { const [a, b] = taille(im), k = Math.max(W / a, H / b); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = k < 1 ? 'medium' : 'low'; c.drawImage(im, (W - a * k) / 2, (H - b * k) / 2, a * k, b * k); }
-  // les trois tailles du logo : chaque carré passe vite de l'une à l'autre, et s'arrête à la troisième
+  // trois tailles : chaque carré passe vite de l'une à l'autre, et s'arrête à la troisième
   const marches = v => .42 * S(v / .1) + .22 * S((v - .34) / .12) + .18 * S((v - .62) / .12);
 
   return function peindre(c, o) {

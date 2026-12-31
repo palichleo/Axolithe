@@ -113,7 +113,6 @@ function search(dialog) {
     empty = { hidden: true },
     title = { hidden: true, textContent: '' },
     results = { hidden: true },
-    note = { hidden: true, textContent: '' },
     opened = [],
     told = [];
   const ui = setupSettingsSearch({
@@ -122,7 +121,6 @@ function search(dialog) {
     empty,
     title,
     results,
-    note,
     tabName: panel => ({ generation: 'Génération', workflows: 'Modèles' })[panel.dataset.settingsPanel],
     onOpen: entry => opened.push(entry.name),
     onRefresh: searching => told.push(searching),
@@ -132,7 +130,7 @@ function search(dialog) {
     ui.refresh();
     return ui.found().map(entry => entry.path + ' | ' + entry.name);
   };
-  return { ui, input, empty, title, results, note, opened, told, typed };
+  return { ui, input, empty, title, results, opened, told, typed };
 }
 
 test('the words of a neighbour group are compared with their accents and as whole words: « où » is not « ou »', () => {
@@ -152,8 +150,6 @@ test('« localiser » finds the places marked for it, in sub-pages and hidden li
   ]);
   assert.equal(s.title.textContent, '2 réglages pour « localiser »');
   assert.deepEqual([s.title.hidden, s.results.hidden, s.empty.hidden], [false, false, true]);
-  assert.equal(s.note.hidden, false, 'the neighbour words are said under the results');
-  assert.match(s.note.textContent, /emplacement, dossier, chemin, fichier, où/);
   assert.deepEqual([generation.dataset.settingsHits, models.dataset.settingsHits], ['0', '2']);
   assert.ok(classes.has('is-searching'));
   // A neighbour word finds the same places; « où » also the line named « Où », and no line that only holds « ou ».
@@ -174,7 +170,7 @@ test('a word of no group finds each line on its own, with its path, by its name,
   assert.deepEqual(s.typed('carte va plus'), ['Génération › Dictée | Où']);
   // A line the page hides itself is never found.
   assert.deepEqual(s.typed('caché'), []);
-  assert.deepEqual([s.empty.hidden, s.title.hidden, s.note.hidden], [false, true, true]);
+  assert.deepEqual([s.empty.hidden, s.title.hidden], [false, true]);
   // Found by the key words of its block alone: the block, as one setting.
   assert.deepEqual(s.typed('micro'), ['Génération › Dictée | Dictée']);
 });

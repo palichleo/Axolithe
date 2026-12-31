@@ -22,9 +22,6 @@ pub mod vue;
 
 /// Le nom de l'outil, tel que le modèle l'appelle.
 pub const NOM: &str = "worksheet";
-/// La feuille est-elle offerte aux modèles ? Elle s'allume avec sa mesure (de vrais modèles, dix demandes qui en veulent une et huit qui
-/// n'en veulent pas). Éteinte, le moteur, les versions et la page restent prêts, et la page d'essai s'en sert.
-pub const OFFERTE: bool = false;
 /// Après tant de refus dans une même réponse, le modèle répond sans feuille : il tournerait en rond.
 const REFUS_MAX: u8 = 5;
 /// Le titre d'une feuille à qui le modèle n'en a pas donné.

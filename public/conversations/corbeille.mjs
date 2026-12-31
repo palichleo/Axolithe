@@ -77,7 +77,7 @@ export function corbeille(axolithe) {
     if (state.clearingHistory) return;
     // Never during a work (0.6.81): its take would be written in a conversation gone. (The server
     // refuses while a generation runs or Axolithe answers, not while a card waits for the user.)
-    if (state.work || state.generating) throw new Error('Attendez la fin de la génération en cours pour supprimer.');
+    if (state.work || state.generating) throw new Error('Attendez la fin de la création en cours pour supprimer.');
     state.clearingHistory = true;
     state.loadingHistory = true;
     updateControls();

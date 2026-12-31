@@ -172,6 +172,8 @@ pub struct Etape {
     pub web: Option<crate::web::PageLue>,
     /// La recherche sur le web (genre `cherche` seulement : l'outil `websearch`).
     pub recherche: Option<crate::web::Recherche>,
+    /// L'outil qui cherche (genre `cherche` seulement) : `glob` par le nom des fichiers, `grep` par ce qu'ils disent.
+    pub outil: Option<String>,
     /// Les anciennes conversations trouvées (genre `cherche`) ou celle lue (genre `lit`) : l'outil `recall`.
     pub anciennes: Option<crate::recherche::vues::Anciennes>,
     /// La maquette montrée (genre `montre` seulement : l'outil `preview`).
@@ -208,6 +210,7 @@ impl Etape {
             compact: None,
             web: None,
             recherche: None,
+            outil: None,
             anciennes: None,
             apercu: None,
             feuille: None,
@@ -288,6 +291,12 @@ impl Etape {
         self
     }
 
+    /// Avec l'outil qui cherche ; laissé de côté pour une étape d'un autre genre.
+    pub fn avec_outil(mut self, outil: Option<String>) -> Etape {
+        self.outil = outil.filter(|_| self.genre == Genre::Cherche);
+        self
+    }
+
     /// Avec les anciennes conversations trouvées ou lue ; laissées de côté pour une étape d'un autre genre.
     pub fn avec_anciennes(mut self, anciennes: Option<crate::recherche::vues::Anciennes>) -> Etape {
         self.anciennes = anciennes.filter(|anciennes| anciennes.genre() == self.genre);
@@ -317,6 +326,9 @@ impl Etape {
         }
         if let (Some(recherche), Some(objet)) = (&self.recherche, json.as_object_mut()) {
             objet.insert("recherche".into(), recherche.json());
+        }
+        if let (Some(outil), Some(objet)) = (&self.outil, json.as_object_mut()) {
+            objet.insert("outil".into(), json!(outil));
         }
         if let (Some(anciennes), Some(objet)) = (&self.anciennes, json.as_object_mut()) {
             let (champ, valeur) = anciennes.champ();
@@ -363,6 +375,7 @@ impl Etape {
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
         let web = valeur.get("web").and_then(crate::web::PageLue::lire);
         let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
+        let outil = valeur.get("outil").and_then(Value::as_str).map(str::to_string);
         let anciennes = crate::recherche::vues::Anciennes::lire(valeur);
         let apercu = valeur.get("apercu").and_then(crate::apercus::vue::Vue::lire);
         let feuille = valeur.get("feuille").and_then(|feuille| {
@@ -392,6 +405,7 @@ impl Etape {
                 .avec_compact(compact)
                 .avec_web(web)
                 .avec_recherche(recherche)
+                .avec_outil(outil)
                 .avec_anciennes(anciennes)
                 .avec_apercu(apercu)
                 .avec_feuille(feuille)
@@ -562,6 +576,7 @@ mod essais {
         for gardee in [
             json!({"genre": "ecrit", "ms": 5, "resume": "a.txt", "appel": "call_1", "plus": 12, "moins": 0, "cree": true}),
             json!({"genre": "ecrit", "ms": 5, "resume": "a.txt", "appel": "call_1", "plus": 2, "moins": 3}),
+            json!({"genre": "cherche", "ms": 5, "resume": "x in .", "outil": "grep", "appel": "call_5"}),
             json!({"genre": "attend", "ms": 5, "resume": "npm test", "appel": "call_2"}),
             json!({"genre": "delegue", "ms": 5, "resume": "2 sous-agents", "appels": ["call_3", "call_4"]}),
             json!({"genre": "delegue", "ms": 5, "resume": "Images", "issue": "arrete", "appels": ["call_3"]}),
@@ -577,6 +592,7 @@ mod essais {
                 "commande",
                 json!({"plus": 1, "moins": 1, "appel": "pas un identifiant"}),
             ),
+            ("lit", json!({"outil": "grep"})),
             ("ecrit", json!({"plus": 1, "cree": true})),
             ("ecrit", json!({"plus": -1, "moins": 1})),
             ("delegue", json!({"appel": "call_1", "appels": [3, "à refuser"]})),

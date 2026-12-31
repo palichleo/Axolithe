@@ -766,7 +766,7 @@ impl Createur {
         Some((
             courante,
             format!(
-                "La suite repart de la vidéo d’origine, avant « {} » : un modèle vidéo prolonge au format de ses propres générations. Relancez Upscale ou Interpoler sur le résultat.",
+                "La suite repart de la vidéo d’origine, avant « {} » : un modèle vidéo prolonge au format de ses propres créations. Relancez Upscale ou Interpoler sur le résultat.",
                 defaits.join(" » puis « ")
             ),
         ))

@@ -102,11 +102,24 @@ fn tiree(formule: &Expr, essai: u64, unites: Unites, mesuree: bool) -> Expr {
                 None
             }
         };
+        // Tel qu'on le lit, « 5 [%] » est un 5.
+        if let Expr::Nombre {
+            valeur, unite: Some(_), ..
+        } = une
+            && !mesuree
+        {
+            return Some(Expr::Nombre {
+                valeur: *valeur,
+                unite: None,
+            });
+        }
         let cle = if let Expr::Nom(nom) | Expr::Appel(nom, _) = une {
             // (Ce que rend une fonction : une grandeur comme une autre.)
             (!lies.contains(nom)).then(|| Cle::Nom(nom.clone()))
         } else if let Expr::Colonne { corps, bilan, .. } = une {
             colonne(corps).filter(|_| *bilan != Bilan::Compte)
+        } else if let Expr::Ligne { corps, .. } = une {
+            colonne(corps)
         } else {
             colonne(une)
         }?;

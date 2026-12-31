@@ -20,7 +20,7 @@
   html[data-fenetre='plein']::after { clip-path: inset(0 0 calc(100% - 15px)); }
   body { display: grid; place-items: center; }
   .panne { display: grid; gap: 18px; width: min(720px, calc(100% - 64px)); }
-  svg { width: 24px; height: 24px; color: #eee8de; }
+  svg { width: 24px; height: 24px; }
   h1 { margin: 0; font-weight: 500; font-size: 18px; }
   .raison { margin: 0; color: #eee8de; }
   .suite { margin: 0; color: #aaa7af; }
@@ -40,7 +40,7 @@
 </script>
 <body>
   <div class="panne">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 0h3v3h-3zM8 5h3v3h-3zM8 10h3v3h-3zM8 15h3v3h-3zM8 20h3v3h-3zM4 5h3v3h-3zM4 10h3v3h-3zM4 15h3v3h-3zM1 5h2v2h-2zM1 16h2v2h-2zM12 0a11.5 11.5 0 0 1 0 23z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#eee8de" d="M12.7 0.0213A11.5 11.5 0 0 1 12.7 22.9787Q12 23 12 22.3V0.7Q12 0 12.7 0.0213z"/><path fill="#b9b3a8" d="M6 0H9.8Q11 0 11 1.2V4.8Q11 6 9.8 6H6A3 3 0 0 1 6 0zM4.5 7H9.8Q11 7 11 8.2V14.8Q11 16 9.8 16H4.5A4.5 4.5 0 0 1 4.5 7zM6 17H9.8Q11 17 11 18.2V21.8Q11 23 9.8 23H6A3 3 0 0 1 6 17z"/></svg>
     <h1 id="titre"></h1>
     <p class="raison" id="raison"></p>
     <p class="suite">Vos conversations et vos créations enregistrées sont sur le disque. La fin de son journal :</p>

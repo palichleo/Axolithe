@@ -100,6 +100,7 @@ fn chaque_mot_ouvre_sa_ligne_sauf_quand_c_est_un_nom() {
         ("Title : Poutre", Cle::Titre),
         ("answer: {f}", Cle::Reponse),
         ("answer if broken: non", Cle::ReponseBrisee),
+        ("Answer if f > 3 [mm]: non", Cle::ReponseSi("f > 3 [mm]".into())),
         ("not checked: le voilement", Cle::PasRegarde),
         ("limit f <= L/300 | Limite", Cle::Limite("f".into())),
         ("limit: f ≤ L/300", Cle::Limite("f".into())),

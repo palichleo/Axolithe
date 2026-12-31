@@ -154,17 +154,17 @@ test('(0.6.479) 53 · a new installation: the engine comes with the file, in its
   assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');
   assert.match(
     texte(host, 'manque-note'),
-    / Le moteur de génération d’Axolithe se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles\.$/,
+    / Le moteur de création d’Axolithe se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles\.$/,
   );
   await card.start();
-  assert.ok(said.includes('Préparation du moteur de génération : quelques minutes, une seule fois.'), said.join(' | '));
+  assert.ok(said.includes('Préparation du moteur de création : quelques minutes, une seule fois.'), said.join(' | '));
   // Stopped while the engine was prepared: its files are there, the engine is what is left.
   assert.equal(premier(host).textContent, 'Télécharger · 2,1 Go');
 });
 
 test('(0.6.479) 53 · its files all here, on a new installation: the engine alone, said as such', async t => {
   poserPage(t);
-  // Qwen-Image-Edit downloaded on a new installation (27/11): the chat answered « Moteur de génération arrêté. ».
+  // Qwen-Image-Edit downloaded on a new installation (27/11): the chat answered « Moteur de création arrêté. ».
   const GIB = 1024 ** 3,
     host = poser(),
     asked = [];
@@ -189,12 +189,12 @@ test('(0.6.479) 53 · its files all here, on a new installation: the engine alon
     wait: () => settle(),
   });
   await settle();
-  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque le moteur de génération');
-  assert.equal(texte(host, 'demande-titre'), 'Il manque le moteur de génération · Image · Qwen-Image-Edit');
-  assert.deepEqual(liste(host), [['Moteur de génération d’Axolithe', '2,1 Go']]);
+  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque le moteur de création');
+  assert.equal(texte(host, 'demande-titre'), 'Il manque le moteur de création · Image · Qwen-Image-Edit');
+  assert.deepEqual(liste(host), [['Moteur de création d’Axolithe', '2,1 Go']]);
   assert.equal(
     texte(host, 'manque-note'),
-    'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
+    'Les fichiers sont là : il manque le moteur de création d’Axolithe, environ 2,1 Go, ' +
       'installé une seule fois pour tous les modèles.',
   );
   assert.equal(premier(host).textContent, 'Télécharger · 2,1 Go');
@@ -234,7 +234,7 @@ test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token,
     texte(host, 'manque-note'),
     'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
       'compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans ' +
-      'Paramètres › Cloud › Hugging Face. Le moteur de génération d’Axolithe se télécharge avec : environ 2,1 Go, ' +
+      'Paramètres › Cloud › Hugging Face. Le moteur de création d’Axolithe se télécharge avec : environ 2,1 Go, ' +
       'une seule fois pour tous les modèles.',
   );
   assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');

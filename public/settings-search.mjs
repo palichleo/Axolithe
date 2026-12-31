@@ -31,8 +31,6 @@ export function neighbourOf(term) {
   const word = String(term || '').toLowerCase();
   return Object.keys(NEIGHBOURS).find(group => NEIGHBOURS[group].includes(word)) || '';
 }
-/** The words said under the results when a neighbour word was typed (« emplacement, dossier, chemin… »). */
-const NEIGHBOUR_NOTE = 'La recherche trouve aussi par les mots voisins : emplacement, dossier, chemin, fichier, où.';
 const wordsOf = text => new Set(normalized(text).split(/[^a-z0-9.]+/).filter(Boolean));
 /**
  * A line that is a setting of its own, when a block holds several: a field, a model, a LLM, a switch, a line.
@@ -88,7 +86,7 @@ function hiddenByPage(element, top) {
  * together, one line each, under « 4 réglages pour « localiser » », its path (« MODÈLES › LOCALISER MES MODÈLES »),
  * its name with the word marked, what it does, and « Ouvrir » that leads to it. Each tab says how many it holds.
  * dialog: the settings; results: the part shown while searching; list: the lines; title: their heading;
- * empty: « Aucun paramètre trouvé. »; note: the neighbour words, when one was typed; tabName(panel): the name of
+ * empty: « Aucun paramètre trouvé. »; tabName(panel): the name of
  * the tab of a panel; onOpen(entry): « Ouvrir »; onRefresh(searching): told after each search.
  */
 export function setupSettingsSearch({
@@ -98,7 +96,6 @@ export function setupSettingsSearch({
   title = null,
   results = null,
   list = null,
-  note = null,
   scroller = dialog,
   tabName = () => '',
   onOpen = () => {},
@@ -148,7 +145,7 @@ export function setupSettingsSearch({
   function find(query) {
     const terms = query.split(/\s+/).filter(Boolean),
       found = [];
-    if (!terms.length) return { terms: [], found, neighbour: false };
+    if (!terms.length) return { terms: [], found };
     const groups = terms.map(neighbourOf),
       plain = terms.map(normalized);
     for (const item of dialog.querySelectorAll('[data-settings-item]')) {
@@ -190,7 +187,7 @@ export function setupSettingsSearch({
         });
       else for (const line of hits) found.push({ item, line, panel, name: nameOf(line), sub: subOf(line), path: pathOf(item, panel) });
     }
-    return { terms: plain, found, neighbour: groups.some(Boolean) };
+    return { terms: plain, found };
   }
   function draw(terms, query) {
     const page = dialog.ownerDocument;
@@ -226,7 +223,7 @@ export function setupSettingsSearch({
   }
   function refresh() {
     const query = String(input.value || '').trim(),
-      { terms, found, neighbour } = find(query);
+      { terms, found } = find(query);
     entries = found;
     const counts = new Map();
     for (const entry of found) if (entry.panel) counts.set(entry.panel, (counts.get(entry.panel) ?? 0) + 1);
@@ -240,10 +237,6 @@ export function setupSettingsSearch({
     }
     if (results) results.hidden = !terms.length;
     if (list) list.hidden = !found.length;
-    if (note) {
-      note.textContent = neighbour && found.length ? NEIGHBOUR_NOTE : '';
-      note.hidden = !(neighbour && found.length);
-    }
     // Une recherche, ou sa fin, remonte en haut. Sans recherche, rien ne bouge : les réglages arrivés après coup
     // ramenaient en haut une ligne qu'on venait d'amener en vue (« Ouvrir mon compte »).
     const cherchait = Boolean(dialog.classList?.contains?.('is-searching'));

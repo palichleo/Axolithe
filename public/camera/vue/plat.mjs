@@ -34,7 +34,7 @@ const BLOCS = { nombre: 26, rayon: 3.4 };
 const hasard = n => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
 
 /** Ce que voit la caméra `P` (geste.mjs, `poseA`) en `l` × `h` : un lieu en [x, y, profondeur, points par unité] ; null derrière elle. */
-function projection({ o, d, r, u, fov }, l, h) {
+export function projection({ o, d, r, u, fov }, l, h) {
   const f = h / 2 / Math.tan((fov * RAD) / 2);
   return lieu => {
     const v = moins(lieu, o), z = point(v, d);

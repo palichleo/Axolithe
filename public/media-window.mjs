@@ -270,7 +270,7 @@ export const ACTION_ROWS = {
   object: ['recentre', 'spin'],
 };
 /** A model whose files are here waits for the engine of a new installation alone: said as output-actions.mjs does. */
-const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
+const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de création.`;
 
 export function setupMediaWindow({
   api,
@@ -2326,7 +2326,7 @@ export function setupMediaWindow({
     if (action.object) return objectWhy;
     // (0.6.916, « voir une prise », étape 6) A character: « Lieu » greyed (the maquette); undone from its sheet first.
     if (action.cast && castOn && castOn !== action.cast) return castOn === 'character' ? 'C’est déjà un personnage.' : 'C’est déjà un lieu.';
-    if (action.made && making) return 'Attendez la fin de la génération en cours.';
+    if (action.made && making) return 'Attendez la fin de la création en cours.';
     if (id === 'remake') {
       const refused = remakeHeld(record);
       if (refused) return refused;

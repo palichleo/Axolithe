@@ -24,7 +24,7 @@ export const ECRANS_D_ENTRETIEN = {
   soin() {
     const titre = { maj: T.miseAJour, reparer: T.verification, desinstaller: T.desinstallation }[etat.soin],
       ecrit = etat.fraction !== null && etat.fraction !== undefined;
-    if (ecrit) return { place: 'basse', titre, avance: () => etat.fraction, gele: true };
+    if (ecrit) return { place: 'basse', titre, avance: () => etat.fraction, plein: etat.soin === 'desinstaller', gele: true };
     if (etat.axolithe === 'occupe' || etat.axolithe === 'muet')
       return {
         place: 'grande',

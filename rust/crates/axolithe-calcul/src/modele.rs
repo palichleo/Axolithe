@@ -1,12 +1,12 @@
 //! Ce que le modèle lit de la feuille : à quoi elle sert, comment l'écrire, ce que ses lignes ont donné. En anglais, comme les
 //! autres outils. Aucun de ces textes ne se change sans mesurer avant et après (`AGENTS.md`).
 
-use crate::calcul::{Calcul, Corps, Preuve, Recoupement};
+use crate::calcul::{Calcul, Corps, Preuve, Recoupement, Tableau};
 use crate::changement::Changement;
 use crate::fautes::{Cle, Faute};
 
 /// À quoi elle sert : lu dans chaque conversation, il est court.
-pub const DESCRIPTION: &str = "Show the user a live worksheet: linked calculations with their formulas, tables, curves, a limit and an answer. You write lines, Axolithe computes, checks and draws them, and the user can change any number without you. Use it when an answer takes several linked calculations, or when they will want to try other numbers. For one simple calculation, just answer. It is not an Excel file. Call it once without lines to read how to write them.";
+pub const DESCRIPTION: &str = "Show the user a live worksheet: linked calculations with their formulas, tables, curves, a limit and an answer. You write lines, Axolithe computes, checks and draws them, and the user can change any number without you. Use it when the numbers they give take several linked calculations, each feeding the next, or when they want those numbers year by year, in a curve or open to change. When they give no numbers, or when one operation is enough (a percentage, a conversion, a sum), just answer. It is not an Excel file. Call it once without lines to read how to write them.";
 pub const LIGNES: &str = "The lines to add or change";
 
 /// Comment l'écrire : rendu une fois, à qui s'en sert.
@@ -30,13 +30,13 @@ answer if broken: {C} a month is over {limit C}.
 - A number alone is data the user can change.
 - Give every quantity its unit, prices and constants too: 0.25 [€/kWh], 9.81 [m/s2], 3 [%/year]. Units then convert by themselves: never write 1000 or 3.6, nor *100 or /100 for a [%].
 - check, right after a line, gets the same result another way: a sum, an integral, a table, or put back in its equation. The same formula again proves nothing.
-- Rows with names: table B: Rent, Food | Budget, then one line per column, with all its rows: B.x [€] = 800, 350 | Amount. Then sum(B.x).
-- A table counts its rows: table T: k = 0..20, then T.x [m] = k/4. A curve needs no table: a result as one of its data varies, like C(h), or f(x) = ..., then curve f(x), x = 0..5 [m].
+- Rows with names: table B: Rent, Food | Budget, then one line per column, with all its rows: B.x [€] = 800, 350 | Amount. Then sum(B.x), or one row: B.x[Food].
+- A table counts its rows: table T: k = 0..20, then T.x [m] = k/4; one row is T.x[6]. A curve needs no table: a result as one of its data varies, like C(h), or f(x) = ..., then curve f(x), x = 0..5 [m].
 - group T by 6: sum T.c | Half-year.
 - Also: not checked: ..., remove: name; sqrt abs min max(f, x = a..b) round(a, 2) exp ln log10 sin cos tan mean median if(a > b, c, d) sum(f, k = 1..n) integral(f, x = a..b) deriv(f, x) root(f, x = a..b).
 - Send only the lines you add or change; the same title changes the same sheet. Never write a result yourself: use {name}.";
 
-/// Au-delà, les résultats d'une feuille se comptent au lieu de se dire.
+/// Au-delà, les résultats d'une feuille se comptent au lieu de se dire, et un tableau ne dit que ses groupes, ou sa dernière ligne.
 const RESULTATS_MAX: usize = 20;
 
 /// Ce que la feuille `titre` est devenue depuis que le modèle l'a écrite : ce que l'utilisateur a changé, ou la version à laquelle il
@@ -68,7 +68,7 @@ pub fn changee(titre: &str, version: u32, revenue: Option<u32>, changes: &[Chang
 struct Sortis {
     /// `M = 54 kN.m, f = 11.5 mm`.
     resultats: String,
-    /// Ses limites et ses tableaux, une phrase chacun.
+    /// Sa réponse telle que l'utilisateur la lit, ses limites et ses tableaux, une phrase chacun.
     lignes: Vec<String>,
     recoupes: Vec<String>,
 }
@@ -107,6 +107,10 @@ pub fn montree(calcul: &Calcul, version: u32, sans: &[Faute]) -> String {
 impl Sortis {
     fn de(calcul: &Calcul) -> Sortis {
         let (mut resultats, mut recoupes, mut lignes) = (Vec::new(), Vec::new(), Vec::new());
+        // Ses nombres ne sont parfois que là (`{last(T.t)}`) : sans eux, un modèle en inventait d'autres, à côté des vrais (mesuré).
+        if let Some(reponse) = &calcul.reponse {
+            lignes.push(format!("The answer shown: “{reponse}”"));
+        }
         for bloc in &calcul.blocs {
             match &bloc.corps {
                 Corps::Etape {
@@ -127,9 +131,7 @@ impl Sortis {
                     let dit = if *tient { "holds" } else { "is broken" };
                     lignes.push(format!("{} ({}) {dit}.", majuscule(&bloc.cle), borne.modele));
                 }
-                Corps::Tableau(Ok(tableau)) => {
-                    lignes.push(format!("{}: {} rows.", majuscule(&bloc.cle), tableau.lignes.len()))
-                }
+                Corps::Tableau(Ok(tableau)) => lignes.push(tableau_dit(&bloc.cle, tableau)),
                 Corps::Etape { .. }
                 | Corps::Limite { .. }
                 | Corps::Tableau(_)
@@ -149,6 +151,47 @@ impl Sortis {
             recoupes,
         }
     }
+}
+
+/// Un tableau et ses nombres : `Table T, 2 rows. a [€] | b: 1 = 3 | 4; 2 = 5 | 6.`
+fn tableau_dit(cle: &Cle, tableau: &Tableau) -> String {
+    let groupes = tableau
+        .groupes
+        .as_ref()
+        .map(|groupes| (groupes.libelle.as_str(), &groupes.lignes));
+    let toutes = Some(("", &tableau.lignes));
+    let entier = [toutes, groupes]
+        .into_iter()
+        .flatten()
+        .find(|(_, lignes)| lignes.len() <= RESULTATS_MAX);
+    let (de_quoi, montrees) = match entier {
+        Some((libelle, lignes)) => (libelle.to_owned(), lignes.as_slice()),
+        None => (
+            "last row".to_owned(),
+            tableau.lignes.last().map_or(&[][..], std::slice::from_ref),
+        ),
+    };
+    let colonnes = tableau.colonnes.iter().map(|une| match une.unite.as_str() {
+        "" => une.cle.to_string(),
+        unite => format!("{} [{unite}]", une.cle),
+    });
+    let rangs = montrees.iter().filter_map(|ligne| {
+        ligne
+            .split_first()
+            .map(|(nom, cases)| format!("{nom} = {}", cases.join(" | ")))
+    });
+    let quoi = if de_quoi.is_empty() {
+        String::new()
+    } else {
+        format!(" {de_quoi},")
+    };
+    format!(
+        "{}, {} rows.{quoi} {}: {}.",
+        majuscule(cle),
+        tableau.lignes.len(),
+        colonnes.collect::<Vec<_>>().join(" | "),
+        rangs.collect::<Vec<_>>().join("; ")
+    )
 }
 
 fn est_recoupee(preuve: &Preuve) -> bool {
@@ -188,7 +231,28 @@ mod essais {
         let douteuses = BTreeSet::from([Cle::Nom("E".into()), Cle::Nom("I".into())]);
         assert_eq!(
             montree(&calculer(&feuille, &douteuses).unwrap(), 1, &[]),
-            "Shown to the user, version 1.\nM = 54 kN.m, f = 11.5 mm.\nLimit f (20 mm) holds.\nTable T: 12 rows.\nChecked another way: M.\nE and I are not in the conversation: the user sees them as unverified. Say it in your answer, or find them."
+            "Shown to the user, version 1.\nM = 54 kN.m, f = 11.5 mm.\nLimit f (20 mm) holds.\nTable T, 12 rows. T.a: 1 = 1; 2 = 2; 3 = 3; 4 = 4; 5 = 5; 6 = 6; 7 = 7; 8 = 8; 9 = 9; 10 = 10; 11 = 11; 12 = 12.\nChecked another way: M.\nE and I are not in the conversation: the user sees them as unverified. Say it in your answer, or find them."
+        );
+    }
+
+    #[test]
+    fn dit_la_reponse_montree_et_d_un_long_tableau_ses_groupes_ou_sa_fin() {
+        let dit = |suite: &str| {
+            let (feuille, _) = Feuille::default().avec(&format!(
+                "table T: k = 1..24\nT.a = k\nT.s = prev(T.s, 0) + T.a\n{suite}answer: {{last(T.s)}} en tout"
+            ));
+            montree(&calculer(&feuille, &BTreeSet::new()).unwrap(), 1, &[])
+        };
+        let seul = dit("");
+        assert!(seul.contains("The answer shown: “300 en tout”"), "{seul}");
+        assert!(
+            seul.contains("Table T, 24 rows. last row, T.a | T.s: 24 = 24 | 300."),
+            "{seul}"
+        );
+        let groupe = dit("group T by 12: sum T.a | Année\n");
+        assert!(
+            groupe.contains("Année, T.a | T.s: 1 = 78 | 78; 2 = 222 | 300."),
+            "{groupe}"
         );
     }
 

@@ -73,7 +73,8 @@ export function boutonDuModele({ liste, choisi, change, absent = false, tenu = '
       'button',
       { classe: 'modele-bouton' + (absent ? ' absent' : ''), type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Modèle : ' + (ici?.nom ?? ''), data: bulle ? { tip: bulle, nom: bulle } : {} },
       nom,
-      ici?.note && noeud('span', { classe: 'modele-note mono', texte: ici.note }),
+      // (Absent, son poids est déjà sur « Télécharger » : la liste seule le redit, pour comparer.)
+      !absent && ici?.note && noeud('span', { classe: 'modele-note mono', texte: ici.note }),
       icone('chev', 'petite'),
     );
   element.onclick = () => {

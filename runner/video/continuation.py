@@ -27,14 +27,14 @@ def source_tail(path, parameters, overlaps=OVERLAPS, default=9):
         # The new shot is joined to its source: both must share one frame rate and one size.
         if abs(fps - parameters['fps']) > 0.01:
             raise ValueError(
-                f'La vidéo source est à {fps:g} images/s ; la suite serait générée à {parameters["fps"]:g} images/s. '
+                f'La vidéo source est à {fps:g} images/s ; la suite serait créée à {parameters["fps"]:g} images/s. '
                 'Elle ne peut pas être prolongée telle quelle.'
             )
         info = probe(path)
         width, height = info['width'], info['height']
         if (width, height) != (parameters['width'], parameters['height']):
             raise ValueError(
-                f'La vidéo source fait {width}×{height} ; la suite serait générée en '
+                f'La vidéo source fait {width}×{height} ; la suite serait créée en '
                 f'{parameters["width"]}×{parameters["height"]}. Elle ne peut pas être prolongée telle quelle.'
             )
         duration = (

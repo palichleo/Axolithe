@@ -379,7 +379,7 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
         ['1080p', false],
       ],
     );
-    assert.equal(shown().chips[2][2], 'Plus long à générer');
+    assert.equal(shown().chips[2][2], 'Plus long à créer');
     // No cran chosen by hand: each model at the size it starts from, as before 0.6.518. Wan 2.2 at 768 × 448 (its
     // times are measured there), which is not its 480p (848 × 480): « ··· » lit, not a cran that would change it.
     pick('w');
@@ -938,7 +938,7 @@ async function studioPage(tools, routes = {}, options = {}) {
       await new Promise(resolve => setTimeout(resolve, 0));
       if (signal.aborted) return { record: null, cancelled: true };
       job = await serve('tools/job');
-      if (job?.id !== id) return { record: null, failed: true, error: 'La génération suivie a été remplacée par une autre tâche.' };
+      if (job?.id !== id) return { record: null, failed: true, error: 'La création suivie a été remplacée par une autre tâche.' };
     }
     return job.record ? { record: job.record } : { record: null, cancelled: job.state === 'cancelled', error: job.error };
   };
@@ -3083,7 +3083,7 @@ test('the folder of the models not found: said in place of « pas sur cet ordina
   try {
     assert.deepEqual(
       alone.body.find('studio-absent-line').map(line => line.textContent),
-      ['Les fichiers de Krea 2 sont là : il manque le moteur de génération.'],
+      ['Les fichiers de Krea 2 sont là : il manque le moteur de création.'],
     );
     assert.equal(alone.body.find('studio-get')[0].disabled, false);
   } finally {
@@ -3243,7 +3243,7 @@ test('while the generation engine starts, the Studio says so in the place of « 
     assert.equal(body.find('asset-empty').length, 0);
     assert.deepEqual(
       body.find('sr-only').map(said => [said.textContent, said.attributes.role]),
-      [['Le moteur de génération démarre…', 'status']],
+      [['Le moteur de création démarre…', 'status']],
     );
     // Its blocks as they will be (0.6.600: the panel and the screen);
     // nothing to press.
@@ -3381,7 +3381,7 @@ test('(0.6.767) while the engine starts, « Créer » with a CLOUD model waits f
       await settle();
       const asked = page.asked.filter(([route]) => route === 'tools/action').length;
       assert.equal(asked === 0, held, `${models[0].name}: ${go.title}`);
-      assert.equal(/Le moteur de génération démarre/.test(go.title ?? ''), held, `${models[0].name}: ${go.title}`);
+      assert.equal(/Le moteur de création démarre/.test(go.title ?? ''), held, `${models[0].name}: ${go.title}`);
     } finally {
       page.restore();
     }
@@ -3452,7 +3452,7 @@ test('the engine stopped or failed, no model ready: that is said, not « vérifi
   const page = await studioPage(tools, {}, { engine: () => engine });
   try {
     const said = () => page.body.find('asset-empty').map(line => line.textContent);
-    assert.deepEqual(said(), ['Moteur de génération indisponible : Python est introuvable.']);
+    assert.deepEqual(said(), ['Moteur de création indisponible : Python est introuvable.']);
     engine = { state: 'stopped' };
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
@@ -3552,7 +3552,7 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
 });
 
 test('(0.6.479) new installation: the engine counted, alone when the files are here, « Préparation… »', async () => {
-  // (27/11, the computer of a friend: Qwen-Image-Edit downloaded, « Générer » answered « Moteur de génération
+  // (27/11, the computer of a friend: Qwen-Image-Edit downloaded, « Générer » answered « Moteur de création
   // arrêté ». Never the screen of the engine that starts beside its download.)
   const engineOffer = { bytes: ENGINE },
     krea = absentModel('krea', 'Krea 2'),
@@ -3583,7 +3583,7 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     const { body } = page,
       line = () => body.find('studio-absent-line').map(said => said.textContent),
       alone =
-        'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
+        'Les fichiers sont là : il manque le moteur de création d’Axolithe, environ 2,1 Go, ' +
         'installé une seule fois pour tous les modèles.';
     // Its files and the engine its click prepares: counted in its button, said in its bubble.
     const [get] = body.find('studio-get');
@@ -3591,11 +3591,13 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
       [labelOf(get), get.title],
       [
         'Télécharger · 19,8 Go',
-        'Licence : Apache-2.0. En téléchargeant, vous l’acceptez. Le moteur de génération d’Axolithe se télécharge ' +
+        'Licence : Apache-2.0. En téléchargeant, vous l’acceptez. Le moteur de création d’Axolithe se télécharge ' +
           'avec : environ 2,1 Go, une seule fois pour tous les modèles.',
       ],
     );
     assert.equal(body.find('studio-absent-size')[0].textContent, 'Pas sur cet ordinateur · 19,8 Go');
+    // Son poids est dit une fois : sur « Télécharger », pas aussi à côté de son nom.
+    assert.equal(body.find('modele-note').length, 0);
     const pick = body.find('studio-model-pick')[0];
     assert.deepEqual(
       pick.children.map(option => [option.textContent, option.title]),
@@ -3610,8 +3612,8 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     page.studio.render();
     const [only] = body.find('studio-get');
     assert.deepEqual([labelOf(only), only.title], ['Télécharger · 2,1 Go', alone]);
-    assert.equal(body.find('studio-absent-size')[0].textContent, 'Il manque le moteur de génération · 2,1 Go');
-    assert.deepEqual(line(), ['Les fichiers de Qwen-Image-Edit sont là : il manque le moteur de génération.']);
+    assert.equal(body.find('studio-absent-size')[0].textContent, 'Il manque le moteur de création · 2,1 Go');
+    assert.deepEqual(line(), ['Les fichiers de Qwen-Image-Edit sont là : il manque le moteur de création.']);
     assert.equal(body.find('studio-absent-line')[0].title, alone);
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
     await settle();
@@ -3628,9 +3630,9 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     const [bar] = body.find('studio-get');
     assert.deepEqual(
       [labelOf(bar), bar.attributes['aria-label'], bar.attributes['aria-valuenow'], body.find('studio-stop').length],
-      ['Préparation…', 'Préparation du moteur de génération', undefined, 1],
+      ['Préparation…', 'Préparation du moteur de création', undefined, 1],
     );
-    const installs = 'Le moteur de génération s’installe, une seule fois : « Créer » revient à la fin.';
+    const installs = 'Le moteur de création s’installe, une seule fois : « Créer » revient à la fin.';
     assert.deepEqual([line(), bar.title], [[installs], installs]);
     // Its keys say what it does, not that the engine starts.
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
@@ -3639,8 +3641,8 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     // It starts: said in the same button, the Studio not drawn again.
     job = { ...job, current: 'Démarrage du moteur' };
     assert.ok(await untilSeen(() => labelOf(bar) === 'Démarrage…'), labelOf(bar));
-    assert.deepEqual(line(), ['Le moteur de génération démarre : « Créer » revient à la fin.']);
-    assert.equal(bar.attributes['aria-label'], 'Démarrage du moteur de génération');
+    assert.deepEqual(line(), ['Le moteur de création démarre : « Créer » revient à la fin.']);
+    assert.equal(bar.attributes['aria-label'], 'Démarrage du moteur de création');
     // Ready: « Générer ».
     engine = null;
     tools.create_image = [absentModel('krea', 'Krea 2'), absentModel('qwen', 'Qwen-Image-Edit', { ready: true })];
@@ -3740,7 +3742,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
       roles: { source: { count: 1, media: ['image'], required: true } },
       settings: [],
       finish,
-      unavailable: 'Le moteur de génération n’est pas encore installé.',
+      unavailable: 'Le moteur de création n’est pas encore installé.',
       missing: { workflowId: id, files: [], bytes: 0, left: 0, needsToken: false, page: '', engine: { bytes: ENGINE } },
     }),
     seedvr = waiting('sv', 'Upscale SeedVR2', { key: 'scale', choices: [2, 4], standard: 2 }),
@@ -3760,7 +3762,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
   const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
     lines = () => body.find('studio-absent-line').map(line => line.textContent),
     alone =
-      'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
+      'Les fichiers sont là : il manque le moteur de création d’Axolithe, environ 2,1 Go, ' +
       'installé une seule fois pour tous les modèles.';
   try {
     await settle();
@@ -3770,8 +3772,8 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
     // SeedVR2 in hand, its factor as when it is there; « Télécharger · 2,1 Go » in the place of « ▶ Agrandir ».
     const [get] = body.find('studio-get');
     assert.deepEqual([labelOf(get), get.title], ['Télécharger · 2,1 Go', alone]);
-    assert.deepEqual(lines(), ['Les fichiers de Upscale SeedVR2 sont là : il manque le moteur de génération.']);
-    assert.equal(body.find('studio-absent-size')[0].textContent, 'Il manque le moteur de génération · 2,1 Go');
+    assert.deepEqual(lines(), ['Les fichiers de Upscale SeedVR2 sont là : il manque le moteur de création.']);
+    assert.equal(body.find('studio-absent-size')[0].textContent, 'Il manque le moteur de création · 2,1 Go');
     assert.deepEqual(
       body.find('studio-finish-chip').map(chip => [chip.children[0].textContent, chip.attributes['aria-checked']]),
       [
@@ -3789,7 +3791,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
     pick.onchange();
     assert.deepEqual(
       [body.find('studio-finish-factor')[0]?.textContent, lines()],
-      ['× 4', ['Les fichiers de Upscale rapide (Real-ESRGAN ×4) sont là : il manque le moteur de génération.']],
+      ['× 4', ['Les fichiers de Upscale rapide (Real-ESRGAN ×4) sont là : il manque le moteur de création.']],
     );
     body.find('studio-model-pick')[0].value = 'sv';
     body.find('studio-model-pick')[0].onchange();
@@ -3802,7 +3804,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
     );
     assert.deepEqual(lines(), ['Upscale SeedVR2 se télécharge : « Upscale » revient à la fin.']);
     job = { ...job, engine: 'preparing', current: 'Préparation du moteur' };
-    const installs = 'Le moteur de génération s’installe, une seule fois : « Upscale » revient à la fin.';
+    const installs = 'Le moteur de création s’installe, une seule fois : « Upscale » revient à la fin.';
     assert.ok(await untilSeen(() => lines()[0] === installs), lines()[0]);
   } finally {
     restore();
@@ -4137,7 +4139,7 @@ test('« Générer » is not greyed for an input a proposal of Axolithe puts its
   try {
     page.mode('video');
     const free = () => page.body.find('studio-go')[0],
-      held = 'La carte graphique est restée prise par la dernière génération : la libérer';
+      held = 'La carte graphique est restée prise par la dernière création : la libérer';
     assert.match(free().className, /studio-recover/);
     assert.deepEqual([free().disabled, free().title], [undefined, held]);
     page.prompt().value = 'Le vieux pêcheur lève les yeux';
@@ -4360,7 +4362,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     page.prompt().oninput();
     await body.find('studio-go')[0].onclick();
     await settle();
-    const waits = 'Attendez la fin de la génération en cours.';
+    const waits = 'Attendez la fin de la création en cours.';
     // (0.6.555) « Objet 3D » too, and « Changer d’angle ».
     assert.deepEqual(held, [[false, 'output-actions', [true, edit], [true, waits], ...words.slice(1).map(said => [true, said + '\n' + waits])]]);
     // Lit again: the words alone.
@@ -5029,7 +5031,7 @@ test('(0.6.463) the card held after a take that was made: neither « Échec » n
     assert.deepEqual(shown(), [
       0,
       'Carte prise',
-      ['La carte graphique est restée prise par la dernière génération.', ' La prise est faite : elle est dans les Prises.'],
+      ['La carte graphique est restée prise par la dernière création.', ' La prise est faite : elle est dans les Prises.'],
     ]);
     // « Libérer le GPU » is still the only thing to do.
     assert.match(body.find('studio-go')[0].className, /studio-recover/);
@@ -5039,7 +5041,7 @@ test('(0.6.463) the card held after a take that was made: neither « Échec » n
     assert.deepEqual(shown(), [
       1,
       'Arrêtée',
-      ['La carte graphique est restée prise par la dernière génération.', ' Rien n’a été enregistré.'],
+      ['La carte graphique est restée prise par la dernière création.', ' Rien n’a été enregistré.'],
     ]);
   } finally {
     restore();
@@ -5059,7 +5061,7 @@ test('(0.6.456) the card held after a take that failed: the Studio says why unde
   };
   const cause = 'La carte graphique n’a pas assez de mémoire pour cette image (1024 × 1024).';
   // As the server says it (lib/tool-runtime.mjs, #handBackGpu), and its status while the card is held (app.js).
-  const error = `${cause} Libération du moteur de génération non confirmée : GPU cleanup incomplete`;
+  const error = `${cause} Libération du moteur de création non confirmée : GPU cleanup incomplete`;
   let held = false;
   const page = await studioPage(
     { create_image: [image] },
@@ -5084,7 +5086,7 @@ test('(0.6.456) the card held after a take that failed: the Studio says why unde
     page.studio.render();
     assert.equal(body.find('studio-failed-chip')[0]?.textContent, 'Échec');
     assert.deepEqual(veil(), [
-      'La carte graphique est restée prise par la dernière génération.',
+      'La carte graphique est restée prise par la dernière création.',
       ' Rien n’a été enregistré.',
     ]);
     assert.deepEqual(lines(), [cause]);
@@ -5778,16 +5780,16 @@ test('while a take is made the Studio says beside its step how long since its go
     const time = () => body.find('studio-elapsed')[0];
     assert.equal(time().textContent, '');
     assert.equal(time().attributes?.['aria-hidden'], 'true', 'not read aloud every second with the step');
-    studio.studio.follow('Génération · 5/8', 0.42, null, { ms: 72000, running: true });
+    studio.studio.follow('Création · 5/8', 0.42, null, { ms: 72000, running: true });
     assert.equal(time().textContent, '1 min 12');
     // Its file written: its time, which no longer moves.
-    studio.studio.follow('Libération du moteur de génération…', 0.95, null, { ms: 73400, running: false });
+    studio.studio.follow('Libération du moteur de création…', 0.95, null, { ms: 73400, running: false });
     assert.equal(time().textContent, '1 min 13');
     await studio.studio.settled({ record: null, error: 'Mémoire insuffisante.' });
     assert.equal(body.find('studio-elapsed').length, 0, 'nothing in the making, no time');
     // The next one counts from its own go, not from the last one's.
     studio.studio.followAgain();
-    studio.studio.follow('Génération · 1/8', 0.1, null, { ms: 3000, running: true });
+    studio.studio.follow('Création · 1/8', 0.1, null, { ms: 3000, running: true });
     assert.equal(time().textContent, '3 s');
     await studio.studio.settled({ record: null, error: 'Arrêtée.' });
   } finally {
@@ -5815,23 +5817,23 @@ test('(0.6.200) while a take is made the bubble of its line says its step and it
     page.prompt().oninput();
     // Followed again after a reload: its step, its time not known yet.
     studio.followAgain();
-    assert.deepEqual([step(), row().title], ['Génération en cours…', 'Génération en cours…']);
+    assert.deepEqual([step(), row().title], ['Création en cours…', 'Création en cours…']);
     const drawn = go();
-    studio.follow('Génération · 5/8', 0.42, null, { ms: 72000, running: true });
-    assert.deepEqual([go() === drawn, row().title], [true, 'Génération · 5/8 · 1 min 12']);
-    // Drawn again: the words of its line, « Génération · 5/8 » and « 1 min 12 ».
+    studio.follow('Création · 5/8', 0.42, null, { ms: 72000, running: true });
+    assert.deepEqual([go() === drawn, row().title], [true, 'Création · 5/8 · 1 min 12']);
+    // Drawn again: the words of its line, « Création · 5/8 » and « 1 min 12 ».
     studio.render();
-    assert.deepEqual([step(), body.find('studio-elapsed')[0].textContent, row().title], ['Génération · 5/8', '1 min 12', 'Génération · 5/8 · 1 min 12']);
+    assert.deepEqual([step(), body.find('studio-elapsed')[0].textContent, row().title], ['Création · 5/8', '1 min 12', 'Création · 5/8 · 1 min 12']);
     // A second later, by the count alone (no word from the server meanwhile): in its bubble too.
     const again = go();
     for (let at = 0; at < 150 && body.find('studio-elapsed')[0].textContent === '1 min 12'; at++) await new Promise(resolve => setTimeout(resolve, 20));
     // (Une ou plusieurs secondes : une machine chargée en saute.)
     const later = body.find('studio-elapsed')[0].textContent;
     assert.match(later, /^1 min (1[3-9]|[2-5]\d)$/);
-    assert.deepEqual([go() === again, row().title], [true, `Génération · 5/8 · ${later}`]);
+    assert.deepEqual([go() === again, row().title], [true, `Création · 5/8 · ${later}`]);
     // Its file written: its time, which no longer moves.
-    studio.follow('Libération du moteur de génération…', 0.95, null, { ms: 73400, running: false });
-    assert.equal(row().title, 'Libération du moteur de génération… · 1 min 13');
+    studio.follow('Libération du moteur de création…', 0.95, null, { ms: 73400, running: false });
+    assert.equal(row().title, 'Libération du moteur de création… · 1 min 13');
     // Over: « Générer » again, with its keys.
     await studio.settled({ record: null, error: 'Arrêtée.' });
     assert.equal(row(), undefined);
@@ -7573,7 +7575,7 @@ test('(0.6.554) a creation by hand after a proposal stopped: the summary and the
         editable: { prompt: true, parameters: [] }, references: [] },
     };
     assert.equal(await page.studio.propose(request, new AbortController().signal), 'auto');
-    await page.studio.settled({ record: null, error: 'Génération arrêtée.' });
+    await page.studio.settled({ record: null, error: 'Création arrêtée.' });
     const said = () => page.body.find('studio-explain-said')[0]?.textContent ?? '';
     assert.match(said(), /chat roux/, 'stopped: its summary stays');
     page.prompt().value = 'Un phare dans la tempête.';
@@ -9786,11 +9788,11 @@ test('a take asked in the Chat is followed on the screen of the Studio, the pane
     studio.watch();
     assert.equal(studio.busy(), false);
     // Begun: its screen follows it, and how long since its go; the panel is not touched.
-    Object.assign(take, { running: true, label: 'Génération · 3/8', fraction: 0.4, preview: '/media/job-preview/j/3', time: { ms: 12400, running: true } });
+    Object.assign(take, { running: true, label: 'Création · 3/8', fraction: 0.4, preview: '/media/job-preview/j/3', time: { ms: 12400, running: true } });
     studio.watch();
     assert.equal(studio.busy(), true);
     assert.deepEqual([body.dataset.mode, page.prompt().value], ['image', 'mon brouillon']);
-    assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 3/8');
+    assert.equal(body.find('studio-progress')[0].textContent, 'Création · 3/8');
     assert.equal(body.find('studio-elapsed')[0]?.textContent, '12 s', 'its time, as its card counts it (0.6.93)');
     // « Créer ensuite »: what is written goes after it; « Arrêter » stops it with its turn.
     assert.deepEqual([body.find('studio-go')[0].disabled, body.find('studio-go-label')[0].textContent], [false, 'Créer ensuite']);
@@ -9800,10 +9802,10 @@ test('a take asked in the Chat is followed on the screen of the Studio, the pane
     assert.equal(studio.holds(), false);
     assert.equal(studio.heldFor(), null);
     // Its next step, as it comes (nothing new: nothing drawn again).
-    Object.assign(take, { label: 'Génération · 5/8', time: { ms: 75200, running: true } });
+    Object.assign(take, { label: 'Création · 5/8', time: { ms: 75200, running: true } });
     studio.watch();
     studio.render();
-    assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 5/8');
+    assert.equal(body.find('studio-progress')[0].textContent, 'Création · 5/8');
     assert.equal(body.find('studio-elapsed')[0]?.textContent, '1 min 15');
     const drawn = body.find('studio-go')[0];
     studio.watch();
@@ -9839,7 +9841,7 @@ test('the take of the Chat followed with the Studio on screen: another conversat
   const { body, studio } = page;
   globalThis.document.body.dataset = { view: 'studio' };
   try {
-    take = chatTakeOf(request, { label: 'Génération · 1/8', fraction: 0.1 });
+    take = chatTakeOf(request, { label: 'Création · 1/8', fraction: 0.1 });
     studio.watch();
     assert.equal(studio.busy(), true);
     // Another conversation shown: its own Studio (not « Studio occupé »: the take holds it not).
@@ -9850,12 +9852,12 @@ test('the take of the Chat followed with the Studio on screen: another conversat
     assert.equal(body.find('studio-away').length, 0);
     assert.equal(page.prompt().value, '');
     // Back in c1: followed again, as it is now.
-    Object.assign(take, { label: 'Génération · 5/8', fraction: 0.6 });
+    Object.assign(take, { label: 'Création · 5/8', fraction: 0.6 });
     shown = 'c1';
     studio.conversationChanged();
     await settle();
     assert.equal(studio.busy(), true);
-    assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 5/8');
+    assert.equal(body.find('studio-progress')[0].textContent, 'Création · 5/8');
     assert.equal(page.prompt().value, '', 'le panneau reste celui de l’utilisateur');
     // Made under the user's eyes: on the screen at once.
     page.runs.push({ ...lighthouse, prompt: 'Un phare' });
@@ -9865,7 +9867,7 @@ test('the take of the Chat followed with the Studio on screen: another conversat
     assert.deepEqual(studio.screenTake(), { take: 3, media: 'video' });
     assert.equal(studio.busy(), false);
     // The next one fails: why, under its screen, as for a creation of the Studio.
-    take = chatTakeOf({ ...request }, { label: 'Génération · 2/8', fraction: 0.2 });
+    take = chatTakeOf({ ...request }, { label: 'Création · 2/8', fraction: 0.2 });
     studio.watch();
     Object.assign(take, { running: false, ended: { type: 'failed', record: null, message: 'La mémoire vidéo a manqué.' } });
     studio.watch();
@@ -9874,7 +9876,7 @@ test('the take of the Chat followed with the Studio on screen: another conversat
     // Never over a proposal of Axolithe waiting in it.
     const answer = studio.propose({ ...request, requestId: 'q3' }, new AbortController().signal);
     await settle();
-    take = chatTakeOf({ ...request }, { label: 'Génération · 1/8' });
+    take = chatTakeOf({ ...request }, { label: 'Création · 1/8' });
     studio.watch();
     assert.equal(studio.proposing(), true);
     assert.equal(studio.busy(), false);
@@ -9913,7 +9915,7 @@ test('followed again with its request, the Studio shows the settings it is made 
     assert.equal(ai('seed').value, '9');
     // (0.6.518) None of the named resolutions: « ··· » lit, the size said as it is.
     assert.deepEqual([resolutionShown(body).size, resolutionShown(body).named], ['800 × 448', '···']);
-    await studio.settled({ error: 'La génération a échoué.' });
+    await studio.settled({ error: 'La création a échoué.' });
     assert.equal(ai('seed').value, '');
   } finally {
     page.restore();
@@ -10042,7 +10044,7 @@ test('followed again before its tools are read (a page just reloaded), the Studi
     assert.deepEqual([ahead.body.dataset.mode, ahead.prompt().value], ['video', 'Un phare']);
     // Nothing made: the seed of before back, as for a request shown at once.
     const ai = key => under(ahead.body).find(item => item.dataset?.ai === key);
-    await ahead.studio.settled({ error: 'La génération a échoué.' });
+    await ahead.studio.settled({ error: 'La création a échoué.' });
     assert.equal(ai('seed').value, '');
   } finally {
     ahead.restore();
@@ -10333,11 +10335,11 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   }
   // (0.6.176, audit of 21/11) A stop is a stop, wherever it comes from. « Arrêter » of the Studio during a
   // take of the Bobine, or « Interrompre la réponse » of the Chat (the server then says it cancelled): the
-  // take was noted « Échec · Génération arrêtée. » (or « annulée »), where the Bobine's own « Arrêter » notes nothing.
+  // take was noted « Échec · Création arrêtée. » (or « annulée »), where the Bobine's own « Arrêter » notes nothing.
   for (const outcome of [
     { run: (proposed, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))), stop: true },
-    { record: null, failed: true, error: 'Génération arrêtée.', cancelled: true },
-    { job: { id: 'j', state: 'cancelled', error: 'Génération arrêtée.' } },
+    { record: null, failed: true, error: 'Création arrêtée.', cancelled: true },
+    { job: { id: 'j', state: 'cancelled', error: 'Création arrêtée.' } },
   ]) {
     studio = await page(outcome);
     try {
@@ -10378,7 +10380,7 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     take = chatTakeOf(request);
     studio.studio.watch();
     studio.studio.busyChanged();
-    assert.deepEqual(shown(), [true, 'Génération en cours dans cette conversation : attendez sa fin.']);
+    assert.deepEqual(shown(), [true, 'Création en cours dans cette conversation : attendez sa fin.']);
     take = null;
     studio.studio.watch();
     studio.studio.busyChanged();
@@ -11883,7 +11885,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
     assert.equal(reviewedShown(body).seed, '7');
     turn.abort();
     await assert.rejects(answer);
-    await studio.settled({ error: 'Génération arrêtée.' });
+    await studio.settled({ error: 'Création arrêtée.' });
     assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Créer' });
   } finally {
     waiting.restore();
@@ -11908,7 +11910,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
     revised({ requestId: 'q2', approvalToken: 't2', plan: { parameters: {} } });
     await assert.rejects(answer);
     await going;
-    await studio.settled({ error: 'Génération arrêtée.' });
+    await studio.settled({ error: 'Création arrêtée.' });
     assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Créer' });
   } finally {
     sending.restore();
@@ -12455,8 +12457,8 @@ async function queueStudio(options = {}, routes = () => undefined) {
   };
 }
 const NEXT_WORDS = 'Créer ensuite : cette demande attendra la fin de celle en cours (Ctrl+Entrée)',
-  WAND_PAUSED = 'Axolithe est en pause pendant la génération.',
-  STILL_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
+  WAND_PAUSED = 'Axolithe est en pause pendant la création.',
+  STILL_HERE = 'Création en cours dans cette conversation : attendez sa fin.';
 
 test('« Créer ensuite » : pendant une création le panneau reste libre, ce qui est écrit part à la suite, une fois', async () => {
   const page = await queueStudio();
@@ -14675,7 +14677,7 @@ test('le menu d’une prise pendant une création : ce qui en ferait une autre e
   const page = await queueStudio({ tools: outilsDeSuite(), runs: prisesDeSuite() });
   const etats = (id, mots) => mots.map(mot => {
       const entree = takeMenuOf(page, id).entry(mot);
-      return [mot, entree.attributes['aria-disabled'] ?? null, /Attendez la fin de la génération en cours\./.test(entree.dataset.tip)];
+      return [mot, entree.attributes['aria-disabled'] ?? null, /Attendez la fin de la création en cours\./.test(entree.dataset.tip)];
     });
   try {
     const video = ['Prolonger'],

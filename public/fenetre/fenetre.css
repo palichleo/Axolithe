@@ -265,13 +265,10 @@ body[data-take] .barre > :is(.barre-lieux, .onglets, .barre-vers) {
 }
 /* ---------- le démarrage : la barre, puis les onglets, quand ils sont prêts et que la scène les montre (scene.js) */
 html[data-scene] .barre > :is(.barre-lieux, .onglets, .barre-vers) {
-  transition:
-    opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
-    translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.4s;
 }
 html[data-scene]:not([data-pret~='barre'][data-montre~='barre']) .barre > :is(.barre-lieux, .barre-vers),
 html[data-scene]:not([data-pret~='fil'][data-montre~='fil']) .barre > .onglets {
   opacity: 0;
-  translate: 0 8px;
   pointer-events: none;
 }

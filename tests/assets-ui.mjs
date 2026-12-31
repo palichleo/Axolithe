@@ -497,9 +497,9 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   toggle.onclick();
   assert.deepEqual([toggle.marks.has('is-open'), toggle.attributes['aria-expanded']], [true, 'true']);
   const more = linesOf($('media-more-list'));
-  assert.deepEqual(Object.keys(more), ['Conversation', 'Seed', 'Temps de génération', 'Étapes', 'Guidage', 'Fichier']);
+  assert.deepEqual(Object.keys(more), ['Conversation', 'Seed', 'Temps de création', 'Étapes', 'Guidage', 'Fichier']);
   assert.deepEqual(
-    [more['Seed'], more['Temps de génération'], more['Étapes'], more['Guidage']],
+    [more['Seed'], more['Temps de création'], more['Étapes'], more['Guidage']],
     ['42', '28 s', '8', '4,5'],
   );
   assert.equal(more['Fichier'], 'PNG · 1,4 Mo');
@@ -927,7 +927,7 @@ test('(0.6.611) a clip: its length, at its format; (0.6.913) its reading at the 
   assert.deepEqual([meta['Format'], meta['Durée']], ['9:16 · 1088 × 1920', '24,7 s']);
   const more = linesOf($('media-more-list'));
   assert.deepEqual(
-    [more['Temps de génération'], more['Version'], more['Images par seconde'], more['Son']],
+    [more['Temps de création'], more['Version'], more['Images par seconde'], more['Son']],
     ['2 min 05', 'Vidéo finale', '24', 'Gardé'],
   );
   // At its format in its box (0.6.912: 28 px around it). (0.6.913) Its reading as the maquette has it: ▶, its time
@@ -961,7 +961,7 @@ test('(0.6.611) a clip: its length, at its format; (0.6.913) its reading at the 
   assert.equal(linesOf($('media-metadata'))['Durée'], '14,7 s');
   // Nothing measured: said so.
   await ui.viewOutput(take({}), 0);
-  assert.equal(linesOf($('media-more-list'))['Temps de génération'], 'Non mesuré');
+  assert.equal(linesOf($('media-more-list'))['Temps de création'], 'Non mesuré');
   $('original-dialog').close();
   assert.equal(player.hidden, true);
 });
@@ -1635,7 +1635,7 @@ test('(0.6.612) Refaire from the window: its round fills, its take heads the fil
   const animate = actionsOf($).find(button => button.dataset.action === 'animate');
   assert.deepEqual(
     [animate.attributes['aria-disabled'], animate.title.split('\n')[1]],
-    ['true', 'Attendez la fin de la génération en cours.'],
+    ['true', 'Attendez la fin de la création en cours.'],
   );
   progress('Génération…', 0.5);
   // Its take at the head of the fil, in the colours of Flux; ← does not go to it, a press says it is coming.

@@ -664,7 +664,7 @@ async fn le_modele_recoit_de_quoi_ranger_demander_et_laisser_tourner() {
         .unwrap();
     let outils = demande["tools"].as_array().unwrap();
     let outil = |nom: &str| outils.iter().find(|un| un["function"]["name"] == nom);
-    for nom in ["move", axolithe_outils::questions::NOM] {
+    for nom in ["move", axolithe_outils::questions::NOM, axolithe_outils::feuille::NOM] {
         assert!(outil(nom).is_some(), "{nom} : {outils:?}");
     }
     let offerts = axolithe_outils::programmes::OFFERTS;

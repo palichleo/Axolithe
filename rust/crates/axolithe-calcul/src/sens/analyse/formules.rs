@@ -195,6 +195,17 @@ impl Analyse<'_> {
                     genre
                 }
             }
+            Expr::Ligne { table, corps, rang } => {
+                let Some(lignes) = self.sens.table(table) else {
+                    return Err(Raison::TableInconnue(table.clone()).into());
+                };
+                if !self.genre(rang, portee)?.nature().est_aucune() {
+                    return illisible(format!("a row of {table} is a plain number, like [3]"));
+                }
+                let mut dedans = self.portee_de(table, lignes);
+                dedans.variables.splice(0..0, portee.variables.iter().cloned());
+                self.genre(corps, &dedans)?
+            }
             Expr::Parcours(parcours) => self.parcours(parcours, portee)?,
             Expr::Pente { corps, variable, en } => {
                 let (le_long, dedans) = match (en, portee.variable(variable)) {

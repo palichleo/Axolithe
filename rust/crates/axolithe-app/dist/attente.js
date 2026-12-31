@@ -17,6 +17,8 @@
     retour: 'Retour à la version d’avant',
   };
 
+  const { LIGNES } = globalThis.axolitheFilm;
+
   /** `retour` : la version où revenir, s'il y en a une ; `demander(commande)` : à la fenêtre, « relancer » ou « revenir ». */
   function suivre({ scene, retour = '', demander, maintenant = () => performance.now() }) {
     let debut = maintenant(),
@@ -34,7 +36,7 @@
     function revenir() {
       fini = true;
       scene.echec('');
-      scene.attend({ mot: MOTS.retour, part: null });
+      scene.attend({ mot: MOTS.retour });
       demander('revenir');
     }
     return {
@@ -42,9 +44,9 @@
       entendre(dit) {
         if (dit) entendu = maintenant();
         if (fini || maintenant() - debut < DIT) return;
-        if (dit) scene.attend({ mot: MOTS[dit.what] ?? 'Axolithe démarre, depuis ' + depuis(debut), part: dit.total ? dit.done / dit.total : null });
-        else if (maintenant() - entendu < MUET) scene.attend({ mot: 'Axolithe démarre, depuis ' + depuis(debut), part: null });
-        else scene.attend({ mot: 'Axolithe ne répond pas encore, depuis ' + depuis(entendu), part: null, gestes });
+        if (dit) scene.attend({ mot: MOTS[dit.what] ?? LIGNES.serveur + ', depuis ' + depuis(debut), part: dit.total ? dit.done / dit.total : undefined });
+        else if (maintenant() - entendu < MUET) scene.attend({ mot: LIGNES.serveur + ', depuis ' + depuis(debut) });
+        else scene.attend({ mot: 'Axolithe ne répond pas encore, depuis ' + depuis(entendu), gestes });
       },
       /** Il ne démarre pas : la raison s'écrit sous le logo, et quoi faire, tout de suite. */
       echec(raison) {

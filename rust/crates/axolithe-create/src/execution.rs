@@ -210,7 +210,7 @@ impl Createur {
                 id: uuid::Uuid::new_v4().to_string(),
                 proposition: proposition.id.clone(),
                 etat: EtatTravail::Verification,
-                progression: "Vérification du moteur de génération…".into(),
+                progression: "Vérification du moteur de création…".into(),
                 phase: crate::etapes::Phase::default(),
                 erreur: None,
                 refaire: None,
@@ -253,7 +253,7 @@ impl Createur {
                     if let Some(t) = etat.travail.as_mut() {
                         t.etat = EtatTravail::Liberation;
                         t.progression = if !self.monde().chat().local() || du || self.monde().chat().a_part() {
-                            "Préparation de la génération…".into()
+                            "Préparation de la création…".into()
                         } else {
                             "Libération du modèle et du projecteur…".into()
                         };
@@ -290,7 +290,7 @@ impl Createur {
                         EtatTravail::Echouee
                     };
                     t.erreur = Some(if arretee {
-                        "Génération arrêtée.".into()
+                        "Création arrêtée.".into()
                     } else {
                         probleme.texte()
                     });
@@ -615,7 +615,7 @@ impl Createur {
         }
         demande["beside"] = placee.place;
         if let Some(t) = self.etat().travail.as_mut() {
-            t.progression = "Préparation de la génération…".into();
+            t.progression = "Préparation de la création…".into();
             // À côté de lui, elle n'a pas les mêmes temps.
             if let Some(cle) = t.cle_des_durees.as_mut() {
                 cle.push_str("|a-cote");
@@ -699,7 +699,7 @@ impl Createur {
                 let mut etat = self.etat();
                 if let Some(t) = etat.travail.as_mut() {
                     t.etat = EtatTravail::Generation;
-                    t.progression = "Génération en cours…".into();
+                    t.progression = "Création en cours…".into();
                     t.marquer("generating");
                 }
             }
@@ -801,7 +801,7 @@ impl Createur {
                     Ok(fiche) => t.fiche = Some(fiche),
                     Err(probleme) => {
                         t.erreur = Some(if arret.est_annulee() {
-                            "Génération arrêtée.".into()
+                            "Création arrêtée.".into()
                         } else {
                             let fini = |cle: &str| axolithe_agent::valeur::fini(parametres.get(cle));
                             let explique = axolithe_engines::python::echec::expliquer(
@@ -909,7 +909,7 @@ impl Createur {
                 let mut etat = self.etat();
                 if let Some(t) = etat.travail.as_mut() {
                     t.etat = EtatTravail::Rendu;
-                    t.progression = "Libération du moteur de génération…".into();
+                    t.progression = "Libération du moteur de création…".into();
                     t.marquer("releasing");
                 }
             }
@@ -951,7 +951,7 @@ impl Createur {
                         let avant = t.erreur.clone().unwrap_or_default();
                         t.erreur = Some(
                             format!(
-                                "{avant} Libération du moteur de génération non confirmée : {}",
+                                "{avant} Libération du moteur de création non confirmée : {}",
                                 probleme.texte()
                             )
                             .trim()

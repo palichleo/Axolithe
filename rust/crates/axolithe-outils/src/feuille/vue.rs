@@ -221,6 +221,7 @@ pub fn raison(raison: &Raison, libelle: &dyn Fn(&Cle) -> String) -> Value {
             matches!(raison, Raison::RacineIntrouvable | Raison::PlusieursRacines(_)),
         ),
         ("vide", matches!(raison, Raison::EtendueVide)),
+        ("ligne-absente", matches!(raison, Raison::RangAbsent { .. })),
         (
             "trop-grand",
             matches!(raison, Raison::TropGrand | Raison::TropDeTermes | Raison::TropDeCalculs),

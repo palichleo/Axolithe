@@ -1087,7 +1087,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   l'outil `worksheet` n'a qu'un argument, des lignes de texte (`nom [unité] = nombre ou formule | libellé | aide`). Appelé sans lui, il rend
   la façon d'écrire (`modele::GUIDE`) et la feuille du moment : sa description reste courte dans chaque conversation. Rien ne se montre à
   moitié : une ligne fausse rend toutes les fautes d'un coup, les autres attendent. Cinq refus de suite : le modèle répond sans feuille.
-  `feuille::OFFERTE` dit si les modèles reçoivent l'outil.
+  Montrée, elle rend au modèle sa réponse et ses tableaux tels que vous les lisez : sans eux, il en inventait d'autres (31/12, mesuré avec
+  Qwen 4 et Ornith). Une réponse qui dit une autre unité que celle de son nombre (`{E} kW`, E en J) est refusée.
+- Sa réponse suit vos nombres : `answer if reste < 0: …` ne se dit que quand c'est vrai (la première vraie gagne, puis `answer if broken`,
+  puis `answer`), deux `answer:` d'un même envoi font deux phrases, et une colonne s'y cite par une de ses lignes (`{T.a[6]}`, `{B.x[Loyer]}`),
+  jamais entière : prise à sa fin d'office, elle faisait dire « à 1500 tr/min » le nombre de 3000. Une feuille où rien n'est calculé ne se
+  montre pas.
 - Ce que le moteur contrôle sans croire le modèle : chaque résultat est compté deux fois, par deux évaluateurs écrits à part (fractions
   exactes, puis intervalles) ; chaque unité doit tomber juste (un tour n'est pas un radian, `angles`) ; `check` doit prendre un autre chemin que
   la formule, sinon il ne compte pas ; un nombre que la conversation ne contient pas est dit « Non vérifié » (`origine`). Il pardonne la
@@ -1754,18 +1759,19 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   le lancer), par l'installeur (sa ligne) et par le programme au moment où un moteur en a besoin. Présent mais plus ancien que
   l'éditeur de liens écrit dans les programmes du moteur (`visual_cpp/entete.rs`, llama.cpp et PyTorch), il est posé comme
   s'il manquait ; un moteur fait entièrement avec LLVM ne dit rien, et n'est pas vérifié. Rien sous Linux ni Mac.
-- Son dessin (29/12/2026) : fond uni, le signe d’Axolithe immobile (`public/vivant/axo.js`, le seul endroit où le changer), une
-  barre fine. Ni couronne, ni lueur, ni dégradé de couleur.
+- Son dessin (29/12/2026) : fond uni, le logo d’Axolithe (`public/vivant/forme.js`, le seul endroit où le changer), qui s’allume avec
+  l’avancée, une barre fine. À la fin, il devient la mascotte (`public/vivant/mascotte.mjs`). Ni couronne, ni lueur, ni dégradé de couleur.
 - Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
 - Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `AXOLITHE_FENETRE_VOILEE=1` (l'installeur :
   compilation de mise au point et `AXOLITHE_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).
-- **L'ouverture** (`axolithe-app/dist/scene.js`, 26/12) : le logo s'allume à mesure du démarrage. Posée dans l'écran de démarrage et dans
-  la page, elle doit y être identique au même instant : le logo avance par pas égaux comptés depuis le lancement, et une vue en retard
-  refait les pas passés. Rien n'y lit donc l'heure, le hasard ou la vue où il est ; `tests/ouverture.mjs` le tient. Son dessin est celui de
-  la page (`public/vivant/axo.js`), donné aux deux par la fenêtre (`mod.rs`, `LOGO`) : jamais de copie dans `dist/`.
-  30 images par seconde pendant le démarrage, 60 pour la fin. Un démarrage de moins de deux secondes laisse le temps de voir le logo et de
-  lire son nom (Léo, 27/12 ; avant, elle ne faisait jamais attendre) : il part 1,85 s après le lancement au plus tôt. Une touche ou un clic
-  passe tout de suite à la page, et la touche s'écrit dans la saisie.
+- **L'ouverture** (`axolithe-app/dist/film.js`, ce qu'elle montre ; `scene.js`, comment elle est posée ; 31/12) : le logo devient l'accueil. Ses trois
+  branchies sont les trois étapes du démarrage (le serveur, la page, l'accueil) : chacune bat pendant la sienne, puis reste allumée. Prêt, il s'ouvre
+  en 0,9 s : sa tête devient la case où l'on écrit, ses branchies les récentes, à leurs places mesurées dans la page. Posée dans l'écran de démarrage
+  et dans la page, elle doit y être identique au même instant : tout ne dépend que de l'horloge du lancement (`tests/ouverture.mjs`). La forme est celle
+  de la page (`public/vivant/forme.js`), donnée aux deux par la fenêtre (`mod.rs`, `LOGO`) : jamais de copie dans `dist/`. 30 images par seconde
+  pendant l'attente. Une touche ou un clic passe tout de suite à la page, et la touche s'écrit dans la saisie.
+- **Les images fixes du logo** (icônes de Windows et de Linux, près de l'horloge, onglet, watermark) : `node rust/outils/icones.mjs`, jamais à la main.
+  Le lanceur porte deux icônes : la seconde, pour le raccourci du bureau, écarte le logo de la flèche de Windows.
 - Coupures du chat avec de faux moteurs : compiler `axolithe` et `axolithe-juge-relais` en mise au point, puis
   `node rust/juge/coupures.mjs` depuis la racine.
 - Un essai asynchrone prend son dossier avec `axolithe_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne

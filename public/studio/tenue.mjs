@@ -58,7 +58,7 @@ export function tenue(studio) {
   const notHere = (name, missing) =>
     folderGone(missing) ||
     (engineOnly(missing)
-      ? `${name} : il manque le moteur de génération, téléchargez-le d’abord.`
+      ? `${name} : il manque le moteur de création, téléchargez-le d’abord.`
       : `${name} n’est pas sur cet ordinateur : téléchargez-le d’abord.`);
   /**
    * The folder of the models not found (its disk unplugged), said in place of « n’est pas sur cet ordinateur »: the

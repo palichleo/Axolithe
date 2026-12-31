@@ -81,8 +81,9 @@ export function creationFailed(call, result) {
   } catch {}
   if (data?.status !== 'error' || data.run_id || String(data.note ?? '').startsWith(REFUSED)) return null;
   // (Before 22/12, the page wrote a stopped « Upscale » so.)
-  if (data.message === 'Génération arrêtée.') return null;
-  return String(data.message || 'La génération a échoué.');
+  // (Une conversation d'avant le 31/12 le garde sous l'ancien mot.)
+  if (/^(Création|Génération) arrêtée\.$/.test(data.message)) return null;
+  return String(data.message || 'La création a échoué.');
 }
 /** What a call makes, for its card (`mediaType`): nothing for an image, as in a proposal. */
 export function mediaOfCall(call) {
@@ -285,8 +286,8 @@ export function callNote(call, result) {
   // Ce que vous avez répondu a sa bulle (reponsesDe).
   if (reponsesDe(call, data)) return '';
   if (aboutTakes(call) && data?.status !== 'error') return ABOUT_TAKES[name](data ?? {});
-  const made = MADE[name] ?? 'Génération';
-  if (!data) return `${made} : génération interrompue.`;
+  const made = MADE[name] ?? 'Création';
+  if (!data) return `${made} : création interrompue.`;
   if (data.run_id) return '';
   // A series of images: those made are shown under the message.
   if (Array.isArray(data.images) && data.images.some(image => typeof image?.run_id === 'string')) return '';
@@ -296,14 +297,14 @@ export function callNote(call, result) {
   if (data.status === 'cancelled' && data.character_image) return 'Remplacement annulé à la vérification du personnage.';
   // Left without a result (closedCalls): nothing was stopped midway, nothing was made.
   if (data.status === 'cancelled' && data.unanswered) return `${made} : demande restée sans suite.`;
-  if (data.status === 'cancelled') return `${made} : génération arrêtée avant la fin.`;
+  if (data.status === 'cancelled') return `${made} : création arrêtée avant la fin.`;
   // (0.6.460) Sent back to the model before anything ran (app.js, `invalid`): the line the user read then.
   if (data.status === 'error' && String(data.note ?? '').startsWith(REFUSED)) return refusedLine(data.message);
   if (data.status === 'error')
-    return `${made} : génération non aboutie` + (data.message ? ` (${String(data.message).replace(/\.$/, '')}).` : '.');
+    return `${made} : création non aboutie` + (data.message ? ` (${String(data.message).replace(/\.$/, '')}).` : '.');
   // A file lacked (its card « Il manque un fichier » gone with the page, 0.6.339): read back, the bubble was empty.
   if (data.status === 'missing_file')
-    return `${made} : il manque un fichier` + (data.workflow ? ` à ${data.workflow}` : '') + ', rien n’a été généré.';
+    return `${made} : il manque un fichier` + (data.workflow ? ` à ${data.workflow}` : '') + ', rien n’a été créé.';
   return '';
 }
 

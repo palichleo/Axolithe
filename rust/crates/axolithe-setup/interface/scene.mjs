@@ -1,17 +1,19 @@
 /**
- * Ce qui se voit : le signe d'Axolithe, immobile, et l'écran dessous. Ils montent ou descendent ensemble d'un écran à
+ * Ce qui se voit : le signe d'Axolithe et l'écran dessous. Ils montent ou descendent ensemble d'un écran à
  * l'autre. Un écran (ecrans.mjs, entretien.mjs, modele.mjs) rend :
  *
  *   place     « grande », des boutons sous le titre ; « basse », rien dessous ; « moyenne », une liste ; « petite », un bloc
  *   avance    () => de 0 à 1, la barre sous la phrase, relue à chaque nouvelle sans refaire l'écran ; `garde` : sans nombre
+ *             le logo s'allume avec elle, sauf `plein` (une désinstallation)
+ *   mascotte  c'est installé : le logo devient la mascotte, qui sourit
  *   attend    quelque chose se fait et rien ne le mesure : un court segment glisse dans la barre
  *   etape     () => la phrase sous le titre, relue elle aussi ; `suivi` : ce que l'écran met à jour lui-même (le journal)
  *   titre, phrase, suite, liste, gestes      la colonne sous le signe
  *   bloc, bas, coin, retour, valider          le reste de la fenêtre
  *   gele      des fichiers s'écrivent : la croix s'efface
  */
-import '/vivant/axo.js';
 import { relierOnglets } from '/fenetre/decoupe-onglets.mjs';
+import { mascotte } from '/vivant/mascotte.mjs';
 import { accorderDedans } from './accorder.mjs';
 import { noeud } from './pieces.mjs';
 import { T } from './textes.mjs';
@@ -29,24 +31,25 @@ const calme = matchMedia('(prefers-reduced-motion: reduce)');
 let ecran = null,
   onglets = null;
 
-// Le signe est le dessin d'Axolithe (/vivant/axo.js, le seul endroit où le changer), arrêté sur une image.
-const { Axo, peindre } = globalThis.AXO;
-let taille = GRAND,
-  peint = '';
-/** Peint aux pixels mêmes de l'écran, sa matière aussi (une image de 150 % de son côté) : jamais agrandi. */
-function peindreLeSigne() {
-  const echelle = Math.min(3, devicePixelRatio || 1),
-    voulu = `${taille} ${echelle}`;
-  if (voulu === peint) return;
-  peint = voulu;
-  const image = Object.assign(new Axo({ fin: Math.ceil(1.5 * taille * echelle) }), { calme: true }).pose('repos');
-  peindre($('signe').firstElementChild, taille, image);
+// Le signe est le logo d'Axolithe (/vivant/forme.js, le seul endroit où le changer), que tient la mascotte : à la fin, elle en sort.
+const elle = mascotte({ mascotte: 0 }),
+  // Elle a fini de pousser, puis elle sourit, en millisecondes.
+  SORTIE = 650,
+  SOURIRE = 2600;
+$('signe').append(elle.element);
+let suite = 0,
+  sortie = false;
+function sortir(oui) {
+  if (oui === sortie) return;
+  sortie = oui;
+  clearTimeout(suite);
+  elle.va({ mascotte: oui ? 1 : 0, humeur: 'calme' });
+  if (!oui) return;
+  suite = setTimeout(() => {
+    elle.va({ humeur: 'content' });
+    suite = setTimeout(() => elle.va({ humeur: 'calme' }), SOURIRE);
+  }, SORTIE);
 }
-/** La fenêtre passe sur un écran d'une autre échelle : repeint. */
-function suivreLEchelle() {
-  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => (peindreLeSigne(), suivreLEchelle()), { once: true });
-}
-suivreLEchelle();
 
 /** Montre `suivant`. `neuf` : un autre écran, qui vient ; sinon le même, avec ce qui a changé. */
 export function montrer(suivant, neuf) {
@@ -54,9 +57,10 @@ export function montrer(suivant, neuf) {
   ecran = suivant;
   const [titre, signe] = PLACES[ecran.place];
   $('fenetre').dataset.place = ecran.place;
-  taille = signe;
-  peindreLeSigne();
-  $('signe').style.translate = `0 ${titre - ECART - taille}px`;
+  $('signe').style.setProperty('--cote', `${signe}px`);
+  $('signe').style.translate = `0 ${titre - ECART - signe}px`;
+  $('signe').classList.toggle('sortie', Boolean(ecran.mascotte));
+  sortir(Boolean(ecran.mascotte));
   const colonne = [
     // Avant le titre pour le clavier, sous la phrase à l'écran (installeur.css).
     (ecran.avance || ecran.attend) && barre(),
@@ -91,7 +95,9 @@ export function suivre() {
     if (phrase.textContent !== dit) phrase.textContent = dit;
   }
   ecran.suivi?.();
-  montrerLAvancee(ecran.avance?.() ?? null);
+  const avance = ecran.avance?.() ?? null;
+  elle.va({ part: ecran.garde || ecran.plein ? null : avance });
+  montrerLAvancee(avance);
 }
 
 function montrerLAvancee(avance) {

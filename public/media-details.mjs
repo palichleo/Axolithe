@@ -3,7 +3,7 @@
  * here, only what each line says, for the page and its tests.
  * - the essential: Modèle (its short name, the whole one in its bubble), « Format · Résolution » on one line, Durée (a
  *   clip, a sound) or Finesse (an object in 3D), Date;
- * - « Plus de détails »: Seed, Temps de génération, then the settings of its model that mean something to the user, in
+ * - « Plus de détails »: Seed, Temps de création, then the settings of its model that mean something to the user, in
  *   words, model by model (claude_design/fenetre-media-plan.md, § 3), and Fichier. Never its JSON, never a value of
  *   the inside of a model (a denoise at 1 without an image to modify, tiles, a largest side of 0, the attention…).
  * A line: { label, value, mono, title?, lines? (several values, one a line), text? (a long text, under its label),
@@ -194,7 +194,7 @@ const boxLine = item =>
   [item.label === 'text' && item.text ? `«${NBSP}${item.text}${NBSP}»` : '', item.caption].filter(Boolean).join(' · ');
 
 /**
- * « Plus de détails » of a take: Seed (copied by its button), Temps de génération (what came before the engine and the
+ * « Plus de détails » of a take: Seed (copied by its button), Temps de création (what came before the engine and the
  * engine itself in its bubble), the settings of its model in words, its camera, its LoRAs, its boxes, the texts the
  * model was given beside its prompt, then Fichier (`file`: « PNG · 1,4 Mo », its place in the folder in its bubble).
  */
@@ -211,12 +211,12 @@ export function details(record, media, { file = '', place = '' } = {}) {
     ].filter(Boolean);
     lines.push({
       key: 'time',
-      label: took.whole ? 'Temps de génération' : 'Temps du moteur',
+      label: took.whole ? 'Temps de création' : 'Temps du moteur',
       value: generationTime(took.ms),
       mono: true,
       ...(took.whole && parts.length ? { title: parts.join(' · ') } : {}),
     });
-  } else lines.push({ key: 'time', label: 'Temps de génération', value: 'Non mesuré' });
+  } else lines.push({ key: 'time', label: 'Temps de création', value: 'Non mesuré' });
   const family = String(parameters.pipeline ?? '');
   for (const key of fiche(family).shown ?? ANY) {
     const said = setting(key, parameters);

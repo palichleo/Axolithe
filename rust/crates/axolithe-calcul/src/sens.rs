@@ -8,7 +8,7 @@ use crate::fautes::{Cle, Faute, Raison};
 use crate::feuille::Feuille;
 use crate::formule::{Expr, Operation, Plage};
 use crate::fraction::Fraction;
-use crate::ligne::{Cellules, Contenu, Ligne, Lignes};
+use crate::ligne::{Cellules, Contenu, Ligne, Lignes, Quand};
 use crate::unites::{Lecture, Unite};
 
 mod analyse;
@@ -102,6 +102,16 @@ impl Sens {
             Some(Contenu::Table(lignes)) => Some(lignes),
             _ => None,
         }
+    }
+
+    /// Une ligne d'un tableau, par son numéro : son nom, si elle en a un.
+    pub fn nom_du_rang(&self, table: &str, rang: i64) -> String {
+        let nom = |noms: &Vec<String>| noms.get(usize::try_from(rang).ok()?.checked_sub(1)?).cloned();
+        match self.table(table) {
+            Some(Lignes::Nommees(noms)) => nom(noms),
+            Some(Lignes::Comptees(_)) | None => None,
+        }
+        .unwrap_or_else(|| rang.to_string())
     }
 
     /// Les colonnes d'un tableau, dans l'ordre où elles sont écrites : leur nom, leur ligne.
@@ -267,6 +277,7 @@ impl Ligne {
                 ..
             } => Some(variable),
             Contenu::Mots(_)
+            | Contenu::MotsSi { .. }
             | Contenu::Donnee { .. }
             | Contenu::Etape { .. }
             | Contenu::Controle { .. }
@@ -306,6 +317,7 @@ impl Contenu {
                 unite.as_ref()
             }
             Contenu::Mots(_)
+            | Contenu::MotsSi { .. }
             | Contenu::Controle { .. }
             | Contenu::Limite { .. }
             | Contenu::Courbe { .. }
@@ -329,7 +341,13 @@ impl Contenu {
                 std::iter::once(corps).chain(bouts).collect()
             }
             Contenu::Table(Lignes::Comptees(Plage { de, a, .. })) => vec![de, a],
+            Contenu::MotsSi {
+                quand: Quand::Vrai(si), ..
+            } => vec![si],
             Contenu::Mots(_)
+            | Contenu::MotsSi {
+                quand: Quand::Tenue, ..
+            }
             | Contenu::Donnee { .. }
             | Contenu::Groupe { .. }
             | Contenu::Table(Lignes::Nommees(_))
@@ -354,7 +372,13 @@ impl Contenu {
                 cellules: Cellules::Formule(formule),
                 ..
             } => vec![formule],
+            Contenu::MotsSi {
+                quand: Quand::Vrai(si), ..
+            } => vec![si],
             Contenu::Mots(_)
+            | Contenu::MotsSi {
+                quand: Quand::Tenue, ..
+            }
             | Contenu::Donnee { .. }
             | Contenu::Groupe { .. }
             | Contenu::Table(Lignes::Nommees(_))

@@ -92,7 +92,7 @@ fn dit_comment_l_ecrire() {
         ("prev(R)", "prev(T.a, start)"),
         ("round(x, n)", "whole number of decimals"),
         ("1/2L", "write the *"),
-        ("T.a(3)", "not a function"),
+        ("T.a [m]", "[m] must follow a number"),
         ("20 [planches/m2]", "in parentheses"),
         ("x ? 1 : 2", "means nothing"),
         ("a[1]", "must follow a number"),

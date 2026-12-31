@@ -1,6 +1,6 @@
 //! L'icône près de l'horloge : le logo sans tuile, ivoire sur une barre des tâches sombre, noir sur une claire ; il
-//! suit le « mode Windows » de l'utilisateur. Sous Linux et Mac : l'ivoire. Chaque taille est un des petits dessins,
-//! faits sur les pixels (`icons/horloge/`).
+//! suit le « mode Windows » de l'utilisateur. Sous Linux et Mac : l'ivoire. Chaque taille est calée sur les pixels
+//! (`icons/horloge/`, faits par `rust/outils/icones.mjs`).
 
 use axolithe_machine::icones;
 use tauri::image::Image;

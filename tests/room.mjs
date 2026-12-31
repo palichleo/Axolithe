@@ -249,12 +249,10 @@ test('a take ready out of sight: a dot of the accent on the icon of the tab, unt
   assert.deepEqual(removed, ['/favicon.ico?v=5', '/favicon.svg?v=5']);
   assert.equal(ready.type, 'image/svg+xml');
   const svg = decodeURIComponent(ready.href.slice('data:image/svg+xml,'.length));
-  // La tuile recopiée est celle de favicon.svg : le même fond, le même dessin.
-  const favicon = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
-  assert.match(favicon, /<rect width="32" height="32" rx="7" fill="#141318"\/>/);
-  assert.match(svg, /<rect width='32' height='32' rx='7' fill='#141318'\/>/);
-  assert.equal(svg.match(/ d='([^']+)'/)[1], favicon.match(/ d="([^"]+)"/)[1]);
-  assert.match(svg, /<circle [^>]*fill='#e7c1d2'/);
+  // Sous le voyant, l'icône de l'onglet, la même.
+  const favicon = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8').trim();
+  assert.ok(svg.startsWith(favicon.slice(0, -'</svg>'.length)));
+  assert.match(svg, /<circle [^>]*fill="#e7c1d2"/);
   // Twice: one dot.
   showTakeReady(doc);
   assert.equal(head.children.filter(child => child.dataset && 'takeReady' in child.dataset).length, 1);

@@ -3,6 +3,7 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=../axolithe-app/icons/icon.ico");
+    println!("cargo:rerun-if-changed=../axolithe-app/icons/bureau.ico");
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         for (programme, nom) in [
@@ -43,6 +44,10 @@ fn ressources(programme: &str, nom: &str) -> std::io::Result<()> {
         .set("InternalName", programme)
         // Le même identifiant qu'Axolithe : Windows le prend pour l'icône du programme.
         .set_icon_with_id("../axolithe-app/icons/icon.ico", "32512");
+    // La seconde icône du lanceur : celle du raccourci du bureau (`integration/windows.rs`, ICONE_DU_BUREAU).
+    if programme == "axolithe-lanceur" {
+        ressource.set_icon_with_id("../axolithe-app/icons/bureau.ico", "32513");
+    }
     // Un fichier au nom de chaque programme : `compile_for` de tauri-winres écrit toujours le même, et le second
     // prendrait la place du premier.
     let fichier = std::path::Path::new(&std::env::var("OUT_DIR").unwrap_or_default()).join(format!("{programme}.rc"));

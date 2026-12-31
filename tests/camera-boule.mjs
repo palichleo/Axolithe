@@ -10,7 +10,8 @@ import { FACE, allure, capacites, gestesDits, limites, mener, mouvements, noteDe
 import { invitation } from '../public/camera/invitation.mjs';
 import { lecture } from '../public/camera/lecture.mjs';
 import { mannequinPlat } from '../public/camera/vue/plat.mjs';
-import { quitteLaFace } from '../public/camera/vue/vue.mjs';
+import { lieuDe, pointsDe } from '../public/camera/vue/plans.mjs';
+import { passeSurLeCote, quitteLaFace } from '../public/camera/vue/vue.mjs';
 import { posesOf } from '../public/maquette.mjs';
 
 const LISTE = { moves: CAMERA_MOVES.map(({ id }) => id).filter(id => !/zoom|handheld|follow/.test(id)), speed: true },
@@ -184,6 +185,34 @@ test('sans profondeur, la photo ne reste que de face : la distance s’y montre,
   const quitte = boule => quitteLaFace(poseA(ballOf(boule), 1, { fov: 40 }));
   assert.deepEqual([null, { end: { distance: 0.6 } }, { effect: 'zoom', end: { distance: 0.6 } }].map(quitte), [false, false, false]);
   assert.deepEqual([{ end: { azimuth: 5 } }, { end: { elevation: -5 } }, { aim: { x: 5, y: 0 } }, { shift: { x: 0, y: 5 } }].map(quitte), [true, true, true, true]);
+});
+
+test('avec son relief, la photo montre le trajet de la vidéo : le sujet suit la main où qu’il soit, le décor bouge moins', () => {
+  // Une vidéo de 800 × 450 ; le sujet à gauche, à quatre mètres ; le mur, trois fois plus loin.
+  const info = { fov: 40, distance: 4, backdrop: 12, subject: [0, 0, -4] },
+    [l, h] = [800, 450],
+    plan = loin => ({ fov: info.fov, loin: loin / info.distance, rapport: l / h }),
+    tirer = -200,
+    boule = { shift: { x: ((-tirer / h) * 2 * Math.tan((20 * Math.PI) / 180) * 180) / Math.PI, y: 0 } },
+    P = t => poseA(boule, t, { fov: info.fov }),
+    bouge = (loin, x) => lieuDe(P(1), plan(loin), l, h)(x, 0.5)[0] - lieuDe(P(0), plan(loin), l, h)(x, 0.5)[0];
+  assert.ok(Math.abs(lieuDe(P(0), plan(4), l, h)(0.2, 0.5)[0] - 160) < 1e-6, 'au départ, la photo est à sa place');
+  assert.ok(Math.abs(bouge(4, 0.2) - tirer) < 1, `à gauche de l’image, il suit la main : ${bouge(4, 0.2)}`);
+  assert.ok(Math.abs(bouge(12, 0.2) - tirer / 3) < 1, 'le mur, trois fois moins');
+  // Le guide envoyé au modèle porte la caméra d'autant.
+  const guide = posesOf(boule, info, 49).at(-1).position[0];
+  assert.ok(Math.abs(P(1).o[0] * info.distance - guide) < 1e-9);
+});
+
+test('la forme du sujet se lit du relief : dehors, dedans, dehors, une ligne après l’autre', () => {
+  assert.deepEqual([...pointsDe({ width: 4, height: 2, runs: '1 2 2 3' })], [0, 1, 1, 0, 0, 1, 1, 1]);
+  assert.deepEqual([...pointsDe({ width: 2, height: 1, runs: '0 1 1' })], [1, 0]);
+});
+
+test('avec son relief, la photo reste quand la caméra tourne un peu ; très sur le côté, le mannequin prend sa place', () => {
+  const passe = boule => passeSurLeCote(poseA(ballOf(boule), 1, { fov: 40 }));
+  assert.deepEqual([null, { end: { azimuth: 45 } }, { aim: { x: 60, y: 0 } }, { shift: { x: 30, y: 0 } }, { end: { distance: 0.6 } }].map(passe), [false, false, false, false, false]);
+  assert.deepEqual([{ end: { azimuth: 70 } }, { end: { azimuth: -180 } }].map(passe), [true, true]);
 });
 
 test('sans carte graphique, le mannequin plat se tourne avec la boule, et suit ce que la main déplace', () => {

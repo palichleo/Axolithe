@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-use crate::bornes::{LIGNES_DE_TABLE_MAX, OPERATIONS_MAX, TERMES_MAX};
+use crate::bornes::{LIGNES_DE_TABLE_MAX, OPERATIONS_MAX, TERMES_MAX, place};
 use crate::ecrire::au_modele;
 use crate::fautes::{Cle, Raison};
 use crate::formule::{Bilan, Comparaison, Condition, Expr, Fonction, Operation, Paire, Parcours, Plage, Trajet};
@@ -348,6 +348,11 @@ impl<'a> Premier<'a> {
                     }
                 };
                 resumer(*bilan, &rangs.map(une).collect::<Result<Vec<_>, _>>()?)
+            }
+            Expr::Ligne { table, corps, rang } => {
+                let etendue = Premier::attendre_la_table(self.etendue(table), table)?;
+                let place = place(table, self.entier(rang, portee)?, (etendue.de, etendue.lignes))?;
+                self.expr(corps, &self.dans_la_ligne(table, place, etendue, portee))
             }
             Expr::Parcours(parcours) => self.parcours(parcours, portee),
             Expr::Pente { corps, variable, en } => {

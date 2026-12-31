@@ -29,11 +29,11 @@
   text-align: left;
   transition: background-color var(--d-couleur);
 }
-#settings .reg-ai .llm-pick:hover:not(:disabled) {
+#settings .reg-ai .llm-pick:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--survol);
 }
 /* (Le logo garde sa lumière : elle dit où en est le chargement, qui grise la ligne.) */
-#settings .reg-ai .llm-pick:disabled > :not(.logo) {
+#settings .reg-ai .llm-pick:is(:disabled, [aria-disabled='true']) > :not(.logo) {
   opacity: 0.55;
 }
 #settings .reg-ai .llm-badge {

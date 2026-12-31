@@ -203,7 +203,7 @@ export function boutonCreer(studio) {
   }
   // (0.6.480) The engine starts (engineWait): no model is ready yet. (0.6.503) Installed the first time (minutes): said
   // so, as its screen says it.
-  const engineHeld = () => (etat.info?.engine?.state === 'installing' ? 'Le moteur de génération s’installe.' : 'Le moteur de génération démarre.');
+  const engineHeld = () => (etat.info?.engine?.state === 'installing' ? 'Le moteur de création s’installe.' : 'Le moteur de création démarre.');
   /** « Créer »: its words, and all that greys it, each with why. */
   function goControl(workflow, finish, { heldGpu, busyElsewhere, chatBusy }) {
     const draft = drafts[etat.mode];

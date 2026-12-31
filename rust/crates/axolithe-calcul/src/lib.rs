@@ -39,6 +39,7 @@ mod nombre_ecrit;
 mod noms;
 pub mod origine;
 mod premier;
+mod rangs;
 mod reponse;
 mod second;
 mod sens;

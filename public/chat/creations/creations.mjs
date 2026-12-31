@@ -220,7 +220,7 @@ export function creationsDuChat({
         else dire({ type: 'progress', text: texte, fraction, preview: apercu, time: temps });
       },
       fini({ record, stopped, error, depense }) {
-        const dit = stopped ? depense || 'Génération arrêtée.' : error;
+        const dit = stopped ? depense || 'Création arrêtée.' : error;
         if (auStudio) void studio()?.settled?.(record ? { record } : { error: dit });
         else dire(record ? { type: 'done', record } : { type: stopped ? 'stopped' : 'failed', message: dit });
         if (record) studio()?.invalidate?.();

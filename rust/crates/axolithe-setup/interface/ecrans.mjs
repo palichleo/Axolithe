@@ -187,6 +187,7 @@ export const ECRANS = {
     return {
       place: rates ? 'moyenne' : 'grande',
       titre: T.installe,
+      mascotte: !rates,
       phrase: v.raccourci === false && [T.sansRaccourci, noeud('br'), chemin(etat.lieux?.programme ?? '')],
       liste: rates,
       gestes: [oui(T.ouvrir, () => envoyer({ type: 'ouvrir' }))],

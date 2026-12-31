@@ -167,9 +167,9 @@ export const SCROLLED = [
   INPUTS,
 ];
 // (0.6.175) What is said where a creation waits for the end of another one of this conversation.
-export const BUSY_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
+export const BUSY_HERE = 'Création en cours dans cette conversation : attendez sa fin.';
 // (0.6.466) The wand while a take is made: the model of the chat has left the card for it (B4: greyed, silent).
-export const WAND_HELD = 'Axolithe est en pause pendant la génération.';
+export const WAND_HELD = 'Axolithe est en pause pendant la création.';
 // (0.6.600) How far « Reculer » and « Avancer » of the bar under the screen go, as the arrows of the player of a
 // take.
 export const STEP_SECONDS = 1;
@@ -177,7 +177,7 @@ export const EN_CHEMIN = 'Votre modèle en ligne arrive : un instant.';
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const NEXT_TIP = `Créer ensuite : cette demande attendra la fin de celle en cours (${MODIFIER}+Entrée)`;
 // (D7) What makes a take from the one on the screen, while a take of the Studio is made.
-export const RAIL_HELD = 'Attendez la fin de la génération en cours.';
+export const RAIL_HELD = 'Attendez la fin de la création en cours.';
 export const KIND = { video: 'Clip', image: 'Image', audio: 'Son' };
 export const KIND_OF = { audio: 'de son', video: 'de vidéo', image: 'd’image', object: 'd’objet 3D' };
 /** Une prise vue d'ailleurs, par ce qu'elle est : ce qu'elle donne, et le mot du bouton qui la crée. */

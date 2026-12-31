@@ -171,7 +171,7 @@ async fn apres_cinq_refus_le_modele_repond_sans_feuille() {
     );
     // Une autre réponse peut encore essayer.
     let suite = Monde::avec(monde.carnet.clone());
-    assert!(!suite.ecrire(Some("a = 3")).await.echoue);
+    assert!(!suite.ecrire(Some("a = 3\nb = a*2")).await.echoue);
 }
 
 #[tokio::test]

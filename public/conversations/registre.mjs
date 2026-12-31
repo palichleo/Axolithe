@@ -64,15 +64,15 @@ export function registre(axolithe) {
     if (work && !shownHere(work.conversationId)) {
       const name = named(work.conversationId);
       if (state.studio?.proposing?.()) return waits(work.conversationId);
-      // (21/12) Une création : « Génération en cours », jamais plus « Axolithe répond » (un tour n'est plus state.work).
+      // (21/12) Une création : « Création en cours », jamais plus « Axolithe répond » (un tour n'est plus state.work).
       // (0.6.466) Between two requests of the queue of the Studio too: no take on the server for a second.
-      return `Génération en cours dans ${name} : attendez sa fin.`;
+      return `Création en cours dans ${name} : attendez sa fin.`;
     }
     const away = proposalAway();
     if (away) return waits(away);
     if (!work && job && !job.blocked && job.conversationId && !shownHere(job.conversationId)) {
       const name = titleOf(job.conversationId);
-      return (name ? `Génération en cours dans « ${name} »` : 'Génération en cours') + ' : attendez sa fin.';
+      return (name ? `Création en cours dans « ${name} »` : 'Création en cours') + ' : attendez sa fin.';
     }
     return '';
   }

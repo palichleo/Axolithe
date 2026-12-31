@@ -111,8 +111,8 @@ export function demarrage(axolithe) {
   }
   /**
    * (0.6.601) The pieces of the home, as they are ready, on <html> (`data-pret`) with a mark of the moment
-   * (`axolithe:barre`…). In the window of Axolithe, the scene of its start (desktop/dist/scene.js, `data-scene`) shows each
-   * as it comes, in 0.5 s and 8 px from below (chat/accueil.css), and takes the page as usable once the first four are there;
+   * (`axolithe:barre`…). In the window of Axolithe, the scene of its start (axolithe-app/dist/scene.js, `data-scene`) shows each
+   * once its logo opens (chat/accueil.css), and takes the page as usable once the first four are there;
    * in a browser nothing waits for them. Each is said once, in this order whatever the order of the calls.
    */
   function piecesReady(...names) {

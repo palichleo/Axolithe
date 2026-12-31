@@ -11,9 +11,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axolithe_core::Annulation;
+use serde_json::Value;
 
 use crate::accord::Contexte;
-use crate::outil::Echec;
+use crate::outil::{Echec, texte};
 use crate::workspace::Workspace;
 use motif::Motif;
 
@@ -21,6 +22,16 @@ pub use contenu::Contenu;
 pub use noms::Noms;
 
 const LIMITE: usize = 100;
+
+/// Ce qu’une recherche vise, pour sa ligne : « motif in dossier » (« . » : celui où l’on travaille) ; rien tant que le
+/// motif manque. La page le redit en mots (public/chat/trace/cherche.mjs).
+fn vise(arguments: &Value) -> String {
+    let motif = texte(arguments, "pattern");
+    if motif.is_empty() {
+        return motif;
+    }
+    format!("{motif} in {}", arguments["path"].as_str().unwrap_or("."))
+}
 
 fn limite(valeur: Option<usize>) -> Result<usize, Echec> {
     match valeur {

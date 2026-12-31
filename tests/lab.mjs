@@ -571,10 +571,10 @@ test('ratée, elle dit pourquoi jusqu’au geste suivant, et peut recommencer ; 
   assert.deepEqual([f.dit(), f.gestes()], ['Le disque est plein.', ['Réduire']]);
   f.regler(0, 13);
   assert.match(f.dit(), /tokens sûrs/);
-  f.refus['lab/convert'] = { message: 'Le moteur de génération n’est pas encore installé.' };
+  f.refus['lab/convert'] = { message: 'Le moteur de création n’est pas encore installé.' };
   f.bouton('Réduire').click();
   await attendre();
-  assert.deepEqual([f.page.dataset.phase, f.dit()], ['pret', 'Le moteur de génération n’est pas encore installé.']);
+  assert.deepEqual([f.page.dataset.phase, f.dit()], ['pret', 'Le moteur de création n’est pas encore installé.']);
 });
 
 test('ouverte au milieu d’une réduction, la page montre son modèle, sa taille, son contexte et ce qui est écrit', async t => {

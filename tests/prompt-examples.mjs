@@ -165,7 +165,7 @@ test('(0.6.595) a draft stops them at once; the dictation keeps its words in the
 test('(0.6.601) held by the scene of the start: the box empty, no example nor icon; let go, the first letter at once', () => {
   let holding = true;
   const ui = page({ held: () => holding });
-  // Held (desktop/dist/scene.js: until 0.5 s after the box comes): nothing over the box, nothing under it, no hint.
+  // Held (axolithe-app/dist/scene.js: until the box is in place): nothing over the box, nothing under it, no hint.
   assert.deepEqual([ui.layer.hidden, ui.icon.hidden, ui.prompt.placeholder, ui.timers()], [true, true, '', 0]);
   ui.advance(5000);
   assert.equal(ui.words.textContent, '');
@@ -204,4 +204,9 @@ test('in the page, each letter comes at a slot of the page, 30 a second at most;
   const whole = EXAMPLES[0].text.length,
     written = seen[whole - 1];
   assert.ok(Math.abs(written - (PACE.first + (whole - 1) * PACE.letter)) < 100, String(written));
+});
+
+// La règle de Léo (31/12) : une demande d’exemple part d’un geste, d’une lumière ou d’un mouvement de caméra.
+test('aucun exemple de l’accueil ne parle d’un phare', () => {
+  for (const { text } of EXAMPLES) assert.doesNotMatch(text, /phare/i);
 });

@@ -1,6 +1,6 @@
 /**
  * Ce qu'on attrape dans l'image : le sujet, ou le décor autour de lui. Sa silhouette dit ce qui est sous la main, et son contour s'éclaire.
- * (Le sujet est le mannequin, au milieu : la page ne sait pas encore où est celui de la photo.)
+ * Le sujet est celui de la photo, là où son relief le trouve (plans.mjs) ; sans relief, ou quand il a pris la place, le mannequin, au milieu.
  */
 import { mannequinPlat } from './plat.mjs';
 import { optique } from './vue.mjs';
@@ -15,17 +15,22 @@ const toileDe = (width = 1, height = 1) => Object.assign(document.createElement(
 export function sujetDe(decor) {
   const petite = toileDe(LARGE),
     forme = toileDe();
-  let points = null;
+  let points = null,
+    plans = null;
 
   function poser(c, P, l, h, pas = 0) {
     c.clearRect(0, 0, l, h);
+    if (plans) return plans.silhouette(c, P, l, h, CONTOUR.couleur);
     if (!decor) return mannequinPlat(c, P, l, h, { pas, teinte: CONTOUR.couleur });
     decor.mannequin(P, optique(P, l, h), l, h, { fond: false, pas });
     decor.verser(c, l, h);
   }
   return {
-    /** La vue a changé : ce qui est sous la main aussi. */
-    oublier: () => (points = null),
+    /** La vue a changé : ce qui est sous la main aussi. `montres` : les plans de la photo qu'on y voit, ou null. */
+    mettre(montres) {
+      points = null;
+      plans = montres;
+    },
     /** Le sujet est-il là ? `x`, `y` : de 0 à 1 dans l'image, qui a cette forme (`rapport`, sa largeur sur sa hauteur). */
     ici(P, rapport, x, y) {
       const h = Math.max(1, Math.round(LARGE / rapport));

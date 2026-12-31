@@ -11,6 +11,7 @@
  * `cas` : 'video' (le mouvement d'une vidéo à créer), 'image' (l'angle d'une image), 'prise' (l'angle d'une vidéo déjà faite, du
  * début à la fin). `boule`, `camera`, `guide`, `refilm`… : geste.mjs. `images` : combien le modèle en dessine, `duree` en secondes.
  * `photo` : l'adresse d'une image, ou l'image ou la vidéo de la page ; `dessous` : elle est déjà à l'écran, à cette place.
+ * `relief` : ce que le moteur sait de cette photo (runner/scene.py, `info`), null tant qu'il ne l'a pas lue ; il dit où est le sujet.
  * `format` : la forme de ce qui sera fait ; `garde` : elle a celle de la photo. `choisi` : l'angle est réglé, pas laissé au modèle.
  * `etiquette` : ce que l'image montrée est. `apercu` : une petite toile de la page, qui suit la caméra. `avis`, `attente` : ce qu'il faut savoir. `cadre(rapport)` rend la place de l'image dans l'écran ; `bouton()` celle du bouton d'où
  * la boule sort, null sans bouton. `change(boule)` : à chaque geste lâché, la boule telle qu'elle partira ; `ranger()` : on n'en veut plus.
@@ -37,7 +38,7 @@ const LECTURE = 3200;
 
 export function cameraSortie(depart) {
   const calme = matchMedia('(prefers-reduced-motion: reduce)'),
-    etat = { cas: 'video', boule: null, duree: 5, images: 81, format: { width: 16, height: 9 }, photo: null, dessous: false, garde: false, choisi: false, etiquette: '', apercu: null, avis: '', attente: '', ...depart },
+    etat = { cas: 'video', boule: null, duree: 5, images: 81, format: { width: 16, height: 9 }, photo: null, relief: null, dessous: false, garde: false, choisi: false, etiquette: '', apercu: null, avis: '', attente: '', ...depart },
     // Une prise filmée a un début et une fin, que la main règle l'un ou l'autre. Une vidéo à faire part de son image.
     deuxBouts = etat.cas === 'prise',
     film = deuxBouts || etat.cas === 'video',

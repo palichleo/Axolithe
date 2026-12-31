@@ -141,7 +141,7 @@ export function scene(studio) {
       const made = gpuMade();
       const said = node('p', 'studio-held-text');
       said.append(
-        node('span', 'studio-held-words', 'La carte graphique est restée prise par la dernière génération.'),
+        node('span', 'studio-held-words', 'La carte graphique est restée prise par la dernière création.'),
         node('span', '', made ? ' La prise est faite : elle est dans les Prises.' : ' Rien n’a été enregistré.'),
       );
       veil.append(node('p', 'studio-held-kicker', made ? 'Carte prise' : 'Arrêtée'), said);

@@ -61,7 +61,7 @@ Il vous manque un composant : dites-le à la coordination, n'en faites pas un se
 ```js
 import { vif, avancer, animer } from '../vivant/vif.mjs';
 vif('filet');                             // le trait d'une étape en cours, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
-const logo = vif('logo', { etat: 'travaille' });   // le logo d'Axolithe ; { uni: true } : en aplat, un petit signe ; { souris: element } : un reflet la suit
+const logo = vif('logo', { etat: 'travaille' });   // le logo d'Axolithe ; { uni: true } : sans reflet, un petit signe ; { souris: element } : un reflet la suit
 vif('scene', { p: 0.4, souris: carte, scene: { gestes: [sceneDe('animate')], dire } });   // ce que fait un modèle, en carrés ; p : sa part en couleurs
 animer(logo, 'ecrit', { vitesse: 58 });   // ses états : vivant/logo.mjs ; 'parti' : son coup de queue, puis il s'efface
 ```
@@ -79,7 +79,9 @@ mouvement sans fin en continu : sur un écran rapide, il fait redessiner toute l
 
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
-Le logo a le sien, `vivant/axo.js`, sans WebGL, le même à l'ouverture du programme ; ses tailles : 16, 20, 24, 32, 40, 48, ou plus de 60.
+Le logo a les siens, sans WebGL : sa forme, `vivant/forme.js` (l'ouverture du programme, la mascotte et les icônes la lisent aussi), ses gestes,
+`vivant/axo.mjs`, sa peinture, `vivant/peindre-logo.mjs`. Ses tailles : 16, 20, 24, 32, 36, 40 ou 48 px, calées sur les pixels.
+La mascotte (`vivant/mascotte.mjs`), un dessin SVG, ne se montre que dans les Paramètres et à la fin de l'installation : `mascotte({ petit: true })`, puis `va({ humeur: 'content' })`.
 Rien d'autre n'ouvre un WebGL, sauf le fond, la caméra du Studio (`camera/vue/`, rendu dès qu'elle se range) et la ville du Lab (`lab/scene/`), qui le rend dès que sa page se cache. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
 ## Les parties de la page

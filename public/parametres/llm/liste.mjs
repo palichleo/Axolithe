@@ -3,7 +3,7 @@
  */
 import { wholeWhenCut } from '../../help-tips.mjs';
 import { localLine } from '../../llm-lines.mjs';
-import { isGreyed } from '../moteurs.mjs';
+import { greyed, isGreyed } from '../moteurs.mjs';
 
 /** Combien de modèles la liste montre avant « Voir les N autres ». */
 const LLM_SHOWN = 8;
@@ -47,6 +47,8 @@ export function listeDesLLM(axolithe) {
       const key = 'local:' + item.id,
         refused = state.remoteUI?.refused?.(key) || '',
         facts = state.llmFacts?.[llmServerId(item)],
+        // Introuvable : ce qui le lancerait est grisé, avec ce qui manque.
+        absent = facts === null ? 'Fichier introuvable : ' + item.modelPath : '',
         // (Le serveur n'a rien trouvé à son chemin : déplacé, effacé, ou son disque débranché.)
         said = node('span', 'llm-path', refused || (facts === null ? 'Fichier introuvable' : localLine(item, facts)));
       if (facts === null && !refused) said.title = item.modelPath;
@@ -59,7 +61,8 @@ export function listeDesLLM(axolithe) {
       pick.append(head, said);
       pick.disabled = off;
       // Chosen while a remote model answers: the chat comes back to this one at once.
-      pick.onclick = () => (state.status?.remote ? void backToLocal(item) : chooseLLM(item.id));
+      pick.onclick = () => (isGreyed(pick) ? undefined : state.status?.remote ? void backToLocal(item) : chooseLLM(item.id));
+      if (absent && !lit) greyed(pick, absent);
       settings.append(icon('regl'));
       settings.title = 'Réglages de ' + name;
       settings.setAttribute('aria-label', 'Réglages de ' + name);
@@ -70,6 +73,7 @@ export function listeDesLLM(axolithe) {
         const stop = node('button', 'bouton creux settings-head-button llm-line-stop');
         stop.type = 'button';
         (stop.dataset ??= {}).modele = name;
+        stop.dataset.absent = absent;
         stop.onclick = () =>
           isGreyed(stop)
             ? undefined

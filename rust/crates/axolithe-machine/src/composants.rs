@@ -316,7 +316,7 @@ async fn lignes_python(entrees: &Entrees, lanceur: &impl Lanceur) -> Vec<Ligne> 
         };
         entrees.dossier_python.join("venv").join(dans)
     });
-    let ligne = Ligne::new("python", "Python de génération");
+    let ligne = Ligne::new("python", "Python de création");
     if prive && !python.exists() {
         return vec![Ligne {
             state: Etat::Missing,

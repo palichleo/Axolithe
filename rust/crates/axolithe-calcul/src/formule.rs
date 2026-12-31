@@ -122,6 +122,12 @@ pub enum Expr {
         table: String,
         corps: Box<Expr>,
     },
+    /// `T.a[6]`, `T.s[12*y]` : `corps` à la ligne que le compteur numérote `rang` ; la sixième, quand les lignes ont un nom.
+    Ligne {
+        table: String,
+        corps: Box<Expr>,
+        rang: Box<Expr>,
+    },
     Parcours(Box<Parcours>),
     /// La pente de `corps` le long de `variable`, là où elle est, ou en `en`.
     Pente {
@@ -196,6 +202,7 @@ impl Expr {
             | Expr::Arrondi { .. }
             | Expr::Liste(..)
             | Expr::Colonne { .. }
+            | Expr::Ligne { .. }
             | Expr::Parcours(_)
             | Expr::Pente { .. }
             | Expr::Si(..)
@@ -216,7 +223,7 @@ impl Expr {
             Expr::Avant { depart, .. } => depart.iter().for_each(|depart| voir(depart)),
             Expr::Appel(_, a) | Expr::Fonction(_, a) | Expr::Oppose(a) => voir(a),
             Expr::Colonne { corps, .. } | Expr::Arrondi { corps, .. } => voir(corps),
-            Expr::Paire(_, a, b) | Expr::Deux(_, a, b) => {
+            Expr::Ligne { corps: a, rang: b, .. } | Expr::Paire(_, a, b) | Expr::Deux(_, a, b) => {
                 voir(a);
                 voir(b);
             }
@@ -245,7 +252,7 @@ impl Expr {
             Expr::Avant { depart, .. } => depart.iter_mut().for_each(|depart| voir(depart)),
             Expr::Appel(_, a) | Expr::Fonction(_, a) | Expr::Oppose(a) => voir(a),
             Expr::Colonne { corps, .. } | Expr::Arrondi { corps, .. } => voir(corps),
-            Expr::Paire(_, a, b) | Expr::Deux(_, a, b) => {
+            Expr::Ligne { corps: a, rang: b, .. } | Expr::Paire(_, a, b) | Expr::Deux(_, a, b) => {
                 voir(a);
                 voir(b);
             }
@@ -285,7 +292,10 @@ impl Expr {
     pub fn parcours(&self) -> Vec<&Expr> {
         let mut trouves = Vec::new();
         self.visiter(&mut |une| {
-            if matches!(une, Expr::Parcours(_) | Expr::Colonne { .. } | Expr::Pente { .. }) {
+            if matches!(
+                une,
+                Expr::Parcours(_) | Expr::Colonne { .. } | Expr::Ligne { .. } | Expr::Pente { .. }
+            ) {
                 trouves.push(une);
             }
         });

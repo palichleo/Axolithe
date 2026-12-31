@@ -45,8 +45,8 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
     return fetching?.engine !== 'preparing'
       ? `${name} se télécharge : ${back}`
       : /^Démarrage/.test(fetching.current || '')
-        ? `Le moteur de génération démarre : ${back}`
-        : `Le moteur de génération s’installe, une seule fois : ${back}`;
+        ? `Le moteur de création démarre : ${back}`
+        : `Le moteur de création s’installe, une seule fois : ${back}`;
   };
   /**
    * Why nothing is made with a model not on this computer, in the bubble of its button (and of the keys of « Générer »,
@@ -191,8 +191,8 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       !engine
         ? (prepare ? 'Préparation de ' : 'Téléchargement de ') + fetching.name
         : /^Démarrage/.test(fetching.current || '')
-          ? 'Démarrage du moteur de génération'
-          : 'Préparation du moteur de génération',
+          ? 'Démarrage du moteur de création'
+          : 'Préparation du moteur de création',
     );
     // (Its first word: the glass under way is 206 px wide, « Arrêter » in it.)
     fetchLive.label.textContent = engine
@@ -278,7 +278,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
         'studio-absent-line',
         gone ||
           (alone
-            ? `Les fichiers de ${name} sont là : il manque le moteur de génération.`
+            ? `Les fichiers de ${name} sont là : il manque le moteur de création.`
             : arrive
               ? `${name} est téléchargé : il reste à le préparer.`
               : `${name} n’est pas sur cet ordinateur.`),

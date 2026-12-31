@@ -7,7 +7,7 @@ export function leDepot(etat, choisir, python) {
   const titre = noeud('h3'),
     dit = noeud('p', { role: 'status' }),
     prendre = bouton({ mot: 'Choisir un modèle', action: () => choisir(prendre) }),
-    // Un bloc de quinze carrés, ceux du logo : il en manque un, juste sous celui qui arrive. Refusé, le bloc est déjà plein.
+    // Un bloc de quinze carrés : il en manque un, juste sous celui qui arrive. Refusé, le bloc est déjà plein.
     boite = noeud(
       'span',
       { classe: 'lab-boite', 'aria-hidden': 'true' },

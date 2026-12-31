@@ -6,7 +6,7 @@ use crate::ecrire::{self, avec_unite};
 use crate::fautes::{Cle, Faute, Raison};
 use crate::formule::{Comparaison, Expr};
 use crate::intervalle::Intervalle;
-use crate::ligne::{Contenu, Ligne};
+use crate::ligne::{Contenu, Ligne, Quand};
 use crate::nombre::{Nombre, Rendu};
 use crate::premier::{self, Premier};
 use crate::reponse::{self, Morceau};
@@ -160,6 +160,15 @@ pub struct Calcul {
     pub fautes: Vec<Faute>,
 }
 
+impl Calcul {
+    /// Elle a autre chose que des nombres donnés : de quoi la montrer.
+    pub fn montre_un_resultat(&self) -> bool {
+        self.blocs
+            .iter()
+            .any(|bloc| !matches!(bloc.corps, Corps::Donnee { .. } | Corps::Fonction { .. }))
+    }
+}
+
 struct Atelier<'a> {
     sens: &'a Sens,
     premier: Premier<'a>,
@@ -206,6 +215,8 @@ pub fn calculer(sens: &Sens, douteuses: &BTreeSet<Cle>) -> Calcul {
     // Une seule qui ne se sait pas : rien ne se dit.
     let tient = limites.reduce(|a, b| Some(a? && b?)).flatten();
     let (reponse, grand) = atelier.repondre(&blocs, tient);
+    fautes.extend(atelier.unites_dites(&blocs));
+    fautes.extend(atelier.citations_impossibles(tient));
     Calcul {
         douteuses: douteuses.clone(),
         citations: atelier.citations(&blocs),
@@ -228,10 +239,8 @@ fn faute(ligne: &Ligne, raison: Raison) -> Faute {
 }
 
 fn mots(sens: &Sens, cle: &Cle) -> Option<String> {
-    let Contenu::Mots(mots) = &sens.ligne(cle)?.contenu else {
-        return None;
-    };
-    (!mots.is_empty()).then(|| mots.clone())
+    let mots = sens.ligne(cle)?.contenu.mots()?;
+    (!mots.is_empty()).then(|| mots.to_owned())
 }
 
 /// Le second calcul est d'accord : le nombre est dedans, et l'écart ne se verrait pas à l'écran.
@@ -267,9 +276,11 @@ impl Atelier<'_> {
     /// Ce qu'une ligne montre, et ce qui ne va pas.
     fn un_bloc(&self, ligne: &Ligne) -> (Option<Corps>, Option<Raison>) {
         match &ligne.contenu {
-            Contenu::Mots(_) | Contenu::Controle { .. } | Contenu::Colonne { .. } | Contenu::Groupe { .. } => {
-                (None, None)
-            }
+            Contenu::Mots(_)
+            | Contenu::MotsSi { .. }
+            | Contenu::Controle { .. }
+            | Contenu::Colonne { .. }
+            | Contenu::Groupe { .. } => (None, None),
             Contenu::Donnee { valeur, unite, .. } => {
                 let nom = ligne.cle.to_string();
                 let corps = Corps::Donnee {
@@ -357,32 +368,87 @@ impl Atelier<'_> {
         }
     }
 
-    fn repondre(&self, blocs: &[Bloc], tient: Option<bool>) -> (Option<String>, Option<Grand>) {
-        let ligne = |cle: Cle| {
-            self.sens
-                .ligne(&cle)
-                .filter(|ligne| matches!(&ligne.contenu, Contenu::Mots(mots) if !mots.is_empty()))
+    /// Un morceau de la réponse qui est un nombre : ce qu'il montre, puis son unité telle qu'elle peut s'écrire.
+    fn dire(&self, blocs: &[Bloc], morceau: &Morceau) -> Option<(String, Vec<String>)> {
+        let (valeur, unite) = match morceau {
+            Morceau::Mots(_) => return None,
+            Morceau::Valeur(cle) => (self.citee(blocs, cle)?, self.sens.unite(cle)),
+            Morceau::Calcul(texte, formule) => {
+                let unite = self.sens.unite(&Cle::Nom(texte.clone()));
+                (Grandeur::de(self.premier.formule(formule).ok()?, &unite).ok()?, unite)
+            }
         };
-        let (tenue, brisee) = (ligne(Cle::Reponse), ligne(Cle::ReponseBrisee));
-        let choisie = if tient == Some(false) { brisee.or(tenue) } else { tenue };
+        Some((valeur.dite(), vec![valeur.unite.clone(), unite.ecrite, unite.texte]))
+    }
+
+    /// Toutes les réponses écrites, celle qui se dit et les autres.
+    fn reponses(&self) -> impl Iterator<Item = &Ligne> {
+        self.sens.lignes().iter().filter(|ligne| {
+            matches!(ligne.cle, Cle::Reponse | Cle::ReponseBrisee | Cle::ReponseSi(_))
+                && ligne.contenu.mots().is_some_and(|mots| !mots.is_empty())
+        })
+    }
+
+    /// Les réponses qui disent une autre unité que celle du nombre qu'elles citent.
+    fn unites_dites(&self, blocs: &[Bloc]) -> Vec<Faute> {
+        let contredite = |ligne: &Ligne| {
+            let morceaux = reponse::morceaux(ligne.contenu.mots()?).ok()?;
+            morceaux.windows(2).find_map(|deux| {
+                let (_, unites) = self.dire(blocs, deux.first()?)?;
+                let Morceau::Mots(suite) = deux.last()? else {
+                    return None;
+                };
+                let dite = reponse::autre_unite(suite, &unites)?.to_owned();
+                let sienne = unites.first().cloned().unwrap_or_default();
+                Some(Raison::ReponseAutreUnite { dite, sienne })
+            })
+        };
+        self.reponses()
+            .filter_map(|ligne| contredite(ligne).map(|raison| faute(ligne, raison)))
+            .collect()
+    }
+
+    /// Les réponses qui citent un calcul impossible : celle du moment, et partout la ligne qu'un tableau n'a pas.
+    fn citations_impossibles(&self, tient: Option<bool>) -> Vec<Faute> {
+        let choisie = self.choisie(tient).map(|ligne| &ligne.cle);
+        let impossible = |ligne: &Ligne| {
+            let morceaux = reponse::morceaux(ligne.contenu.mots()?).ok()?;
+            morceaux.iter().find_map(|morceau| {
+                let Morceau::Calcul(_, formule) = morceau else {
+                    return None;
+                };
+                let raison = self.premier.formule(formule).err()?;
+                let sienne = Some(&ligne.cle) == choisie && !matches!(raison, Raison::Attend(_));
+                (sienne || matches!(raison, Raison::RangAbsent { .. })).then_some(raison)
+            })
+        };
+        self.reponses()
+            .filter_map(|ligne| impossible(ligne).map(|raison| faute(ligne, raison)))
+            .collect()
+    }
+
+    /// La réponse du moment : la première dont la condition est vraie, celle d'une limite dépassée, ou celle de tous les jours.
+    fn choisie(&self, tient: Option<bool>) -> Option<&Ligne> {
+        let vraie = |quand: &Quand| match quand {
+            Quand::Tenue => tient != Some(false),
+            Quand::Vrai(si) => self.premier.formule(si).is_ok_and(|vaut| !vaut.est_nul()),
+        };
+        let sous_condition = self
+            .reponses()
+            .find(|ligne| matches!(&ligne.contenu, Contenu::MotsSi { quand, .. } if vraie(quand)));
+        let ecrite = |cle: Cle| self.reponses().find(|ligne| ligne.cle == cle);
+        sous_condition
+            .or_else(|| ecrite(Cle::ReponseBrisee).filter(|_| tient == Some(false)))
+            .or_else(|| ecrite(Cle::Reponse))
+    }
+
+    fn repondre(&self, blocs: &[Bloc], tient: Option<bool>) -> (Option<String>, Option<Grand>) {
+        let choisie = self.choisie(tient);
         let morceaux = |ligne: &Ligne| {
-            let Contenu::Mots(mots) = &ligne.contenu else {
-                return Vec::new();
-            };
+            let mots = ligne.contenu.mots().unwrap_or_default();
             reponse::morceaux(mots).unwrap_or_default()
         };
-        let dire = |morceau: &Morceau| {
-            let (valeur, unite) = match morceau {
-                Morceau::Mots(_) => return None,
-                Morceau::Valeur(cle) => (self.citee(blocs, cle)?, self.sens.unite(cle)),
-                Morceau::Calcul(texte, formule) => {
-                    let unite = self.sens.unite(&Cle::Nom(texte.clone()));
-                    (Grandeur::de(self.premier.formule(formule).ok()?, &unite).ok()?, unite)
-                }
-            };
-            Some((valeur.dite(), vec![valeur.unite.clone(), unite.ecrite, unite.texte]))
-        };
-        let texte = choisie.and_then(|ligne| reponse::redigee(&morceaux(ligne), dire));
+        let texte = choisie.and_then(|ligne| reponse::redigee(&morceaux(ligne), |morceau| self.dire(blocs, morceau)));
         let premier_cite = choisie.and_then(|ligne| {
             morceaux(ligne).into_iter().find_map(|morceau| {
                 if let Morceau::Valeur(cle @ Cle::Nom(_)) = morceau {
@@ -447,11 +513,10 @@ impl Atelier<'_> {
                 ))
             })
             .collect();
-        [Cle::Reponse, Cle::ReponseBrisee]
-            .into_iter()
-            .filter_map(|cle| {
-                let citee = reponse::citer(&mots(self.sens, &cle)?, &connus)?;
-                Some((cle, citee))
+        self.reponses()
+            .filter_map(|ligne| {
+                let citee = reponse::citer(ligne.contenu.mots()?, &connus)?;
+                Some((ligne.cle.clone(), citee))
             })
             .collect()
     }

@@ -29,7 +29,7 @@ export function repartir(axolithe) {
       // (21/12) Pas pour la réponse d'une autre conversation (busyHere) : celle-ci envoie son message à côté.
       // Renvoyé, il part tout de suite : ce qui retiendrait « Envoyer » le retient aussi, et sa réponse reste.
       if (busyHere() || state.preparing || state.loadingHistory || state.status.toolJob || (resend && state.sendHeld) || !shownHere(talkId) || lastExchange(state.messages) !== index)
-        return 'Attendez la fin de la réponse ou de la génération en cours.';
+        return 'Attendez la fin de la réponse ou de la création en cours.';
       // (0.6.455) Nor while the dictation listens or writes in the box: its words went after the message taken back, and
       // « Régénérer » could let the conversation set aside go for a message that did not leave.
       if (state.dictation?.busy('chat')) return DICTATING;

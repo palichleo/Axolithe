@@ -47,11 +47,11 @@ export function engineText(offer, size = sizeText) {
   // Its files all here (Qwen-Image-Edit downloaded on a new installation, 27/11): the engine alone.
   if (engineOnly(offer))
     return (
-      `Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ ${size(bytes)}, ` +
+      `Les fichiers sont là : il manque le moteur de création d’Axolithe, environ ${size(bytes)}, ` +
       'installé une seule fois pour tous les modèles.'
     );
   return (
-    `Le moteur de génération d’Axolithe se télécharge avec : environ ${size(bytes)}, ` +
+    `Le moteur de création d’Axolithe se télécharge avec : environ ${size(bytes)}, ` +
     'une seule fois pour tous les modèles.'
   );
 }
@@ -61,8 +61,8 @@ export const withEngine = (bytes, offer) => (Number(bytes) || 0) + (Number(offer
 export function engineWait(job) {
   if (job?.engine !== 'preparing') return '';
   return /^Démarrage/.test(job.current || '')
-    ? 'Démarrage du moteur de génération…'
-    : 'Préparation du moteur de génération : quelques minutes, une seule fois.';
+    ? 'Démarrage du moteur de création…'
+    : 'Préparation du moteur de création : quelques minutes, une seule fois.';
 }
 
 /** Sous le haut de la conversation : son masque (14 px), et un peu d'air. */
@@ -106,7 +106,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
   const plural = missing.files?.length > 1,
     // Des fichiers qui manquent : le modèle est nommé, sa taille dite ; les noms des fichiers sont dans la bulle.
     lacking = alone
-      ? 'Il manque le moteur de génération'
+      ? 'Il manque le moteur de création'
       : `${request.workflowName || 'Ce modèle'} n’est pas encore sur cet ordinateur`,
     titre = alone
       ? [lacking, KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · ')
@@ -177,7 +177,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
   }
 
   function corps() {
-    const files = alone ? [{ file: 'Moteur de génération d’Axolithe', size: missing.engine.bytes }] : [],
+    const files = alone ? [{ file: 'Moteur de création d’Axolithe', size: missing.engine.bytes }] : [],
       licences = licenseBlock({ node: (balise, classe, texte) => noeud(balise, { classe, texte }), files: missing.files, confirm: state === 'confirm' }),
       parts = [
         alone && noeud(

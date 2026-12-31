@@ -41,7 +41,7 @@ export function suivreLeChat(studio) {
     // (0.6.184) `asked`: its request, when it could not be shown (the tools of the Studio not read yet, or
     // read before the engine was ready, when no model is offered): shown once they are (showLate).
     const graine = request ? graineDe({ ...request, plan: request.bobine?.plan }) : undefined;
-    etat.working = { label: 'Génération en cours…', fraction: null, external: true, animation, graine, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
+    etat.working = { label: 'Création en cours…', fraction: null, external: true, animation, graine, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
     render();
     etat.working.tell?.();
     return true;
@@ -162,7 +162,7 @@ export function suivreLeChat(studio) {
     // (22/12) Le panneau n'est pas touché : il est à l'utilisateur, qui prépare la création suivante.
     if (!take?.running || holds() || etat.working || !etat.info || away()) return;
     etat.working = {
-      label: take.label || 'Génération en cours…',
+      label: take.label || 'Création en cours…',
       fraction: Number.isFinite(take.fraction) ? take.fraction : null,
       preview: take.preview || null,
       external: true,
@@ -222,7 +222,7 @@ export function suivreLeChat(studio) {
       // (0.6.254) A take made in the Chat: the Studio makes one again.
       etat.tries = 1;
       if (seen) return void studio.showMade(ended.record);
-    } else if (ended?.type === 'failed' && seen) etat.failure = ended.message || 'La génération a échoué.';
+    } else if (ended?.type === 'failed' && seen) etat.failure = ended.message || 'La création a échoué.';
     render();
   }
   return { followAgain, showLate, showRequest, watch, unfollow, asItIs, asItWas };

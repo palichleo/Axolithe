@@ -8,6 +8,8 @@ use crate::nombre::Nombre;
 pub struct Dessin<'a> {
     /// Le libellé d'une colonne : `T.i` se lit « Intérêts ».
     pub colonne: &'a dyn Fn(&str, &str) -> String,
+    /// Une ligne d'un tableau : son nom, ou son numéro.
+    pub rang: &'a dyn Fn(&str, i64) -> String,
     /// La valeur à mettre à la place d'un nom, en LaTeX ; rien : son symbole.
     pub valeur: Option<Valeurs<'a>>,
 }
@@ -205,6 +207,12 @@ impl Dessin<'_> {
                     };
                 }
                 Trace::seule(format!("{}\\left({}\\right)", bilan_dit(*bilan), tous.join(";\\,")))
+            }
+            Expr::Ligne { table, corps, rang } => {
+                let nom = rang.nombre_seul().and_then(Nombre::en_entier);
+                let nom = nom.map(|rang| mots(&(self.rang)(table, rang)));
+                let rang = nom.unwrap_or_else(|| self.trace(rang, true).tex);
+                Trace::seule(format!("{}_{{{rang}}}", ici(corps).tex))
             }
             Expr::Colonne { bilan, corps, .. } => self.bilan(*bilan, corps, petite),
             Expr::Parcours(parcours) => self.parcours(parcours, petite),
@@ -435,6 +443,9 @@ mod essais {
                     colonne.into()
                 }
             },
+            rang: &|table, rang| {
+                if table == "B" { "Loyer".into() } else { rang.to_string() }
+            },
             valeur: None,
         };
         dessin.tracer(&formule(texte, Lecture::Compte, None).unwrap())
@@ -485,10 +496,18 @@ mod essais {
         };
         let dessin = Dessin {
             colonne: &|_, colonne| colonne.into(),
+            rang: &|_, rang| rang.to_string(),
             valeur: Some(&valeur),
         };
         let formule = formule("q*L^2/8", Lecture::Compte, None).unwrap();
         assert_eq!(dessin.tracer(&formule), r"\dfrac{15\times \left(-6\right)^{2}}{8}");
+    }
+
+    #[test]
+    fn une_ligne_d_un_tableau_porte_son_nom_ou_son_numero() {
+        assert_eq!(tex("T.i[12]"), r"\text{Intérêts}_{\text{12}}");
+        assert_eq!(tex("B.x[1]*2"), r"\text{x}_{\text{Loyer}}\times 2");
+        assert_eq!(tex("T.i[12*y]"), r"\text{Intérêts}_{12y}");
     }
 
     #[test]

@@ -12,9 +12,9 @@ use crate::conversions;
 use crate::dimension::Dimension;
 use crate::ecrire::au_modele;
 use crate::fautes::{Cle, Faute, Pistes, Raison};
-use crate::formule::{Expr, Operation, Plage};
+use crate::formule::{Bilan, Expr, Operation, Plage};
 use crate::fraction::Fraction;
-use crate::ligne::{Cellules, Contenu, Ligne, Lignes};
+use crate::ligne::{Cellules, Contenu, Ligne, Lignes, Quand};
 use crate::nombre::Nombre;
 use crate::reponse::{self, Morceau};
 use crate::unites::{self, Lecture, Unite};
@@ -230,6 +230,7 @@ impl Analyse<'_> {
     fn une_ligne(&self, ligne: &Ligne) {
         let dite = match &ligne.contenu {
             Contenu::Mots(mots) => self.des_mots(&ligne.cle, mots),
+            Contenu::MotsSi { quand, mots } => self.une_condition(quand).and_then(|()| self.des_mots(&ligne.cle, mots)),
             Contenu::Donnee { .. } | Contenu::Etape { .. } | Contenu::Colonne { .. } => {
                 self.genre_de(&ligne.cle).map(|_| ())
             }
@@ -345,6 +346,7 @@ impl Analyse<'_> {
             Contenu::Colonne { cellules, unite } => self.une_colonne(ligne, cellules, unite.as_ref()),
             Contenu::Fonction { .. } => Err(Raison::FonctionSansVariable(ligne.cle.to_string()).into()),
             Contenu::Mots(_)
+            | Contenu::MotsSi { .. }
             | Contenu::Controle { .. }
             | Contenu::Limite { .. }
             | Contenu::Courbe { .. }
@@ -482,7 +484,9 @@ impl Analyse<'_> {
                 pistes: Box::new(Pistes {
                     manque: self.manque(formule, unite.dimension.sur(dimension)),
                     plutot: self.employee(dimension),
-                    nu: self.nombre_nu(formule, &unite.ecrite),
+                    nu: self
+                        .nombre_a_mesurer(formule, unite, unite.dimension.sur(dimension))
+                        .or_else(|| self.nombre_nu(formule, &unite.ecrite)),
                 }),
             });
         }
@@ -538,6 +542,44 @@ impl Analyse<'_> {
             }
         });
         trouve
+    }
+
+    /// `M*2*pi*1500/60/1000` en kW, quand la feuille compte déjà des tr/min : 1500 en est. Le seul nombre du haut qui n'est pas celui
+    /// d'un tour (2π) et ne convertit rien. Un nom sans unité passe avant lui.
+    fn nombre_a_mesurer(&self, formule: &Expr, sortie: &Unite, ecart: Dimension) -> Option<(String, String)> {
+        let nu = |expr: &Expr| {
+            if let Expr::Nom(nom) = expr {
+                self.unite_de(&Cle::Nom(nom.clone()))
+                    .is_none_or(|unite| unite.texte.is_empty())
+            } else {
+                false
+            }
+        };
+        let ecrites = self.sens.lignes.iter().filter_map(|ligne| ligne.contenu.unite_ecrite());
+        let mesure = ecrites
+            .filter(|unite| !ecart.est_aucune() && unite.dimension == ecart && unite.ecrite != sortie.ecrite)
+            .find(|_| !formule.contient(nu))?;
+        let (mut facteurs, mut a_voir) = (Vec::new(), vec![(formule, true)]);
+        while let Some((expr, dessus)) = a_voir.pop() {
+            if let Expr::Deux(operation @ (Operation::Fois | Operation::Sur), a, b) = expr {
+                a_voir.push((&**b, dessus == (*operation == Operation::Fois)));
+                a_voir.push((&**a, dessus));
+            } else {
+                facteurs.push((expr, dessus));
+            }
+        }
+        let convertit = |nombre: Fraction| [mesure, sortie].iter().any(|unite| unite.rapports.contains(&nombre));
+        let mut mesurent = facteurs.iter().enumerate().filter_map(|(rang, (expr, dessus))| {
+            let nombre = expr.nombre_seul()?;
+            // (« 2*pi » : un tour en radians.)
+            let seul = *dessus
+                && !facteurs
+                    .get(rang + 1)
+                    .is_some_and(|(suivant, _)| matches!(suivant, Expr::Pi));
+            (seul && !nombre.exact().is_some_and(convertit)).then(|| au_modele(nombre.valeur()))
+        });
+        let nombre = mesurent.next().filter(|_| mesurent.next().is_none())?;
+        Some((nombre, mesure.ecrite.clone()))
     }
 
     /// `E*0.25`, avec E en kWh et un résultat en € : 0.25 serait en €/kWh. Le premier nombre nu d'un produit, quand toutes ses grandeurs
@@ -618,8 +660,15 @@ impl Analyse<'_> {
         }
     }
 
+    fn une_condition(&self, quand: &Quand) -> Trouve<()> {
+        match quand {
+            Quand::Tenue => Ok(()),
+            Quand::Vrai(si) => self.genre(si, &Portee::default()).map(|_| ()),
+        }
+    }
+
     fn des_mots(&self, cle: &Cle, mots: &str) -> Trouve<()> {
-        if !matches!(cle, Cle::Reponse | Cle::ReponseBrisee) {
+        if !matches!(cle, Cle::Reponse | Cle::ReponseBrisee | Cle::ReponseSi(_)) {
             return Ok(());
         }
         for morceau in reponse::morceaux(mots)? {
@@ -628,6 +677,10 @@ impl Analyse<'_> {
                 Morceau::Valeur(cite) => cite,
                 Morceau::Calcul(texte, formule) => {
                     let unite = self.commune(&[&formule])?;
+                    // (« {t/60} h », t en minutes : il se convertit seul, comme sur une ligne.)
+                    if let Some(raison) = conversions::en_trop(&formule, None, &|cle| self.unite_de(cle)) {
+                        return Err(raison.into());
+                    }
                     self.unites.borrow_mut().insert(Cle::Nom(texte), unite);
                     continue;
                 }
@@ -682,18 +735,34 @@ impl Analyse<'_> {
         match tous.iter().find_map(|expr| self.unite_ecrite(expr)) {
             Some(unite) => Ok(unite),
             None if genre.nature().est_aucune() => Ok(Unite::aucune()),
-            None => self.la_plus_simple(&genre),
+            // (Un douzième ou douze fois des €/mois n'en sont plus : sans le dire, on ne dit rien de faux.)
+            None => self
+                .la_plus_simple(&genre)
+                .map(|unite| sans_calendrier(&unite).unwrap_or(unite)),
         }
     }
 
-    /// L'unité qu'une chose a déjà : celle d'un nom, d'une fonction, d'un nombre.
+    /// L'unité qu'une chose a déjà : celle d'un nom, d'une fonction, d'un nombre, d'une colonne.
     fn unite_ecrite(&self, expr: &Expr) -> Option<Unite> {
         if let Expr::Nom(nom) | Expr::Appel(nom, _) = expr {
             self.unite_de(&Cle::Nom(nom.clone()))
+        } else if let Expr::Cellule(table, colonne) = expr {
+            self.unite_de(&Cle::Colonne(table.clone(), colonne.clone()))
+        } else if let Expr::Colonne { bilan, table, corps } = expr {
+            let sienne = self.unite_ecrite(corps).filter(|_| *bilan != Bilan::Compte)?;
+            // Des €/mois ajoutés de mois en mois font des €. (Ajoutés d'un poste à l'autre, ils restent des €/mois.)
+            let au_fil_du_temps = *bilan == Bilan::Somme
+                && !sienne.etiquette.est_vide()
+                && matches!(self.sens.table(table), Some(Lignes::Comptees(_)));
+            au_fil_du_temps
+                .then(|| sans_calendrier(&sienne))
+                .flatten()
+                .or(Some(sienne))
         } else if let Expr::Nombre { unite, .. } = expr {
             unite.as_deref().cloned()
         } else if let Expr::Deux(Operation::Plus | Operation::Moins, a, _)
         | Expr::Arrondi { corps: a, .. }
+        | Expr::Ligne { corps: a, .. }
         | Expr::Oppose(a) = expr
         {
             self.unite_ecrite(a)
@@ -797,6 +866,12 @@ impl Analyse<'_> {
 }
 
 /// Des ans et des mois mêlés, ou pas ceux que la ligne annonce.
+/// « € » pour des €/mois ; rien si ce n'en est pas la même mesure (des €/m²/an).
+fn sans_calendrier(unite: &Unite) -> Option<Unite> {
+    let nue = unites::lue(unite.ecrite.split('/').next()?, Lecture::Compte).ok()?;
+    (nue.dimension == unite.dimension && nue.facteur == unite.facteur).then_some(nue)
+}
+
 fn melange(trouve: &Genre, voulue: &str) -> Raison {
     Raison::CalendrierDuResultat {
         voulue: voulue.to_owned(),

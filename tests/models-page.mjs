@@ -45,7 +45,7 @@ test('a line says the version its model uses; what is in its way decides the res
 
   // Why it cannot run, under its description: its engine (not its fault), a file, this computer.
   const why = (more, downloads = idle) => lineOf(model({ id: 'a', version: 'XL' }), [record('a', { ready: false, ...more })], downloads);
-  assert.deepEqual([why({ unavailableReason: 'Le moteur de génération démarre…' }).state, why({ unavailableReason: 'Le moteur de génération démarre…' }).note], ['waiting', 'Le moteur de génération démarre…']);
+  assert.deepEqual([why({ unavailableReason: 'Le moteur de création démarre…' }).state, why({ unavailableReason: 'Le moteur de création démarre…' }).note], ['waiting', 'Le moteur de création démarre…']);
   assert.deepEqual([why({}).state, why({}).note], ['waiting', 'Indisponible.']);
   for (const reason of ['Fichier incompatible pour « VAE » : mauvais modèle.', 'Aucun fichier dans le dossier.', 'Choisissez un tokenizer.'])
     assert.deepEqual([why({ unavailableReason: reason }).state, why({ unavailableReason: reason }).note], ['problem', reason]);

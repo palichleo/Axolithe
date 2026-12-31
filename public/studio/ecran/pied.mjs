@@ -74,7 +74,7 @@ export function piedDuPrompt(studio) {
         'puce',
       );
       free.append(node('span', 'studio-go-label', 'Libérer le GPU'));
-      free.title = 'La carte graphique est restée prise par la dernière génération : la libérer';
+      free.title = 'La carte graphique est restée prise par la dernière création : la libérer';
       const held = node('div', 'studio-go-glass');
       held.append(free);
       group.replaceChildren(held);
@@ -91,7 +91,7 @@ export function piedDuPrompt(studio) {
     // as the server says it, under the screen as any failure. (0.6.466) Then what waits in the queue of this
     // conversation, paused, and why (waitLine). Not while « Télécharger » stands in the place of « Reprendre ».
     const failed =
-      absent && etat.failure === 'Génération arrêtée.' ? '' : heldGpu ? heldCause(gpuError()) : heldCause(etat.failure) || etat.failure;
+      absent && etat.failure === 'Création arrêtée.' ? '' : heldGpu ? heldCause(gpuError()) : heldCause(etat.failure) || etat.failure;
     // (0.6.474) The line under the screen, over its bar (studio/scene.css, .studio-under): one line high, cut at its end,
     // whole in its bubble.
     const under = node('div', 'studio-under');

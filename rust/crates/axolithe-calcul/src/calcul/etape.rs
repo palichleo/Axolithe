@@ -21,6 +21,7 @@ impl Atelier<'_> {
     pub(super) fn dessin(&self) -> Dessin<'_> {
         Dessin {
             colonne: &|_, colonne| colonne.to_owned(),
+            rang: &|_, rang| rang.to_string(),
             valeur: None,
         }
     }
@@ -38,6 +39,7 @@ impl Atelier<'_> {
     fn tracer(&self, expr: &Expr, valeur: Option<Valeurs>) -> String {
         Dessin {
             colonne: &|table, colonne| self.libelle(table, colonne),
+            rang: &|table, rang| self.sens.nom_du_rang(table, rang),
             valeur,
         }
         .tracer(expr)
@@ -145,6 +147,7 @@ impl Atelier<'_> {
             | Expr::Avant { .. }
             | Expr::Appel(..)
             | Expr::Colonne { .. }
+            | Expr::Ligne { .. }
             | Expr::Parcours(_)
             | Expr::Pente { .. }
             | Expr::Nombre { unite: Some(_), .. } => simple = false,

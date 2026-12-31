@@ -12,8 +12,9 @@ import * as geste from './geste.mjs';
 import { sentie } from './sentie.mjs';
 import { RAD, long, moins } from './vecteurs.mjs';
 import { creerDecor } from './vue/decor.mjs';
+import { plansDe } from './vue/plans.mjs';
 import { sujetDe } from './vue/sujet.mjs';
-import { CHAMP, peintre, quitteLaFace } from './vue/vue.mjs';
+import { CHAMP, passeSurLeCote, peintre, quitteLaFace } from './vue/vue.mjs';
 
 // La taille d'écran où la boule est en vraie grandeur ; en dessous elle rapetisse avec lui, jamais sous 62 %.
 const PLEINE = { l: 720, h: 600, moins: 0.62 };
@@ -32,6 +33,8 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
     sujet = null,
     photo = null,
     lue = null,
+    plans = null, // la photo en deux plans, dès que son relief est là
+    faits = [], // de quoi ils ont été faits
     venue = etat.photo ? 0 : 1, // la part du mannequin : déjà loin de la face, il y est, il n'arrive pas
     vive = 0.3,
     tour = 0,
@@ -65,6 +68,7 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
     tour = 0;
     if (!visible()) return;
     if (mesure) mesurer();
+    preparer();
     // (La première est dessinée tout de suite : l'heure de la suivante peut être un rien plus tôt.)
     const dt = dernier ? Math.min(0.05, Math.max(0, heure - dernier) / 1000) : 0.016,
       la = but(heure),
@@ -79,7 +83,7 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
     if (tremble.avancer(dt, ici, plan.joue && !main)) encore = true;
     const { P, calmee } = vueDe(ici, film ? plan.t : 1),
       autour = etat.cas === 'video' ? tremble.autour(ici, plan.t * etat.duree) : {},
-      parti = quitteLaFace(calmee) || geste.tenueDe(ici) === 'follow' ? 1 : 0,
+      parti = quitte(calmee) || geste.tenueDe(ici) === 'follow' ? 1 : 0,
       eclat = main || b.survolee ? 1 : repos ? 0.3 : 0.7;
     venue = !photo || calme.matches ? parti : vers(venue, parti, dt / VENUE);
     vive = vers(vive, eclat, dt * 8);
@@ -89,21 +93,33 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
   }
 
   // ---------- ce qui se dessine
-  const vueDe = (ici, t) => tremble.vue(ici, t, { fov: CHAMP, duree: etat.duree, allure: geste.allure(ici, lire().peut, etat.images) });
+  /** Les deux plans suivent la photo, son relief et la forme de la vidéo. */
+  function preparer() {
+    const { relief, format } = etat,
+      de = relief && photo?.naturalWidth ? [photo, relief, format.width / format.height] : [];
+    if (de.length === faits.length && de.every((v, i) => v === faits[i])) return;
+    faits = de;
+    plans = de.length ? plansDe(...de) : null;
+    vignettes = '';
+  }
+  const champ = () => plans?.fov ?? CHAMP,
+    /** Le mannequin prend-il la place de la photo ? */
+    quitte = P => (plans ? passeSurLeCote(P) : quitteLaFace(P));
+  const vueDe = (ici, t) => tremble.vue(ici, t, { fov: champ(), duree: etat.duree, allure: geste.allure(ici, lire().peut, etat.images) });
   function peindre(P, autour) {
     const { main, vise, vue, glisse } = lire(),
       ici = montree();
     // (La prise est dessous, à sa place : de face, c'est elle qu'on voit.)
     const nue = etat.dessous && !venue && long(P.o) < 1e-3 && P.fov === CHAMP;
     cadre.classList.toggle('nue', nue);
-    if (!nue) voir(toile, { P, photo, venue, autour });
-    sujet.oublier();
-    // (Sur la photo, le contour du mannequin ne serait celui de rien : le mot suffit jusqu'à ce qu'il vienne.)
-    const eclaire = vise === 'sujet' && (venue > 0.5 || !photo);
-    contour?.classList.toggle('mis', eclaire);
+    if (!nue) voir(toile, { P, photo, plans, venue, autour });
+    sujet.mettre(venue > 0.5 ? null : plans);
+    // (Sur une photo sans relief, le contour du mannequin ne serait celui de rien : le mot suffit jusqu'à ce qu'il vienne.)
+    const eclaire = vise === 'sujet' && (venue > 0.5 || !photo || plans);
+    contour?.classList.toggle('mis', Boolean(eclaire));
     if (eclaire) sujet.contour(contour, P, autour.pas);
     b.dessiner({ camera: { o: moins(P.o, geste.SUJET), d: P.d }, pres: film && !main && !glisse ? geste.presA(ici, plan.t) : vue.pres, vive, chemin: chemin(ici) });
-    if (etat.apercu?.isConnected && tailler(etat.apercu)) voir(etat.apercu, { P, photo, venue, autour });
+    if (etat.apercu?.isConnected && tailler(etat.apercu)) voir(etat.apercu, { P, photo, plans, venue, autour });
     if (!barre) return;
     barre.marquer(plan.t);
     const cle = JSON.stringify([ici, Boolean(photo), Boolean(decor), barre.vues.debut.clientWidth]);
@@ -111,8 +127,8 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
     vignettes = cle;
     for (const [petite, t] of [[barre.vues.debut, 0], [barre.vues.fin, 1]]) {
       if (!tailler(petite)) continue;
-      const V = geste.poseA(ici, t, { fov: CHAMP });
-      voir(petite, { P: V, photo, venue: quitteLaFace(V) ? 1 : 0, autour: { ...autour, defile: 0, pas: 0 } });
+      const V = geste.poseA(ici, t, { fov: champ() });
+      voir(petite, { P: V, photo, plans, venue: quitte(V) ? 1 : 0, autour: { ...autour, defile: 0, pas: 0 } });
     }
   }
   /** Les places du mouvement de cette boule, de son début à sa fin ; null quand elle ne bouge pas. */
@@ -208,7 +224,7 @@ export function rendu({ page: { element, cadre, toile, contour, coin }, b, barre
       return sujet.ici(vueDe(montree(), plan.t).P, width / height, (clientX - left) / width, (clientY - top) / height) ? 'sujet' : 'decor';
     },
     /** Ce que vaut un point tiré, en degrés, pour que ce qu'on tient reste sous la main ; le sujet s'approche avec `pres`, le décor non. */
-    degresParPoint: pres => (((2 * Math.tan((CHAMP * RAD) / 2)) / cadre.clientHeight / RAD) * (lire().vise === 'sujet' ? 2 ** -pres : 1)),
+    degresParPoint: pres => (((2 * Math.tan((champ() * RAD) / 2)) / cadre.clientHeight / RAD) * (lire().vise === 'sujet' ? 2 ** -pres : 1)),
     /** Plus rien ne bouge ; ce qui est dessiné reste, le temps que la caméra rentre. */
     fermer() {
       ferme = true;

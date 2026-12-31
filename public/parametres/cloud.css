@@ -92,15 +92,10 @@
   color: var(--ivoire);
   font-weight: 500;
 }
-#settings .cloud-empty-text small,
-#settings .cloud-empty-month {
+#settings .cloud-empty-text small {
   color: var(--gris-1);
   font-size: var(--t-petit);
   line-height: 1.5;
-}
-#settings .cloud-empty-month {
-  flex: none;
-  margin-left: auto;
 }
 /* Les dépenses du mois : le nom, la barre du plafond, ce qu'il reste, le mois en mono. */
 #settings .cloud-mono {

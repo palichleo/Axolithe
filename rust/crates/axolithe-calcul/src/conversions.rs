@@ -26,6 +26,7 @@ pub fn en_trop(formule: &Expr, sortie: Option<&Unite>, unites: Unites) -> Option
         Expr::Oppose(a) | Expr::Arrondi { corps: a, .. } => en_trop(a, sortie, unites),
         Expr::Paire(_, a, b) => en_trop(a, None, unites).or_else(|| en_trop(b, None, unites)),
         Expr::Liste(_, tous) => tous.iter().find_map(|un| en_trop(un, sortie, unites)),
+        Expr::Ligne { corps, .. } => en_trop(corps, sortie, unites),
         Expr::Colonne { bilan, corps, .. } => en_trop(corps, sortie.filter(|_| *bilan != Bilan::Compte), unites),
         Expr::Parcours(parcours) => {
             let garde = matches!(parcours.trajet, Trajet::Somme | Trajet::Min | Trajet::Max);
@@ -92,11 +93,26 @@ fn voisins(expr: &Expr, unites: Unites, tous: &mut Vec<(String, Unite)>) {
         Cle::Nom(nom.clone())
     } else if let Expr::Cellule(table, colonne) | Expr::Avant { table, colonne, .. } = expr {
         Cle::Colonne(table.clone(), colonne.clone())
+    } else if let Expr::Nombre {
+        valeur,
+        unite: Some(unite),
+    } = expr
+    {
+        // `5 [%]/100` : un nombre écrit avec son unité est une grandeur comme une autre. (« 1 [tr/min] » n'est qu'une unité.)
+        if valeur.exact() != Some(Fraction::UN) {
+            let nom = format!("{} [{}]", au_modele(valeur.valeur()), unite.ecrite);
+            tous.push((nom, (**unite).clone()));
+        }
+        return;
     } else {
         if let Expr::Deux(Operation::Plus | Operation::Moins, a, b) = expr {
             voisins(a, unites, tous);
             voisins(b, unites, tous);
-        } else if let Expr::Deux(Operation::Puissance, a, _) | Expr::Oppose(a) | Expr::Colonne { corps: a, .. } = expr {
+        } else if let Expr::Deux(Operation::Puissance, a, _)
+        | Expr::Oppose(a)
+        | Expr::Colonne { corps: a, .. }
+        | Expr::Ligne { corps: a, .. } = expr
+        {
             voisins(a, unites, tous);
         }
         return;

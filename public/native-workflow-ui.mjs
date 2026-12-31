@@ -330,7 +330,7 @@ export function setupNativeWorkflows(options) {
         unavailable: 'Indisponible',
       };
     $('generation-status').textContent =
-      `Environnement de génération : ${labels[runner.state] || runner.state || 'indisponible'}${runner.progress ? ' · ' + runner.progress : ''}${reasons ? ' · ' + reasons : ''}`;
+      `Environnement de création : ${labels[runner.state] || runner.state || 'indisponible'}${runner.progress ? ' · ' + runner.progress : ''}${reasons ? ' · ' + reasons : ''}`;
   }
   function updateRunner(value) {
     if (!value) return;
@@ -1599,7 +1599,7 @@ export function setupNativeWorkflows(options) {
       caption,
       toggle.side,
       helpMark(
-        'L’encodeur de texte réécrit le prompt en une description plus détaillée avant la génération (quelques secondes de plus). Le prompt réellement utilisé est affiché dans les détails de l’image.',
+        'L’encodeur de texte réécrit le prompt en une description plus détaillée avant la création (quelques secondes de plus). Le prompt réellement utilisé est affiché dans les détails de l’image.',
       ),
     );
     const sync = () => {

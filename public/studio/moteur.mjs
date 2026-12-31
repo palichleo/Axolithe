@@ -60,7 +60,7 @@ export function moteur(studio) {
     // (Its error said in a few lines: the last words of the engine that stopped are in its settings.)
     const error = String(engine.error ?? '').trim(),
       said = error.length > 240 ? error.slice(0, 239).trimEnd() + '…' : error;
-    if (said) return 'Moteur de génération indisponible : ' + said;
+    if (said) return 'Moteur de création indisponible : ' + said;
     return ARRETE;
   }
   /**
@@ -93,7 +93,7 @@ export function moteur(studio) {
     const installing = etat.info.engine.state === 'installing',
       desk = node('div', 'studio-desk is-loading is-engine'),
       // (What a screen reader says: the engine named whole.)
-      words = installing ? 'Installation du moteur de génération…' : 'Le moteur de génération démarre…',
+      words = installing ? 'Installation du moteur de création…' : 'Le moteur de création démarre…',
       said = node('p', 'sr-only', words),
       group = node('div', 'studio-go-group'),
       glass = node('div', 'studio-go-glass'),

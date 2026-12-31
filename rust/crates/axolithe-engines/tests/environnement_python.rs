@@ -515,7 +515,7 @@ async fn un_systeme_sans_preparation_et_un_uv_pas_sur_echouent_avant() {
         rien(),
     ));
     let refus = mac.assurer(false).await.unwrap_err();
-    assert_eq!(refus.texte(), "La génération native nécessite Windows ou Linux x64.");
+    assert_eq!(refus.texte(), "La création native nécessite Windows ou Linux x64.");
     assert!(banc.appels().is_empty());
     #[cfg(unix)]
     {

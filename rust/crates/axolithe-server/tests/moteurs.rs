@@ -1150,11 +1150,11 @@ async fn une_creation_tient_la_carte() {
     let refus = |reponse: Reponse| (reponse.statut, reponse.json()["error"].clone());
     assert_eq!(
         refus(demander(&lance, "POST", "/api/start", "{}").await),
-        (409, json!("La génération utilise le GPU. Attendez sa fin."))
+        (409, json!("La création utilise le GPU. Attendez sa fin."))
     );
     assert_eq!(
         refus(demander(&lance, "POST", "/api/stop", "{}").await),
-        (409, json!("Annule la génération avec le bouton d’interruption."))
+        (409, json!("Annule la création avec le bouton d’interruption."))
     );
     assert_eq!(
         refus(demander(&lance, "POST", "/api/memory/free", "{}").await),

@@ -517,7 +517,7 @@ export function setupStudio({
         arranges = montage.state?.().arranging,
         steps = etat.working
           ? {
-              label: etat.working.label || 'Génération',
+              label: etat.working.label || 'Création',
               fraction: Number.isFinite(etat.working.fraction) ? etat.working.fraction : null,
             }
           : writes
@@ -528,7 +528,7 @@ export function setupStudio({
       return {
         working: steps,
         proposing: answering() ? { question: etat.proposal?.question || '', words: proposedWords(), take: null } : null,
-        failure: etat.failure && etat.failure !== 'Génération arrêtée.' ? { text: etat.failure, take: etat.failedTake } : null,
+        failure: etat.failure && etat.failure !== 'Création arrêtée.' ? { text: etat.failure, take: etat.failedTake } : null,
       };
     },
     /** The verbs the Studio answers for Axolithe. */

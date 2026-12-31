@@ -9,6 +9,7 @@ use crate::ligne::{self, Autour, Cellules, Contenu, Ligne, Ordre, Refus, nue};
 use crate::nombre::Nombre;
 use crate::nombre_ecrit::{Ecrit, nombre_ecrit};
 use crate::noms;
+use crate::rangs;
 use crate::tournures;
 use crate::unites::{Lecture, Unite};
 
@@ -36,7 +37,9 @@ impl Feuille {
         // La dernière ligne posée : une ligne neuve vient juste après elle, là où le modèle l'a écrite.
         let mut apres: Option<Cle> = None;
         let mut etape: Option<String> = None;
-        let texte = noms::en_un_seul_mot(&tournures::dites_autrement(texte), self);
+        let mut repondues: Vec<Cle> = Vec::new();
+        let texte = rangs::numerotes(&tournures::dites_autrement(texte), self);
+        let texte = noms::en_un_seul_mot(&texte, self);
         for (rang, brute) in texte.lines().enumerate() {
             let Some(brute) = nue(brute) else { continue };
             let refusee = |cle: Option<Cle>, raison: Raison| Faute {
@@ -66,8 +69,15 @@ impl Feuille {
                         feuille.retirer(&nom);
                     }
                 }
-                Ok(Ordre::Ligne(ligne)) => {
+                Ok(Ordre::Ligne(mut ligne)) => {
                     let cle = ligne.cle.clone();
+                    // Deux `answer:` d'un même envoi : deux phrases de la même réponse.
+                    if matches!(cle, Cle::Reponse | Cle::ReponseBrisee | Cle::ReponseSi(_)) {
+                        match feuille.ligne(&cle).filter(|_| repondues.contains(&cle)) {
+                            Some(avant) => ligne.a_la_suite_de(avant),
+                            None => repondues.push(cle.clone()),
+                        }
+                    }
                     if matches!(ligne.contenu, Contenu::Etape { .. })
                         && let Cle::Nom(nom) = &cle
                     {
@@ -129,6 +139,7 @@ impl Feuille {
             | Cle::Courbe(_)
             | Cle::Reponse
             | Cle::ReponseBrisee
+            | Cle::ReponseSi(_)
             | Cle::PasRegarde
             | Cle::Illisible(_) => ligne.cle.to_string() != nom,
         });
@@ -161,7 +172,8 @@ impl Feuille {
     fn mots(&self, cle: &Cle) -> Option<&str> {
         match &self.ligne(cle)?.contenu {
             Contenu::Mots(mots) => Some(mots.as_str()).filter(|mots| !mots.is_empty()),
-            Contenu::Donnee { .. }
+            Contenu::MotsSi { .. }
+            | Contenu::Donnee { .. }
             | Contenu::Etape { .. }
             | Contenu::Fonction { .. }
             | Contenu::Controle { .. }

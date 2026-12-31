@@ -1057,6 +1057,7 @@ impl Conduite {
             return;
         };
         self.vivant.etape_de_l_appel(genre, &demande.detail, appel);
+        self.vivant.etape_outil(&demande.outil);
         if demande.outil == axolithe_outils::web::lire::NOM {
             self.vivant.etape_web(crate::agent::page_en_cours(&demande.detail));
         }

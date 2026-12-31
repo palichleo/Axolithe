@@ -2,12 +2,12 @@
 <html lang="fr" data-fenetre="cadre">
 <meta charset="utf-8">
 <title>Axolithe</title>
-<!-- L'écran de démarrage : la scène de scene.js (le logo qui s'allume, puis son nom), dès la première image, dans la
-     couleur de la salle. Le dessin du logo (public/vivant/axo.js) lui est donné par la fenêtre avant tout le reste
-     (mod.rs, LOGO). La fenêtre pose la même scène dans la page d'Axolithe, réglée sur la même horloge : quand la page l'a
-     dessinée, cet écran se ferme et rien ne change à l'écran (le relais). Une page d'avant la 0.6.601 ne la pose pas : il
-     reste devant elle jusqu'à ce qu'elle se dise prête, puis le logo s'efface. Aucun texte, sauf une ligne quand une
-     étape tarde, l'échec, et, au bout de cinq secondes, ce qu'on attend : le logo ne reste jamais seul (Léo, 29/12/2026). -->
+<!-- L'écran de démarrage : la scène de scene.js (le logo, ses trois branchies pour les trois étapes, puis il s'ouvre), dès la
+     première image, dans la couleur de la salle. La forme du logo (public/vivant/forme.js) lui est donnée par la fenêtre avant
+     tout le reste (mod.rs, LOGO). La fenêtre pose la même scène dans la page d'Axolithe, réglée sur la même horloge : quand la
+     page l'a dessinée, cet écran se ferme et rien ne change à l'écran (le relais). Une page d'avant la 0.6.601 ne la pose pas : il
+     reste devant elle jusqu'à ce qu'elle se dise prête, puis le logo s'efface. Aucun texte, sauf l'étape qui tarde, l'échec, et, au
+     bout de cinq secondes, ce qu'on attend : le logo ne reste jamais seul (Léo, 29/12/2026). -->
 <style>
   @font-face { font-family: 'Geist'; src: url('fonts/Geist-latin.woff2') format('woff2'); font-weight: 100 900; }
   /* (0.6.592) Le fond et le bord : la couleur de la salle, comme le cadre (main.rs, axolitheFond). */
@@ -32,18 +32,18 @@
   };
   if (window.axolitheFondDepart) window.axolitheFond(window.axolitheFondDepart);
 </script>
+<script src="film.js"></script>
 <script src="scene.js"></script>
 <script src="attente.js"></script>
 <body>
 <script>
   // Ce que la fenêtre sait au lancement (mod.rs, ouvrir) : l'horloge, les lancements notés de cet ordinateur, la sorte
-  // de celui-ci, la salle. Ici, la police de la ligne est celle de ce dossier.
+  // de celui-ci, la salle.
   {
     const depart = window.axolitheDepart ?? {};
     const scene = window.axolitheScene.poser({
       ...depart,
       fond: depart.fond ?? window.axolitheFondDepart,
-      police: 'fonts/GeistMono-latin.woff2',
     });
     window.axolitheScenePosee = scene;
     // Le serveur répond (main.rs) : sa ligne s'efface, si elle était là.

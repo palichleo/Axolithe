@@ -13,10 +13,10 @@ export const ACCEPTEE = 'acceptée';
 /** … et quand la même y revient aussitôt, un réglage changé dans le Chat. */
 export const REMPLACEE = 'remplacée';
 // The card held by the last generation (54): the same words in the chat and in the Studio.
-export const HELD_WORDS = 'La carte graphique est restée prise par la dernière génération.';
+export const HELD_WORDS = 'La carte graphique est restée prise par la dernière création.';
 // (0.6.456) What the server adds to the reason of a take that failed when the card stays held after it
 // (axolithe-create/execution.rs).
-export const UNRELEASED = 'Libération du moteur de génération non confirmée';
+export const UNRELEASED = 'Libération du moteur de création non confirmée';
 /**
  * Why a take failed, without what the server added when the card stayed held after it: said with « ÉCHEC »
  * while the card is held (« Arrêtée » and HELD_WORDS alone hid it), and alone once the card is free again,
@@ -29,7 +29,7 @@ export function heldCause(message = '') {
 }
 /**
  * (0.6.464) A take made, the card alone held after it (nothing else failed): what its card says, in place of the
- * engine's own words (« Libération du moteur de génération non confirmée : GPU cleanup incomplete: 0.008 GiB
+ * engine's own words (« Libération du moteur de création non confirmée : GPU cleanup incomplete: 0.008 GiB
  * still allocated » under a picture that was there). '' for anything else that failed.
  */
 export const MADE_HELD = HELD_WORDS + ' La prise est faite.';

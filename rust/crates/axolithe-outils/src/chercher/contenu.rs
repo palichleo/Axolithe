@@ -11,10 +11,10 @@ use regex::RegexBuilder;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{depart, limite, motif::Motif, parcourir, verifier};
+use super::{depart, limite, motif::Motif, parcourir, verifier, vise};
 use crate::accord::Contexte;
 use crate::octets;
-use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec};
 use crate::taille::{Limites, coupure_avant, taille_dite};
 use crate::workspace::Workspace;
 
@@ -203,10 +203,7 @@ impl Outil for Contenu {
         &self.spec
     }
     fn decrire(&self, arguments: &Value) -> String {
-        match arguments["path"].as_str() {
-            Some(chemin) => format!("{} in {chemin}", texte(arguments, "pattern")),
-            None => texte(arguments, "pattern"),
-        }
+        vise(arguments)
     }
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move {

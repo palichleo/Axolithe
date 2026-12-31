@@ -1,5 +1,5 @@
 /**
- * Le logo vivant dans la page : ce que fait Axolithe, et à quelle vitesse. Son dessin est dans axo.js ; vif.mjs le pose, le
+ * Le logo vivant dans la page : ce que fait Axolithe, et à quelle vitesse. Ses gestes sont dans axo.mjs ; vif.mjs le pose, le
  * fait avancer et l'arrête (`vif('logo')`, `animer`). Il ne demande rien à la carte graphique : une création la prend toute.
  *
  *   'travaille'         il lit, puis il écrit, et recommence : quand rien ne dit ce qu'il fait au juste
@@ -7,15 +7,17 @@
  *   'charge'            `part`, de 0 à 1 : son modèle se charge
  *   'veille'            rien n'est chargé : une seule petite lumière
  *   'repos'             le logo ; s'il travaillait, son coup de queue d'abord
- *   'ecoute'            `voix`, le niveau du micro, de 0 à 1 : elle entre par sa queue ; 0, il se tait
- *   'demande'           il penche la tête ; sans réponse, il reste penché sans plus bouger, jusqu'au survol de ce qui le porte
+ *   'ecoute'            `voix`, le niveau du micro, de 0 à 1 : elle allume ses branchies ; 0, il se tait
+ *   'demande'           il penche la tête, et prend les couleurs du fond ; sans réponse, il reste penché sans plus bouger, jusqu'au survol de ce qui le porte
  *   'fini' · 'rate'     un geste, puis le repos
  *   'parti' · 'perdu'   le travail est fini, ou raté : le même geste s'il travaillait, puis il s'efface. Sa toile reste, vide
  */
-import './axo.js';
+import './forme.js';
+import { Axo, ETATS } from './axo.mjs';
+import { sur } from './peindre-logo.mjs';
 
-const { Axo, ETATS, sur } = globalThis.AXO,
-  // Ce que la page dit de plus que le dessin (axo.js, ETATS).
+const { CALES } = globalThis.AXO,
+  // Ce que la page dit de plus que le dessin (axo.mjs, ETATS).
   COMPOSES = ['travaille', 'parti', 'perdu'],
   // La durée d'un geste, et le fondu de celui qui s'en va, en secondes.
   GESTES = { fini: 1.9, rate: 2.7 },
@@ -24,11 +26,7 @@ const { Axo, ETATS, sur } = globalThis.AXO,
   POSE = 1.6,
   REFLET = { tous: 6.5, de: 2.6, a: 4.6 },
   // Il attend votre réponse, des heures peut-être : `apres` secondes à bouger, puis il s'arrête penché, entre `de` et `a` de son tour.
-  PENCHE = { apres: 30, tous: 3.4, de: 1.5, a: 1.7 },
-  // Au-delà de cette taille, en pixels de la page, l'image de sa matière est plus fine.
-  GRAND = 60,
-  // Les petits dessins calés sur les pixels (axo.js, PETITS).
-  CALES = [48, 40, 32, 24, 20, 16];
+  PENCHE = { apres: 30, tous: 3.4, de: 1.5, a: 1.7 };
 
 const auTravail = axo => axo?.e === 'lit' || axo?.e === 'ecrit',
   sEnVa = logo => logo.veut === 'parti' || logo.veut === 'perdu',
@@ -36,7 +34,7 @@ const auTravail = axo => axo?.e === 'lit' || axo?.e === 'ecrit',
   seRepose = logo => logo.veut === 'repos' || logo.veut in GESTES || sEnVa(logo),
   borne = v => Math.min(1, Math.max(0, v));
 
-/** `uni` : en aplat, pour un petit signe (un onglet, un sous-agent, un LLM). */
+/** `uni` : aucun reflet au repos, pour un petit signe (un onglet, un sous-agent, un LLM). */
 export function creer({ etat = 'repos', uni = false } = {}) {
   const logo = { uni, veut: 'repos', geste: null, lu: null, ecrit: null, part: null, voix: 0, axo: null, tour: 0, dure: 1, opacite: 1, souris: null, demande: 0, fige: false };
   dire(logo, etat);
@@ -128,7 +126,7 @@ export function attente(logo) {
  */
 export function cale(taille, px) {
   if (CALES.includes(px) || px % taille === 0) return 0;
-  const dessin = CALES.find(un => un < px) ?? 0;
+  const dessin = CALES.findLast(un => un < px) ?? 0;
   return px - dessin < px / 10 ? dessin : 0;
 }
 
@@ -137,9 +135,9 @@ export function cale(taille, px) {
  * seule image de ce qu'il fait.
  */
 export function tracer(logo, toile, contexte, taille, px, calme) {
-  const neuf = () => new Axo({ uni: logo.uni, graine: logo.uni ? 1 + Math.floor(9 * Math.random()) : 0, fin: taille > GRAND ? 200 : 80 });
+  const neuf = () => new Axo({ graine: logo.uni ? 1 + Math.floor(9 * Math.random()) : 0 });
   if (calme) {
-    logo.axo = Object.assign(neuf(), { calme: true, part: logo.part, voix: 0 });
+    logo.axo = Object.assign(neuf(), { calme: true, part: logo.part, voix: 1 });
     logo.axo.pose(logo.veut === 'travaille' ? 'ecrit' : seRepose(logo) ? 'repos' : logo.veut);
     logo.geste = null;
     logo.opacite = sEnVa(logo) ? 0 : 1;

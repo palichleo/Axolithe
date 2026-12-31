@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use crate::bornes::{LIGNES_DE_TABLE_MAX, OPERATIONS_MAX, TERMES_MAX};
+use crate::bornes::{LIGNES_DE_TABLE_MAX, OPERATIONS_MAX, TERMES_MAX, place};
 use crate::fautes::{Cle, Raison};
 use crate::formule::{Bilan, Condition, Expr, Fonction, Operation, Paire, Parcours, Plage, Trajet};
 use crate::fraction::Fraction;
@@ -249,6 +249,12 @@ impl<'a> Second<'a> {
                     .ok_or_else(|| pas_pret(table))?;
                 let une = |rang| self.expr(corps, &self.sur_la_ligne(table, de, rang, lieu)?);
                 resumer(*bilan, &(0..lignes).map(une).collect::<Result<Vec<_>, _>>()?)
+            }
+            Expr::Ligne { table, corps, rang } => {
+                let connue = self.tables.get(table.as_str()).copied();
+                let (de, lignes) = connue.ok_or_else(|| pas_pret(table))?;
+                let place = place(table, self.un_entier(rang, lieu)?, (de, lignes))?;
+                self.expr(corps, &self.sur_la_ligne(table, de, place, lieu)?)
             }
             Expr::Parcours(parcours) => self.parcours(parcours, lieu),
             Expr::Pente { corps, variable, en } => {

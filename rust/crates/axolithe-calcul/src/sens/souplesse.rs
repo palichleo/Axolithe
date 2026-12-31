@@ -9,7 +9,7 @@ use crate::dimension::Dimension;
 use crate::fautes::Cle;
 use crate::formule::{Condition, Expr, Fonction, Operation, Plage};
 use crate::fraction::Fraction;
-use crate::ligne::{Cellules, Contenu, Ligne, Lignes};
+use crate::ligne::{Cellules, Contenu, Ligne, Lignes, Quand};
 use crate::nombre::Nombre;
 use crate::unites::{self, Lecture, Unite};
 
@@ -53,8 +53,14 @@ pub fn nombres_voisins(lignes: &mut [Ligne]) {
                 voisins(droite, &ecrites);
                 l_un_l_autre(gauche, droite, &ecrites);
             }
+            Contenu::MotsSi {
+                quand: Quand::Vrai(si), ..
+            } => voisins(si, &ecrites),
             Contenu::Colonne { .. }
             | Contenu::Mots(_)
+            | Contenu::MotsSi {
+                quand: Quand::Tenue, ..
+            }
             | Contenu::Donnee { .. }
             | Contenu::Table(_)
             | Contenu::Groupe { .. } => {}
@@ -145,7 +151,7 @@ fn evidente(expr: &Expr, ecrites: &Ecrites) -> Option<Unite> {
         Expr::Cellule(table, colonne) => ecrites.get(&format!("{table}.{colonne}")).cloned(),
         Expr::Nombre { unite, .. } => unite.as_deref().cloned(),
         Expr::Deux(Operation::Plus | Operation::Moins, a, b) => evidente(a, ecrites).or_else(|| evidente(b, ecrites)),
-        Expr::Oppose(a) | Expr::Arrondi { corps: a, .. } => evidente(a, ecrites),
+        Expr::Oppose(a) | Expr::Arrondi { corps: a, .. } | Expr::Ligne { corps: a, .. } => evidente(a, ecrites),
         // « ceil(x) », tel que `voisins` le refait : des litres entiers.
         Expr::Deux(Operation::Fois, _, b) => {
             if let Expr::Nombre {
@@ -287,6 +293,7 @@ fn compte_ses_lignes(ligne: &Ligne, formule: &Expr, lignes: &BTreeMap<&Cle, &Lig
         | Expr::Paire(..)
         | Expr::Liste(..)
         | Expr::Colonne { .. }
+        | Expr::Ligne { .. }
         | Expr::Parcours(_)
         | Expr::Pente { .. }
         | Expr::Si(..) => true,
@@ -309,6 +316,7 @@ fn est_nue(formule: &Expr, lignes: &BTreeMap<&Cle, &Ligne>, vues: &mut BTreeSet<
         | Expr::Arrondi { .. }
         | Expr::Liste(..)
         | Expr::Colonne { .. }
+        | Expr::Ligne { .. }
         | Expr::Parcours(_)
         | Expr::Pente { .. }
         | Expr::Si(..)

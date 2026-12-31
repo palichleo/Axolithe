@@ -43,7 +43,7 @@ const ETAPES: [(&str, &str); 40] = [
     ("generating music", "Composition…"),
     ("loading sound model", "Chargement du modèle de bruitages…"),
     ("encoding sound prompt", "Lecture du prompt…"),
-    ("generating sound", "Génération du son…"),
+    ("generating sound", "Création du son…"),
     ("decoding sound", "Décodage du son…"),
     ("saving audio", "Enregistrement du son…"),
     (
@@ -75,7 +75,7 @@ pub fn libelle(valeur: &Value, media: Media) -> String {
     let pas = valeur.get("step");
     if pas.is_some_and(|p| axolithe_store::js::vrai(Some(p))) {
         return format!(
-            "Génération · {}/{}",
+            "Création · {}/{}",
             axolithe_agent::valeur::dit(pas),
             axolithe_agent::valeur::dit(valeur.get("total"))
         );
@@ -94,10 +94,10 @@ pub fn libelle(valeur: &Value, media: Media) -> String {
         return dits.to_string();
     }
     match media {
-        Media::Video => "Génération de la vidéo…",
-        Media::Audio => "Génération du son…",
-        Media::Objet => "Génération de l’objet 3D…",
-        Media::Image => "Génération de l’image…",
+        Media::Video => "Création de la vidéo…",
+        Media::Audio => "Création du son…",
+        Media::Objet => "Création de l’objet 3D…",
+        Media::Image => "Création de l’image…",
     }
     .to_string()
 }
@@ -187,7 +187,7 @@ mod essais {
     fn une_etape_se_dit_en_mots() {
         assert_eq!(
             libelle(&json!({ "step": 3, "total": 8 }), Media::Image),
-            "Génération · 3/8"
+            "Création · 3/8"
         );
         assert_eq!(
             libelle(&json!({ "stage": "decoding video" }), Media::Video),
@@ -202,12 +202,9 @@ mod essais {
         );
         assert_eq!(
             libelle(&json!({ "stage": "?" }), Media::Objet),
-            "Génération de l’objet 3D…"
+            "Création de l’objet 3D…"
         );
-        assert_eq!(
-            libelle(&json!({ "stage": "?" }), Media::Image),
-            "Génération de l’image…"
-        );
+        assert_eq!(libelle(&json!({ "stage": "?" }), Media::Image), "Création de l’image…");
         assert_eq!(libelle(&json!("Tel quel"), Media::Image), "Tel quel");
     }
 }

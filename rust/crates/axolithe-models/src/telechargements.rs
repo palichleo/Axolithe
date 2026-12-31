@@ -870,7 +870,7 @@ impl Telechargements {
                     0 => format!("{} à télécharger", octets_lisibles(octets)),
                     _ => format!("{} pour télécharger et préparer ce modèle", octets_lisibles(octets)),
                 };
-                let installe = format!("{} pour installer le moteur de génération", octets_lisibles(*du_moteur));
+                let installe = format!("{} pour installer le moteur de création", octets_lisibles(*du_moteur));
                 let demande = match (*du_moteur, octets) {
                     (0, _) => fichiers,
                     (_, 0) => installe,

@@ -43,11 +43,16 @@ pub const SANS_FENETRE: u32 = 0x0800_0000;
 
 const RACCOURCI: &str = "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AXOLITHE_LNK); \
 $l.TargetPath = $env:AXOLITHE_CIBLE; $l.WorkingDirectory = $env:AXOLITHE_DOSSIER; \
-$l.IconLocation = $env:AXOLITHE_CIBLE + ',0'; $l.Description = 'Axolithe'; $l.Save(); \
+$l.IconLocation = $env:AXOLITHE_CIBLE + ',' + $env:AXOLITHE_ICONE; $l.Description = 'Axolithe'; $l.Save(); \
 if (Test-Path -LiteralPath $env:AXOLITHE_LNK) { exit 0 } else { exit 1 }";
 
-/// Un raccourci `.lnk` à `place`, vers `cible`.
-fn raccourci(place: &Path, cible: &Path) -> Result<(), Probleme> {
+/// Les icônes que porte le lanceur, dans l'ordre (`build.rs`) : celle du programme, et celle du bureau, dont le logo s'écarte de
+/// la flèche que Windows pose sur les raccourcis.
+const ICONE: &str = "0";
+const ICONE_DU_BUREAU: &str = "1";
+
+/// Un raccourci `.lnk` à `place`, vers `cible`, avec cette icône-là du lanceur.
+fn raccourci(place: &Path, cible: &Path, icone: &str) -> Result<(), Probleme> {
     if let Some(dossier) = place.parent() {
         std::fs::create_dir_all(dossier).map_err(crate::paquet::ecriture)?;
     }
@@ -64,6 +69,7 @@ fn raccourci(place: &Path, cible: &Path) -> Result<(), Probleme> {
         .env("AXOLITHE_LNK", place)
         .env("AXOLITHE_CIBLE", cible)
         .env("AXOLITHE_DOSSIER", dossier)
+        .env("AXOLITHE_ICONE", icone)
         .creation_flags(SANS_FENETRE)
         .output()
         .map_err(|erreur| Probleme::new(Code::RaccourciEchoue).avec("raison", &erreur))?;
@@ -78,9 +84,9 @@ fn raccourci(place: &Path, cible: &Path) -> Result<(), Probleme> {
 /// de fin le dit, et « Réparer » le repose.
 pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Probleme> {
     let cible = a_poser.disposition.lanceur();
-    let essayer = |dossier: &Path| {
+    let essayer = |dossier: &Path, icone: &str| {
         let place = dossier.join("Axolithe.lnk");
-        match raccourci(&place, &cible) {
+        match raccourci(&place, &cible, icone) {
             Ok(()) => Some(place),
             Err(probleme) => {
                 tracing::warn!("{} : {probleme}", place.display());
@@ -89,12 +95,12 @@ pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Proble
         }
     };
     if let Some(menu) = &a_poser.emplacements.menu {
-        faite.menu = essayer(menu).or_else(|| faite.menu.take());
+        faite.menu = essayer(menu, ICONE).or_else(|| faite.menu.take());
     }
     if a_poser.bureau
         && let Some(bureau) = &a_poser.emplacements.bureau
     {
-        faite.bureau = essayer(bureau).or_else(|| faite.bureau.take());
+        faite.bureau = essayer(bureau, ICONE_DU_BUREAU).or_else(|| faite.bureau.take());
     }
     if let Some(cle) = &a_poser.emplacements.registre {
         // La clé est notée avant d'être écrite : une écriture coupée est retirée avec le reste.

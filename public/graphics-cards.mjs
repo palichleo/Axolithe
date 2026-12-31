@@ -17,7 +17,7 @@
  */
 
 export const ROWS = Object.freeze(['generation', 'llm']);
-export const ROW_NAMES = Object.freeze({ generation: 'Génération', llm: 'LLM' });
+export const ROW_NAMES = Object.freeze({ generation: 'Création', llm: 'LLM' });
 /** The values of a choice besides a card (whose value is its identifier). */
 export const AUTO = 'auto',
   ALL = 'all',
@@ -35,11 +35,11 @@ const CARD_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,79}$/;
 export const REASONS = Object.freeze({
   noCard: 'Aucune carte graphique n’est détectée.',
   oneCard: 'Une seule carte graphique est détectée.',
-  oneForGeneration: 'Une seule de vos cartes sert à la génération.',
+  oneForGeneration: 'Une seule de vos cartes sert aux créations.',
   // The engine of the generation does not split a model over several cards yet: each creation runs on one.
   generationAll: 'Une création ne tourne encore que sur une carte à la fois.',
   generationCpu: 'Les modèles d’image et de vidéo ont besoin d’une carte graphique.',
-  generationCard: 'Le moteur de génération ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
+  generationCard: 'Le moteur de création ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
   missing: 'Cette carte n’est plus détectée. En attendant, Axolithe fait comme en Automatique.',
   cloud: 'Axolithe passe par un modèle en ligne : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
   address:
@@ -297,8 +297,8 @@ export function sharedCards(context, choices = gpuChoices()) {
 export function shareTip(names, beside = '') {
   const said = names.length > 1 ? `les cartes ${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : `la ${names[0]}`;
   if (beside)
-    return `La génération et le LLM partagent ${said}. Pendant une vidéo ou un objet 3D, Axolithe s’arrête, puis revient. Les images se font sur la ${beside} : il reste ouvert.`;
-  return `La génération et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Axolithe s’arrête, puis revient une fois la création finie.`;
+    return `La création et le LLM partagent ${said}. Pendant une vidéo ou un objet 3D, Axolithe s’arrête, puis revient. Les images se font sur la ${beside} : il reste ouvert.`;
+  return `La création et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Axolithe s’arrête, puis revient une fois la création finie.`;
 }
 
 /** The cards detected, then those chosen on a line that are no longer there (named as they were). */

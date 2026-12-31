@@ -1171,7 +1171,7 @@ try {
         creation.job = {
           id: 'travail-file-' + creation.asked.length,
           state: 'generating',
-          progress: 'Génération · 5/8',
+          progress: 'Création · 5/8',
           fraction: 0.46,
           elapsed: { ms: 72000, running: true },
           media: 'image',
@@ -2838,7 +2838,8 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
     const app = new URL('../rust/crates/axolithe-app/', import.meta.url),
       watch = await readFile(new URL('src/fenetre/veille.js', app), 'utf8'),
       framed = await readFile(new URL('src/fenetre/cadre.js', app), 'utf8'),
-      logo = await readFile(new URL('../public/vivant/axo.js', import.meta.url), 'utf8'),
+      logo = await readFile(new URL('../public/vivant/forme.js', import.meta.url), 'utf8'),
+      film = await readFile(new URL('dist/film.js', app), 'utf8'),
       scene = await readFile(new URL('dist/scene.js', app), 'utf8'),
       asked = expression => () => js(expression).catch(() => false),
       // A launch of the window a moment ago, on a computer that has none noted yet (careful values).
@@ -2850,7 +2851,7 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
         salle: 'salle',
         barre: 40,
       },
-      sources = [watch, framed, `${logo}\n;${scene}\n;window.axolitheScene?.dansLaPage(${JSON.stringify(options)});`],
+      sources = [watch, framed, `${logo}\n;${film}\n;${scene}\n;window.axolitheScene?.dansLaPage(${JSON.stringify(options)});`],
       set = [];
     for (const source of sources)
       set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
@@ -2901,32 +2902,29 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
       })()`),
       { within: 8000 },
     );
-    // The logo fades in place, then the page of every day: no layer, no mark.
+    // The logo opens and becomes the home, then the page of every day: no layer, no mark.
     const left = `performance.getEntriesByName('axolithe:envol').length === 1`;
     await run(
-      'démarrage : le logo effacé sur place, puis la page de tous les jours',
+      'démarrage : le logo ouvert, puis la page de tous les jours',
       () => true,
       asked(`${left} && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
       { within: 9000 },
     );
-    // (Léo, 27/12) Time to see the logo and to read its name, about two seconds from the launch; a page usable later than
-    // that: gone 0.55 s at most after it. The box 0.22 s after it leaves (it is under it), its example 0.5 s after the box
-    // (« axolithe:envol » at its time planned).
+    // (Léo, 31/12) The logo opens 0.21 s after the page is usable (the time to see it whole), and is the home 0.67 s later: the box in the
+    // place of its head, then the recent ones, then the example (« axolithe:envol » at its time planned).
     const moment = name => `(performance.getEntriesByName('axolithe:${name}')[0]?.startTime ?? NaN)`;
     await run(
-      'démarrage : le temps de lire le nom, pas plus ; la saisie après le départ du logo',
+      'démarrage : le logo ne retarde pas la page ; la case, les récentes, puis l’exemple',
       () => true,
       asked(`(() => {
         const usable = ${moment('utilisable')}, leaves = ${moment('envol')}, box = ${moment('montre-saisie')},
-          example = ${moment('montre-exemple')}, launch = ${options.depart} - performance.timeOrigin,
-          long = usable - launch >= 2000;
-        return (long ? leaves - usable <= 550 + 50 : leaves - launch >= 1850 - 50 && leaves - Math.max(usable, launch + 900) <= 950 + 50) &&
-          box - leaves >= 220 - 1 && example - leaves >= 720 - 1;
+          recent = ${moment('montre-recentes')}, example = ${moment('montre-exemple')};
+        return leaves - usable >= 210 - 1 && leaves - usable <= 210 + 50 && box - leaves >= 363 - 1 && recent >= box && example - leaves >= 560 - 1;
       })()`),
       { within: 3000 },
     );
-    // Loaded again (F5, « Redémarrer »): the short scene, at its own clock, the logo fading in place.
+    // Loaded again (F5, « Redémarrer »): the short scene, at its own clock.
     await run(
       'démarrage : rechargée, la scène en court',
       () => send('Page.reload').then(() => wait(100)),
@@ -2935,7 +2933,7 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
       { within: 4000 },
     );
     await run(
-      'démarrage : en court, effacée sur place',
+      'démarrage : en court, ouverte aussi',
       () => true,
       asked(`${left} && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene`),
@@ -3901,7 +3899,7 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
       async () => {
         await newTalkIn('Default project');
         await newTalkCame();
-        vu = await js(`(async () => { const { blocDeDemande } = await import('/chat/demandes/bloc.mjs'), racine = document.getElementById('demandes'), titre = 'La carte graphique est restée prise par la dernière génération.';
+        vu = await js(`(async () => { const { blocDeDemande } = await import('/chat/demandes/bloc.mjs'), racine = document.getElementById('demandes'), titre = 'La carte graphique est restée prise par la dernière création.';
           racine.replaceChildren(blocDeDemande({ nom: titre, titre, seule: true, boutons: [{ mot: 'Libérer le GPU', sorte: 'oui', action() {} }] }).element);
           racine.hidden = false;
           await new Promise(fini => setTimeout(fini, 500));
@@ -4033,8 +4031,8 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
     detail('sous-agents : en attente de son tour');
     await run(
       'sous-agents : il travaille, ce qu’il fait et son temps qui avance',
-      () => etatEnfant('outil', { ms: 4000, etape: { genre: 'cherche', resume: '**/*export*' } }).then(() => true),
-      () => voir(ligne({ signe: 'En cours', objet: 'Cherche **/*export*', bout: '/^([5-9]|[1-9][0-9]) s$/' })),
+      () => etatEnfant('outil', { ms: 4000, etape: { genre: 'cherche', outil: 'glob', resume: '**/*export* in .' } }).then(() => true),
+      () => voir(ligne({ signe: 'En cours', objet: 'Cherche les fichiers dont le nom contient « export »', bout: '/^([5-9]|[1-9][0-9]) s$/' })),
       { within: 5000 },
     );
     detail('sous-agents : il travaille');
@@ -11025,7 +11023,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               'la dictée écoute': () => { write(''); strip(false); },
               'la dictée écrit': () => strip(true),
               'pendant la réponse': () => { strip(null); shown({ send: 'none', cancel: 'grid' }); },
-              '« Libérer le GPU »': () => { shown(); ask(blocDeDemande({ nom: 'La carte', titre: 'La carte graphique est restée prise par la dernière génération.',
+              '« Libérer le GPU »': () => { shown(); ask(blocDeDemande({ nom: 'La carte', titre: 'La carte graphique est restée prise par la dernière création.',
                 seule: true, boutons: [{ mot: 'Libérer le GPU', sorte: 'oui', action: nothing }] })); },
               // (Written where the page reads it: the pill says it at its next word.)
               'un long nom de conversation': () => { shown();
@@ -11661,7 +11659,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     const startingStudio = () => {
         const given = structuredClone(shippedStudio);
         for (const list of Object.values(given.tools))
-          for (const model of list) model.unavailable = 'Le moteur de génération démarre…';
+          for (const model of list) model.unavailable = 'Le moteur de création démarre…';
         return { ...given, engine: { state: 'starting' } };
       },
       reopen = async () => {
@@ -13029,7 +13027,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const rows = ${found}, names = rows.map(row => row.querySelector('.settings-found-name').textContent);
           return rows.length === 4 && names.sort().join('|') === ['Dossier des modèles', 'Localiser les fichiers d’un modèle', 'Un fichier .gguf', 'Version de llama.cpp'].join('|') &&
             document.getElementById('settings-results').textContent === '4 réglages pour « ${word} »' &&
-            rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
+            rows.every(row => row.querySelector('button.settings-found-open')) &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
         })()`), { within: 1500 });
     // (0.6.731) The places of Cloud are found without any account, its pages not drawn yet (index.html,
@@ -13282,7 +13280,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       js(`(() => {
         const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
         if (!block || block.nextElementSibling?.querySelector('[data-settings-section]')?.dataset.settingsSection !== 'Versions' || !block.querySelector('h3')?.dataset.tip) return false;
-        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM') return false;
+        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Création|LLM') return false;
         const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
         return lines.every(line => {
           const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')], widths = items.map(item => item.getBoundingClientRect().width);
@@ -13397,6 +13395,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return place?.width === 860 && place.bottom <= innerHeight && corps.scrollHeight <= corps.clientHeight &&
           depot.innerText.includes('Déposez un modèle') && !document.querySelector('.lab-tete').checkVisibility({ visibilityProperty: true });
       })()`), { within: 2500 });
+    // (31/12) Son titre était 26 px plus haut que celui des autres pages : il sautait quand on changeait de page.
+    for (const height of [600, 800])
+      await run(`Lab : son titre à la hauteur de celui des autres pages (1280 × ${height})`, () =>
+        send('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false }), () =>
+        js(`(() => {
+          const haut = nom => { document.getElementById('settings-tab-' + nom).click(); return document.querySelector('#settings-panel-' + nom + ' .settings-panel-title').getBoundingClientRect().top; };
+          const hauts = ['cloud', 'interface', 'lab'].map(haut), depot = document.querySelector('.lab-depot').getBoundingClientRect();
+          return new Set(hauts).size === 1 && depot.bottom <= innerHeight;
+        })()`), { within: 2500 });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     // (La liste attend d'être lue pour s'ouvrir.)
     const prendre = async bouton => (await click(bouton)) && (await until(() => js(`Boolean(document.querySelector('.lab .menu-lignes button'))`), 3000)) && click('.lab .menu-lignes button');
     const modele = chat(), dedans = `(q => { const b = document.querySelector(q)?.getBoundingClientRect(), p = document.getElementById('lab-page').getBoundingClientRect(); return Boolean(b?.width) && b.left >= p.left && b.right <= p.right && b.top >= p.top && b.bottom <= p.bottom; })`;
@@ -13870,9 +13878,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         // What the page shows (what is kept for screen readers alone is not on screen).
         let seen = page.innerText;
         for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
-        return names.join('|') === 'llama.cpp|Dictée|Génération|Axolithe' &&
+        return names.join('|') === 'llama.cpp|Dictée|Création|Axolithe' &&
           page.querySelectorAll('[data-settings-open="journaux"]').length === 1 && Boolean(lines[3].querySelector('[data-settings-open="journaux"]')) &&
-          !/À jour|Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
+          !/À jour|Prêt à discuter|Moteur arrêté|Environnement de création|Node\\.js|PyTorch|Diffusers/.test(seen) &&
           words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 60) &&
           getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
           // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
@@ -15697,8 +15705,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && !document.getElementById('llm-pages') &&
         // Le choisi en tête, sur toute la largeur.
         rows.every(row => !row.classList.contains('is-chosen') || (row === rows[0] && row.classList.contains('is-head'))) &&
-        // Le logo : à côté du titre, et devant le LLM du chat seulement.
-        document.querySelector('#reg-logo > .vif.logo')?.clientWidth === 40 &&
+        // La mascotte à côté du titre ; le logo devant le LLM du chat seulement.
+        document.querySelector('#reg-mascotte > .mascotte > svg')?.getBoundingClientRect().width === 98 &&
         rows.every(row => (row.querySelector('.vif.logo')?.clientWidth ?? 0) === (row.classList.contains('is-head') ? 20 : 0));
     })()`), { within: 2500 });
   await run('Axolithe : « Chercher un LLM » ne montre que ce qui répond, et le dit quand rien ne répond', () =>
@@ -15843,7 +15851,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           chosen = row.classList.contains('is-chosen') && row.dataset.line.startsWith('local:');
         if (!chosen) return !stop;
         const at = stop.getBoundingClientRect(), settings = row.querySelector('.llm-settings').getBoundingClientRect();
-        return stop.textContent === 'Lancer' && stop.getAttribute('aria-disabled') === 'false' && settings.right <= at.left && at.width > 0;
+        // (31/12) Le fichier de ce LLM d’essai n’existe pas : « Lancer » est grisé et le dit.
+        return stop.textContent === 'Lancer' && stop.getAttribute('aria-disabled') === 'true' && stop.dataset.tip.startsWith('Fichier introuvable : ') && settings.right <= at.left && at.width > 0;
       }) && rows.some(row => row.querySelector('.llm-line-stop'));
     })()`), { within: 2500 });
   await run('Axolithe : la page d’un LLM, ses fichiers, ses réponses, son contexte', () => tap('#llm-list > .llm-row button.llm-settings'), () =>

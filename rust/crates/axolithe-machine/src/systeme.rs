@@ -57,7 +57,7 @@ impl Genre {
             Genre::Modele => "Choisir le modèle GGUF",
             Genre::Projecteur => "Choisir le projecteur de vision",
             Genre::Lora => "Choisir un LoRA",
-            Genre::Generation => "Choisir un modèle de génération",
+            Genre::Generation => "Choisir un modèle de création",
             Genre::Original => "Choisir un modèle à convertir",
             Genre::Tokenizer => "Choisir tokenizer.json",
             Genre::Dossier => "Choisir le dossier des modèles",

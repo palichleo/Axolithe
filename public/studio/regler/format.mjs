@@ -30,7 +30,7 @@ export function formatEtTaille(studio) {
    * why); what is chosen. A take of the bobine set here: those of the bobine. A CLOUD model: its one resolution.
    */
   function shapeModel(workflow) {
-    const tip = 'Dimensions de la prochaine génération',
+    const tip = 'Dimensions de la prochaine création',
       busy = locked() ? 'Une création est en cours.' : '';
     if (etat.bound && !etat.bound.sound) {
       const shape = studio.montage.reelShape();
@@ -204,7 +204,7 @@ export function formatEtTaille(studio) {
       if (item.off) {
         option.disabled = true;
         option.title = item.off;
-      } else if (longer(item, kind)) option.title = 'Plus long à générer';
+      } else if (longer(item, kind)) option.title = 'Plus long à créer';
       menu.add(option);
     }
     menu.value = lit ? 'step:' + lit : width ? 'size:' + sizeKey({ width, height }) : (menu.options[0]?.value ?? '');

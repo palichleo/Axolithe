@@ -23,7 +23,7 @@ export const GENERATION_FOLDERS = [
   'generation-upscale-root',
   'generation-latent-upscale-root',
 ];
-// « À installer » : le même mot pour llama.cpp, la dictée et le moteur de génération, sans accord à faire.
+// « À installer » : le même mot pour llama.cpp, la dictée et le moteur de création, sans accord à faire.
 const COMPONENT_STATES = { missing: 'À installer', error: 'Problème', off: 'Non utilisé' };
 /**
  * (0.6.802) A button greyed says why in its bubble (Léo, 05/12: « grisé = raison dite, jamais muet »): it stays
@@ -151,9 +151,9 @@ export function moteurs(axolithe) {
         rows.transformers?.version && 'Transformers ' + rows.transformers.version,
       ].filter(Boolean),
       environment = ($('generation-status')?.textContent || '').trim(),
-      answer = /^Environnement de génération : ([^·]+?)(?: ·|$)/.exec(environment)?.[1] || '';
+      answer = /^Environnement de création : ([^·]+?)(?: ·|$)/.exec(environment)?.[1] || '';
     // (Sans la création, il ne sert qu'au Lab.)
-    $('python-name').textContent = axolithe.blocs.apporte('creation') ? 'Génération' : 'Lab';
+    $('python-name').textContent = axolithe.blocs.apporte('creation') ? 'Création' : 'Lab';
     $('python-versions').textContent = rows.python?.version ? 'Python ' + rows.python.version : '';
     engineSaid('python-said', [
       [libraries.join(' · '), 'mono'],
@@ -162,8 +162,10 @@ export function moteurs(axolithe) {
       [wrong && `${wrong.name} : ${wrong.detail || COMPONENT_STATES[wrong.state]}`, 'warn'],
       [environment],
     ]);
-    // Il manque : le bouton l'installe ; il est là : il le vérifie.
-    $('generation-test').textContent = engineRows.some(row => row.state === 'missing') ? 'Installer' : 'Vérifier';
+    // Il manque : le bouton l'installe (encadré, comme « Installer » des autres lignes) ; il est là : il le vérifie.
+    const manque = engineRows.some(row => row.state === 'missing');
+    $('generation-test').textContent = manque ? 'Installer' : 'Vérifier';
+    $('generation-test').className = manque ? 'bouton creux' : 'bouton doux';
     const word = (said, kind) => engineWord('python-state', said, kind);
     if (wrong) return word(COMPONENT_STATES[wrong.state] || 'Problème', 'problem');
     if (answer === 'Indisponible' || (environment && !answer)) return word('Indisponible', 'problem');
@@ -318,7 +320,8 @@ export function moteurs(axolithe) {
     bouton.setAttribute('aria-label', bouton.textContent + ' ' + bouton.dataset.modele);
     delete bouton.dataset.idleTip;
     bouton.dataset.tip = marche ? 'Arrêter ce modèle et rendre la mémoire qu’il tient' : 'Charger ce modèle maintenant';
-    greyed(bouton, state.llmLineGreyed);
+    // (Un moteur en marche s'arrête toujours, même si son fichier n'est plus là.)
+    greyed(bouton, state.llmLineGreyed || (marche ? '' : bouton.dataset.absent));
     // (Un chargement raté dit pourquoi, à la place de ce que la ligne dit de lui.)
     const rate = s.state === 'error' ? s.error : '';
     dit.textContent = s.state === 'loading' ? 'Se charge' + avance : rate || dit.dataset.repos;

@@ -616,7 +616,8 @@ export function setupCloudSettings({
           'Les modèles locaux n’en demandent aucun. Un compte ajoute des modèles en ligne, ou débloque un téléchargement.',
         ),
       );
-      empty.append(cloudMark(), text, ...ofCreation(node('span', 'cloud-empty-month', `${amountOf(cloud)} ce mois-ci`)));
+      // (Ce qui est dépensé ne se dit qu'une fois : à droite de « Cloud », dans la liste des Paramètres.)
+      empty.append(cloudMark(), text);
       parts.push(empty, section('Ce qu’un compte apporte'), offersCard());
     } else {
       // (0.6.731) More accounts than the room holds: in pages (« 1 / 2 », two arrows), as « Vos LLM »; never scrolled.

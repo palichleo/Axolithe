@@ -123,7 +123,7 @@ export function laBobine(studio) {
     castMenu: (member, anchor) => studio.castMenu(member, anchor),
     // (0.6.928) « Supprimer » of the takes chosen in the Prises: the Studio's deletion, as for the Archives.
     removeAll: records => removeAll(records),
-    deleteHeld: () => (etat.working ? 'Attendez la fin de la génération en cours pour supprimer.' : ''),
+    deleteHeld: () => (etat.working ? 'Attendez la fin de la création en cours pour supprimer.' : ''),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
     aimed: () => {

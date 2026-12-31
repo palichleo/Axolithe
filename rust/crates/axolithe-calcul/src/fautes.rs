@@ -16,6 +16,8 @@ pub enum Cle {
     Groupe(String),
     Reponse,
     ReponseBrisee,
+    /// `answer if reste < 0` : la condition telle qu'elle est écrite.
+    ReponseSi(String),
     PasRegarde,
     /// Une ligne qui n'a pas pu être lue.
     Illisible(usize),
@@ -44,6 +46,7 @@ impl fmt::Display for Cle {
             Cle::Groupe(nom) => write!(f, "group {nom}"),
             Cle::Reponse => write!(f, "answer"),
             Cle::ReponseBrisee => write!(f, "answer if broken"),
+            Cle::ReponseSi(quand) => write!(f, "answer if {quand}"),
             Cle::PasRegarde => write!(f, "not checked"),
             Cle::Illisible(rang) => write!(f, "line {}", rang + 1),
         }
@@ -81,6 +84,13 @@ pub enum Raison {
     /// La ligne d'une fonction se lit avec sa variable : `Mx(x)`.
     FonctionSansVariable(String),
     HorsDuTableau(String),
+    /// `T.a[9]`, quand le tableau n'a que huit lignes.
+    RangAbsent {
+        table: String,
+        rang: i64,
+        de: i64,
+        a: i64,
+    },
     TableInconnue(String),
     SansDepart(String),
     Boucle(Vec<String>),
@@ -146,6 +156,13 @@ pub enum Raison {
         connus: String,
     },
     ReponseMalFermee,
+    /// Rien que des nombres donnés, ou un titre : une feuille vide.
+    RienDeCalcule,
+    /// `{E} kW`, quand E est en J.
+    ReponseAutreUnite {
+        dite: String,
+        sienne: String,
+    },
     // Calculer.
     DivisionParZero,
     RacineDUnNegatif,
@@ -208,8 +225,11 @@ impl Raison {
             Raison::PasUneFonction(nom) => format!("{nom} is not a function: write {nom}*(...)"),
             Raison::FonctionSansVariable(nom) => format!("{nom} is a function: write {nom}(x)"),
             Raison::HorsDuTableau(cellule) => {
-                format!("{cellule} has one value per row: write last({cellule}), sum({cellule}) or max({cellule})")
+                format!(
+                    "{cellule} has one value per row: write last({cellule}), sum({cellule}), max({cellule}), or one row: {cellule}[2]"
+                )
             }
+            Raison::RangAbsent { table, rang, de, a } => format!("{table} has no row {rang}: they go from {de} to {a}"),
             Raison::TableInconnue(nom) => {
                 format!("there is no table {nom}: add its line, table {nom}: k = 1..n | label")
             }
@@ -295,6 +315,14 @@ impl Raison {
             }
             Raison::ReponseInconnue { nom, connus } => format!("{{{nom}}} is not in the worksheet. Known: {connus}"),
             Raison::ReponseMalFermee => "a { is never closed".into(),
+            Raison::RienDeCalcule => {
+                "nothing is calculated yet: add a line with a formula, like total [€] = a + b".into()
+            }
+            Raison::ReponseAutreUnite { dite, sienne } => {
+                format!(
+                    "a value in {sienne} is followed by {dite}. Give it its own line in [{dite}], then cite its name"
+                )
+            }
             Raison::DivisionParZero => "division by zero".into(),
             Raison::RacineDUnNegatif => "square root of a negative number".into(),
             Raison::LogarithmeDUnNegatif => "logarithm of zero or of a negative number".into(),

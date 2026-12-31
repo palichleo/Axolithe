@@ -1242,7 +1242,7 @@ fn rang_en_serie(demande: &Value) -> u64 {
 
 /// La création faite, la carte seule tenue après elle (`madeHeld`).
 fn fait_carte_tenue(erreur: &str) -> bool {
-    const LIBERATION: &str = "Libération du moteur de génération non confirmée";
+    const LIBERATION: &str = "Libération du moteur de création non confirmée";
     match erreur.find(LIBERATION) {
         Some(ici) => erreur[..ici].trim().is_empty(),
         None => false,

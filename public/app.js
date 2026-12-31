@@ -354,7 +354,6 @@ const settingsSearch = (axolithe.settingsSearch = setupSettingsSearch({
   title: $('settings-results'),
   results: $('settings-search-results'),
   list: $('settings-found'),
-  note: $('settings-neighbours'),
   scroller: $('settings-body'),
   tabName: panel =>
     $('settings-tab-' + panel?.dataset?.settingsPanel)?.querySelector('.settings-tab-label')?.textContent || '',
@@ -576,7 +575,7 @@ const libraryUI = (axolithe.libraryUI = setupLibrary({
   remove: record => studioUI.remove(record),
   // (0.6.623) Several takes chosen: deleted at once, the Studio read once.
   removeAll: records => studioUI.removeAll(records),
-  busy: () => (state.work || state.generating ? 'Attendez la fin de la génération en cours pour supprimer.' : ''),
+  busy: () => (state.work || state.generating ? 'Attendez la fin de la création en cours pour supprimer.' : ''),
   notice,
   // (0.6.154) A bobine of the Archives: opened again in the Bobine.
   openBobine: ({ id }) => openBobine(id),
@@ -701,7 +700,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
     workHeld() ||
     (((state.work && shownHere(state.work.conversationId)) || answering()) && !state.studio?.holds?.()
       ? state.status.toolJob
-        ? 'Génération en cours dans cette conversation : attendez sa fin.'
+        ? 'Création en cours dans cette conversation : attendez sa fin.'
         : 'Axolithe répond : attendez la fin de sa réponse.'
       : ''),
   paying: () => (payingJob() ? 'Une création payante est en cours : attendez sa fin.' : ''),
@@ -1531,8 +1530,8 @@ const promptExamples = setupPromptExamples({
   examples: () => exemplesPour(blocs),
   // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
   shown: () => state.demarree && !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
-  // (0.6.601) In the window of Axolithe, the scene of its start lets the example come 0.5 s after the message box
-  // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
+  // (0.6.601) In the window of Axolithe, the scene of its start lets the example come once the message box is in place
+  // (axolithe-app/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
   held: () => {
     const root = document.documentElement;
     return Boolean(root.dataset.scene) && !(root.dataset.montre ?? '').split(' ').includes('exemple');

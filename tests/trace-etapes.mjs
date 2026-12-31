@@ -381,8 +381,30 @@ test('une référence ou une prise regardée se dit « Regardé », un fichier �
   for (const resume of ['notes.md', 'Prises.txt', '#refs']) assert.equal(dite({ genre: 'lit', ms: 900, resume })[1], 'Lu', resume);
 });
 
-test('(28/12) un motif qui prend tout se dit « tous les fichiers » ; un autre reste tel qu’il est', () => {
-  const vise = resume => objetDit({ genre: 'cherche', ms: 1, resume });
-  assert.deepEqual(['**/*', '*', '*.*', '**', '**/*.*'].map(vise), Array(5).fill('tous les fichiers'));
-  assert.deepEqual(['*.png', 'src/**/*', '**/*.rs'].map(vise), ['*.png', 'src/**/*', '**/*.rs']);
+test('(31/12) une recherche de fichiers se dit en mots ; son motif exact est dans la bulle', () => {
+  const ligne = etape => {
+    const { objet, entier } = ligneDite({ nombre: 1, ...avecSonChemin(etapeLue({ genre: 'cherche', ms: 1, ...etape }), 'F:\\Projets\\site') });
+    return [objet, entier];
+  };
+  for (const [outil, resume, objet, motif] of [
+    ['glob', '**/*export* in .', 'les fichiers dont le nom contient « export »', '**/*export*'],
+    ['glob', '**/*.js in .', 'les fichiers .js', '**/*.js'],
+    ['glob', '*.{ts,tsx} in src/', 'les fichiers .ts ou .tsx dans src', '*.{ts,tsx} (dans src)'],
+    ['glob', '**/test_*.py in .', 'les fichiers .py dont le nom commence par « test_ »', '**/test_*.py'],
+    ['glob', '**/config.* in .', 'les fichiers nommés « config »', '**/config.*'],
+    ['glob', 'package.json in .', 'les fichiers « package.json »', 'package.json'],
+    ['glob', '**/*a*b* in .', 'des fichiers, par leur nom', '**/*a*b*'],
+    ...['**/*', '*', '*.*', '**', '**/*.*'].map(tout => ['glob', tout + ' in .', 'tous les fichiers', tout]),
+    ['glob', 'src/**/* in .', 'tous les fichiers dans src', 'src/**/*'],
+    ['grep', 'export in src', '« export » dans src', 'export (dans src)'],
+    ['grep', 'TODO|FIXME in .', '« TODO » ou « FIXME » dans les fichiers', 'TODO|FIXME'],
+    ['grep', '\\bconsole\\.log in F:\\Projets\\site\\js', '« console.log » dans js', '\\bconsole\\.log (dans js)'],
+    ['grep', 'fn\\s+main in .', 'un texte précis dans les fichiers', 'fn\\s+main'],
+  ])
+    assert.deepEqual(ligne({ outil, resume }), [objet, motif], resume);
+  // Une conversation d'avant ne dit pas l'outil : son appel le dit, avec ses arguments.
+  const appel = { nom: 'grep', arguments: JSON.stringify({ pattern: 'for x in y' }) };
+  assert.equal(objetDit({ genre: 'cherche', ms: 1, resume: 'for x in y', contenu: appel }), '« for x in y » dans les fichiers');
+  // Sans rien pour le savoir (le chemin d'ailleurs, le temps de votre accord), la ligne reste telle qu'elle est.
+  assert.deepEqual(ligne({ outil: 'grep', resume: 'D:\\ailleurs' }), ['D:\\ailleurs', '']);
 });

@@ -2,9 +2,9 @@
 //! vos nombres sans lui, et ne peut pas en dire un autre que le calcul.
 
 use crate::fautes::{Cle, Raison};
-use crate::formule::{Bilan, Expr};
+use crate::formule::Expr;
 use crate::lecture::{est_un_nom, formule};
-use crate::unites::Lecture;
+use crate::unites::{Lecture, Unite, lue};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Morceau {
@@ -14,8 +14,36 @@ pub enum Morceau {
     Calcul(String, Expr),
 }
 
+/// `T.P[12]` sans ses accolades, au milieu de la phrase : il s'affichait tel quel.
+fn avec_ses_accolades(texte: &str) -> String {
+    let est_un_mot = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut refait, mut dedans, mut reste) = (String::new(), false, texte);
+    while let Some(c) = reste.chars().next() {
+        let fin = reste.find(|c| !est_un_mot(c) && c != '.').unwrap_or(reste.len());
+        let (mot, suite) = reste.split_at(fin.max(c.len_utf8()));
+        dedans = (dedans || c == '{') && c != '}';
+        let case = suite.strip_prefix('[').and_then(|dite| dite.split_once(']'));
+        let une_colonne = mot
+            .split_once('.')
+            .is_some_and(|(table, colonne)| est_un_nom(table) && est_un_nom(colonne));
+        if let Some((rang, apres)) = case
+            && !dedans
+            && une_colonne
+            && rang.parse::<i64>().is_ok()
+        {
+            refait.push_str(&format!("{{{mot}[{rang}]}}"));
+            reste = apres;
+        } else {
+            refait.push_str(mot);
+            reste = suite;
+        }
+    }
+    refait
+}
+
 pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
-    let (mut tous, mut reste) = (Vec::new(), texte);
+    let texte = &avec_ses_accolades(texte);
+    let (mut tous, mut reste) = (Vec::new(), texte.as_str());
     while let Some((avant, suite)) = reste.split_once('{') {
         let Some((cite, apres)) = suite.split_once('}') else {
             return Err(Raison::ReponseMalFermee);
@@ -27,7 +55,7 @@ pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
         let cite = cite.split(':').next().unwrap_or_default().trim();
         tous.push(match cite.strip_prefix("limit ") {
             Some(borne) => Morceau::Valeur(Cle::Limite(borne.trim().to_owned())),
-            None => citation(cite),
+            None => citation(cite)?,
         });
         reste = apres;
     }
@@ -37,12 +65,11 @@ pub fn morceaux(texte: &str) -> Result<Vec<Morceau>, Raison> {
     Ok(tous)
 }
 
-fn citation(cite: &str) -> Morceau {
-    let nom = |nom: &str| Morceau::Valeur(Cle::Nom(nom.to_owned()));
+fn citation(cite: &str) -> Result<Morceau, Raison> {
+    let nom = |nom: &str| Ok(Morceau::Valeur(Cle::Nom(nom.to_owned())));
     if est_un_nom(cite) {
         return nom(cite);
     }
-    let calcul = |lue: Expr| Morceau::Calcul(cite.to_owned(), lue);
     // (`{round(f, 1)}` : la feuille sait déjà combien de chiffres montrer.)
     let lue = match formule(cite, Lecture::Compte, None) {
         Err(_) => return nom(cite),
@@ -56,16 +83,11 @@ fn citation(cite: &str) -> Morceau {
     };
     if let Expr::Nom(cite) = &lue {
         nom(cite)
-    } else if let Expr::Cellule(table, _) = &lue {
-        // `{T.total}` : là où finit la colonne.
-        let (bilan, table) = (Bilan::Dernier, table.clone());
-        calcul(Expr::Colonne {
-            bilan,
-            table,
-            corps: Box::new(lue),
-        })
+    } else if let Expr::Cellule(table, colonne) = &lue {
+        // `{T.total}` a une valeur par ligne : laquelle ? Celle de la fin, prise d'office, faisait dire « à 1500 tr/min » celle de 3000.
+        Err(Raison::HorsDuTableau(format!("{table}.{colonne}")))
     } else {
-        calcul(lue)
+        Ok(Morceau::Calcul(cite.to_owned(), lue))
     }
 }
 
@@ -87,15 +109,53 @@ pub fn redigee(morceaux: &[Morceau], dire: impl Fn(&Morceau) -> Option<(String, 
     Some(texte)
 }
 
-/// `mots` sans l'unité par laquelle ils commencent, si c'en est une de celles-ci.
+/// `mots` sans l'unité par laquelle ils commencent, si elle redit une de celles-ci.
 fn sans_l_unite<'a>(mots: &'a str, unites: &[String]) -> &'a str {
     let debut = mots.trim_start();
-    unites
-        .iter()
-        .filter(|unite| !unite.is_empty())
+    let siennes = || unites.iter().filter(|unite| !unite.is_empty());
+    siennes()
         .filter_map(|unite| debut.strip_prefix(unite.as_str()))
         .find(|reste| !reste.starts_with(|c: char| c.is_alphanumeric()))
+        .or_else(|| {
+            let mot = premier_mot(debut);
+            siennes().any(|unite| redit(mot, unite)).then(|| &debut[mot.len()..])
+        })
         .unwrap_or(mots)
+}
+
+fn premier_mot(debut: &str) -> &str {
+    let fin = debut.find(|c: char| c.is_whitespace() || ".,;:!?)".contains(c));
+    &debut[..fin.unwrap_or(debut.len())]
+}
+
+/// « litres » après des L, « articles » après des article, « € » ou « /mois » après des €/mois.
+fn redit(mot: &str, unite: &str) -> bool {
+    let nue = |mot: &str| mot.trim_end_matches('s').to_owned();
+    let dessus = unite.split('/').next().unwrap_or_default();
+    !mot.is_empty() && nue(mot) == nue(dessus)
+        || mot.starts_with('/') && unite.ends_with(mot)
+        || matches!((mesure(mot), mesure(unite)), (Some(a), Some(b)) if a.dimension == b.dimension && a.facteur == b.facteur && a.pi == b.pi)
+}
+
+fn mesure(texte: &str) -> Option<Unite> {
+    lue(texte, Lecture::Compte)
+        .ok()
+        .filter(|unite| !unite.dimension.est_aucune())
+}
+
+/// L'unité écrite après une valeur qui en a une autre : `{E} kW`, quand E est en J. Le nombre serait faux dès qu'il se lit.
+/// (Un petit mot d'une phrase, « a », « in », n'est pas pris pour une unité.)
+pub fn autre_unite<'a>(mots: &'a str, unites: &[String]) -> Option<&'a str> {
+    let mot = premier_mot(mots.trim_start());
+    let est_un_petit_mot =
+        mot.len() < 3 && mot.chars().all(char::is_lowercase) && !mot.starts_with(['k', 'm', 'c', 'g', 'd']);
+    let contredit = !est_un_petit_mot
+        && mesure(mot).is_some()
+        && unites.iter().any(|unite| mesure(unite).is_some())
+        && !unites
+            .iter()
+            .any(|unite| mots.trim_start().starts_with(unite.as_str()) && !unite.is_empty() || redit(mot, unite));
+    contredit.then_some(mot)
 }
 
 /// `texte` où chaque nombre recopié d'une valeur de la feuille est cité à la place : il suivra vos nombres au lieu de devenir faux.
@@ -152,6 +212,9 @@ mod essais {
             "f" => ("11,5 mm", "mm"),
             "limit f" => ("20 mm", "mm"),
             "D" => ("20 ans", "ans"),
+            "V" => ("54,6 L", "L"),
+            "C" => ("300 €/mois", "€/mois"),
+            "n" => ("110 article", "article"),
             _ => return None,
         };
         Some((texte.into(), vec![unite.into()]))
@@ -165,6 +228,11 @@ mod essais {
             ("Elle plie de {f:.1f}mm.", "Elle plie de 11,5 mm."),
             ("Pendant {D}.", "Pendant 20 ans."),
             ("{f} mmm", "11,5 mm mmm"),
+            ("{V} litres.", "54,6 L."),
+            ("{V} L de plus", "54,6 L de plus"),
+            ("{C} € par mois", "300 €/mois par mois"),
+            ("{C} /mois, soit", "300 €/mois, soit"),
+            ("{n} articles, soit", "110 article, soit"),
             ("Rien.", "Rien."),
         ] {
             assert_eq!(
@@ -174,9 +242,28 @@ mod essais {
             );
         }
         assert_eq!(redigee(&morceaux("{x}").unwrap(), dire), None);
+        let contredite = |mots, unite: &str| autre_unite(mots, &[unite.to_owned()]);
+        assert_eq!(contredite(" kW.", "J"), Some("kW"));
+        assert_eq!(contredite(" L d'essence", "m³"), Some("L"));
+        for (mots, unite) in [
+            (" L", "L"),
+            (" litres", "L"),
+            (" €", "€/mois"),
+            (" a month", "€"),
+            (" in interest", "€"),
+            (" par mois", "€"),
+            (" at most", "kW"),
+            (" de plus", "€"),
+            (" an", "€"),
+            (" kW", ""),
+        ] {
+            assert_eq!(contredite(mots, unite), None, "{mots} après {unite}");
+        }
         assert_eq!(morceaux("{f"), Err(Raison::ReponseMalFermee));
         let cites = |texte: &str| morceaux(texte).unwrap();
         assert_eq!(cites("{round(f, 1)}"), cites("{f}"));
+        assert_eq!(cites("À T.P[12] kW, L.net."), cites("À {T.P[12]} kW, L.net."));
+        assert_eq!(cites("{T.P[12]} kW [1], art. 3[2]").len(), 2);
         assert!(matches!(&cites("{V - C}")[0], Morceau::Calcul(ecrit, _) if ecrit == "V - C"));
     }
 

@@ -244,6 +244,7 @@ test('la page : sans compte, la planche « aucun compte » et le montant « 0,00
   assert.match(pages.home.textContent, /Aucun compte connecté/);
   assert.match(pages.home.textContent, /Ce qu’un compte apporte/);
   assert.ok(!/Dépenses/.test(pages.home.textContent), 'pas de dépenses sans compte payant');
+  assert.doesNotMatch(pages.home.textContent, /0,00 $/, 'le montant n’est dit qu’une fois, à droite de « Cloud »');
   assert.deepEqual(amounts, ['0,00 $']);
   // (28/12) Partout le même geste, « Coller une clé », et le champ dans la ligne : on ne change pas de page.
   assert.equal(find(pages.home, 'Coller un jeton'), undefined);

@@ -273,6 +273,7 @@ export function ligneDeCamera(studio) {
       key: etat.mode,
       boule: ballAs(ballIn(draft.camera), cameraLine.kind),
       photo: image?.preview ?? null,
+      relief: relief?.data?.info ?? null,
       dessous: false,
       choisi: Boolean(draft.camera),
       etiquette: 'À créer',

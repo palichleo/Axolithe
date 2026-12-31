@@ -1424,7 +1424,7 @@ test('pourquoi un geste ne peut pas se faire ici, d’après ce que le serveur d
   assert.equal(raisonDe(geste, 'image', null), '', 'pas encore dit : on ne grise pas');
   assert.equal(raisonDe(geste, 'image', { edit: ['image'] }), '');
   assert.equal(raisonDe(geste, 'image', { edit: [] }), geste.sinon);
-  assert.equal(raisonDe(geste, 'image', { edit: [], engine: { edit: { image: 'Qwen' } } }), 'Les fichiers de Qwen sont là : il manque le moteur de génération.');
+  assert.equal(raisonDe(geste, 'image', { edit: [], engine: { edit: { image: 'Qwen' } } }), 'Les fichiers de Qwen sont là : il manque le moteur de création.');
 });
 
 test('la forme d’une prise, avant que son fichier soit lu, et le titre d’une demande', () => {

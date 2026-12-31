@@ -29,7 +29,7 @@ export function lignes(studio) {
       const absent = node('p', 'studio-model-note studio-absent-note', workflow.does ? workflow.does + ' ' : ''),
         // (0.6.479) Its files all here, the engine of a new installation alone to fetch (Qwen-Image-Edit, 27/11).
         lacks = engineOnly(workflow.missing)
-          ? 'Il manque le moteur de génération · '
+          ? 'Il manque le moteur de création · '
           : resteAPreparer(workflow.missing)
             ? 'Téléchargé · '
             : 'Pas sur cet ordinateur · ';

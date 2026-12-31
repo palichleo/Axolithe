@@ -25,6 +25,8 @@ pub struct Ouverte {
     pub web: Option<axolithe_store::web::PageLue>,
     /// La recherche sur le web qui se fait (`websearch`), puis ses résultats.
     pub recherche: Option<axolithe_store::web::Recherche>,
+    /// L'outil qui cherche (`glob`, `grep`) : la page en dit ce qu'il vise.
+    pub outil: Option<String>,
     /// Les anciennes conversations trouvées, ou celle lue (`recall`).
     pub anciennes: Option<axolithe_store::recherche::vues::Anciennes>,
     /// La maquette montrée (`preview`) ; dite juste avant sa fin.
@@ -61,6 +63,7 @@ impl Ouverte {
             compact: None,
             web: None,
             recherche: None,
+            outil: None,
             anciennes: None,
             apercu: None,
             feuille: None,
@@ -112,6 +115,7 @@ impl Ouverte {
             .avec_compact(self.compact.clone())
             .avec_web(self.web.clone())
             .avec_recherche(self.recherche.clone())
+            .avec_outil(self.outil.clone())
             .avec_anciennes(self.anciennes.clone())
             .avec_apercu(self.apercu.clone())
             .avec_feuille(self.feuille)

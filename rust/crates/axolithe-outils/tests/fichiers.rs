@@ -201,6 +201,14 @@ async fn lire_hors_du_workspace_demande_l_accord_et_un_refus_ne_lit_rien() {
         .unwrap();
     appeler_avec(&b, "grep", json!({"pattern":"ici"}), &non).await.unwrap();
     assert!(non.demandes().is_empty());
+    // Ce que la ligne d’une recherche vise : son motif, puis son dossier (la page le redit en mots) ; rien tant qu’il manque.
+    let vise = |outil: &str, arguments| b.trouver(outil).unwrap().decrire(&arguments);
+    assert_eq!(vise("glob", json!({"pattern":"*.txt"})), "*.txt in .");
+    assert_eq!(
+        vise("grep", json!({"pattern":"for x in y","path":"src"})),
+        "for x in y in src"
+    );
+    assert_eq!(vise("grep", json!({"path":"src"})), "");
     // Dehors, refusé : rien n'est lu, le modèle lit pourquoi.
     for (outil, arguments) in [
         ("read", json!({"path":"../ailleurs/note.txt"})),

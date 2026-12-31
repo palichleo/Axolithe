@@ -473,7 +473,7 @@ async fn un_film_occupe_le_moteur() {
     };
     attendre_occupe(&moteur).await;
     let refus = demander(&moteur, (Methode::Generate, json!({}))).await.unwrap_err();
-    assert_eq!(refus.texte(), "Le moteur de génération exécute déjà une tâche.");
+    assert_eq!(refus.texte(), "Le moteur de création exécute déjà une tâche.");
     film.await.unwrap().unwrap();
     assert!(!moteur.etat().busy);
     assert_eq!(

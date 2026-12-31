@@ -148,7 +148,7 @@ export function creationsALaMain(axolithe) {
         await revealStudio();
         if (signal.aborted || !shownHere(talkId)) return null;
         following = axolithe.studioUI.followAgain(null, { animate: { record, index } });
-        if (!following) throw Error(axolithe.studioUI.finishBlocked() || 'Attendez la fin de la génération en cours.');
+        if (!following) throw Error(axolithe.studioUI.finishBlocked() || 'Attendez la fin de la création en cours.');
         onProgress = axolithe.studioUI.follow;
         onProgress('Axolithe regarde l’image…', null);
         await waitForModel(api, signal, status => {
@@ -196,10 +196,10 @@ export function creationsALaMain(axolithe) {
       if (result.record) return result.record;
       if (result.cancelled || signal.aborted) return null;
       // Animer: the Studio, which followed it, said its failure under its screen (settled).
-      throw Object.assign(Error(result.error || 'La génération a échoué.'), { shown: animate });
+      throw Object.assign(Error(result.error || 'La création a échoué.'), { shown: animate });
     } catch (error) {
       if (following) {
-        await axolithe.studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
+        await axolithe.studioUI.settled({ error: signal.aborted ? 'Création arrêtée.' : error.message });
         error.shown = true;
       }
       if (signal.aborted) return null;

@@ -537,7 +537,7 @@ test('pendant une réponse ou une génération, chaque modèle est grisé avec s
   await settled();
   const mimo = ui.key('local:p2');
   assert.equal(mimo.getAttribute('aria-disabled'), 'true');
-  assert.equal(mimo.dataset.tip, 'Attendez la fin de la réponse ou de la génération en cours.');
+  assert.equal(mimo.dataset.tip, 'Attendez la fin de la réponse ou de la création en cours.');
   mimo.onclick();
   await settled();
   assert.ok(!ui.asked.some(([route]) => route === 'models/select'));

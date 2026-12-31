@@ -930,8 +930,9 @@ async fn le_filigrane_est_dans_le_coin_et_nulle_part_ailleurs() {
         for y in 0..cote {
             for x in 0..cote {
                 let (a, b) = (point(marque, cote, x, y), point(propre, cote, x, y));
-                // Le dessin lui-même, clair sur le bleu : son ombre ne compte pas.
-                if a.iter().zip(b).map(|(a, b)| a - b).min().unwrap() > 24 {
+                // Le dessin lui-même, plus clair que le bleu (les branchies, grises, ne le sont pas en bleu) : son ombre, plus
+                // sombre partout, ne compte pas.
+                if a.iter().zip(b).map(|(a, b)| a - b).max().unwrap() > 24 {
                     xs.push(x);
                     ys.push(y);
                 }

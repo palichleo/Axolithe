@@ -94,6 +94,51 @@ class SceneTests(unittest.TestCase):
         self.assertAlmostEqual(again['scale'], info['scale'] * 2, places=4)
 
 
+def standing(across, ground=True, width=384, height=224):
+    """A thing standing at `across` (its middle, 0 to 1) four times nearer than a wall, on a ground that comes nearer to the bottom."""
+    rows = np.arange(height)[:, None] / height
+    d = np.maximum(0.2, 1.6 * (rows - 0.45) if ground else 0.2).repeat(width, axis=1).astype(np.float32)
+    middle = round(across * width)
+    d[60:190, middle - 30 : middle + 30] = np.maximum(d[60:190, middle - 30 : middle + 30], 0.8)
+    return d
+
+
+def shape_of(info):
+    shape = info['shape']
+    runs = [int(n) for n in shape['runs'].split()]
+    return np.repeat(np.arange(len(runs)) % 2 == 1, runs).reshape(shape['height'], shape['width'])
+
+
+class SubjectTests(unittest.TestCase):
+    def test_the_subject_is_found_wherever_it_is_and_the_ball_turns_at_its_distance(self):
+        for across in (0.12, 0.5, 0.85):
+            with self.subTest(across=across):
+                d = standing(across)
+                z, info = scene.scene(d)
+                found, there = shape_of(info), np.zeros((112, 192), bool)
+                middle = round(across * 384) // 2
+                there[30:92, middle - 15 : middle + 15] = True
+                self.assertGreater((found & there).sum() / (found | there).sum(), 0.85)
+                self.assertAlmostEqual(float(z[100, round(across * 384)]), scene.DISTANCE, places=2)
+                self.assertGreater(info['backdrop'], 1.5 * scene.DISTANCE)
+
+    def test_a_scenery_has_no_subject(self):
+        rows = np.arange(224)[:, None] / 224
+        ground = np.maximum(0.05, 1.6 * (rows - 0.4)).repeat(384, axis=1)
+        quay = ground.copy()
+        quay[150:] *= 2  # a quay from one side to the other, above the water
+        for name, d in (('a ground', ground), ('a quay', quay), ('a wall', np.ones((224, 384)))):
+            with self.subTest(name=name):
+                _z, info = scene.scene(d.astype(np.float32))
+                self.assertIsNone(info['shape'])
+                json.dumps(info, allow_nan=False)
+
+    def test_what_is_half_out_of_the_image_is_told_to_the_last_pixel(self):
+        mask = np.zeros((8, 8), bool)
+        mask[4:, 4:] = True
+        np.testing.assert_array_equal(shape_of(dict(shape=scene._shape(mask))), mask[::2, ::2])
+
+
 class RequestTests(unittest.TestCase):
     def test_a_request_names_an_image_a_size_and_the_folder_of_depth_anything(self):
         with tempfile.TemporaryDirectory() as root:

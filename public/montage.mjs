@@ -2831,7 +2831,7 @@ export function setupMontage({
     }
     if (writing || arranging) return { kind: 'bobine', said: `Axolithe écrit dans « ${montage.name} ».` };
     const why = busyWith() || '';
-    return /^(Génération|Une création est) en cours|^Le Studio a encore/.test(why)
+    return /^(Création|Une création est) en cours|^Le Studio a encore/.test(why)
       ? { kind: 'outside', said: 'Une création est en cours.' }
       : { kind: '', said: '' };
   }

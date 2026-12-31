@@ -30,6 +30,7 @@ export function raisonDite({ genre, min = null, max = null, nombre = '', libelle
     'trop-de-lignes': `Trop long : ${Number(max).toLocaleString('fr-FR')} lignes au plus.`,
     solution: 'Pas une seule solution ici.',
     vide: 'Rien à parcourir.',
+    'ligne-absente': 'Le tableau n’a plus cette ligne.',
     'trop-grand': 'Trop grand pour être calculé.',
     attend: `Attend : ${libelle}`,
   };

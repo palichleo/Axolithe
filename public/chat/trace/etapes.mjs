@@ -7,6 +7,7 @@
  */
 import { compte, jourDit, lieuxDits, OU_DIT, perdue, remplacee } from '../../memoire/mots.mjs';
 import { ouvreUnTour } from '../../transcript.mjs';
+import { rechercheDeFichiers } from './cherche.mjs';
 import { commandeDite } from './commande.mjs';
 import { tailles } from './jauge.mjs';
 import { rangementDe, rangementDit } from './rangement.mjs';
@@ -71,7 +72,7 @@ const nombre = valeur => (Number.isInteger(valeur) && valeur >= 0 ? valeur : nul
 export function etapeLue(etape) {
   if (!estConnu(etape?.genre)) return null;
   const lue = { genre: etape.genre, ms: Number.isFinite(etape.ms) && etape.ms >= 0 ? etape.ms : null, resume: typeof etape.resume === 'string' ? etape.resume : '' };
-  for (const nom of ['texte', 'appel']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
+  for (const nom of ['texte', 'appel', 'outil']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
   for (const nom of ['compact', 'web', 'recherche', 'apercu', 'feuille', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
   if (SIGNES[etape.issue]) Object.assign(lue, { issue: etape.issue, code: etape.code });
   if (etape.essai) lue.essai = etape.essai;
@@ -184,6 +185,8 @@ export function avecSonChemin(etape, dossier) {
   }
   if (!etape || !['lit', 'cherche', 'ecrit', 'montre'].includes(etape.genre) || etape.web || etape.recherche) return etape;
   if (etape.conversations || etape.conversation) return etape;
+  // (Une recherche de fichiers se dit en mots : son dossier s'y nommera depuis celui du projet.)
+  if (etape.genre === 'cherche') return { ...etape, racine: dossier };
   const range = rangementDe(etape);
   if (range) {
     const entier = rangementDit(range),
@@ -210,8 +213,8 @@ const surUneLigne = texte => {
 export const EFFACEE = 'conversation effacée';
 export const effacee = etape => Boolean(etape.conversation?.effacee);
 
-/** Un motif qui prend tout (étoiles seules, avec ou sans « .* », à toute profondeur). */
-const TOUT = /^(?:\*\*\/)*\*{1,2}(?:\.\*)?$/;
+/** La recherche de fichiers d'une étape, en mots (cherche.mjs). */
+const fichiersDits = etape => rechercheDeFichiers(etape, chemin => cheminDit(chemin, etape.racine));
 
 /** Ce que l'étape vise, sur une ligne. */
 export function objetDit(etape) {
@@ -226,8 +229,8 @@ export function objetDit(etape) {
   if (etape.genre === 'pense') return (etape.vivante ? paragraphes(etape.texte).at(-1) : '') || etape.resume || paragraphes(etape.texte)[0] || '';
   if (estUnePage(etape)) return [etape.web.titre, etape.web.site].filter(Boolean).join(' · ');
   if (estUneRecherche(etape)) return etape.recherche.requete;
-  // « **/* » ne se lit pas : il a cherché partout.
-  if (etape.genre === 'cherche' && TOUT.test(etape.resume.trim())) return 'tous les fichiers';
+  const fichiers = fichiersDits(etape);
+  if (fichiers) return fichiers.objet;
   if (etape.nombre > 1) return `${etape.nombre} × ${etape.resume}`.trim();
   const range = rangementDe(etape);
   return surUneLigne(etape.vise ?? (range ? rangementDit(range) : etape.resume));
@@ -284,7 +287,7 @@ export function ligneDite(etape) {
     signe,
     verbe: perdu ? (remplacee(etape) ? 'Remplacé' : 'Oublié') : etape.avant ? 'Changé' : etape.vivante ? present : etape.issue === 'refuse' ? infinitif : passe,
     objet: objetDit(etape),
-    entier: !etape.vise ? '' : range ? rangementDit(range) : etape.resume,
+    entier: fichiersDits(etape)?.motif ?? (!etape.vise ? '' : range ? rangementDit(range) : etape.resume),
     bout: boutDit(etape),
     fort: Boolean(signe) && signe !== 'a-venir',
     barre: etape.issue === 'refuse' || perdu,

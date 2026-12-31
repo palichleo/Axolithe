@@ -253,7 +253,7 @@ async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
     banc.createur.arreter(None, Some(&travail)).unwrap();
     let fini = attendre(&banc).await;
     assert_eq!(fini["state"], "cancelled");
-    assert_eq!(fini["error"], "Génération arrêtée.");
+    assert_eq!(fini["error"], "Création arrêtée.");
     assert!(fini.get("record").is_none());
     assert!(!banc.createur.active(), "la carte est rendue");
     assert!(en_cours(&banc).await.is_empty());
@@ -989,11 +989,11 @@ async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
     };
     let (acceptee, ()) = tokio::join!(banc.createur.accepter(accepter(&proposee, "")), arret);
     let refus = acceptee.unwrap_err();
-    assert_eq!(refus.texte(), "Génération arrêtée.");
+    assert_eq!(refus.texte(), "Création arrêtée.");
     let etat = banc.createur.etat_dit(false).unwrap();
     assert_eq!(
         (etat["state"].as_str(), etat["error"].as_str()),
-        (Some("cancelled"), Some("Génération arrêtée."))
+        (Some("cancelled"), Some("Création arrêtée."))
     );
     assert!(banc.moteur.recus().is_empty());
     assert!(!banc.createur.active());
@@ -1099,7 +1099,7 @@ async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
         .unwrap_err();
     assert_eq!(
         refus.texte(),
-        "Cette génération ne peut plus être relancée : demandez-la de nouveau."
+        "Cette création ne peut plus être relancée : demandez-la de nouveau."
     );
 }
 

@@ -13,6 +13,7 @@
  */
 
 import { blurred } from './media-light.mjs';
+import { BORD, enSvg, icone } from './vivant/icone.mjs';
 
 export const ROOMS = ['salle', 'ecran', 'nuit', 'velours', 'tirage', 'lavande'];
 /** Le fond : l'essence (par défaut), l'anodisée, l'irisée, ou la lumière de la dernière prise (vivant/fond.css). */
@@ -312,11 +313,6 @@ export function prepareTakeLight(key, picture, doc = globalThis.document) {
   return light;
 }
 
-// La tuile du favicon (favicon.svg) : le logo sur sa tuile sombre.
-const TILE =
-  "<rect width='32' height='32' rx='7' fill='#141318'/>" +
-  "<path fill='#EEE8DE' d='M12 4h3v3h-3zM12 9h3v3h-3zM12 14h3v3h-3zM12 19h3v3h-3zM12 24h3v3h-3zM8 9h3v3h-3zM8 14h3v3h-3zM8 19h3v3h-3zM5 9h2v2h-2zM5 20h2v2h-2zM16 4a11.5 11.5 0 0 1 0 23z'/>";
-
 /**
  * Une prise prête pendant que la page est cachée (logo.md) : un voyant de la couleur d'accent dans le
  * coin de l'icône de l'onglet, à la place des icônes de la page, qui reviennent quand elle est revue.
@@ -334,9 +330,7 @@ export function showTakeReady(doc = document) {
   ready.href =
     'data:image/svg+xml,' +
     encodeURIComponent(
-      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>" +
-        TILE +
-        `<circle cx='25.4' cy='6.6' r='5.6' fill='${accent}' stroke='#141318' stroke-width='2'/></svg>`,
+      enSvg(icone(32), 32, 32, `<circle cx="25.4" cy="6.6" r="5.6" fill="${accent}" stroke="${BORD}" stroke-width="2"/>`),
     );
   for (const link of links) link.remove();
   head.append(ready);

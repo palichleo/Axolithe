@@ -476,11 +476,15 @@ impl Lecteur<'_> {
         }
         let appelee = self.voir() == Some(&Signe::Ouvre);
         if let Some((table, colonne)) = mot.split_once('.') {
-            return if appelee {
-                illisible(format!("{mot} is a column, not a function"))
-            } else {
-                Ok(Expr::Cellule(table.to_owned(), colonne.to_owned()))
-            };
+            let cellule = Expr::Cellule(table.to_owned(), colonne.to_owned());
+            return Ok(match self.un_rang()? {
+                Some(rang) => Expr::Ligne {
+                    table: table.to_owned(),
+                    corps: Box::new(cellule),
+                    rang: Box::new(rang),
+                },
+                None => cellule,
+            });
         }
         if !appelee {
             return if est_reserve(mot) {
@@ -499,6 +503,24 @@ impl Lecteur<'_> {
         let recus = self.recus()?;
         self.profondeur -= 1;
         self.appel(if decibels { "log10" } else { mot }, recus)
+    }
+
+    /// `[6]`, `(6)` ou `[12*y]`, juste après une colonne : une seule de ses lignes.
+    fn un_rang(&mut self) -> Result<Option<Expr>, Raison> {
+        if self.prendre(&Signe::Ouvre) {
+            let rang = self.somme()?;
+            self.fermer()?;
+            return Ok(Some(rang));
+        }
+        // (« T.a [m] » : une unité de trop, qui se dit.)
+        let Some(Signe::Unite(dite)) = self.voir().cloned() else {
+            return Ok(None);
+        };
+        let rang = formule(&dite, self.lecture, None)
+            .ok()
+            .filter(|_| dite.trim().parse::<i64>().is_ok() || unites::lue(&dite, self.lecture).is_err());
+        self.ici += usize::from(rang.is_some());
+        Ok(rang)
     }
 
     /// Ce qui est entre les parenthèses d'une fonction, la première déjà passée.

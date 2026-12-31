@@ -625,7 +625,7 @@ export function setupDistribution({
       always = Object.assign(node('textarea', 'cast-field-input cast-field-always'), { value: member.always, maxLength: CAST_LIMITS.always, rows: 2 });
     arrow.setAttribute('aria-hidden', 'true');
     always.setAttribute('aria-label', 'Ce qu’Axolithe ajoute toujours');
-    always.placeholder = member.kind === 'place' ? 'white lighthouse on black rocks, stormy sea' : 'young woman, long brown hair, red raincoat';
+    always.placeholder = member.kind === 'place' ? 'narrow street at night, neon light on wet cobblestones' : 'young woman, long brown hair, red raincoat';
     always.title = 'Ce qui ne change pas d’une prise à l’autre : ajouté au prompt de chaque prise où il figure';
     always.onblur = () => void flush(member.id);
     const example = node('p', 'cast-example');
@@ -761,7 +761,7 @@ export function setupDistribution({
         descriptions.delete(member.id);
         if (sheet?.id === member.id) drawSheet(draftOf(member.id));
       });
-    words.placeholder = member.kind === 'place' ? 'An old red and white lighthouse on a cliff, at dusk' : 'A young woman, long dark hair, red raincoat';
+    words.placeholder = member.kind === 'place' ? 'A small café by a tall window, warm evening light' : 'A young woman, long dark hair, red raincoat';
     words.title = 'Ce que l’image montre, de préférence en anglais : la ligne « Toujours » est ajoutée';
     words.oninput = () => void descriptions.set(member.id, words.value);
     words.onkeydown = event => {

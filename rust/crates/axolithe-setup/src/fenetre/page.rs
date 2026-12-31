@@ -52,7 +52,13 @@ const FICHIERS: &[(&str, &[u8])] = &[
     d_axolithe!("fenetre/decoupe-onglets.mjs"),
     d_axolithe!("fenetre/decoupe-dessin.mjs"),
     d_axolithe!("fenetre/decoupe-forme.mjs"),
-    d_axolithe!("vivant/axo.js"),
+    d_axolithe!("vivant/forme.js"),
+    d_axolithe!("vivant/tons.mjs"),
+    d_axolithe!("vivant/cadence.mjs"),
+    d_axolithe!("vivant/mascotte.mjs"),
+    d_axolithe!("vivant/mascotte/corps.mjs"),
+    d_axolithe!("vivant/mascotte/dessin.mjs"),
+    d_axolithe!("vivant/mascotte/humeurs.mjs"),
     d_axolithe!("assets/matiere/metal.webp"),
     d_axolithe!("assets/matiere/metal-noir.webp"),
     d_axolithe!("fonts/Geist-latin.woff2"),
@@ -95,7 +101,15 @@ mod essais {
     /// Les adresses qu'un fichier cite : `from '…'`, `import('…')`, `url('…')`, `href="…"`, `src="…"`, `'/assets/…'`.
     fn citees(texte: &str) -> Vec<String> {
         let mut trouvees = Vec::new();
-        for debut in ["from '", "url('", "href=\"", "src=\"", "import('", "= '/assets/"] {
+        for debut in [
+            "from '",
+            "import '",
+            "url('",
+            "href=\"",
+            "src=\"",
+            "import('",
+            "= '/assets/",
+        ] {
             for morceau in texte.split(debut).skip(1) {
                 let fin = if debut.ends_with('"') { '"' } else { '\'' };
                 let mot = morceau.split(fin).next().unwrap_or_default();

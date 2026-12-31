@@ -48,8 +48,11 @@ function fausseFenetre({ calme = false } = {}) {
 }
 // (Le dessin fait ses toiles dans la page.)
 globalThis.document ??= fausseFenetre().document;
+globalThis.Path2D ??= class { rect() {} };
 const { creerMoteur } = await import('../public/vivant/vif.mjs'),
-  { attente, avancer, cale, creer, dire, tracer } = await import('../public/vivant/logo.mjs');
+  { attente, avancer, cale, creer, dire, tracer } = await import('../public/vivant/logo.mjs'),
+  { Axo } = await import('../public/vivant/axo.mjs'),
+  { sur } = await import('../public/vivant/peindre-logo.mjs');
 
 /** Un logo déjà dessiné une fois, et de quoi le faire vivre `secondes`. */
 function logoVu(options) {
@@ -57,6 +60,58 @@ function logoVu(options) {
   tracer(logo, toile, contexte, 24, 24, false);
   return { logo, toile, contexte, vivre: secondes => { for (let i = 0; i < Math.round(30 * secondes); i++) avancer(logo, 1 / 30); } };
 }
+
+test('la forme du logo : à chaque petite taille, tout tombe sur les pixels, rien ne se touche ni ne dépasse', () => {
+  assert.deepEqual(AXO.CALES, [12, 16, 18, 20, 24, 32, 36, 40, 48]);
+  for (const px of AXO.CALES) {
+    const { tete, branchies } = AXO.forme(px);
+    for (const p of [tete, ...branchies]) assert.ok([p.x, p.y, p.h, p === tete ? 0 : p.l].every(Number.isInteger) && p.x >= 0 && p.y >= 0 && p.x + p.l <= px && p.y + p.h <= px, `${px} : ${JSON.stringify(p)}`);
+    const [haut, milieu, bas] = branchies;
+    assert.ok(haut.y + haut.h < milieu.y && milieu.y + milieu.h < bas.y && branchies.every(b => b.x + b.l < tete.x), `${px} : un écart partout`);
+    assert.ok(milieu.l > haut.l && milieu.h >= haut.h, `${px} : celle du milieu est la plus grande`);
+  }
+});
+
+/** La couleur d'une branchie allumée, au milieu du logo, `secondes` après `etat`. */
+function teinteDe(etat, secondes) {
+  const px = 24,
+    data = new Uint8ClampedArray(4 * px * px).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)),
+    contexte = new Proxy({}, { get: (_, nom) => (nom === 'createImageData' ? () => (toile.peinte ??= { data: new Uint8ClampedArray(4 * px * px) }) : () => ({ addColorStop() {} })), set: () => true }),
+    toile = { getContext: () => contexte },
+    avant = document.createElement,
+    a = new Axo();
+  document.createElement = () => ({ getContext: () => new Proxy({}, { get: (_, nom) => (nom === 'getImageData' ? () => ({ data }) : () => ({ addColorStop() {} })), set: () => true }) });
+  try {
+    a.va(etat);
+    for (let i = 0; i < 30 * secondes; i++) (a.pas(1 / 30), sur(toile, px, px, a));
+  } finally {
+    document.createElement = avant;
+  }
+  return [...toile.peinte.data.slice(4 * (12 * px + 6), 4 * (12 * px + 6) + 3)];
+}
+test('le logo : gris et ivoire quand il travaille ; les couleurs du fond ne viennent que quand il demande', () => {
+  const ecart = ([r, v, b]) => Math.max(r, v, b) - Math.min(r, v, b);
+  for (const etat of ['repos', 'lit', 'ecrit', 'ecoute']) assert.ok(ecart(teinteDe(etat, 1)) < 25, etat);
+  assert.ok(ecart(teinteDe('demande', 1.6)) > 120);
+});
+
+test('le logo : le coup de queue et la chute se voient à 24 px ; la voix allume ses branchies l’une après l’autre', () => {
+  const suivre = (etat, combien = 60) => {
+    const a = new Axo(), vus = new Set();
+    a.va(etat);
+    for (let i = 0; i < combien; i++) (a.pas(1 / 30), vus.add(Math.round(24 * a.monte())));
+    return [...vus].sort((x, y) => x - y);
+  };
+  assert.deepEqual([suivre('fini'), suivre('rate'), suivre('ecrit')], [[-1, 0, 1], [0, 1], [0]]);
+  const a = new Axo(), lumieres = () => [-1, 0, 1].map(j => a.laBranchie(j)[0]);
+  a.va('ecoute');
+  for (let i = 0; i < 60; i++) a.pas(1 / 30);
+  assert.ok(lumieres().every(l => l < 0.3), 'il se tait : elles sont sombres');
+  a.voix = 1;
+  for (let i = 0; i < 5; i++) a.pas(1 / 30);
+  const [haut, milieu, bas] = lumieres();
+  assert.ok(haut > milieu && milieu > bas, String([haut, milieu, bas]));
+});
 
 test('le logo : seul à l’écran, il ne prend rien à la carte graphique, et au repos plus aucune image n’est demandée', () => {
   const vue = fausseFenetre(), moteur = creerMoteur(vue), toile = moteur.vif('logo', { etat: 'travaille', uni: true });
@@ -153,7 +208,7 @@ test('le logo, avec « moins d’animations » : une seule image, refaite quand 
   vue.voir(toile);
   assert.equal(vue.passer(2), 1);
   assert.equal(vue.passer(10), 0);
-  const peintes = toile.effacee;
+  const peintes = toile.effacee ?? 0;
   moteur.animer(toile, 'parti');
   assert.equal(vue.passer(1), 1);
   assert.ok(toile.effacee > peintes);

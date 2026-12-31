@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 /// Un film bien plus long qu'un clip, quand c'est l'application qui le confie.
 pub const FILM_DIT: &str = "Un film de cette longueur se monte dans la Bobine, un plan par prise.";
 /// Des prises demandées pour la bobine, quand aucun mot n'est venu avec l'appel.
-pub const BOBINE_DIT: &str = "Je prépare ces prises dans la Bobine : rien n’est généré avant « Créer ».";
+pub const BOBINE_DIT: &str = "Je prépare ces prises dans la Bobine : rien n’est créé avant « Créer ».";
 /// Un appel écrit en texte quand des outils étaient offerts, et sans autre mot.
-pub const OUTIL_PAS_LANCE: &str = "Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.";
+pub const OUTIL_PAS_LANCE: &str = "Je n’ai pas pu lancer cet outil : la création est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.";
 /// Le même sans outil offert.
 pub const PLUS_DE_GENERATION: &str =
-    "Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.";
+    "Je ne peux pas lancer d’autre création dans ce message. Renvoyez votre demande pour que je réessaie.";
 /// La note d'un appel refusé, dite au modèle ; son début est `axolithe_store::messages::APPEL_REFUSE` (un essai le tient).
 pub const NOTE_REFUS: &str =
     "Appel refusé avant toute génération. Corrige les arguments sans inventer d’identifiant, ou réponds sans outil.";

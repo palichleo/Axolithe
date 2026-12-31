@@ -180,14 +180,14 @@ mod essais_verifier {
         assert_eq!(garde["modelsDir"], "");
         assert!(!garde.contains_key("enabled"));
         for (valeur, phrase) in [
-            (json!({}), "Chemin de génération invalide."),
+            (json!({}), "Chemin de création invalide."),
             (
                 json!({ "pythonPath": "", "modelsDir": "relatif" }),
                 "Un chemin absolu est requis.",
             ),
             (
                 json!({ "pythonPath": "", "maxIterations": 0 }),
-                "Paramètres de génération invalides.",
+                "Paramètres de création invalides.",
             ),
         ] {
             assert_eq!(verifier(&valeur).unwrap_err().texte(), phrase, "{valeur}");

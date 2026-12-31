@@ -298,7 +298,7 @@ export function setupModelChoice({
   }
 
   /** Why nothing can be chosen now, '' when something can. */
-  const busy = () => (getStatus()?.busy ? 'Attendez la fin de la réponse ou de la génération en cours.' : '');
+  const busy = () => (getStatus()?.busy ? 'Attendez la fin de la réponse ou de la création en cours.' : '');
 
   function recentLine(entry) {
     const now = current(),

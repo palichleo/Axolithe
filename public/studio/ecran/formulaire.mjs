@@ -215,7 +215,7 @@ export function formulaire(studio) {
   /** The preview: the screen, what is said over it, and its bar. */
   function screenBlock(workflow, finish) {
     const preview = node('section', 'studio-block is-preview studio-center');
-    preview.setAttribute('aria-label', 'Aperçu et génération');
+    preview.setAttribute('aria-label', 'Aperçu et création');
     // (0.6.821) It takes the keys of its player when it is pressed, as the screen of the bobine does (screenKeys).
     preview.tabIndex = -1;
     preview.onkeydown = screenKeys;

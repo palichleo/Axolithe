@@ -6224,7 +6224,7 @@ async fn les_sous_agents_d_une_reponse_sont_une_seule_etape() {
     assert_eq!(
         json!(etapes_sans_duree(&monde).await),
         json!([
-            {"genre": "cherche", "resume": "*.txt", "appel": "call_1"},
+            {"genre": "cherche", "resume": "*.txt in .", "outil": "glob", "appel": "call_1"},
             {"genre": "delegue", "resume": "2 sous-agents", "appels": ["call_0", "call_2"]},
         ])
     );
