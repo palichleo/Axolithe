@@ -194,9 +194,14 @@ impl Moteur for MoteurFaux {
         progression: mpsc::UnboundedSender<Value>,
     ) -> Futur<'_, Result<Value, Probleme>> {
         Box::pin(async move {
+            let conduite = *self.conduite.lock().unwrap();
+            if conduite == Conduite::EcritPuisSeTait {
+                // Une vraie création prend du temps : à zéro milliseconde, sa durée ne se dirait pas. Avant de se dire reçue : dès
+                // que l'essai la voit chez le moteur, son fichier est écrit, et le serveur peut être tué.
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
             self.recus.lock().unwrap().push(travail.clone());
             let _ = progression.send(json!({ "step": 1, "total": 2 }));
-            let conduite = *self.conduite.lock().unwrap();
             match conduite {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
                 // Seule la plus grande carte la tient.
@@ -220,8 +225,6 @@ impl Moteur for MoteurFaux {
                     Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
                 }
                 Conduite::EcritPuisSeTait => {
-                    // (Une vraie création prend du temps ; à zéro milliseconde, sa durée ne se dirait pas.)
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                     self.ecrire(&travail);
                     arret.annulee().await;
                     Err(Probleme::new(Code::GenerationArretee))
