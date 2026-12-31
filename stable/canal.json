@@ -1,25 +1,53 @@
 {
   "format": 1,
   "canal": "stable",
-  "numero": 9,
-  "version": "0.7.375",
-  "publie": "2026-12-28",
+  "numero": 10,
+  "version": "0.7.394",
+  "publie": "2026-12-31",
   "paquets": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.375/axolithe-0.7.375-windows-x86_64.zip",
-      "taille": 42258570,
-      "sha256": "a566750a07673fff88fce6910ea6f31e522f3de8ca8af7e6009da61f7dee9d6b"
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/axolithe-0.7.394-windows-x86_64.zip",
+      "taille": 46472510,
+      "sha256": "b9931f7d828e7bab52e35f20af07d4e45872b35fca9c82f82a906a4e46f010d9"
+    },
+    {
+      "systeme": "linux",
+      "processeur": "x86_64",
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/axolithe-0.7.394-linux-x86_64.zip",
+      "taille": 46085775,
+      "sha256": "7a73d92e023b2c4e40893442f87e62c646df9536e2dd7fdafa6f73c2c226c357"
+    },
+    {
+      "systeme": "macos",
+      "processeur": "aarch64",
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/axolithe-0.7.394-macos-aarch64.zip",
+      "taille": 38866035,
+      "sha256": "4db3fa9f84f6b2564b05c021ed56a20ed81f4d20b586935c5bfe1d6c01dce018"
     }
   ],
   "installeurs": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.375/Installer-Axolithe-0.7.375-windows-x86_64.exe",
-      "taille": 58494618,
-      "sha256": "b1a3f3f54bc5717800468d9513f84757fb2206eb76b952438e01e4325ab65a2a"
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/Installer-Axolithe-0.7.394-windows-x86_64.exe",
+      "taille": 64015182,
+      "sha256": "147e5ba2ef17dbfe8e7fce2abbed00142fb633d6be058c6efe1e3476e589dd34"
+    },
+    {
+      "systeme": "linux",
+      "processeur": "x86_64",
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/Installer-Axolithe-0.7.394-linux-x86_64.tar.gz",
+      "taille": 53735286,
+      "sha256": "e552f00b2270da432a5c1e6863b802aada322fcd7e7c2cd03a6440b492de548b"
+    },
+    {
+      "systeme": "macos",
+      "processeur": "aarch64",
+      "adresse": "https://github.com/palichleo/Axolithe/releases/download/v0.7.394/Installer-Axolithe-0.7.394-macos-aarch64.dmg",
+      "taille": 46273914,
+      "sha256": "7dc5bd0b9d47f398b73490e5a7acebbaf1b2696eb82c808a8ae7d07175af94d7"
     }
   ]
 }
