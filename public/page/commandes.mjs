@@ -65,6 +65,7 @@ export function commandes(axolithe) {
     const text = state.connected ? labels[s.state] || 'État inconnu' : 'Connexion interrompue';
     $('settings-status').textContent = text;
     $('history-enabled').checked = state.saveHistory;
+    state.ancien?.peindre();
     $('history-enabled').disabled =
       state.savingPreferences || state.clearingHistory || toolBusy || state.generating || !state.connected;
     $('history-clear').disabled =

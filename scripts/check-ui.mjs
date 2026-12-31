@@ -36,6 +36,7 @@ import { reunies } from './feuilles.mjs';
 import { feuillesDeCalcul } from './feuilles-de-calcul.mjs';
 import { studioGestes } from './studio-gestes.mjs';
 import { GO, chat } from '../tests/fixtures/lab-serveur.mjs';
+import { avant as ancien } from '../public/ancien-nom.mjs';
 
 // (0.6.877) `AXOLITHE_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
 // step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
@@ -13658,11 +13659,31 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }, { within: 2500 });
     await key('Escape', 'Escape', 27);
     await seeCopies(null);
+    // (Lot 340) L'ancien dossier ne se copie pas ici : le serveur dit ce qu'il aurait rendu.
+    await run('Application : l’ancienne version se retrouve par son dossier, et la ligne dit ce qui est revenu', async () => {
+      await js(`(() => {
+        const real = window.vraiFetch ??= window.fetch,
+          answers = { 'files/choose': { path: 'D:/ancien' }, ancien: { dossier: null, conversations: 1234, creations: 5678, references: 234, bobines: 12, illisibles: 3 } };
+        window.fetch = (url, ...rest) => {
+          const answer = Object.entries(answers).find(([route]) => String(url).endsWith('/api/' + route))?.[1];
+          return answer ? Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'Content-Type': 'application/json' } })) : real(url, ...rest);
+        };
+      })()`);
+      return click('#ancien-choisir');
+    }, () =>
+      js(`(() => {
+        const said = document.getElementById('ancien-dit'), row = said.closest('.settings-row').getBoundingClientRect(),
+          button = document.getElementById('ancien-choisir').getBoundingClientRect(), body = document.getElementById('settings-body');
+        return document.getElementById('ancien-nom').textContent === '${ancien('Ancien Axolithe')}' && /^1.234 conversations, 5.678 créations, 234 références et 12 bobines de plus\\. 3 conversations illisibles y restent\\.$/.test(said.textContent) &&
+          said.getBoundingClientRect().right <= button.left && button.right <= row.right && body.scrollWidth <= body.clientWidth + 1;
+      })()`), { within: 2500 });
+    await seeCopies(null);
     const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`),
       found = `[...document.querySelectorAll('#settings-found .settings-found-row')].map(row => row.querySelector('.settings-found-path').textContent + ' : ' + row.querySelector('.settings-found-name').textContent)`;
     for (const [word, wanted] of [
       ['revenir en arrière', 'Application › Conversations : Copies de vos conversations'],
       ['supprimer historique', 'Application › Conversations : Supprimer tout l’historique'],
+      ['ancienne version', 'Application › Conversations : ' + ancien('Ancien Axolithe')],
       ['redémarrer', 'Application : Redémarrer'],
       ['fermer', 'Application : Fermer l’application'],
     ])

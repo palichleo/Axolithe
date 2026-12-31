@@ -13,7 +13,7 @@ use crate::evenement::EvenementTour;
 use crate::notes;
 use crate::passage::{self, Manque, Raison};
 use crate::tour::EtatTour;
-use axolithe_agent::corps::PLAFOND_DES_LECTURES;
+use axolithe_agent::corps::{PLAFOND_DES_LECTURES, PRIS};
 use axolithe_agent::reflexion::Reflexion;
 use axolithe_core::file::{Lieu, Place, Politique, Rang};
 use axolithe_core::{Annulation, Code, Probleme};
@@ -71,6 +71,9 @@ impl Conduite {
                 self.fin_discrete(false);
                 return Ok(());
             }
+            if self.apres_creation && self.silencieux && self.reste_a_ecrire().await {
+                self.silencieux = false;
+            }
             let compteurs = self.donnees().compteurs;
             let (fournisseur, vue) = self.services.modeles.actuel().await?;
             // Ce que l'allègement sait de cette conversation vaut pour ce modèle. Le moteur relit tout de toute façon
@@ -119,6 +122,9 @@ impl Conduite {
             if let Some(objet) = demande.as_object_mut() {
                 let plafond = self.plafond_des_lectures(&compteurs, self.budget(&vue));
                 objet.insert(PLAFOND_DES_LECTURES.into(), json!(plafond));
+                if let Some(pris) = self.pris() {
+                    objet.insert(PRIS.into(), json!(pris));
+                }
             }
             if annonce.is_some() {
                 demande[crate::passage::SANS_APPEL] = json!(true);

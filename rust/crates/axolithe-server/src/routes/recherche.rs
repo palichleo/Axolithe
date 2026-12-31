@@ -33,6 +33,22 @@ pub async fn chercher(State(etat): State<Etat>, Query(demande): Query<HashMap<St
     Ok(json(StatusCode::OK, &json!({ "trouvees": vues })))
 }
 
+/// Écrit l'index des conversations qui viennent d'être ajoutées : la recherche et `recall` les trouvent aussitôt. Un arrêt laisse le
+/// reste au lancement suivant.
+pub async fn remplir_maintenant(etat: &Etat) {
+    loop {
+        match etat
+            .base
+            .faire(|connexion| index::remplir(connexion, index::MORCEAU))
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(probleme) => return tracing::warn!("Index des conversations non rempli : {probleme}"),
+        }
+    }
+}
+
 /// Écrit l'index des conversations qui n'y sont pas encore, un morceau après l'autre, en laissant la base aux autres entre deux.
 /// Arrêté en route, il reprend au lancement suivant.
 pub async fn remplir_en_fond(etat: Etat) {

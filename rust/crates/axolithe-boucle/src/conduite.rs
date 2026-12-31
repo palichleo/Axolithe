@@ -41,6 +41,7 @@ mod remise;
 mod repartir;
 mod reponses;
 mod reprise;
+mod reste;
 mod resultats;
 mod services;
 mod sous_agents;

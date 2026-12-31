@@ -445,6 +445,11 @@ non déplacés ni liés, AVANT la base et hors de sa transaction, place du disqu
 renommage ; puis les fiches en une transaction dans une base neuve ; messages au caractère près, rapport de ce qui est
 écarté, numéros des prises gardés, clés vers le coffre). Chaque partie a `medias(ancien, cible, rapport)` et
 `reprendre(transaction, ancien, cible, rapport)`. `axolithe reprendre <ancien> --data-dir <données>` la lance.
+**Retrouvé après coup** (27/12, `reprise/retrouver.rs`, `/api/ancien`, Paramètres › Application) : qui a dit non à l'installation le reprend
+quand il veut, dans la base vivante. Seulement ce qui n'est pas encore ici ; refait, il n'ajoute rien. Rien d'autre que les conversations, leurs créations, leurs références
+et les bobines ne vient : ni réglage, ni clé, ni compte, ni Distribution ; la corbeille de l'ancien dossier y reste. « Conversations » devient un projet à part, pour que « la prise 5 » n'y soit jamais celle d'aujourd'hui ; un
+projet qui a déjà donné ces numéros ici aussi. Un fichier d'ici n'est jamais remplacé : une ancienne création du même nom en prend un autre, son image d'objet 3D et la fiche du moteur avec elle, pour que l'effacement définitif les trouve ; rien d'autre qui porte son nom ne vient. Raté ou coupé, rien n'en reste (`tmp/ancien`, effacé au
+lancement). La recherche et `recall` les trouvent aussitôt ; aucun souvenir ne s'en fabrique : il ne s'en cherche que dans un nouveau message.
 
 **Corbeilles** : une conversation à la corbeille garde ses pièces jointes à leur place (`history/<id>/`) et ses prises ;
 seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
@@ -733,6 +738,9 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
   Ces mots-là ne partent pas à la page et n'entrent pas dans le tour (27/12, `RelaisDuFil::tus`) : il n'a pas vu ce qu'il a créé, et
   l'apprend dans le résultat (« ton texte ne serait pas affiché »). Ceux qui annoncent un appel viennent d'un coup, avec lui.
+  Sauf si la demande veut encore des mots ou un fichier (« …puis raconte-moi une histoire », 27/12, `conduite/reste.rs`) : une question
+  courte, posée à part de la conversation, le dit (`passages/reste.rs`) ; s'il en reste, il l'apprend une fois,
+  et répond comme d'habitude. Rien, ou pas de réponse : muet. Lui demander de se taire ne suffit pas (9B : une à quatre fois sur dix).
   Ce qui devait suivre cette création (« une image, puis sa vidéo ») n'est pas perdu (23/12, `conduite/suite.rs`) : le tour
   coupé note `suiteDue` ; la création finie et le message répondu, un tour sans message demande au modèle si la suite tient
   encore, et la fait. Caché tant qu'il n'appelle rien : il n'en reste rien s'il n'y a pas de suite, ou si l'utilisateur y a
@@ -1315,6 +1323,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   On allège quand une demande, pesée juste avant de partir, ne laisserait plus sa place au résumé, jamais plus tôt (25/12 : le seuil
   reculait aussi du plus gros ajout déjà vu, jusque sous la cible ; une seule grosse lecture faisait alléger à moitié plein).
   Essai : `axolithe-boucle/tests/agent/longue.rs`, des conversations au hasard et les règles que tient chaque demande.
+- Où il en est de sa fenêtre se dit avec chaque message (`corps::place`), sauf le premier qu'il lit, ou relit après un allègement : « Context: 34k of 65k tokens used. », le compte qui
+  sert à alléger. Une fois, qu'il n'a pas à se presser : Axolithe allège la conversation quand elle est pleine. Une ligne à la fin, pas un
+  outil (il faudrait qu'il pense à l'appeler) ; un allègement emporte les vieux comptes. Pas à partir de la moitié seulement :
+  un modèle répondait alors faux à « il te reste combien de place ? » dans une conversation courte.
 - Ce qui a été dit reste, on ne dit que la différence (26/12, `axolithe_agent::dites`) : ce qu'Axolithe ajoute à côté des mots de
   l'utilisateur (prises, maquette à l'écran, dossiers, copies de ce qui vient d'être créé) est gardé tel quel avec le message où le
   modèle l'a lu ; au suivant, seule une ligne qui a changé se dit, et rien si rien n'a changé. La liste des prises dit alors qu'elle
@@ -1530,7 +1542,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   compilée seulement sous `debug_assertions`, derrière la même protection que toute route). Les étapes de
   `scripts/check-ui.mjs` posent des prises, un registre des dépenses, des clés en écrivant les fichiers de l'ancien
   serveur ; sous `AXOLITHE_CHECK_SERVEUR`, elles les écrivent dans un ancien dossier à part, et cette route les prend
-  dans la base vivante (`axolithe_store::reprise::ajout`, lui aussi de la mise au point seulement) : la reprise elle-même
+  dans la base vivante (`axolithe_store::reprise::ajout::reprendre_en_ajout`, elle aussi de la mise au point seulement) : la reprise elle-même
   dans une base neuve à part, puis ajoutée **sans jamais remplacer une fiche** (une conversation, une création, une
   bobine, une Distribution déjà là gardent leurs lignes ; un compteur n'est que remonté ; un média ou une clé déjà là
   restent). Les réglages du départ (`config.json`) passent, eux, par `axolithe reprendre` avant `serve`, comme ceux d'un

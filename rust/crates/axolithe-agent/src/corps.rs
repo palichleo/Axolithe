@@ -47,6 +47,11 @@ pub const SKILLS: &str = "skills";
 /// Celle des extensions (`axolithe_outils::extensions::liste`), de même.
 pub const EXTENSIONS: &str = "extensions";
 
+/// Les jetons que cette demande prend dans la fenêtre du modèle, comptés comme pour l'alléger (`compaction::suivi`).
+pub const PRIS: &str = "contextUsed";
+/// Dit une fois : un modèle à qui l'on compte sa place se presserait, ou en parlerait.
+const SANS_HATE: &str = "When your context is full, Axolithe condenses it and your work goes on: never rush because of it, nor mention it unasked.";
+
 /// La clé de la demande qui porte la conversation entière, quand `messages` n'en a plus que le résumé et la suite.
 pub const ENTIERE: &str = "entiere";
 
@@ -509,7 +514,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let feuilles = texte(Some(demande), FEUILLES).unwrap_or_default().to_owned();
     let skills = texte(Some(demande), SKILLS).unwrap_or_default().to_owned();
     let extensions = texte(Some(demande), EXTENSIONS).unwrap_or_default().to_owned();
-    let lignes = if capable {
+    let place = place(demande, contexte.fenetre).filter(|_| dites.suivie());
+    let sans_hate = place.is_some().then(|| SANS_HATE.to_owned());
+    let mut lignes = if capable {
         let ajoute = |dit: String| match dit.as_str() {
             "" => dit,
             _ => format!("\n\n[Added by Axolithe. {dit}]"),
@@ -579,6 +586,15 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         lignes.extend(du_message.into_iter().map(Ligne::de_ce_message));
         lignes
     };
+    let ajoutee = |dit: String| {
+        if capable {
+            format!("\n\n[Added by Axolithe. {dit}]")
+        } else {
+            dit
+        }
+    };
+    lignes.extend(place.map(ajoutee).map(Ligne::de_ce_message));
+    lignes.extend(sans_hate.map(|dit| Ligne::qui_dure(ajoutee(dit), "")));
     // Le modèle local les lit juste avant les mots de l'utilisateur, qui finissent la demande : après eux, il y répond moins
     // bien (`juge/banc/regard.mjs`).
     let bloc = |lignes: &str| {
@@ -611,6 +627,17 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         }
     }
     Outils { definitions, dites }
+}
+
+/// Où le modèle en est de sa fenêtre, dit avec chaque message ; jamais avec le premier qu'il lit, dont le compte
+/// n'est qu'une estimation.
+fn place(demande: &Value, fenetre: Option<u64>) -> Option<String> {
+    let pris = champ(Some(demande), PRIS)?.as_u64()?;
+    Some(format!(
+        "Context: {}k of {}k tokens used.",
+        pris / 1000,
+        fenetre? / 1000
+    ))
 }
 
 fn octets(definitions: &[Value]) -> u64 {

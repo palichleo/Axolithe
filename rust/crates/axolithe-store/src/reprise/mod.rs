@@ -28,14 +28,13 @@
 //! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution,
 //! vignettes, puis les créations cloud (comptes et registre des dépenses).
 
-// La reprise dans une base vivante, pour le contrôle d'interface : la route de mise au point qui l'appelle n'existe
-// pas dans le programme livré (rust/ARCHITECTURE.md § 10), ce module non plus.
-#[cfg(debug_assertions)]
+// L'ajout d'une base reprise à une base vivante, et l'ancien dossier retrouvé après l'installation.
 pub mod ajout;
 mod cloud;
 mod conversations;
 mod prises;
 mod reglages;
+pub mod retrouver;
 // Les fiches des références, des bobines, de la Distribution et des vignettes : elles lisent `data/` de l'ancien
 // dossier (le dossier des données de l'application d'avant).
 mod bobines;
@@ -177,7 +176,7 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers, coffre: &dyn Coffre) -> Result
     cles::vers_le_coffre(&dossier_data(ancien), coffre, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);
-    let resultat = ecrire_la_base(ancien, cible, &en_cours, &mut rapport);
+    let resultat = ecrire_la_base(&en_cours, |base| remplir(base, ancien, cible, &mut rapport));
     match resultat {
         Ok(()) => {
             fs::rename(&en_cours, &base).map_err(|erreur| {
@@ -214,9 +213,10 @@ fn retirer_base(chemin: &Path) {
     }
 }
 
-fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
+/// Une base neuve à `chemin`, remplie par `remplir`.
+fn ecrire_la_base(chemin: &Path, remplir: impl FnOnce(&Base) -> Result<(), Probleme>) -> Result<(), Probleme> {
     let base = Base::ouvrir(chemin)?;
-    remplir(&base, ancien, cible, rapport)?;
+    remplir(&base)?;
     // Le journal de SQLite remis dans la base avant de la fermer : le fichier se renomme seul.
     base.tenir()
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")

@@ -241,8 +241,10 @@ pub fn construire(
 
 /// Au lancement, le serveur à l'écoute : ce qu'un arrêt a laissé part, puis les bobines sont vérifiées.
 pub fn au_lancement(etat: &Etat) {
-    // Le travail d'un export coupé (ses images, son son : des gigaoctets pour un long film), des prises lues, des sons.
-    for dossier in ["bobines", "films", "sons"] {
+    // Le travail d'un export coupé (ses images, son son : des gigaoctets pour un long film), des prises lues, des sons, et d'un
+    // ancien dossier retrouvé à moitié.
+    let ancien = axolithe_store::reprise::retrouver::TRAVAIL;
+    for dossier in ["bobines", "films", "sons", ancien] {
         let _ = std::fs::remove_dir_all(etat.dossiers.donnees.join("tmp").join(dossier));
     }
     etat.bobines.monde().lier(etat);

@@ -3,6 +3,7 @@
 
 mod a_reprendre;
 mod agent;
+mod ancien;
 pub mod apercus;
 pub mod blocs;
 mod bobines;
@@ -77,6 +78,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(modeles::routes())
         .merge(copies::routes())
         .merge(copies_des_conversations::routes())
+        .merge(ancien::routes())
         .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())

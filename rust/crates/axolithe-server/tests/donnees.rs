@@ -597,6 +597,69 @@ async fn chercher_trouve_les_conversations_d_avant_et_suit_la_corbeille() {
     arreter(lance).await;
 }
 
+/// Dit non à l'installation, oui plus tard : la conversation revient, se trouve par ses mots, et rien ne se double.
+#[tokio::test]
+async fn un_ancien_dossier_se_retrouve_apres_l_installation() {
+    let (donnees, ancien) = (axolithe_essais::dossier().unwrap(), axolithe_essais::dossier().unwrap());
+    let fiche = json!({
+        "version": 1, "id": CONV, "title": "La lampe", "projectId": "inbox", "createdAt": "2026-11-01T10:00:00.000Z",
+        "updatedAt": "2026-11-02T10:00:00.000Z", "incomplete": false, "revision": 1,
+        "messages": [{ "role": "user", "content": "On garde la lampe." }, { "role": "assistant", "content": "Oui." }],
+    });
+    let place = ancien.path().join("history").join(CONV);
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(place.join("conversation.json"), fiche.to_string()).unwrap();
+    // Des réglages d'alors, que rien ne dit ici : ils n'entrent pas.
+    let data = ancien.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("preferences.json"), r#"{"saveHistory":false}"#).unwrap();
+    std::fs::write(
+        data.join("global-context.json"),
+        r#"{"instructions":"Réponds en latin."}"#,
+    )
+    .unwrap();
+    std::fs::write(data.join("generation.json"), r#"{"style":"d'alors"}"#).unwrap();
+    let (lance, _page) = lancer_sur(donnees.path()).await;
+    let demande = json!({ "dossier": ancien.path() });
+    poster(&lance, "/api/preferences", json!({ "saveHistory": false })).await;
+    assert_eq!(poster(&lance, "/api/ancien", demande.clone()).await.statut, 403);
+    poster(&lance, "/api/preferences", json!({ "saveHistory": true })).await;
+    assert_eq!(
+        poster(&lance, "/api/ancien", json!({ "dossier": donnees.path() }))
+            .await
+            .statut,
+        400
+    );
+    let reglages = || -> Vec<(String, String)> {
+        let connexion = lance.etat.base.tenir();
+        let mut requete = connexion
+            .prepare("SELECT cle, json FROM reglages ORDER BY cle")
+            .unwrap();
+        let lignes = requete
+            .query_map([], |ligne| Ok((ligne.get(0)?, ligne.get(1)?)))
+            .unwrap();
+        lignes.map(Result::unwrap).collect()
+    };
+    let avant = reglages();
+    let retrouve = poster(&lance, "/api/ancien", demande.clone()).await;
+    assert_eq!(retrouve.statut, 200);
+    assert_eq!(retrouve.json()["conversations"], 1);
+    assert_eq!(reglages(), avant);
+    // Sans attendre, ni redémarrer.
+    let trouvees = lire(&lance, "/api/history/search?q=lampe").await.json();
+    assert_eq!(trouvees["trouvees"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        poster(&lance, "/api/ancien", demande).await.json(),
+        json!({ "conversations": 0, "creations": 0, "references": 0, "bobines": 0, "illisibles": 0 })
+    );
+    let liste = lire(&lance, "/api/history").await.json();
+    assert_eq!(liste["conversations"].as_array().unwrap().len(), 1);
+    // Le choix du dossier s'ouvre désormais sur lui.
+    let connu = lire(&lance, "/api/ancien").await.json();
+    assert_eq!(connu["dossier"], json!(ancien.path()));
+    arreter(lance).await;
+}
+
 /// Ce qu'une conversation effacée laissait chez les autres, à la fenêtre, et dans la copie qu'une version à l'essai garde.
 #[tokio::test(flavor = "multi_thread")]
 async fn effacee_pour_de_bon_elle_se_dit_a_qui_la_citait_et_la_copie_d_une_version_a_l_essai_part_a_sa_confirmation() {

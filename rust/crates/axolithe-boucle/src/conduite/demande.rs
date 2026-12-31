@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use super::Conduite;
 use crate::anciennes::avec_les_indices;
 use crate::tour::Compteurs;
+use axolithe_agent::compaction::estimation;
 use axolithe_agent::compaction::vue::vue;
 use axolithe_agent::corps::LECTURES_PAR_TOUR;
 use axolithe_agent::reflexion::Reflexion;
@@ -109,6 +110,17 @@ impl Conduite {
         demande
     }
 
+    /// Les jetons de la prochaine demande, estimés puis corrigés par le compte du modèle.
+    fn taille(&self) -> u64 {
+        let relus = estimation::messages(&vue(&self.messages)) + self.suivi.dites.poids();
+        self.suivi.corrige(relus) + self.suivi.fixe()
+    }
+
+    /// La même, pour la dire au modèle ; rien tant qu'il n'a rien compté : il y manquerait ses consignes et ses outils.
+    pub(super) fn pris(&self) -> Option<u64> {
+        (self.suivi.fixe() > 0).then(|| self.taille())
+    }
+
     /// Les lectures d'images que ce message peut avoir faites au plus, celles déjà faites comprises
     /// (`lectures_comptees`). Coupées : celles déjà faites. Fenêtre connue : autant d'images de plus que la place sous
     /// le seuil de l'allègement en laisse (une image comptée comme le modèle l'a corrigée) ; le niveau 1 retire les
@@ -125,14 +137,8 @@ impl Conduite {
         let Some(budget) = budget else {
             return LECTURES_PAR_TOUR;
         };
-        let relus = vue(&self.messages);
-        let estimation = self.suivi.dites.poids() + axolithe_agent::compaction::estimation::messages(&relus);
-        let taille = self.suivi.corrige(estimation) + self.suivi.fixe();
-        let image = self
-            .suivi
-            .corrige(axolithe_agent::compaction::estimation::JETONS_PAR_IMAGE)
-            .max(1);
-        let places = budget.images_en_place(taille, image);
+        let image = self.suivi.corrige(estimation::JETONS_PAR_IMAGE).max(1);
+        let places = budget.images_en_place(self.taille(), image);
         faites.saturating_add(i64::try_from(places).unwrap_or(i64::MAX))
     }
 }

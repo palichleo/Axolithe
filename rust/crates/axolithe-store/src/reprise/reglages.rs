@@ -110,7 +110,7 @@ pub(super) fn workflows(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) 
 
 /// Les projets, dans l'ordre de la liste. Une liste que l'ancien serveur refusait (doublons, pas de
 /// « Conversations », plus de 1 000) est écartée entière : il n'en lisait aucun.
-fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
+pub(super) fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     const PARTIE: &str = "projets";
     let liste = match lire_json(&data.join("projects.json"), 512 * 1024)? {
         Lu::Json(Value::Array(liste)) => liste,

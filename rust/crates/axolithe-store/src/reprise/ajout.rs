@@ -1,24 +1,26 @@
-//! La reprise « en ajout » : un ancien dossier repris dans la base vivante d'un serveur qui tourne. Seul le contrôle
-//! d'interface s'en sert (`POST /api/essai/reprendre`, compilée pour la mise au point seulement) : ses étapes posent
-//! des prises, un registre des dépenses, des clés, en écrivant les fichiers de l'ancien serveur, et ce serveur-ci les
-//! prend comme il prend ceux d'un utilisateur.
+//! La reprise « en ajout » : une base reprise d'un ancien dossier, ajoutée à la base vivante d'un serveur qui tourne. C'est
+//! ainsi qu'un ancien dossier se retrouve après l'installation (`retrouver`), et que le contrôle d'interface pose ses fiches.
 //!
-//! Rien de nouveau n'est lu ici : les fiches sont reprises par la reprise elle-même (`ecrire_la_base`), dans une base
-//! neuve à part, puis ajoutées à la base vivante en une transaction. Une fiche qui y est déjà n'est jamais remplacée
+//! La base reprise est écrite à part, puis ajoutée en une transaction. Une fiche qui est déjà là n'est jamais remplacée
 //! (une conversation, une création, une bobine ou une Distribution déjà là gardent aussi leurs messages, leurs sorties,
 //! leurs copies, leurs membres) ; un compteur n'est que remonté, pour qu'un numéro ne soit jamais redonné. Un média
 //! déjà là, même différent, n'est pas recopié ; une clé déjà au coffre non plus (`cles::vers_le_coffre`).
 
-use std::fs;
 use std::path::Path;
 
-use axolithe_core::chemins::Dossiers;
-use axolithe_core::coffre::Coffre;
-use axolithe_core::{Code, Probleme};
-use rusqlite::{Connection, params};
+use axolithe_core::Probleme;
+use rusqlite::{Connection, Transaction, params};
 
-use super::{Rapport, cles, copier, dossier_data, ecrire_la_base, est_un_ancien_dossier, medias, retirer_base};
-use crate::{Base, Sql};
+use crate::Sql;
+#[cfg(debug_assertions)]
+use {
+    super::{
+        Rapport, cles, copier, dossier_data, ecrire_la_base, est_un_ancien_dossier, medias, remplir, retirer_base,
+    },
+    crate::Base,
+    axolithe_core::{Code, chemins::Dossiers, coffre::Coffre},
+    std::fs,
+};
 
 /// Comment une table de la base reprise passe dans la base vivante.
 #[derive(Debug, Clone, Copy)]
@@ -105,7 +107,10 @@ const NOUVEAUX: &[(&str, &str)] = &[
     ),
 ];
 
-/// Reprend `ancien` dans la base vivante `base` du dossier `cible`, ses clés dans `coffre`, sans rien remplacer.
+/// Reprend `ancien` dans la base vivante `base` du dossier `cible`, ses clés dans `coffre`, sans rien remplacer. Seul le contrôle
+/// d'interface s'en sert (`POST /api/essai/reprendre`, absente du programme livré) : ses étapes posent des prises, un registre
+/// des dépenses, des clés, en écrivant les fichiers de l'ancien serveur, et les retrouvent à la place qu'elles ont dite.
+#[cfg(debug_assertions)]
 pub fn reprendre_en_ajout(
     ancien: &Path,
     base: &Base,
@@ -125,21 +130,40 @@ pub fn reprendre_en_ajout(
     let dossier = cible.donnees.join("tmp");
     fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
     let reprise = dossier.join(format!("reprise-{}.sqlite", uuid::Uuid::new_v4()));
-    let fait = ecrire_la_base(ancien, cible, &reprise, &mut rapport).and_then(|()| {
-        let mut connexion = base.tenir();
-        ajouter(&mut connexion, &reprise)
-    });
+    let fait = ecrire_la_base(&reprise, |base| remplir(base, ancien, cible, &mut rapport))
+        .and_then(|()| ajouter(&mut base.tenir(), &reprise, &[], |_| Ok(())));
     retirer_base(&reprise);
     fait.map(|()| rapport)
 }
 
-/// Ajoute la base reprise (`chemin`) à la base vivante, en une transaction.
-fn ajouter(connexion: &mut Connection, chemin: &Path) -> Result<(), Probleme> {
+/// Fait `travail` en une transaction, la base reprise (`chemin`) à côté de la base vivante sous le nom `r`.
+pub(super) fn attacher<T>(
+    connexion: &mut Connection,
+    chemin: &Path,
+    travail: impl FnOnce(&Transaction<'_>) -> Result<T, Probleme>,
+) -> Result<T, Probleme> {
     connexion
         .execute("ATTACH DATABASE ?1 AS r", params![chemin.display().to_string()])
         .sql()?;
     let fait = (|| {
         let transaction = connexion.transaction().sql()?;
+        let rendu = travail(&transaction)?;
+        transaction.commit().sql()?;
+        Ok(rendu)
+    })();
+    let detache = connexion.execute("DETACH DATABASE r", []).sql();
+    let rendu = fait?;
+    detache.map(|_| rendu)
+}
+
+/// Ajoute la base reprise (`chemin`) à la base vivante, sauf les tables `restent`, puis fait `ensuite`, en une transaction.
+pub(super) fn ajouter(
+    connexion: &mut Connection,
+    chemin: &Path,
+    restent: &[&str],
+    ensuite: impl FnOnce(&Transaction<'_>) -> Result<(), Probleme>,
+) -> Result<(), Probleme> {
+    attacher(connexion, chemin, |transaction| {
         for (parent, requete) in NOUVEAUX {
             transaction
                 .execute_batch(&format!(
@@ -147,9 +171,9 @@ fn ajouter(connexion: &mut Connection, chemin: &Path) -> Result<(), Probleme> {
                 ))
                 .sql()?;
         }
-        for (table, passage) in TABLES {
+        for (table, passage) in TABLES.iter().filter(|(table, _)| !restent.contains(table)) {
             let Some(passage) = passage else { continue };
-            let colonnes = colonnes(&transaction, table)?;
+            let colonnes = colonnes(transaction, table)?;
             let liste = colonnes.join(", ");
             let sql = match passage {
                 Passage::SiAbsente => {
@@ -172,11 +196,9 @@ fn ajouter(connexion: &mut Connection, chemin: &Path) -> Result<(), Probleme> {
                 .execute_batch(&format!("DROP TABLE temp.nouvelles_{parent};"))
                 .sql()?;
         }
-        crate::recherche::index::inscrire_ce_qui_manque(&transaction)?;
-        transaction.commit().sql()
-    })();
-    let detache = connexion.execute("DETACH DATABASE r", []).sql();
-    fait.and(detache.map(|_| ()))
+        crate::recherche::index::inscrire_ce_qui_manque(transaction)?;
+        ensuite(transaction)
+    })
 }
 
 /// Les colonnes d'une table de la base reprise, sans sa clé tirée par SQLite (`INTEGER PRIMARY KEY`) : la base vivante

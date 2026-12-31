@@ -13,6 +13,7 @@ import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
 import { copiesDesConversations } from './parametres/copies-des-conversations.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
+import { setupAncien } from './parametres/ancien.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupLab } from './lab/lab.mjs';
 import { setupComputerLive } from './computer-live.mjs';
@@ -339,6 +340,13 @@ const settingsPages = (axolithe.settingsPages = setupSettingsPages({
 const computerLive = setupComputerLive({ $, node, api });
 const modelCopies = setupModelCopies({ $, api, notice });
 const lesCopies = copiesDesConversations({ $, api, notice, relancer: copie => restartApplication({ copie }) });
+/** Paramètres › Application : l'ancienne version, retrouvée après l'installation. */
+state.ancien = setupAncien({
+  $,
+  api,
+  gardees: () => state.saveHistory,
+  relire: () => Promise.all([axolithe.projectUI.refresh(), refreshHistory(), axolithe.assetsUI.refresh()]),
+});
 const settingsSearch = (axolithe.settingsSearch = setupSettingsSearch({
   dialog: $('settings'),
   input: $('settings-search'),

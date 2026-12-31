@@ -348,3 +348,54 @@ async fn une_feuille_que_l_utilisateur_a_changee_se_dit_une_fois() {
         );
     }
 }
+
+/// Où il en est de sa fenêtre se dit avec chaque message après le premier, sans rien faire relire. Pleine, la conversation
+/// s'allège : les vieux comptes partent.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_modele_sait_ou_il_en_est_de_sa_fenetre_sans_rien_relire() {
+    for en_ligne in [false, true] {
+        let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+        essai.modele.grand.store(en_ligne, std::sync::atomic::Ordering::Relaxed);
+        un_tour(&essai, "Bonjour.").await;
+        let fixe = axolithe_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+        let lecture = |rang: usize| {
+            vec![
+                appels(&[("read", json!({"path": format!("{rang}.txt")}))]),
+                fin("tool_calls"),
+            ]
+        };
+        let reponses = (0..9).flat_map(|rang| [lecture(rang), vec![texte("Vu."), fin("stop")]]);
+        let monde = monde_a_fenetre(reponses.collect(), Some(fixe + 24_000 + 4_096), true);
+        monde.modele.grand.store(en_ligne, std::sync::atomic::Ordering::Relaxed);
+        for rang in 0..9 {
+            let lignes = "une ligne à garder\n".repeat(450);
+            std::fs::write(monde.workspace.path().join(format!("{rang}.txt")), lignes).unwrap();
+        }
+        un_tour_qui_finit(&monde, "Lis 0").await;
+        for rang in 1..9 {
+            dire(&monde, nouveau(&format!("Lis {rang}"))).await;
+        }
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        // Un résumé se demande à part : sa demande n'est pas un passage.
+        let recus: Vec<Value> = recus
+            .into_iter()
+            .filter(|recu| !lu(recu).contains("The context is almost full"))
+            .collect();
+        let comptes = |recu: &Value| -> Vec<u64> {
+            let texte = lu(recu);
+            let suites = texte.split("Context: ").skip(1);
+            suites
+                .filter_map(|suite| suite.split_once("k of ")?.0.parse().ok())
+                .collect()
+        };
+        assert!(comptes(&recus[0]).is_empty(), "rien n'est encore compté");
+        assert_eq!(comptes(&recus[2]).len(), 1);
+        let plein = (1..recus.len()).find(|rang| !lu(&recus[*rang]).starts_with(&lu(&recus[*rang - 1])));
+        let plein = plein.expect("un allègement");
+        let montent = comptes(&recus[plein - 1]);
+        assert!(montent.len() > 2 && montent.is_sorted(), "{montent:?}");
+        assert_eq!(lu(&recus[plein - 1]).matches("never rush").count(), 1);
+        assert!(comptes(&recus[plein]).is_empty(), "{:?}", comptes(&recus[plein]));
+        chacune_commence_par_la_precedente(&recus[..plein]);
+    }
+}

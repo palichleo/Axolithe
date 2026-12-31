@@ -85,6 +85,11 @@ pub trait Modeles: Send + Sync {
     fn repond_pendant_une_creation(&self) -> bool {
         false
     }
+    /// Ce que le modèle répond à `question`, une question courte (`axolithe_agent::passages`) posée à part de la conversation : ce que
+    /// celle-ci lui a déjà fait lire reste en place. Rien : pas de réponse.
+    fn demander_a_part<'a>(&'a self, _question: Value, _annulation: &'a Annulation) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
     /// Un programme laissé en marche finit pendant que sa conversation ne répond pas : le modèle est-il rappelé pour le dire ?
     /// Pas allumé (`conduite/programmes.rs`).
     fn repond_a_la_fin_d_un_programme(&self) -> bool {

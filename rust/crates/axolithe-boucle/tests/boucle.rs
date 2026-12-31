@@ -64,6 +64,9 @@ enum Ecrite {
 
 #[derive(Default)]
 struct FauxModele {
+    /// Les questions posées à part de la conversation, et ce qu'il y répond (rien : pas de réponse).
+    a_part: Mutex<Vec<Value>>,
+    reste: Mutex<std::collections::VecDeque<String>>,
     reponses: Mutex<Vec<Ecrite>>,
     /// La réponse à ce message : un passage qui demande avant lui n'en prend pas la place.
     gardee: Mutex<Option<(&'static str, Ecrite)>>,
@@ -239,6 +242,12 @@ impl Modeles for FauxModeles {
     fn vider_la_place(&self, case: Case) -> BoxFuture<'_, ()> {
         self.0.videes.lock().unwrap().push(case.numero);
         async {}.boxed()
+    }
+
+    fn demander_a_part<'a>(&'a self, question: Value, _: &'a Annulation) -> BoxFuture<'a, Option<String>> {
+        self.0.a_part.lock().unwrap().push(question);
+        let reponse = self.0.reste.lock().unwrap().pop_front();
+        async move { reponse }.boxed()
     }
 
     fn repond_pendant_une_creation(&self) -> bool {

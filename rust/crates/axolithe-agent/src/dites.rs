@@ -96,6 +96,11 @@ impl Dites {
         self.debut = Some(self.debut.map_or(dernier, |debut| debut.min(dernier)));
     }
 
+    /// Le modèle a déjà lu un message d'avant celui-ci, et rien ne l'a fait tout relire depuis.
+    pub fn suivie(&self) -> bool {
+        !self.notes.is_empty()
+    }
+
     /// Les résultats d'avant ce rang n'ont plus que l'essentiel (`formulation::resultats_locaux`).
     pub fn debut(&self) -> usize {
         self.debut.unwrap_or(0)

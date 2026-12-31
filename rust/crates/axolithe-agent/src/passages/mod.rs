@@ -13,6 +13,7 @@ pub mod plan;
 pub mod proposition;
 pub mod refaire;
 pub mod refilm;
+pub mod reste;
 pub mod scene;
 pub mod studio;
 pub mod texte;

@@ -20,7 +20,9 @@ use serde_json::{Map, Value, json};
 use axolithe_agent::dites::Dites;
 use axolithe_agent::formulation::Formulation;
 use axolithe_agent::passages::arrangeur::ailleurs;
-use axolithe_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
+use axolithe_agent::passages::demande::{
+    self as passages, Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage,
+};
 use axolithe_boucle::conduite::creation::Decision;
 use axolithe_boucle::conduite::{Boucle, ModeleActuel, Modeles, Modifier, Nouveau, Reponse, Services, Verdict};
 use axolithe_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
@@ -564,6 +566,40 @@ impl Modeles for ModelesDuServeur {
         .boxed()
     }
 
+    fn demander_a_part<'a>(&'a self, question: Value, annulation: &'a Annulation) -> BoxFuture<'a, Option<String>> {
+        async move {
+            let etat = self.etat().ok()?;
+            // À la place des questions de la mémoire : la conversation garde la sienne quand il y en a plusieurs.
+            let place = DemandeDePlace::new(Genre::DemandeChat, &cases_du_chat(&etat), true).de("memoire");
+            let place = tokio::select! {
+                place = etat.file.prendre(place, Politique::Attendre) => place.ok()?,
+                () = annulation.annulee() => return None,
+            };
+            let (fournisseur, vue) = modele_actuel(&etat).await.ok()?;
+            let modele = PourUnPassage {
+                fournisseur,
+                etat: EtatDuPassage {
+                    pret: true,
+                    vision: vue.vision,
+                    local: vue.local,
+                },
+                case: place.case(),
+            };
+            match passages::demander(&modele, question, true, UNE_QUESTION, Some(annulation)).await {
+                Ok(ReponseDuPassage::Corps(corps)) => Some(passages::contenu(&corps)?.as_str()?.to_string()),
+                Ok(ReponseDuPassage::Refusee { statut, texte }) => {
+                    tracing::warn!("Question courte refusée ({statut}) : {texte}");
+                    None
+                }
+                Err(echec) => {
+                    tracing::warn!("Question courte sans réponse : {echec:?}");
+                    None
+                }
+            }
+        }
+        .boxed()
+    }
+
     fn repond_pendant_une_creation(&self) -> bool {
         // Avant même qu'elle ne prenne la carte : une création qui la prendra compte déjà.
         self.pret()
@@ -665,6 +701,9 @@ pub(crate) fn cases_du_chat(etat: &Etat) -> Vec<(Lieu, Acces)> {
     };
     vec![(Lieu::ModeleChat, Acces::Parmi(cases))]
 }
+
+/// Ce qu'une réponse attend au plus d'une question courte posée à part ; au-delà, elle continue sans elle.
+const UNE_QUESTION: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Ce que le catalogue des créations donne aux outils du chat : les workflows, les réglages de la génération, la
 /// table des modèles quand l'utilisateur a choisi quelque chose ; rien d'offert quand la Création est éteinte.
