@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use axolithe_core::evenements::{Fil, Genre};
 use axolithe_engines::python::MoteurPython;
-use axolithe_models::conversion::{Conversions, Etat as EtatConversion};
-use axolithe_models::telechargements::{EtatTache, PlaceDe};
+use axolithe_models::conversion::{Conversions, Convertisseur, Etat as EtatConversion};
+use axolithe_models::telechargements::PlaceDe;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
@@ -28,15 +28,8 @@ pub fn routes() -> Router<Etat> {
 
 /// Les conversions de cette instance : faites par le Python du moteur, dites sur le fil.
 pub fn construire(donnees: &Path, moteur: &MoteurPython, fil: Arc<Fil>, place: Arc<PlaceDe>) -> Conversions {
-    let moteur = moteur.clone();
     Conversions::new(
-        Arc::new(move |source, sortie, annulation| {
-            let moteur = moteur.clone();
-            Box::pin(async move {
-                moteur.convertir(&source, &sortie, annulation).await?;
-                Ok(None)
-            })
-        }),
+        convertisseur(moteur),
         place,
         donnees.join("conversion.json"),
         move |etat| {
@@ -44,6 +37,18 @@ pub fn construire(donnees: &Path, moteur: &MoteurPython, fil: Arc<Fil>, place: A
         },
     )
     .avec_vitesse(donnees.join("conversion-vitesse.json"))
+}
+
+/// Ce qui réécrit un modèle pour le moteur, ceux du Lab comme ceux qui viennent d'être téléchargés.
+pub fn convertisseur(moteur: &MoteurPython) -> Arc<Convertisseur> {
+    let moteur = moteur.clone();
+    Arc::new(move |source, sortie, annulation| {
+        let moteur = moteur.clone();
+        Box::pin(async move {
+            moteur.convertir(&source, &sortie, annulation).await?;
+            Ok(None)
+        })
+    })
 }
 
 fn vue(etat: &EtatConversion) -> Value {
@@ -70,10 +75,6 @@ async fn apprendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
 
 /// Ce qu'un téléchargement en cours doit encore écrire sur le disque de `cible`.
 pub(super) fn a_telecharger(etat: &Etat, cible: &Path) -> u64 {
-    let tache = etat.modeles.telechargements.etat();
-    if tache.state != EtatTache::Running {
-        return 0;
-    }
     let disque = |chemin: &Path| match chemin.components().next() {
         Some(Component::Prefix(prefixe)) => Some(prefixe.as_os_str().to_ascii_lowercase()),
         Some(_) | None => None,
@@ -85,7 +86,7 @@ pub(super) fn a_telecharger(etat: &Etat, cible: &Path) -> u64 {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .dossier_des_modeles();
     if disque(&modeles) == disque(cible) {
-        tache.total.saturating_sub(tache.received)
+        etat.modeles.telechargements.etat().reste_a_ecrire()
     } else {
         0
     }

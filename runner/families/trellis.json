@@ -6,6 +6,12 @@
     "name": "TRELLIS",
     "does": "Un objet en 3D d’après une image, ou plusieurs vues du même objet.",
     "group": "object",
+    "sheet": {
+      "about": "Un objet en 3D, depuis vos photos.",
+      "title": "Depuis plusieurs photos",
+      "says": "Une seule suffit. Avec le dos de l’objet, il est plus juste.",
+      "by": "TRELLIS"
+    },
     "license": {
       "kind": "open",
       "name": "MIT",

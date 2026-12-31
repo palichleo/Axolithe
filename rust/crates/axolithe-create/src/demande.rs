@@ -3,6 +3,7 @@
 //! et que le modèle de chat ne quitte la carte.
 
 mod a_la_main;
+mod angle;
 mod brouillon;
 mod citees;
 mod nouvelle_video;

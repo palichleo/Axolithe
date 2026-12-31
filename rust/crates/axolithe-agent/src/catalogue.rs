@@ -6,6 +6,7 @@
 //! familles telles qu'écrites. Le texte rendu est celui de l'ancien code au caractère près, y compris l'ordre des
 //! clés de chaque schéma.
 
+mod angle;
 mod entrees;
 mod faits;
 mod offerts;
@@ -639,7 +640,8 @@ impl Catalogue<'_> {
             .filter(|workflow| Self::propose(workflow))
             .collect();
         for (nom, tache) in taches() {
-            if vrai(champ(Some(tache), "hand")) {
+            // (Refilmer une vidéo se demande par `change_angle`, avec des mots : catalogue/angle.rs.)
+            if vrai(champ(Some(tache), "hand")) || nom == crate::passages::refilm::REFILM {
                 continue;
             }
             let servants: Vec<&Value> = prets
@@ -664,6 +666,7 @@ impl Catalogue<'_> {
                 outils.push(outil);
             }
         }
+        outils.extend(self.outil_d_angle(contexte.as_ref(), formulation == Formulation::Capable));
         Definitions { outils, clips }
     }
 

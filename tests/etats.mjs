@@ -514,10 +514,10 @@ test('53 · while Windows holds a file just downloaded, the card says it waits, 
   assert.deepEqual(said, [['wan2.2_scail_14B.safetensors : en attente que Windows libère le fichier'], []]);
 });
 
-test('(0.6.225) a model converted after its download says the room it needs, on the card of the missing file', async t => {
+test('un modèle qui se prépare après son téléchargement dit la place qu’il lui faut, sur la carte du fichier qui manque', async t => {
   poserPage(t);
   const giga = 1024 ** 3,
-    sentence = 'Il faut 61,2 Go de place libre : après le téléchargement, les fichiers sont convertis pour le moteur d’Axolithe, puis les originaux sont effacés.';
+    sentence = 'Il faut 61,2 Go de place libre, le temps de le préparer.';
   // The offer of the server: `convert`, and `room` (what is left to fetch and the converted files beside them).
   assert.equal(roomText({ convert: true, room: 61.2 * giga, left: 30.6 * giga, bytes: 30.6 * giga }), sentence);
   for (const none of [null, undefined, {}, { convert: false, room: 61.2 * giga }, { convert: true }, { convert: true, room: 0 }, { room: 5 * giga }]) assert.equal(roomText(none), '', JSON.stringify(none));
@@ -536,6 +536,42 @@ test('(0.6.225) a model converted after its download says the room it needs, on 
   assert.equal(draw({ files, bytes: 30.6 * giga, left: 30.6 * giga, convert: true, room: 61.2 * giga }), plain + ' ' + sentence);
   assert.equal(draw({ files, bytes: 30.6 * giga, left: 30.6 * giga }), plain);
   await settle();
+});
+
+test('tout est arrivé : la carte dit « Préparation… » et son avancée, s’arrête, se reprend sans rien retélécharger, et la demande repart', async t => {
+  poserPage(t);
+  const total = 28.5 * 1024 ** 3,
+    host = poser(),
+    vus = [],
+    travail = dit => ({ job: { state: 'running', workflowId: 't2v', received: total, total, ...dit } }),
+    jobs = [
+      { job: { state: 'idle' } },
+      { job: { state: 'running', workflowId: 't2v', received: total / 2, total } },
+      travail({ current: 'Préparation', preparing: { written: 0, total: 200 } }),
+      travail({ current: 'Préparation', preparing: { written: 86, total: 200 } }),
+      { job: { state: 'cancelled', workflowId: 't2v', received: total, total } },
+      travail({ preparing: { written: 150, total: 200 } }),
+      { job: { state: 'done', workflowId: 't2v', received: total, total } },
+    ];
+  let reprises = 0;
+  const card = missingFileCard({
+    host,
+    request: {
+      workflowName: 'Wan 2.2 Texte',
+      mediaType: 'video',
+      missing: { workflowId: 't2v', files: [{ file: 'haut.safetensors', size: total }], bytes: total, left: total, convert: true, room: 1.5 * total },
+    },
+    api: async route => ({ json: async () => (route === 'downloads' ? jobs.shift() : { state: 'running', workflowId: 't2v', received: 0, total }) }),
+    onReady: () => Boolean(++reprises),
+    wait: () => (vus.push(texte(host, 'manque-avancee')), settle()),
+  });
+  await settle();
+  assert.deepEqual(boutons(host), ['Télécharger · 28,5 Go', 'Annuler']);
+  await card.start();
+  assert.deepEqual(vus.splice(0), ['50\u00a0%14,3 Go / 28,5 Go', '0\u00a0%Préparation…', '43\u00a0%Préparation…']);
+  assert.deepEqual([boutons(host), texte(host, 'manque-note')], [['Préparer', 'Annuler'], 'Tout est téléchargé : il reste à le préparer.']);
+  await card.start();
+  assert.deepEqual([vus, reprises], [['75\u00a0%Préparation…'], 1]);
 });
 
 test('(0.6.493) une carte plus haute que la conversation garde sa tête à l’écran', async t => {

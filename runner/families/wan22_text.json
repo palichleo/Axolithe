@@ -7,6 +7,13 @@
     "name": "Wan 2.2 Texte",
     "does": "Faire une vidéo depuis un texte, sans le son.",
     "group": "video",
+    "sheet": {
+      "family": "Wan",
+      "title": "Depuis un texte",
+      "says": "Vous décrivez, la vidéo se fait.",
+      "by": "Wan 2.2",
+      "order": 1
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

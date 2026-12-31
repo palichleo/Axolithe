@@ -10,7 +10,7 @@ use crate::gguf::lecteur::fabrique::{Paire, Tenseur, gguf, paire_texte, u32, u64
 use crate::reglages::Options;
 
 /// Un GGUF avec ces tenseurs, en 32 bits, et leurs poids (des zéros).
-fn fichier(paires: &[Paire], tenseurs: &[(&str, &[u64])]) -> Vec<u8> {
+pub(super) fn fichier(paires: &[Paire], tenseurs: &[(&str, &[u64])]) -> Vec<u8> {
     let mut position = 0;
     let decrits: Vec<Tenseur> = tenseurs
         .iter()
@@ -71,7 +71,7 @@ const BONS: [Tenseurs; 3] = [
     ],
 ];
 
-fn poser(dossier: &Path, nom: &str, octets: &[u8]) -> PathBuf {
+pub(super) fn poser(dossier: &Path, nom: &str, octets: &[u8]) -> PathBuf {
     let chemin = dossier.join(nom);
     std::fs::write(&chemin, octets).unwrap();
     chemin
@@ -247,6 +247,10 @@ fn les_lora_des_dossiers_se_trouvent_a_leur_en_tete() {
     let range = poser_dans("loras/style", "range.gguf", &lora("autre", BONS[0]));
     poser_dans("loras", "un-modele.gguf", &modele(architecture, tenseurs));
     poser_dans("loras", "notes.txt", b"rien");
-    let trouves = trouver(&base, &[dossier.path().join("loras"), dossier.path().join("absent")]);
+    let trouves = trouver(
+        &base,
+        &[dossier.path().join("loras"), dossier.path().join("absent")],
+        &Atelier::new(&dossier.path().join("donnees")),
+    );
     assert_eq!(trouves, [range, a_cote]);
 }

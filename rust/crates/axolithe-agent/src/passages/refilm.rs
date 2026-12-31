@@ -1,9 +1,9 @@
 //! « Changer la caméra » d'une vidéo faite (le verbe `refilm_video`), côté serveur (lib/refilm.mjs) : la caméra
-//! placée à la main dans le Studio, vérifiée avant toute proposition, et la taille à laquelle le clip est filmé de
-//! nouveau. Les règles sont celles de la famille (`refilm` de sa fiche, runner/families), dites dans les mots
+//! placée à la main dans le Studio, ou demandée avec des mots (`angle`), vérifiée avant toute proposition, et la taille à
+//! laquelle le clip est filmé de nouveau. Les règles sont celles de la famille (`refilm` de sa fiche, runner/families), dites dans les mots
 //! du Studio ; le moteur tient les mêmes sur le fichier lui-même (runner/video/refilm.py).
 //!
-//! Le verbe est de la main de l'utilisateur seulement : jamais offert à Axolithe, il ne demande ni prompt (le clip
+//! Il ne demande ni prompt (le clip
 //! dit ce qui est filmé ; le travail reçoit le mot de l'auteur du LoRA) ni durée (celle du clip, ramenée à ce que le
 //! modèle prend). Seul ce qui ne peut pas être fait est refusé : un clip grand ou long prend plus de temps, jamais
 //! refusé pour cela.
@@ -13,6 +13,8 @@ use axolithe_store::js;
 use serde_json::{Map, Value, json};
 
 use super::orbite::{self, Camera, Intervalle, Pose};
+
+pub mod depart;
 
 pub const REFILM: &str = "refilm_video";
 /// La cadence d'un modèle qui n'en dit pas ; le clip est retimé sur la sienne (`fps.choices`).

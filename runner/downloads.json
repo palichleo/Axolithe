@@ -417,6 +417,7 @@
     "path": "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
     "size": 21504034224,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5",
     "license": {
       "name": "LTX-2.x Community License Agreement",
@@ -431,6 +432,7 @@
     "path": "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
     "size": 15372969374,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5",
     "license": {
       "name": "LTX-2.x Community License Agreement",
@@ -445,6 +447,7 @@
     "path": "vae/ltx-2.5-video-vae-bf16.safetensors",
     "size": 1472223346,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5",
     "license": {
       "name": "LTX-2.x Community License Agreement",
@@ -459,6 +462,7 @@
     "path": "vae/ltx-2.5-audio-vae-bf16.safetensors",
     "size": 364866540,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5",
     "license": {
       "name": "LTX-2.x Community License Agreement",
@@ -473,6 +477,7 @@
     "path": "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
     "size": 995778752,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5",
     "license": {
       "name": "LTX-2.x Community License Agreement",
@@ -1024,6 +1029,8 @@
     "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
     "folder": true,
     "gated": true,
+    "maker": "Meta",
+    "byHand": true,
     "page": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m",
     "size": 1212568056,
     "license": {
@@ -1093,6 +1100,7 @@
     "path": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
     "size": 1308787439,
     "gated": true,
+    "maker": "Lightricks",
     "page": "https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
     "license": {
       "name": "LTX-2.x Community License Agreement",

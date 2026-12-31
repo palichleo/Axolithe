@@ -5,6 +5,7 @@
  *
  *   const trait = vif('filet');                      // un <canvas>, à poser où l'on veut ; sa taille vient du style
  *   const attente = vif('attente', { graine: 7 });   // une création en cours ; `animer(attente, 'avance', { fraction: 0.4 })`, carres.mjs
+ *   const scene = vif('scene', { gestes, souris: carte }); // ce que fait un modèle, en carrés (scenes/) ; `avancer(scene, 0.4)` : sa part en couleurs
  *   const logo = vif('logo', { etat: 'travaille' }); // le logo ; `animer(logo, 'ecrit', { vitesse: 58 })`, ses états : logo.mjs
  *
  * Rien à arrêter ni à défaire : une toile retirée de la page, cachée ou hors de l'écran n'est plus dessinée, et quand
@@ -12,13 +13,16 @@
  * page (cadence.mjs) : il ne se réveille pas à chaque image de l'écran. Avec « moins d'animations », ou sans WebGL : une
  * belle image fixe, redessinée seulement quand une avancée change. La même en attendant que la nappe soit prête ;
  * `preparerLeVif` la prépare d'avance, une fois la page ouverte (fond.mjs). Le logo et l'attente d'une création se passent
- * d'elle : seuls à l'écran, ils ne l'ouvrent pas ; au repos, le logo ne redemande une image que pour son reflet.
+ * d'elle : seuls à l'écran, ils ne l'ouvrent pas ; au repos, le logo ne redemande une image que pour son reflet. Les scènes aussi ;
+ * elles s'arrêtent tant qu'une création tourne (`figer`, fond.mjs).
  */
 import { attenteDe, creneau, maintenant } from './cadence.mjs';
 import * as carres from './carres.mjs';
 import { BRUIT, preparer } from './gl.mjs';
 import * as dessins from './formes.mjs';
 import * as logos from './logo.mjs';
+import { carres as carresDe, peindre as peindreLaScene } from './scenes/peindre.mjs';
+import * as scenes from './scenes/tour.mjs';
 
 const LARGE = 640,
   HAUT = 400,
@@ -35,7 +39,7 @@ vec3 c=texture2D(C,vec2(fract(k),.5)).rgb;c*=c;float o=clamp(.70+1.2*b(vec3(v*1.
 c*=.38+.92*o*o;
 gl_FragColor=vec4(en(c*1.35),1.);}`;
 
-const formes = new Map(Object.entries({ filet: dessins.filet, voix: dessins.voix, lune: dessins.lune, attente: null, logo: null })),
+const formes = new Map(Object.entries({ filet: dessins.filet, voix: dessins.voix, lune: dessins.lune, attente: null, logo: null, scene: null })),
   // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
   VITESSE = { voix: 16, lune: 60 };
 
@@ -45,7 +49,8 @@ export function creerMoteur(vue = globalThis) {
     calme = vue.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false },
     // Chaque toile : sa forme, sa graine, son avancée voulue et montrée.
     etats = new WeakMap(),
-    visibles = new Set();
+    visibles = new Set(),
+    tourDesScenes = scenes.creerTour();
   let nappe = null, // { toile, gl, programme, u }
     image = null, // la matière fixe
     demandee = false,
@@ -56,6 +61,7 @@ export function creerMoteur(vue = globalThis) {
     dernier = 0,
     temps = 7,
     seconde = 3,
+    fige = false, // une création tourne : les scènes ne bougent plus
     compte = 0;
 
   function ouvrir() {
@@ -142,6 +148,22 @@ export function creerMoteur(vue = globalThis) {
     carres.tracer(etat.carres, (etat.c ??= toile.getContext('2d')), large, haut, (dernier / 1000) % 3600, calme.matches);
   }
 
+  /** Une scène ne se peint que quand elle a changé, ou sa place. */
+  function dessinerScene(toile, etat, px) {
+    const large = toile.clientWidth,
+      haut = toile.clientHeight,
+      l = Math.round(large * px),
+      h = Math.round(haut * px),
+      { scene } = etat;
+    const neuve = toile.width !== l || toile.height !== h,
+      peinte = scene.change || neuve;
+    scene.change = false;
+    if (large < 2 || haut < 2 || !peinte) return;
+    if (neuve) [toile.width, toile.height] = [l, h];
+    const { gestes, rang, t, son, part, pas, avant } = scene;
+    peindreLaScene((etat.c ??= toile.getContext('2d')), (etat.brouillon ??= page.createElement('canvas')), carresDe(gestes[rang], t, { large, haut, son, part, pas, avant }));
+  }
+
   function dessinerUne(toile, etat, dt, px) {
     const l = Math.round(toile.clientWidth * px),
       h = Math.round(toile.clientHeight * px);
@@ -161,12 +183,22 @@ export function creerMoteur(vue = globalThis) {
     m.brouillon = (large, haut) => brouillon(etat, large, haut);
     formes.get(etat.forme)?.(m);
   }
+  /** Les scènes à l'écran, dans l'ordre où la page les a posées. */
+  const lesScenes = () =>
+    [...visibles]
+      .map(toile => etats.get(toile))
+      .filter(etat => etat?.scene)
+      .sort((a, b) => a.graine - b.graine)
+      .map(etat => etat.scene);
   function dessiner(dt, passees) {
     const px = Math.min(2, vue.devicePixelRatio || 1),
       autres = [];
+    const siennes = lesScenes();
+    if (siennes.length) scenes.avancer(tourDesScenes, siennes, Math.min(0.5, passees), calme.matches || fige);
     for (const toile of visibles) {
       const etat = etats.get(toile);
-      if (etat?.logo) dessinerLogo(toile, etat, dt, passees);
+      if (etat?.scene) dessinerScene(toile, etat, px);
+      else if (etat?.logo) dessinerLogo(toile, etat, dt, passees);
       else if (etat?.carres) dessinerAttente(toile, etat, dt, px);
       else if (etat) autres.push([toile, etat]);
     }
@@ -179,9 +211,10 @@ export function creerMoteur(vue = globalThis) {
   }
   /** Dans combien de secondes l'écran change tout seul : 0, à la prochaine image ; Infinity, une image suffit. */
   function prochaine() {
-    let quand = Infinity;
+    let quand = scenes.attente(tourDesScenes, lesScenes(), calme.matches || fige);
     for (const toile of visibles) {
       const etat = etats.get(toile);
+      if (etat?.scene) continue;
       if (etat?.logo) quand = Math.min(quand, calme.matches ? Infinity : logos.attente(etat.logo));
       else if (etat?.carres) quand = Math.min(quand, carres.auRepos(etat.carres, calme.matches) ? Infinity : 0);
       // (La nuit des Autorisations, sans la souris dessus, est une image fixe.)
@@ -236,14 +269,26 @@ export function creerMoteur(vue = globalThis) {
     preparer() {
       if (!essaye) ouvrir();
     },
-    /** `etat`, `uni` : ceux d'un logo (logo.mjs) ; `souris` : l'élément où un reflet la suit. `graine`, `ajuster` : d'une attente (carres.mjs). */
-    vif(forme, { p = 0, classe = '', etat: fait, uni, souris, graine, ajuster } = {}) {
+    /** Une création commence (les scènes s'arrêtent sur leur image fixe), ou finit. */
+    figer(oui) {
+      if (fige === oui) return;
+      fige = oui;
+      reveiller();
+    },
+    /** `etat`, `uni` : ceux d'un logo (logo.mjs) ; `souris` : l'élément où un reflet la suit. `graine`, `ajuster` : d'une attente (carres.mjs). `scene` : ce que prend une scène (scenes/tour.mjs) ; `souris` : la carte qui la fait jouer. */
+    vif(forme, { p = 0, classe = '', etat: fait, uni, souris, graine, ajuster, scene } = {}) {
       if (!formes.has(forme)) throw new Error(`Forme inconnue : ${forme}`);
       const toile = page.createElement('canvas');
       toile.className = `vif ${forme}${classe ? ' ' + classe : ''}`;
       toile.setAttribute('aria-hidden', 'true');
       const etat = { forme, graine: ++compte * 1.7, but: p, p };
       if (forme === 'attente') etat.carres = carres.creer({ toile: () => page.createElement('canvas'), graine, ajuster });
+      if (forme === 'scene') {
+        etat.scene = { ...scenes.creer(scene), part: p };
+        const survoler = oui => () => ((etat.scene.survol = oui), visibles.has(toile) && reveiller());
+        souris?.addEventListener('pointerenter', survoler(true));
+        souris?.addEventListener('pointerleave', survoler(false));
+      }
       if (forme === 'logo') {
         etat.logo = logos.creer({ etat: fait, uni });
         toile.setAttribute('data-etat', etat.logo.veut);
@@ -259,11 +304,12 @@ export function creerMoteur(vue = globalThis) {
       taille?.observe(toile);
       return toile;
     },
-    /** L'avancée d'un filet ou d'une nuit, de 0 à 1 : elle y glisse. `net` : tout de suite. */
+    /** L'avancée d'un filet ou d'une nuit, de 0 à 1 : elle y glisse ; la part en couleurs d'une scène. `net` : tout de suite. */
     avancer(toile, p, { net = false } = {}) {
       const etat = etats.get(toile);
       if (!etat) return;
       etat.but = Math.min(1, Math.max(0, Number(p) || 0));
+      if (etat.scene && etat.scene.part !== etat.but) [etat.scene.part, etat.scene.change] = [etat.but, true];
       if (net) etat.p = etat.but;
       if (visibles.has(toile)) reveiller();
     },
@@ -293,3 +339,4 @@ export const vif = (forme, options) => leMoteur().vif(forme, options);
 export const avancer = (toile, p, options) => leMoteur().avancer(toile, p, options);
 export const animer = (toile, etat, options) => leMoteur().animer(toile, etat, options);
 export const preparerLeVif = () => leMoteur().preparer();
+export const figerLesScenes = oui => leMoteur().figer(oui);

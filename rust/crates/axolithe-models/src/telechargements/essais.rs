@@ -1,5 +1,7 @@
 //! tests/model-downloads.mjs, contre un petit serveur HTTP local (le Hub et les sources), un registre et un coffre en
-//! mémoire, et un faux moteur à préparer. Ceux de la conversion attendent qu'elle soit portée.
+//! mémoire, et un faux moteur à préparer. Ceux d'un fichier à convertir : `preparation`.
+
+mod preparation;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex as Verrou;
@@ -552,7 +554,21 @@ async fn une_licence_a_conditions_se_confirme_avant_que_rien_ne_parte() {
     assert_eq!(refus.statut, 409);
     assert!(banc.recues().is_empty());
     assert_eq!(banc.telechargements.etat().state, EtatTache::Idle);
-    banc.telechargements.commencer(&krea(), true, true).await.unwrap();
+    // Acceptée une fois, elle ne se redemande plus ; son texte changé, si.
+    let telechargements = &banc.telechargements;
+    let [lue] = telechargements.a_accepter(&krea()).try_into().unwrap();
+    let autrefois = Licence {
+        limits: "Un autre texte.".into(),
+        ..lue.clone()
+    };
+    let accord = |licence: &Licence| accords::avec(None, std::slice::from_ref(licence), "2026-12-31T00:00:00.000Z");
+    telechargements.charger_les_accords(Some(&accord(&autrefois)));
+    assert_eq!(telechargements.a_accepter(&krea()), std::slice::from_ref(&lue));
+    telechargements.charger_les_accords(Some(&accord(&lue)));
+    assert_eq!(telechargements.a_accepter(&krea()), []);
+    let offre = telechargements.offres(&[(&krea(), true, false)]).unwrap();
+    assert_eq!(offre["krea"]["files"][0]["license"]["accepted"], true);
+    telechargements.commencer(&krea(), true, false).await.unwrap();
     assert_eq!(banc.fin().await.state, EtatTache::Done);
 }
 
@@ -963,4 +979,38 @@ async fn rien_ne_se_telecharge_dans_un_dossier_choisi_qui_manque() {
         .unwrap();
     assert_eq!(banc.fin().await.state, EtatTache::Done);
     assert_eq!(std::fs::read(banc.fichier_du_modele()).unwrap(), modele());
+}
+
+/// La description d'un modèle, pour préparer un LoRA fait pour lui : ce seul fichier, sur sa page, avec le jeton s'il y en a un.
+#[tokio::test]
+async fn la_description_d_un_modele_se_prend_sur_sa_page() {
+    let banc = banc(json!({}), 0).await;
+    banc.telechargements
+        .garder_jeton(&json!("hf_abcdefghijklmnop"))
+        .unwrap();
+    let page = Page {
+        depot: "quelqu-un/Petit-1B".into(),
+        revision: "main".into(),
+    };
+    let dossier = banc.modeles.join("descriptions");
+    let annulation = Annulation::new();
+    let prendre = || {
+        banc.telechargements
+            .prendre_la_description(&page, &dossier, &annulation)
+    };
+    // Absente de la page : c'est dit, et rien ne reste.
+    assert!(prendre().await.is_err());
+    assert!(!dossier.join("config.json").exists());
+    let decrite = b"{\"architectures\": [\"X\"]}".to_vec();
+    banc.hub
+        .corps
+        .lock()
+        .unwrap()
+        .insert("config.json".into(), decrite.clone());
+    prendre().await.unwrap();
+    assert_eq!(std::fs::read(dossier.join("config.json")).unwrap(), decrite);
+    let recues = banc.hub.recues.lock().unwrap();
+    let derniere = recues.last().unwrap();
+    assert_eq!(derniere.chemin, "/quelqu-un/Petit-1B/resolve/main/config.json");
+    assert_eq!(derniere.jeton.as_deref(), Some("Bearer hf_abcdefghijklmnop"));
 }

@@ -54,7 +54,7 @@ export function boutonCreer(studio) {
     if (!go || etat.working || etat.enriching || answering() || etat.checking || current()?.unavailable || gpuBlocked() || elsewhere())
       return;
     // (0.6.253) Nor while the chat answers: greyed by the form with that reason (`chatBusy`).
-    if (!etat.ai && blocked()) return;
+    if (!etat.ai && !studio.demandeDeLaVue() && blocked()) return;
     if (etat.vue) return griserLaVue(go);
     // (0.6.256) Agrandir, Interpoler: lit with their take, whatever the prompt of the page.
     const finish = finishOn(),

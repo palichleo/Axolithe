@@ -4,7 +4,7 @@
 import { icone } from '../../composants/noeud.mjs';
 import { FORMATS, sizeLabel } from '../../formats.mjs';
 import { setupLayoutEditor } from '../../layout-editor.mjs';
-import { engineOnly } from '../../missing-file.mjs';
+import { engineOnly, resteAPreparer } from '../../missing-file.mjs';
 import { PIECES } from '../../pieces.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
 import { boutonDuModele, ceQuIlPrend, sorteEtNom, toutAuxTouches } from '../modele.mjs';
@@ -162,7 +162,7 @@ export function ligneDuModele(studio) {
       // « Créer »), its size in its bubble; its name alone on the face of the list (glass-menu.mjs), in amber.
       if (item.missing) {
         const option = model.children[index];
-        option.title = missingSize(item) + ' à télécharger';
+        option.title = resteAPreparer(item.missing) ? 'Téléchargé, à préparer' : missingSize(item) + ' à télécharger';
         option.dataset.face = item.name;
       } else if (item.unavailable) Object.assign(model.children[index], { disabled: true, title: item.unavailable });
       // (0.6.714) « CLOUD » and its price after its name.

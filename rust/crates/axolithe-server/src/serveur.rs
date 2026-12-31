@@ -240,6 +240,7 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
     let (a_ouvrir, avancee_dite) = (dossiers.clone(), dit.clone());
     let base = tokio::task::spawn_blocking(move || {
         passer_les_donnees(&a_ouvrir);
+        axolithe_store::copies::finir_au_lancement(&a_ouvrir.donnees)?;
         Base::ouvrir_en_disant(&a_ouvrir.base(), move |avancee| {
             avancee_dite.dire(Attendu {
                 fait: avancee.fait,
@@ -284,6 +285,7 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
         &catalogue,
         coffre.clone(),
         &moteur_python,
+        &dossiers.donnees,
     ));
     // Les builds de llama.cpp du chat : installés par la page, complétés au lancement d'un modèle.
     let builds = axolithe_models::llama::Builds::new(
@@ -328,6 +330,7 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
         eveil,
         zips: axolithe_media::zip::Archives::default(),
         bobines,
+        loras: routes::modeles::preparer::Preparations::new(&dossiers.donnees),
         conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone(), lab_chat.place()),
         lab_chat,
         etudes: routes::lab_etude::Etudes::default(),
@@ -386,6 +389,7 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
     routes::tours::au_lancement(&etat).await;
     routes::memoire::au_lancement(&etat);
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
+    tokio::spawn(routes::copies_des_conversations::en_continu(etat.clone()));
     tokio::spawn(routes::recherche::remplir_en_fond(etat.clone()));
     let instance = etat.dossiers.instance();
     // `controle` : lancé pour une fenêtre ; elle le reprend en se rouvrant, et l'arrête en se fermant.
@@ -401,8 +405,11 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
     routes::exports::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    routes::modeles::au_lancement(&etat).await;
     routes::dossier_modeles::au_lancement(&etat);
     etat.conversions.nettoyer();
+    etat.modeles.telechargements.nettoyer();
+    routes::modeles::preparer::au_lancement(&etat);
     etat.lab_chat.carnet().vieillir();
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);

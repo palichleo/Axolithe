@@ -19,6 +19,8 @@ pub enum Genre {
     Moteur,
     Modele,
     Projecteur,
+    /// Un LoRA pour un LLM : un GGUF, ou les fichiers que son auteur publie.
+    Lora,
     Generation,
     /// Un modèle à convertir (le Lab) : un safetensors ou un GGUF.
     Original,
@@ -39,6 +41,7 @@ impl Genre {
             "engine" => Genre::Moteur,
             "model" => Genre::Modele,
             "projector" => Genre::Projecteur,
+            "lora" => Genre::Lora,
             "generation" => Genre::Generation,
             "original" => Genre::Original,
             "tokenizer" => Genre::Tokenizer,
@@ -53,6 +56,7 @@ impl Genre {
             Genre::Moteur => "Choisir le moteur llama-server",
             Genre::Modele => "Choisir le modèle GGUF",
             Genre::Projecteur => "Choisir le projecteur de vision",
+            Genre::Lora => "Choisir un LoRA",
             Genre::Generation => "Choisir un modèle de génération",
             Genre::Original => "Choisir un modèle à convertir",
             Genre::Tokenizer => "Choisir tokenizer.json",
@@ -128,6 +132,7 @@ fn script_windows(genre: Genre) -> String {
     let filtre = match genre {
         Genre::Generation => "Modèles Safetensors (*.safetensors)|*.safetensors",
         Genre::Original => "Modèles (*.safetensors, *.gguf)|*.safetensors;*.gguf",
+        Genre::Lora => "LoRA (*.safetensors, *.gguf, *.json)|*.safetensors;*.gguf;adapter_config.json",
         Genre::Tokenizer => "Fichiers JSON (*.json)|*.json",
         Genre::Moteur => "llama-server.exe|llama-server.exe|Exécutables (*.exe)|*.exe",
         Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "Modèles GGUF (*.gguf)|*.gguf",
@@ -202,6 +207,7 @@ pub async fn choisir_fichier(genre: Genre, initial: &str, plateforme: &str) -> R
             let filtre = match genre {
                 Genre::Generation => "*.safetensors",
                 Genre::Original => "*.safetensors *.gguf *.GGUF",
+                Genre::Lora => "*.safetensors *.gguf *.GGUF adapter_config.json",
                 Genre::Tokenizer => "*.json",
                 Genre::Moteur => "*",
                 Genre::Modele | Genre::Projecteur | Genre::Dossier | Genre::Projet => "*.gguf *.GGUF",
@@ -297,11 +303,15 @@ pub fn verifier_choix(genre: Genre, choisi: &str, plateforme: &str) -> Result<Op
             let nom = choisi.rsplit(['/', '\\']).next().unwrap_or(choisi);
             Err(Probleme::new(Code::LabFormat).avec("fichier", nom))
         }
+        Genre::Lora if ![".safetensors", ".gguf", ".json"].into_iter().any(finit) => {
+            Err(Probleme::new(Code::SelectionnezLora))
+        }
         Genre::Tokenizer if !finit(".json") => Err(Probleme::new(Code::SelectionnezJson)),
         Genre::Moteur if plateforme == "win32" && !finit(".exe") => Err(Probleme::new(Code::SelectionnezExe)),
         Genre::Moteur
         | Genre::Modele
         | Genre::Projecteur
+        | Genre::Lora
         | Genre::Generation
         | Genre::Original
         | Genre::Tokenizer

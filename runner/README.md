@@ -48,6 +48,8 @@ The worker starts offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`) and with `-
 
 `python -s -m runner.to_gguf` writes such a folder as a GGUF, on the processor: the converter is llama.cpp's own (`runner/llama_cpp`, whose `README.md` says how to renew it), closed to the code of a model and to the network. With `--outline` it writes the headers alone, which is enough for llama.cpp to say what it can do with the model.
 
+`python -s -m runner.lora_to_gguf` does the same for a LoRA published for a language model (`adapter_config.json` and its weights): it finds the `config.json` that describes the model among the folders it is given, sets the strength of each pair as PEFT applies it, and lets llama.cpp's converter write the rest.
+
 ## The factory: a language model reduced by the cards
 
 `runner/factory` studies a language model and writes its versions on the NVIDIA cards, in minutes. `--study STUDY.json` and `--plan PLAN.json` go with `runner.to_gguf` for a folder, with `runner.factory` for a GGUF; `--learn ASKED.json`, with `runner.factory` and a version, whatever its original is. What to choose stays the application's: the factory measures, then writes what it is told.

@@ -619,7 +619,8 @@ pub fn adapter(
         .filter(|e| vaut(Some(e), "where", "cloud") && vrai(champ(Some(e), "offered")) && vrai(champ(Some(e), "ready")))
         .collect();
     for (verbe, tache) in taches() {
-        if vrai(champ(Some(tache), "hand")) {
+        // (Refilmer : l'outil `change_angle` ne nomme aucun modèle, le choix de l'utilisateur vaut quand même.)
+        if vrai(champ(Some(tache), "hand")) || verbe == crate::passages::refilm::REFILM {
             continue;
         }
         let nuages: Vec<&Value> = nuage

@@ -259,6 +259,12 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
     {
         tracing::info!("session de « Redémarrer » non gardée : {probleme}");
     }
+    lancer_le_suivant(&etat, toujours)?;
+    Ok(json(StatusCode::ACCEPTED, &json!({ "relaunching": true })))
+}
+
+/// Le relanceur lancé à part : il arrête ce serveur, puis lance le suivant. `toujours` : même si rien n'a changé.
+pub(crate) fn lancer_le_suivant(etat: &Etat, toujours: bool) -> Result<(), Probleme> {
     let relance = DemandeDeRelance {
         port: etat.port,
         dossiers: etat.dossiers.clone(),
@@ -266,8 +272,7 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
         controle: etat.controle.regles().pour_une_fenetre || etat.controle.tenu(),
     };
     let relanceur = etat.controle.regles().relanceur.clone();
-    relanceur.lancer(&relance).map_err(Probleme::interne)?;
-    Ok(json(StatusCode::ACCEPTED, &json!({ "relaunching": true })))
+    relanceur.lancer(&relance).map_err(Probleme::interne)
 }
 
 /// Ce qui suit le lancement : un serveur lancé pour une fenêtre s'arrête si aucune ne le prend, et démarre le modèle

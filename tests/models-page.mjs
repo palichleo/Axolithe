@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { licenseSentence, lineOf, linesOf, progressShare, progressText, sizeText, speedOf, versionData } from '../public/models-page.mjs';
+import { licenseSentence, lineOf, linesOf, progressText, sizeText, speedOf, versionData } from '../public/models-page.mjs';
 
 const GIB = 1024 ** 3;
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
@@ -135,7 +135,6 @@ test('a version says its format and its steps; a size and the advance of a downl
     [progressText({ received: 5 }, 9), progressText(undefined), progressText({ total: GIB }, -1)],
     ['', '', '0 / 1,0 Go'],
   );
-  assert.deepEqual([progressShare(job).toFixed(2), progressShare({ received: 5, total: 2 }), progressShare({ received: -1, total: 2 }), progressShare({}), progressShare(undefined)], ['12.45', 100, 0, 0, 0]);
   // The speed: what came since the last look, smoothed with what was known.
   assert.equal(speedOf(null, { at: 1000, received: 50 }), 0);
   assert.equal(speedOf({ at: 0, received: 0 }, { at: 2000, received: 400 }), 200);

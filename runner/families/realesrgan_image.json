@@ -7,6 +7,12 @@
     "name": "Real-ESRGAN",
     "does": "Agrandir une image ou une vidéo.",
     "group": "retouch",
+    "sheet": {
+      "about": "Plus grand, sans rien inventer.",
+      "title": "Agrandir une image",
+      "says": "Quatre fois plus grande.",
+      "by": "×4 Plus"
+    },
     "license": {
       "kind": "open",
       "name": "BSD-3-Clause",

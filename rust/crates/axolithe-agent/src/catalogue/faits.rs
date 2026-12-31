@@ -11,7 +11,12 @@ use crate::usages::{Usage, usage_du_verbe};
 use crate::valeur::{champ, dit, texte, vaut, vrai};
 
 /// Les phrases qui parlent des modèles à conditions : une seule fois par conversation.
-const FAITS: [Code; 3] = [Code::FaitSansLeSon, Code::FaitMieuxClasses, Code::AucunModeleLibre];
+const FAITS: [Code; 4] = [
+    Code::FaitSansLeSon,
+    Code::FaitMieuxClasses,
+    Code::AucunModeleLibre,
+    Code::AucunModeleLibreUnSeul,
+];
 
 /// Une de ces phrases est déjà dans la conversation : ce qui suit son dernier trou s'y lit.
 pub fn deja_dit(messages: &[Value]) -> bool {
@@ -41,30 +46,33 @@ impl Catalogue<'_> {
             .collect()
     }
 
-    /// « LTX 2.5, MiniMax H3 » : le nom de chaque modèle, ses variantes sous le sien.
-    fn noms_de(&self, workflows: &[&Value]) -> String {
+    /// Le nom de chaque modèle, ses variantes sous le sien ; une fiche qui emprunte le moteur d'une autre (`module`) est ce modèle.
+    fn noms_de(&self, workflows: &[&Value]) -> Vec<&str> {
         let mut noms: Vec<&str> = Vec::new();
         for workflow in workflows {
-            let modele = champ(self.famille(workflow), "model");
+            let fiche = self.famille(workflow);
+            let prete = texte(fiche, "module").and_then(|module| self.familles.manifestes.get(module));
+            let modele = champ(fiche, "model");
             let nom = texte(modele, "section")
-                .or_else(|| texte(modele, "name"))
+                .or_else(|| texte(champ(prete.or(fiche), "model"), "name"))
                 .unwrap_or_default();
             if !nom.is_empty() && !noms.contains(&nom) {
                 noms.push(nom);
             }
         }
-        noms.join(", ")
+        noms
     }
 
     /// Aucun modèle libre ne le fait : `fait` va après « ne ». Rien quand aucun autre ne le fait non plus.
     pub(super) fn aucun_libre(&self, nom: &str, fait: &str) -> Option<String> {
         let autres = self.du_meilleur(self.a_conditions(nom), usage_du_verbe(nom));
-        (!autres.is_empty()).then(|| {
-            phrase(
-                Code::AucunModeleLibre,
-                &[("fait", fait.to_string()), ("noms", self.noms_de(&autres))],
-            )
-        })
+        let noms = self.noms_de(&autres);
+        let code = if noms.len() == 1 {
+            Code::AucunModeleLibreUnSeul
+        } else {
+            Code::AucunModeleLibre
+        };
+        (!noms.is_empty()).then(|| phrase(code, &[("fait", fait.to_string()), ("noms", noms.join(", "))]))
     }
 
     /// Le fait à dire du modèle libre que la règle a pris.

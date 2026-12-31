@@ -28,6 +28,7 @@ use tokio::io::AsyncWriteExt;
 use crate::Base;
 use crate::Sql;
 use crate::aides::{dossier_simple, fichier_sur, retirer_dossier};
+use crate::copies::Geste;
 use crate::{effacement, instants, js};
 
 /// Les formats gardés, et l'extension de leur fichier.
@@ -587,7 +588,7 @@ pub async fn retirer(base: &Base, donnees: &Path, id: &str) -> Result<(), Proble
         if retirees == 0 {
             return Err(Probleme::new(Code::RessourceIntrouvable));
         }
-        effacement::pour_de_bon(&transaction)?;
+        effacement::pour_de_bon(&transaction, [Geste::Reference(id)])?;
         transaction.commit().sql()?;
         effacement::finir(connexion);
         Ok(())
@@ -641,18 +642,23 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
     }
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
-        for ligne in toutes(&transaction, Some(&de))? {
-            let mut fiche = ligne.json;
-            fiche.insert("project".into(), json!(vers));
-            let numero = prendre_numero(&transaction, &vers)?;
-            ecrire(&transaction, &fiche, &vers, numero)?;
-        }
-        transaction
-            .execute("DELETE FROM compteurs_references WHERE projet = ?1", params![de])
-            .sql()?;
+        deplacer_dans(&transaction, &de, &vers)?;
         transaction.commit().sql()
     })
     .await
+}
+
+pub(crate) fn deplacer_dans(transaction: &Transaction<'_>, de: &str, vers: &str) -> Result<(), Probleme> {
+    for ligne in toutes(transaction, Some(de))? {
+        let mut fiche = ligne.json;
+        fiche.insert("project".into(), json!(vers));
+        let numero = prendre_numero(transaction, vers)?;
+        ecrire(transaction, &fiche, vers, numero)?;
+    }
+    transaction
+        .execute("DELETE FROM compteurs_references WHERE projet = ?1", params![de])
+        .sql()?;
+    Ok(())
 }
 
 /// Une référence telle que le modèle d'une conversation de son projet la connaît, avec combien elle a servi.

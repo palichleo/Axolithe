@@ -36,6 +36,7 @@ export const CREATION_VERBS = [
   'upscale',
   'interpolate',
   'refilm_video',
+  'change_angle',
   'create_object',
 ];
 

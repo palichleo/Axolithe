@@ -6,6 +6,12 @@
     "name": "SeedVR2",
     "does": "Agrandir et affiner une image.",
     "group": "retouch",
+    "sheet": {
+      "about": "Des images plus grandes et plus fines.",
+      "title": "Agrandir une image",
+      "says": "Plus grande, et plus fine.",
+      "by": "SeedVR2 7B Sharp"
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

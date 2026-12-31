@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::jetees::entree;
 use super::lecture::{Lue, lire_creations, lire_une};
-use super::numeros::noter_effaces;
+use super::numeros::{noter_effaces, projet_pour};
 use super::session::Session;
 use super::{refus, retiree};
 use crate::Sql;
@@ -72,6 +72,29 @@ pub fn effacer_entree(
         &parties.iter().filter_map(|partie| partie.prise).collect::<Vec<_>>(),
     )?;
     Ok(Some((projet, parties)))
+}
+
+/// Les sorties `rangs` d'une création effacées d'une copie de la base (`copies`), où qu'elles y soient.
+pub(crate) fn effacer_d_une_copie(
+    copie: &Connection,
+    conversation: &str,
+    creation: &str,
+    rangs: &[usize],
+) -> Result<(), Probleme> {
+    let Some(lue) = lire_une(copie, conversation, creation)? else {
+        return Ok(());
+    };
+    let parties = parties_de(&lue, Some(rangs));
+    let projet = projet_pour(copie, &Session::default(), conversation)?;
+    retirer_parties(copie, creation, rangs)?;
+    for rang in rangs {
+        let sortie = crate::vignettes::nom(conversation, creation, *rang);
+        copie
+            .execute("DELETE FROM vignettes WHERE cle = ?1", params![sortie])
+            .sql()?;
+    }
+    let numeros: Vec<i64> = parties.iter().filter_map(|partie| partie.prise).collect();
+    noter_effaces(copie, &projet, &numeros)
 }
 
 fn retirer_parties(connexion: &Connection, creation: &str, rangs: &[usize]) -> Result<(), Probleme> {

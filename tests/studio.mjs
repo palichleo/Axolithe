@@ -3652,6 +3652,40 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
   }
 });
 
+test('le Studio dit « Préparation… » une fois tout téléchargé ; arrêtée là, son bouton est « Préparer »', async () => {
+  const wan = absentModel('wan', 'Wan 2.2 Texte'),
+    total = wan.missing.bytes;
+  Object.assign(wan.missing, { convert: true, room: 2 * total });
+  let job = null;
+  const page = await studioPage(
+    { create_image: [wan] },
+    {
+      'downloads/start': body => (job = { state: 'running', workflowId: body.id, name: wan.name, received: 0, total }),
+      downloads: () => ({ job }),
+    },
+  );
+  try {
+    const { body } = page,
+      bouton = () => body.find('studio-get')[0],
+      ligne = () => body.find('studio-absent-line')[0].textContent;
+    await bouton().onclick();
+    await settle();
+    job = { ...job, received: total, current: 'Préparation', preparing: { written: 43, total: 100 } };
+    assert.ok(await untilSeen(() => labelOf(bouton()) === 'Préparation…'), labelOf(bouton()));
+    assert.deepEqual(
+      [bouton().attributes['aria-label'], bouton().attributes['aria-valuenow'], ligne()],
+      ['Préparation de Wan 2.2 Texte', '43', 'Wan 2.2 Texte se prépare : « Créer » revient à la fin.'],
+    );
+    wan.missing.left = 0;
+    job = { ...job, state: 'cancelled', preparing: undefined };
+    assert.ok(await untilSeen(() => labelOf(bouton()) === 'Préparer'), labelOf(bouton()));
+    assert.equal(body.find('studio-absent-size')[0].textContent, 'Téléchargé · à préparer');
+    assert.equal(ligne(), 'Wan 2.2 Texte est téléchargé : il reste à le préparer.');
+  } finally {
+    page.restore();
+  }
+});
+
 test('(0.6.479) an engine prepared by a download begun elsewhere: in « Télécharger », no second screen', async () => {
   const qwen = absentModel('qwen', 'Qwen-Image-Edit'),
     job = {
@@ -11197,8 +11231,40 @@ test('une vidéo ne se refilme pas ici : « Changer d’angle » est éteint et 
       }
     };
   assert.deepEqual(await dit(null), [true, 'Aucun modèle ne sait changer l’angle d’une vidéo.', undefined]);
-  assert.deepEqual(await dit([absent(true)]), [true, 'Aucun des modèles libres d’Axolithe ne refilme une vidéo. Refilmeur le fait, avec une licence à conditions.', undefined]);
+  assert.deepEqual(await dit([absent(true)]), [true, 'Aucun des modèles libres d’Axolithe ne refilme une vidéo. Refilmeur le fait, avec une licence à conditions. Il est dans Paramètres › Création.', undefined]);
   assert.deepEqual(await dit([absent(false)]), [true, 'Aucun modèle de cet ordinateur ne refilme une vidéo. Refilmeur le fait.', undefined]);
+});
+
+test('le Chat ouvre le Studio sur l’angle qu’il propose : déjà réglé, et son bouton répond à la demande, même pendant la réponse', async () => {
+  const { tools, runs } = continuing(),
+    refilm = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm: {} },
+    page = await studioPage({ ...tools, refilm_video: [refilm] }, { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) }, { runs, extra: { blocked: () => 'Attendez la fin de la réponse en cours.' } });
+  try {
+    const { body, asked } = page,
+      crees = [],
+      reponse = new AbortController(),
+      angle = { azimuth: -76, elevation: 24, distance: 1 },
+      demande = { boule: ballOf({ start: angle, end: angle }), taille: '768x448', signal: reponse.signal, creer: async args => void crees.push(args) },
+      go = () => body.find('studio-go')[0];
+    page.mode('image');
+    await page.studio.angle(runs.find(({ id }) => id === 'film'), demande);
+    await settle();
+    // Sa caméra est sortie, à cet angle et à cette taille ; le bouton est allumé, la réponse en cours n’attend que lui.
+    assert.deepEqual([page.table().boule().end, body.find('studio-go-label')[0].textContent, go().disabled], [angle, 'Refilmer cette vidéo', false]);
+    go().onclick();
+    await settle();
+    assert.deepEqual(crees.map(({ camera, camera_start: debut, size }) => [camera, debut, size]), [[angle, undefined, { width: 768, height: 448 }]]);
+    assert.equal(asked.some(([route]) => route === 'tools/action'), false, 'une seule création : celle de la conversation');
+    assert.equal(page.table(), undefined, 'la caméra est rentrée');
+    // La demande répondue ailleurs pendant qu’il règle : le bouton redevient celui du Studio, qui attend la réponse.
+    await page.studio.angle(runs.find(({ id }) => id === 'film'), demande);
+    await settle();
+    reponse.abort();
+    await settle();
+    assert.equal(go().disabled, true);
+  } finally {
+    page.restore();
+  }
 });
 
 test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refilmé se choisit ; plus grand est dit plus long, jamais refusé', async () => {

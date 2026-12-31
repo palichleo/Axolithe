@@ -11,17 +11,19 @@
  * main où elle était ; `pressGo(bouton)` : pressé grisé, il dit pourquoi ; `onAccount(pourquoi)` : un modèle qui demande un
  * compte, « Ouvrir mon compte » y mène, comme dans le chat.
  */
-import { engineOnly, engineText, sizeText, withEngine } from '../missing-file.mjs';
+import { engineOnly, engineText, preparation, resteAPreparer, sizeText, withEngine } from '../missing-file.mjs';
 import { licenseBlock, restrictedOf } from '../model-licenses.mjs';
 import { licenseSentence } from '../models-page.mjs';
 
 /**
  * What a model not on this computer leaves to download, as its button says it (« 17,7 Go »). (0.6.479) With the
  * engine of a new installation, which the same click prepares: « 2,1 Go » for that engine alone ((0.6.506) as
- * measured on 27/11, « 3,0 Go » before).
+ * measured on 27/11, « 3,0 Go » before). Rien quand tout est arrivé : « à préparer ».
  */
 export const missingSize = workflow =>
-  sizeText(withEngine(workflow.missing.left || workflow.missing.bytes, workflow.missing));
+  resteAPreparer(workflow.missing)
+    ? 'à préparer'
+    : sizeText(withEngine(workflow.missing.left || workflow.missing.bytes, workflow.missing));
 export function telechargementDuModele({ api, node, button, greyable, aiTarget, notice, folderGone, revient, commence, relire, redraw, pressGo, onAccount }) {
   let fetching = null, // { id, name, offer, stage: 'confirm' | 'running', received, total }
     fetchError = '', // pourquoi il n'a pas pu se faire
@@ -39,6 +41,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
   const fetchSaid = name => {
     // (0.6.506) On the page Agrandir or Interpoler, its own button comes back (the engine alone fetched there).
     const back = `« ${revient()} » revient à la fin.`;
+    if (preparation(fetching)) return `${name} se prépare : ${back}`;
     return fetching?.engine !== 'preparing'
       ? `${name} se télécharge : ${back}`
       : /^Démarrage/.test(fetching.current || '')
@@ -84,8 +87,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       fetching = { id: workflow.id, name: workflow.name, offer, stage: 'confirm' };
       return redraw();
     }
-    // (0.6.479) With the engine of a new installation, which the server counts in the job too; prepared first when a
-    // file is converted by it (`engine` 'preparing' at once, axolithe-models/telechargements.rs).
+    // (0.6.479) With the engine of a new installation, which the server counts in the job too.
     const total = withEngine(offer.bytes, offer);
     fetching = { id: workflow.id, name: workflow.name, offer, stage: 'running', received: 0, total };
     redraw();
@@ -98,6 +100,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
         total: job.total || total,
         engine: job.engine,
         current: job.current,
+        preparing: job.preparing,
       });
     } catch (error) {
       if (fetching?.id === workflow.id) fetching = null;
@@ -136,6 +139,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
         total: job.total || fetching.total,
         engine: job.engine,
         current: job.current,
+        preparing: job.preparing,
       });
       sayFetch();
       return followLater();
@@ -164,7 +168,8 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
   function sayFetch() {
     if (!fetchLive || fetching?.stage !== 'running') return;
     const { received = 0, total = 0 } = fetching,
-      part = total ? Math.min(1, Math.max(0, received / total)) : 0,
+      prepare = preparation(fetching),
+      part = prepare ? prepare.part : total ? Math.min(1, Math.max(0, received / total)) : 0,
       // (What has come, in the unit of the whole.)
       giga = total >= 1024 ** 3,
       come = !received
@@ -184,7 +189,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
     fetchLive.button.setAttribute(
       'aria-label',
       !engine
-        ? 'Téléchargement de ' + fetching.name
+        ? (prepare ? 'Préparation de ' : 'Téléchargement de ') + fetching.name
         : /^Démarrage/.test(fetching.current || '')
           ? 'Démarrage du moteur de génération'
           : 'Préparation du moteur de génération',
@@ -192,7 +197,9 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
     // (Its first word: the glass under way is 206 px wide, « Arrêter » in it.)
     fetchLive.label.textContent = engine
       ? `${(fetching.current || 'Préparation').split(' ')[0]}…`
-      : `${come} / ${sizeText(total)}`;
+      : prepare
+        ? 'Préparation…'
+        : `${come} / ${sizeText(total)}`;
     // Its bubble and its line above the buttons say what it does.
     fetchLive.button.title = said;
     if (fetchLive.line && fetchLive.line.textContent !== said) fetchLive.line.textContent = said;
@@ -222,6 +229,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
             total,
             engine: job.engine,
             current: job.current,
+            preparing: job.preparing,
           };
         else fetchOther = job.name || 'Un autre modèle';
         redraw();
@@ -240,6 +248,9 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
   function absentGo(workflow) {
     const { name, missing: offer } = workflow,
       size = missingSize(workflow),
+      // Tout est arrivé, sa préparation a été arrêtée : elle seule reste.
+      arrive = resteAPreparer(offer),
+      quoi = arrive ? ['Préparer', 'préparer'] : ['Télécharger · ' + size, 'télécharger · ' + size],
       running = fetching?.stage === 'running' && fetching.id === workflow.id,
       held = !running && Boolean(fetching?.stage === 'running' || fetchOther),
       gone = running ? '' : folderGone(offer),
@@ -251,14 +262,14 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       press = () =>
         go.disabled ? pressGo(go) : compte ? onAccount(missingWhy(workflow)) : void fetchModel(workflow, { accepted: confirm }),
       go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running || compte ? '' : 'download')), 'generate'),
-      words = running ? '' : compte ? 'Ouvrir mon compte' : (confirm ? 'J’ai lu, télécharger · ' : 'Télécharger · ') + size,
+      words = running ? '' : compte ? 'Ouvrir mon compte' : confirm ? 'J’ai lu, ' + quoi[1] : quoi[0],
       label = node('span', 'studio-go-label', words),
       fill = node('span', 'studio-go-bar');
     fill.setAttribute('aria-hidden', 'true');
     go.append(label, fill);
     // (0.6.479) The engine of a new installation, which the same click prepares, said in its bubble; alone (its files
     // all here), what it is, and its line above the buttons says what lacks: never « pas sur cet ordinateur ».
-    const named = licenseSentence(offer.files) || `Télécharger ${name} (${size})`,
+    const named = licenseSentence(offer.files) || (arrive ? `Préparer ${name}` : `Télécharger ${name} (${size})`),
       engine = engineText(offer),
       alone = engineOnly(offer);
     go.title = alone ? engine : engine ? `${named.replace(/\.?$/, '.')} ${engine}` : named;
@@ -268,7 +279,9 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
         gone ||
           (alone
             ? `Les fichiers de ${name} sont là : il manque le moteur de génération.`
-            : `${name} n’est pas sur cet ordinateur.`),
+            : arrive
+              ? `${name} est téléchargé : il reste à le préparer.`
+              : `${name} n’est pas sur cet ordinateur.`),
       ),
       pane = null;
     if (engine && !gone) line.title = alone ? engine : `${line.textContent} ${engine}`;

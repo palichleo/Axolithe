@@ -1,7 +1,8 @@
-//! Ce qui ne se donne que de la main de l'utilisateur : « Changer d'angle », la caméra placée, la Distribution, la
-//! maquette.
+//! Ce qui ne se donne que de la main de l'utilisateur : la caméra placée, la Distribution, la maquette ; et « Changer
+//! d'angle », qui se demande aussi avec des mots (`angle`).
 
 use axolithe_agent::camera::{self, Camera};
+use axolithe_agent::passages::angle;
 use axolithe_agent::passages::maquette::{lora_de_maquette, qui_fait_la_maquette};
 use axolithe_core::{Code, Probleme};
 use axolithe_models::workflows::Workflow;
@@ -14,7 +15,7 @@ use crate::proposition::{self, Maquette};
 
 /// Ce qui est sorti des arguments, gardé à côté d'eux.
 pub(super) struct ALaMain {
-    /// La caméra demandée pour le clip filmé de nouveau, et la taille choisie.
+    /// La caméra demandée pour le clip filmé de nouveau, en degrés ou avec des mots, et la taille choisie.
     pub(super) refilm: Option<(Value, Option<Value>)>,
     pub(super) camera: Option<Camera>,
     pub(super) distribution: String,
@@ -28,17 +29,15 @@ impl Createur {
         arguments: &mut Map<String, Value>,
         contexte: &Contexte,
         refaire: Option<&(Map<String, Value>, usize)>,
+        // La caméra d'une image demandée avec des mots (`angle`) est posée par l'application, comme par la main.
+        angle_dit: bool,
     ) -> Result<ALaMain, Probleme> {
-        // « Changer d'angle » d'un clip : la caméra placée à la main dans le Studio, gardée à côté des arguments, ses
-        // poses données au travail par `travail_du_moteur`. Jamais pour Axolithe, et sur une prise seulement : sa fiche
-        // dit ce qu'est le clip.
+        // « Changer d'angle » d'un clip : sa caméra, gardée à côté des arguments, ses poses données au travail par
+        // `travail_du_moteur`. Sur une prise seulement : sa fiche dit ce qu'est le clip.
         let mut refilm_demande: Option<(Value, Option<Value>)> = None;
         if nom == axolithe_agent::passages::refilm::REFILM {
-            if !contexte.a_la_main {
-                return Err(Probleme::new(Code::RefilmALaMain));
-            }
             let mut demandee = Map::new();
-            for cle in ["camera", "camera_start", "pivot"] {
+            for cle in ["camera", "camera_start", "pivot"].into_iter().chain(angle::MOTS) {
                 if let Some(valeur) = arguments.shift_remove(cle) {
                     demandee.insert(cle.into(), valeur);
                 }
@@ -56,7 +55,9 @@ impl Createur {
             refilm_demande = Some((Value::Object(demandee), taille));
         }
         let mut camera_choisie: Option<Camera> = None;
-        if contexte.a_la_main && (arguments.contains_key("camera") || arguments.contains_key("camera_speed")) {
+        if (contexte.a_la_main || angle_dit)
+            && (arguments.contains_key("camera") || arguments.contains_key("camera_speed"))
+        {
             let mouvement = arguments.shift_remove("camera");
             let vitesse = arguments.shift_remove("camera_speed");
             if let Some(mouvement) = mouvement.filter(|m| !m.is_null()) {
@@ -155,7 +156,7 @@ impl Createur {
     /// Le clip filmé de nouveau (« Changer d'angle ») : sa caméra dans ce que son modèle a appris, sa longueur la
     /// sienne (ramenée à ce que le modèle prend), sa taille la sienne ou une plus petite choisie dans le Studio,
     /// refusés en mots avant toute proposition. Son prompt est le mot de l'auteur du LoRA ; la prise garde le prompt
-    /// du clip, qui dit ce qu'il montre.
+    /// du clip, qui dit ce qu'il montre. Rend aussi ce qui s'écarte de l'angle demandé avec des mots.
     pub(super) async fn refilm(
         &self,
         workflow: &axolithe_models::workflows::Workflow,
@@ -164,14 +165,19 @@ impl Createur {
         demandee: &Value,
         taille: Option<&Value>,
         conversation: &str,
-    ) -> Result<proposition::Refilm, Probleme> {
+    ) -> Result<(proposition::Refilm, Vec<String>), Probleme> {
         use axolithe_agent::passages::refilm;
         let familles = self.monde().familles();
         let manifeste = familles.manifestes.get(workflow.pipeline());
         let Some(bornes) = refilm::bornes(manifeste) else {
             return Err(Probleme::new(Code::RefilmPasCeModele).avec("nom", workflow.nom()));
         };
-        let camera = refilm::camera(demandee, &bornes)?;
+        // (Dit avec des mots, un angle prend la place que ce modèle-ci sait faire.)
+        let dite = angle::lire(demandee)?
+            .map(|dite| angle::d_une_video(&dite, &bornes.orbite))
+            .transpose()?;
+        let (placee, notes) = dite.unwrap_or_else(|| (demandee.clone(), Vec::new()));
+        let camera = refilm::camera(&placee, &bornes)?;
         let source = arguments
             .get("source")
             .and_then(Value::as_object)
@@ -192,14 +198,17 @@ impl Createur {
         let fiche = Value::Object(fiche);
         let clip = refilm::clip(&fiche, rang, format.as_ref());
         let fait = refilm::format(&clip, &bornes)?;
-        let choisie = refilm::taille(taille, fait.taille, &clip, &bornes)?;
+        let choisie = match taille {
+            Some(_) => refilm::taille(taille, fait.taille, &clip, &bornes)?,
+            None => self.taille_de_depart(workflow, &fait, &clip, &bornes).await,
+        };
         args.insert("width".into(), json!(choisie.largeur));
         args.insert("height".into(), json!(choisie.hauteur));
         args.insert("frames".into(), json!(fait.images));
         if libre_au_modele(workflow, "prompt") {
             args.insert("prompt".into(), refilm::prompt(manifeste));
         }
-        Ok(proposition::Refilm {
+        let refilm = proposition::Refilm {
             camera,
             prompt: fiche
                 .get("prompt")
@@ -207,6 +216,7 @@ impl Createur {
                 .unwrap_or_default()
                 .to_string(),
             clip,
-        })
+        };
+        Ok((refilm, notes))
     }
 }

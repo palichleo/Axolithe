@@ -649,3 +649,65 @@ fn une_suite_se_fait_aussi_avec_un_modele_qui_anime_une_image() {
     assert!(rien().catalogue().suite_en_animant());
     assert!(!tout().catalogue().suite_en_animant());
 }
+
+/// L'outil « changer d'angle » n'est lu que par qui peut s'en servir, et ne dit que ce que ses modèles savent.
+#[test]
+fn changer_d_angle_se_donne_avec_un_modele_qui_sait_le_faire() {
+    let outil = |ici: &Ordinateur| {
+        ici.catalogue()
+            .definitions(Some(&json!({ "tout": true })), Formulation::Rails)
+            .outils
+            .into_iter()
+            .find(|outil| outil["function"]["name"] == "change_angle")
+            .map(|outil| outil["function"].clone())
+    };
+    let champs = |outil: &Value| -> Vec<String> {
+        let proprietes = outil["parameters"]["properties"].as_object().unwrap();
+        proprietes.keys().cloned().collect()
+    };
+    assert_eq!(outil(&avec(&["wan22", "moss", "krea2"])), None);
+    let image = outil(&avec(&["qwen_image_edit"])).unwrap();
+    assert_eq!(champs(&image), ["source", "side", "height", "distance"]);
+    // La distance d'une vidéo : ce modèle-ci la garde.
+    let video = outil(&avec(&["ltx25_refilm"])).unwrap();
+    assert_eq!(champs(&video), ["source", "side", "height", "from"]);
+    let tous = outil(&tout()).unwrap();
+    assert!(tous["description"].as_str().unwrap().contains("a video or an image"));
+    // Il se paie à chaque tour : aucun modèle n'y est nommé, aucun degré, et il reste court.
+    let ecrit = tous.to_string();
+    assert!(!ecrit.contains("LTX") && !ecrit.contains("Qwen"), "{ecrit}");
+    assert!(ecrit.len() < 1500, "{} signes : {ecrit}", ecrit.len());
+    // Le verbe du Studio n'est pas un second outil.
+    let noms = |ici: &Ordinateur| -> Vec<String> {
+        let outils = ici.catalogue().definitions(None, Formulation::Capable).outils;
+        outils
+            .iter()
+            .map(|o| o["function"]["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(!noms(&tout()).contains(&"refilm_video".to_string()));
+}
+
+#[test]
+fn refilmer_sans_modele_est_dit_sans_pousser_a_le_prendre() {
+    let qui = |ici: &Ordinateur, media: &str| {
+        let catalogue = ici.catalogue();
+        let choisi = catalogue.qui_change_l_angle(media);
+        choisi
+            .map(|w| w["pipeline"].as_str().unwrap().to_string())
+            .map_err(|refus| refus.texte())
+    };
+    assert_eq!(qui(&tout(), "video").unwrap(), "ltx25_refilm");
+    assert_eq!(
+        qui(&avec(&["qwen_image_edit"]), "video").unwrap_err(),
+        "Aucun des modèles libres d’Axolithe ne refilme une vidéo. LTX 2.5 le fait, avec une licence à conditions. Il est dans Paramètres › Création."
+    );
+    // Un modèle libre absent se propose, lui, au téléchargement.
+    assert_eq!(qui(&rien(), "image").unwrap(), "qwen_image_edit");
+    let mut ici = rien();
+    ici.workflows.retain(|w| w["pipeline"] != "ltx25_refilm");
+    assert_eq!(
+        qui(&ici, "video").unwrap_err(),
+        "Aucun modèle de cet ordinateur ne change l’angle d’une vidéo."
+    );
+}

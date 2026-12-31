@@ -64,6 +64,8 @@ pub struct NomConnu {
     /// Ce que cette version sait faire, quand la fiche en sert plusieurs qui ne font pas la même chose (des clés de `usages`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub usages: Vec<String>,
+    #[serde(flatten)]
+    pub autres: Map<String, Value>,
 }
 
 /// Un composant d'une famille : la sorte de fichier qu'il lit et le dossier où il est rangé.

@@ -72,7 +72,7 @@ impl Createur {
     /// Ce que la file garde d'une création demandée à la main : de quoi la proposer de nouveau telle quelle.
     fn demande_de(p: &Proposition) -> Result<Value, Probleme> {
         let mut demande = json!({
-            "name": p.verbe(),
+            "name": p.outil(),
             "arguments": Self::arguments_de(&p.appel)?,
             "styles": p.styles,
             "modifs": p.modifs,

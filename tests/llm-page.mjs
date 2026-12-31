@@ -49,7 +49,7 @@ function poser(t, { valeurs = {}, faits = {}, serveur, supprimer } = {}) {
         demandes.push(route);
         if (options?.signal) signaux.push(options.signal);
         const rendu = await serveur?.(route);
-        return { json: async () => rendu ?? { facts: etat.llmFacts, files: [] } };
+        return { json: async () => rendu ?? { facts: etat.llmFacts, files: [], preparing: [] } };
       },
       notice: mots => avis.push(mots),
       updateControls() {},

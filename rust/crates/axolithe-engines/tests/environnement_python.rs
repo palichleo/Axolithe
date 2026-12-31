@@ -542,6 +542,7 @@ async fn une_commande_annulee_est_arretee_et_une_deja_annulee_ne_part_pas() {
         dossier: std::env::temp_dir(),
         variables: Vec::new(),
         annulation: annulation.clone(),
+        en_fond: false,
     };
     let debut = Instant::now();
     let tache = tokio::spawn(executer(appel.clone()));
@@ -566,6 +567,7 @@ async fn une_commande_qui_echoue_dit_sa_sortie_d_erreur_ou_son_code() {
         dossier: std::env::temp_dir(),
         variables: Vec::new(),
         annulation: Annulation::new(),
+        en_fond: false,
     };
     assert_eq!(
         executer(appel(arguments)).await.unwrap_err().texte(),
@@ -630,6 +632,7 @@ async fn le_detail_d_une_commande_qui_echoue_reste_au_journal() {
         dossier: std::env::temp_dir(),
         variables: Vec::new(),
         annulation: Annulation::new(),
+        en_fond: false,
     };
     assert_eq!(executer(appel).await.unwrap_err().texte(), "Fichier abime");
     let dit = journal.0.lock().unwrap().clone();

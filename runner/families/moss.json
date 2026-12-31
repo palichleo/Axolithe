@@ -6,6 +6,13 @@
     "name": "MOSS Image",
     "does": "Affiches, mises en page, texte dans l’image.",
     "group": "image",
+    "sheet": {
+      "about": "Images et affiches.",
+      "front": "with_text",
+      "title": "Créer une image",
+      "says": "D’après vos mots. Il sait aussi écrire dans l’image.",
+      "by": "MOSS Image SFT"
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

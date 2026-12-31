@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use axolithe_core::chemins::ENTREES_DES_DONNEES;
@@ -85,8 +86,12 @@ const ENTREES_SANS_LE_MOT: &[&str] = &[
     "conversion-vitesse.json",
     "conversion-vitesse.chat.json",
     "conversion-vitesse.dossier.json",
+    "telechargement-conversion.json",
+    "telechargement-conversion.absents.json",
     // Ce que le Lab a mesuré d’un modèle : des nombres, jamais un texte.
     "lab",
+    // Les LoRA de LLM préparés, et la description de leurs modèles : rien d’une conversation.
+    "loras-llm",
     // À l'utilisateur, hors de la conversation.
     "resources",
     "montages",
@@ -550,10 +555,23 @@ fn fichiers_avec_le_mot(dossier: &Path, trouves: &mut Vec<PathBuf>) {
         }
         if chemin.is_dir() {
             fichiers_avec_le_mot(&chemin, trouves);
-        } else if contient(&fs::read(&chemin).unwrap_or_default()) {
+        } else if contient(&deplie(&chemin)) {
             trouves.push(chemin);
         }
     }
+}
+
+/// Ce qu'un fichier tient ; compressé, ce qu'il rend une fois déplié.
+fn deplie(chemin: &Path) -> Vec<u8> {
+    let octets = fs::read(chemin).unwrap_or_default();
+    if !octets.starts_with(&[0x1f, 0x8b]) {
+        return octets;
+    }
+    let mut tout = Vec::new();
+    flate2::read::GzDecoder::new(octets.as_slice())
+        .read_to_end(&mut tout)
+        .unwrap();
+    tout
 }
 
 fn entrees_avec_le_mot(donnees: &Path) -> BTreeSet<String> {
@@ -581,18 +599,12 @@ fn ce_qui_reste(donnees: &Path) -> Vec<PathBuf> {
     trouves
 }
 
+mod copies;
+
 #[test]
 fn supprimee_definitivement_une_conversation_ne_laisse_pas_un_mot_dans_les_donnees() {
     let monde = Monde::new();
-    // Les copies de la base la tiennent tout entière.
-    let copie = |nom: &str| {
-        let chemin = monde.donnees().join(nom);
-        fs::create_dir_all(chemin.parent().unwrap()).unwrap();
-        monde.sql(&format!("VACUUM INTO '{}'", chemin.display()));
-    };
-    copie("axolithe.sqlite.format-16.sauvegarde");
-    copie("sauvegardes/avant-0.7.300/axolithe.sqlite");
-    copie("sauvegardes/avant-0.7.348/axolithe.sqlite");
+    monde.copier_partout();
     monde.verifier_que_tout_le_porte();
 
     let (historique, sorties, donnees) = (
@@ -630,6 +642,14 @@ fn supprimee_definitivement_une_conversation_ne_laisse_pas_un_mot_dans_les_donne
     let restent: BTreeSet<&str> = restent.iter().map(|un| un.texte.as_str()).collect();
     let attendus = BTreeSet::from(["Aime les phares.", "Aime les jardins."]);
     assert_eq!(restent, attendus, "ceux d'ailleurs restent, ou reviennent");
+    // Les copies : hors du fil des demandes, aussitôt après (`copies_en_continu`, le serveur).
+    assert!(!crate::copies::rattraper(
+        &donnees,
+        crate::instants::maintenant_ms(),
+        &|| true
+    ));
+    let restent = monde.dans_les_copies(&donnees.join("sauvegardes"));
+    assert_eq!(restent.len(), 3, "les autres jours restent à l'utilisateur");
     monde.verifier_que_rien_ne_le_porte();
 }
 

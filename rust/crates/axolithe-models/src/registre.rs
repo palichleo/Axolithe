@@ -1402,10 +1402,19 @@ pub fn est_une_version_seule(id: &str) -> bool {
     })
 }
 
-impl crate::telechargements::RegistreFichiers for Registre {
-    fn absent(&self, workflow: &Workflow, role: &str, asset: &str, fichier: &str) -> bool {
+impl Registre {
+    /// Où est le fichier d'un composant de `workflow` (`role`, son identifiant, son nom).
+    pub fn chercher(
+        &self,
+        workflow: &Workflow,
+        role: &str,
+        asset: &str,
+        fichier: &str,
+    ) -> Result<PathBuf, EchecFichier> {
         if est_une_version_seule(asset) {
-            return self.trouver(fichier).is_none();
+            return self
+                .trouver(fichier)
+                .ok_or_else(|| absent(refus(format!("{fichier} not found"))));
         }
         let famille = workflow.pipeline();
         // Le tokenizer que ComfyUI livre hors de ses modèles se trouve depuis l'encodeur, ici comme à la création : dit
@@ -1429,10 +1438,56 @@ impl crate::telechargements::RegistreFichiers for Registre {
             fichier: Some(fichier),
             encodeur: encodeur.as_ref().map(|trouve| trouve.path.as_path()),
         };
-        match self.resoudre(asset, demande) {
-            Ok(_) | Err(EchecFichier::Refuse(_)) => false,
-            Err(EchecFichier::Absent(_)) => true,
-        }
+        self.resoudre(asset, demande).map(|trouve| trouve.path)
+    }
+
+    /// Les fichiers d'un workflow, un par composant qu'il fixe et par LoRA, là ou non (`poids`). `sources` : ce qu'Axolithe sait
+    /// retélécharger.
+    pub fn pieces(&self, workflow: &Workflow, sources: &crate::sources::Catalogue) -> Vec<crate::poids::Piece> {
+        let nom_de_source = |source: &crate::sources::Source| {
+            source
+                .path
+                .as_deref()
+                .filter(|_| !source.folder)
+                .map(|chemin| nom_de(chemin).to_lowercase())
+        };
+        let piece = |role: &str, asset: &str, fichier: &str| {
+            let chemin = self
+                .chercher(workflow, role, asset, fichier)
+                .ok()
+                .and_then(|chemin| chemin_reel(&chemin).ok());
+            let source = sources.get(fichier);
+            // Le fichier qui en tient lieu n'est pas forcément celui qu'Axolithe livre : son nom le dit.
+            let trouve = chemin
+                .as_deref()
+                .map_or_else(String::new, |chemin| nom_de(&chemin.to_string_lossy()).to_lowercase());
+            let reprenable = sources.keys().any(|nom| nom.to_lowercase() == trouve)
+                || source.and_then(nom_de_source).is_some_and(|nom| nom == trouve);
+            // (Un composant facultatif qui manque n'empêche pas de créer ; un LoRA, si.)
+            let facultatif = role != "lora"
+                && declaration(&self.familles, workflow.pipeline(), role)
+                    .is_some_and(|spec| spec.get("required") != Some(&Value::Bool(true)));
+            crate::poids::Piece {
+                chemin,
+                attendu: source.map_or(0, |source| source.size),
+                reprenable,
+                requise: !facultatif,
+            }
+        };
+        workflow
+            .fichiers_fixes()
+            .into_iter()
+            .map(|(role, asset, fichier)| piece(role, asset, fichier))
+            .collect()
+    }
+}
+
+impl crate::telechargements::RegistreFichiers for Registre {
+    fn absent(&self, workflow: &Workflow, role: &str, asset: &str, fichier: &str) -> bool {
+        matches!(
+            self.chercher(workflow, role, asset, fichier),
+            Err(EchecFichier::Absent(_))
+        )
     }
 
     fn enregistrer(&self, id: &str, chemin: &Path, role: &str, famille: &str) -> Result<(), Probleme> {

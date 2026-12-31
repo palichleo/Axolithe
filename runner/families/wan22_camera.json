@@ -7,6 +7,13 @@
     "name": "Wan 2.2 Caméra",
     "does": "Animer une image avec un mouvement de caméra choisi, sans le son.",
     "group": "video",
+    "sheet": {
+      "family": "Wan",
+      "title": "Choisir la caméra",
+      "says": "Votre image, et le mouvement que vous voulez.",
+      "by": "Wan 2.2 Fun Camera",
+      "order": 3
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

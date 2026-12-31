@@ -435,6 +435,36 @@
   font-size: var(--t-base);
   line-height: 1.45;
 }
+/* Une prise vue d'ailleurs : elle, une flèche, la nouvelle cernée d'ivoire, et son angle dessous. */
+.creation-angle {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--l) * 1px)) 20px minmax(0, calc(var(--l) * 1px)) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 8px;
+}
+.creation-angle > :is(img, canvas, .creation-angle-sans) {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--l) / var(--h);
+  border-radius: var(--r-petit);
+  background: #090908;
+  object-fit: cover;
+}
+.creation-angle > canvas {
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+}
+.creation-angle > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--gris-2);
+}
+.creation-angle > p {
+  grid-column: 3 / -1;
+  margin: 0;
+  font-size: var(--t-base);
+  line-height: 1.35;
+}
 .creation-reglages {
   display: flex;
   flex-wrap: wrap;

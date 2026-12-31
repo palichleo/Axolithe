@@ -5,12 +5,14 @@ use std::collections::VecDeque;
 
 use axolithe_agent::camera;
 use axolithe_agent::catalogue::Catalogue;
+use axolithe_agent::passages::angle::CHANGER_D_ANGLE;
 use axolithe_core::{Code, Probleme};
 use axolithe_models::workflows::travail::Options;
 use axolithe_store::js::est_uuid;
 use serde_json::{Map, Value, json};
 
 use super::a_la_main::ALaMain;
+use super::angle::Angle;
 use super::routage::{Choisi, Choix};
 use super::serie::serie_de;
 use super::taille::taille_posee;
@@ -74,7 +76,10 @@ impl Createur {
             .first()
             .and_then(|a| a.get("id"))
             .is_some_and(|id| axolithe_store::js::vrai(Some(id)));
-        if appels.len() != 1 || !a_un_id || !axolithe_agent::textes::taches().contains_key(&nom) {
+        if appels.len() != 1
+            || !a_un_id
+            || !(nom == CHANGER_D_ANGLE || axolithe_agent::textes::taches().contains_key(&nom))
+        {
             return Err(Probleme::new(Code::UneGenerationALaFois));
         }
         if self.etat().tours_de(&contexte.tour) >= reglages.max_iterations {
@@ -125,6 +130,18 @@ impl Createur {
             }));
         }
         let mut arguments = Self::arguments_de(&appel)?;
+        // Un autre angle, demandé avec des mots : l'appel reste tel quel, le verbe est celui de la prise.
+        let angle_dit = nom == CHANGER_D_ANGLE;
+        let mut notes_de_l_angle = Vec::new();
+        if angle_dit {
+            match self
+                .angle_demande(&mut arguments, &contexte.conversation, &mut notes_de_l_angle)
+                .await?
+            {
+                Angle::AFaire(verbe) => nom = verbe.into(),
+                Angle::Manque(workflow) => return self.manquant(&workflow, &appel).await,
+            }
+        }
         let refaire = contexte.refaite.clone().filter(|_| arguments.contains_key("remake"));
         let a_part = nom == "extend_video" && self.suite_a_part(&mut arguments).await?;
         if a_part {
@@ -153,7 +170,7 @@ impl Createur {
             camera: mut camera_choisie,
             mut distribution,
             maquette,
-        } = self.donne_a_la_main(&nom, &mut arguments, &contexte, refaire.as_ref())?;
+        } = self.donne_a_la_main(&nom, &mut arguments, &contexte, refaire.as_ref(), angle_dit)?;
         let Choisi {
             mut args,
             mut notes,
@@ -177,6 +194,7 @@ impl Createur {
             Choix::Dit(vue) => return Ok(vue),
             Choix::Fait(choisi) => *choisi,
         };
+        notes.extend(notes_de_l_angle);
         if a_part {
             notes.push(axolithe_core::textes::texte(Code::SuiteAPart, &[]));
         }
@@ -185,17 +203,20 @@ impl Createur {
         let workflow = self.monde().lire_workflow(workflow_id.clone()).await?;
         let workflow_valeur = workflow.clone().en_valeur();
         let refilm = match refilm_demande {
-            Some((demandee, taille)) => Some(
-                self.refilm(
-                    &workflow,
-                    &mut args,
-                    &arguments,
-                    &demandee,
-                    taille.as_ref(),
-                    &contexte.conversation,
-                )
-                .await?,
-            ),
+            Some((demandee, taille)) => {
+                let (refilm, dites) = self
+                    .refilm(
+                        &workflow,
+                        &mut args,
+                        &arguments,
+                        &demandee,
+                        taille.as_ref(),
+                        &contexte.conversation,
+                    )
+                    .await?;
+                notes.extend(dites);
+                Some(refilm)
+            }
             None => None,
         };
         if prolonge

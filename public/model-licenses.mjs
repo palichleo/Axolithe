@@ -24,6 +24,7 @@ export function licensesOf(files = []) {
         url: license.url || '',
         limits: license.limits || '',
         restricted: license.restricted === true,
+        accepted: license.accepted === true,
         files: [],
       });
     groups.get(key).files.push(file.file);
@@ -31,8 +32,11 @@ export function licensesOf(files = []) {
   return [...groups.values()].sort((a, b) => Number(b.restricted) - Number(a.restricted));
 }
 
-/** The licences with conditions among those of these files: to read and confirm before a download. */
-export const restrictedOf = files => licensesOf(files).filter(license => license.restricted);
+/**
+ * The licences with conditions among those of these files: to read and confirm before a download. One already accepted, as it is written
+ * today, is not asked again (the server says so: axolithe-models, accords.rs).
+ */
+export const restrictedOf = files => licensesOf(files).filter(license => license.restricted && !license.accepted);
 
 /**
  * The block of the licences: « LICENCES », then each one (its name as a link to its text, the files
@@ -41,7 +45,7 @@ export const restrictedOf = files => licensesOf(files).filter(license => license
  */
 export function licenseBlock({ node, files, confirm = false }) {
   const all = licensesOf(files),
-    shown = confirm ? all.filter(license => license.restricted) : all;
+    shown = confirm ? restrictedOf(files) : all;
   if (!shown.length) return null;
   const block = node('div', 'license-block'),
     list = node('ul', 'license-list');

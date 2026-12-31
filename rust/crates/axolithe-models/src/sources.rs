@@ -67,6 +67,11 @@ pub struct Source {
     pub gated: bool,
     #[serde(default)]
     pub page: Option<String>,
+    /// Qui l'ouvre : le nom de l'éditeur, et s'il répond à chaque demande à la main.
+    #[serde(default)]
+    pub maker: Option<String>,
+    #[serde(default, rename = "byHand")]
+    pub by_hand: bool,
     /// Le moteur ne lit pas ce fichier tel quel : il le réécrit dans son format (`int8`).
     #[serde(default)]
     pub convert: Option<String>,
@@ -104,6 +109,9 @@ pub struct Licence {
     pub url: String,
     pub limits: String,
     pub restricted: bool,
+    /// À conditions, et déjà acceptée telle qu'elle est écrite ici (`accords`) : elle ne se redemande pas.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub accepted: bool,
 }
 
 /// `licenseOf` : la licence d'une source, ou rien quand elle n'en nomme pas.
@@ -127,6 +135,7 @@ pub fn licence_de(source: Option<&Source>) -> Option<Licence> {
             .unwrap_or_default()
             .to_string(),
         restricted: licence.restricted == Some(Value::Bool(true)),
+        accepted: false,
     })
 }
 

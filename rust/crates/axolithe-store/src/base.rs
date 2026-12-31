@@ -116,12 +116,19 @@ pub struct Avancee {
 
 type Dire = Arc<dyn Fn(Avancee) + Send + Sync>;
 
+/// Avant de changer le format d'une base, elle se copie ; une copie qu'on ouvre pour la remettre à neuf, elle, est déjà jetable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Garde {
+    CelleDAvant,
+    Rien,
+}
+
 /// Les pages copiées d'un pas, et les opérations de SQLite entre deux battements : une fraction de seconde sur une machine lente.
 const PAGES: i32 = 256;
 const OPERATIONS: i32 = 200_000;
 /// Une base qu'un autre programme tient se redemande à ce pas, une demi-minute de suite au plus : l'échec est dit ensuite.
 const TENUE: Duration = Duration::from_millis(50);
-const PATIENCE: Duration = Duration::from_secs(30);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -135,6 +142,37 @@ impl std::fmt::Debug for Base {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Base").field("chemin", &self.chemin).finish()
     }
+}
+
+/// La connexion à la base `chemin`, réglée, et son format tel qu'elle a été trouvée.
+fn brancher(chemin: &Path, en_plus: OpenFlags) -> Result<(Connection, i64), Probleme> {
+    let connexion = Connection::open_with_flags(
+        chemin,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | en_plus,
+    )
+    .map_err(|erreur| illisible(chemin, erreur))?;
+    // Lire le format est la première lecture : un fichier qui n'est pas une base s'arrête là, intact.
+    let format = format_de(&connexion).map_err(|erreur| illisible(chemin, erreur))?;
+    connexion
+        .execute_batch(
+            // WAL : les lectures n'attendent pas les écritures. FULL : une écriture finie survit à une coupure.
+            // `secure_delete` : ce qui est effacé quitte le fichier ; sans lui, SQLite n'en libère que la place.
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; \
+             PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;",
+        )
+        .map_err(|erreur| illisible(chemin, erreur))?;
+    Ok((connexion, format))
+}
+
+/// Une copie de la base, dépliée à part, ouverte et mise au dernier format : ce qui efface dans la base efface dans elle.
+pub(crate) fn ouvrir_une_copie(chemin: &Path) -> Result<Connection, Probleme> {
+    let (mut connexion, format) = brancher(chemin, OpenFlags::empty())?;
+    if format == 0 {
+        return Err(illisible(chemin, "vide"));
+    }
+    let muet = Arc::new(|_| {}) as Dire;
+    migrer(&mut connexion, chemin, format, MIGRATIONS, &muet, Garde::Rien)?;
+    Ok(connexion)
 }
 
 fn illisible(chemin: &Path, cause: impl std::fmt::Display) -> Probleme {
@@ -154,27 +192,13 @@ impl Base {
         Base::preparer(chemin, MIGRATIONS, &(Arc::new(dire) as Dire))
     }
 
-    fn ouvrir_avec(chemin: &Path, migrations: &[Migration]) -> Result<Base, Probleme> {
+    pub(crate) fn ouvrir_avec(chemin: &Path, migrations: &[Migration]) -> Result<Base, Probleme> {
         Base::preparer(chemin, migrations, &(Arc::new(|_| {}) as Dire))
     }
 
     fn preparer(chemin: &Path, migrations: &[Migration], dire: &Dire) -> Result<Base, Probleme> {
-        let mut connexion = Connection::open_with_flags(
-            chemin,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(|erreur| illisible(chemin, erreur))?;
-        // Lire le format est la première lecture : un fichier qui n'est pas une base s'arrête là, intact.
-        let format = format_de(&connexion).map_err(|erreur| illisible(chemin, erreur))?;
-        connexion
-            .execute_batch(
-                // WAL : les lectures n'attendent pas les écritures. FULL : une écriture finie survit à une coupure.
-                // `secure_delete` : ce qui est effacé quitte le fichier ; sans lui, SQLite n'en libère que la place.
-                "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; \
-                 PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;",
-            )
-            .map_err(|erreur| illisible(chemin, erreur))?;
-        migrer(&mut connexion, chemin, format, migrations, dire)?;
+        let (mut connexion, format) = brancher(chemin, OpenFlags::SQLITE_OPEN_CREATE)?;
+        migrer(&mut connexion, chemin, format, migrations, dire, Garde::CelleDAvant)?;
         Ok(Base {
             connexion: Arc::new(Mutex::new(connexion)),
             chemin: chemin.to_path_buf(),
@@ -241,7 +265,7 @@ impl<T> Sql<T> for rusqlite::Result<T> {
     }
 }
 
-fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {
     connexion.query_row("PRAGMA user_version", [], |ligne| ligne.get(0))
 }
 
@@ -260,7 +284,13 @@ pub(crate) fn vider_le_journal(connexion: &Connection) -> bool {
 }
 
 /// La base entière copiée dans `vers`, telle qu'elle est. `patience` : ce qu'elle attend un autre programme qui la tient.
-fn copier(connexion: &Connection, vers: &Path, patience: Duration, dire: &Dire) -> rusqlite::Result<()> {
+/// `suivre` : où elle en est, à chaque pas ; faux l'arrête là.
+pub(crate) fn copier(
+    connexion: &Connection,
+    vers: &Path,
+    patience: Duration,
+    suivre: &mut dyn FnMut(Avancee) -> bool,
+) -> rusqlite::Result<()> {
     let mut autre = Connection::open(vers)?;
     let copie = Backup::new(connexion, &mut autre)?;
     let (mut battement, mut tenue) = (0, None::<Instant>);
@@ -271,8 +301,7 @@ fn copier(connexion: &Connection, vers: &Path, patience: Duration, dire: &Dire) 
             // Un autre programme la tient (une sauvegarde, un antivirus) : l'attendre n'est pas avancer, et ne se dit pas.
             StepResult::Busy | StepResult::Locked | _ => {
                 if tenue.get_or_insert_with(Instant::now).elapsed() >= patience {
-                    let occupee = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
-                    return Err(rusqlite::Error::SqliteFailure(occupee, None));
+                    return Err(dite(rusqlite::ffi::SQLITE_BUSY));
                 }
                 std::thread::sleep(TENUE);
                 continue;
@@ -284,13 +313,21 @@ fn copier(connexion: &Connection, vers: &Path, patience: Duration, dire: &Dire) 
             u64::from(ou.remaining.unsigned_abs()),
         );
         battement += 1;
-        dire(Avancee {
+        let continuer = suivre(Avancee {
             copie: true,
             fait: total.saturating_sub(reste),
             total,
             battement,
         });
+        if !continuer {
+            return Err(dite(rusqlite::ffi::SQLITE_INTERRUPT));
+        }
     }
+}
+
+/// L'erreur que SQLite dirait sous ce numéro.
+fn dite(numero: i32) -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(numero), None)
 }
 
 fn migrer(
@@ -299,6 +336,7 @@ fn migrer(
     format: i64,
     migrations: &[Migration],
     dire: &Dire,
+    garde: Garde,
 ) -> Result<(), Probleme> {
     let connu = migrations.last().map_or(0, |migration| migration.version);
     if format > connu {
@@ -314,9 +352,13 @@ fn migrer(
         return Ok(());
     }
     // Une base qui a déjà un format est copiée telle quelle avant d'être changée ; une base neuve n'a rien à garder.
-    if format > 0 {
-        let sauvegarde = crate::effacement::avant_le_format(chemin, format);
-        copier(connexion, &sauvegarde, PATIENCE, dire)
+    if format > 0 && garde == Garde::CelleDAvant {
+        let sauvegarde = crate::copies::avant_le_format(chemin, format);
+        let mut suivre = |avancee| {
+            dire(avancee);
+            true
+        };
+        copier(connexion, &sauvegarde, PATIENCE, &mut suivre)
             .map_err(|erreur| Probleme::new(Code::SauvegardeBaseImpossible).cause(erreur))?;
         tracing::info!("base sauvegardée avant migration : {}", sauvegarde.display());
     }
@@ -358,7 +400,7 @@ fn migrer(
 #[cfg(test)]
 mod essais {
     use super::*;
-    use crate::effacement::avant_le_format as sauvegarde_de;
+    use crate::copies::avant_le_format as sauvegarde_de;
 
     fn tables(base: &Connection) -> Vec<String> {
         let mut requete = base
@@ -475,10 +517,11 @@ mod essais {
         autre.execute_batch("BEGIN EXCLUSIVE;").unwrap();
         let signes = Arc::new(AtomicU64::new(0));
         let comptes = signes.clone();
-        let dire: Dire = Arc::new(move |_| {
+        let mut suivre = move |_| {
             comptes.fetch_add(1, Ordering::SeqCst);
-        });
-        let copie = |nom: &str, patience| copier(&base, &dossier.path().join(nom), patience, &dire);
+            true
+        };
+        let mut copie = |nom: &str, patience| copier(&base, &dossier.path().join(nom), patience, &mut suivre);
         let ratee = copie("tenue.sqlite", Duration::from_millis(200)).unwrap_err();
         assert_eq!(ratee.sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
         assert_eq!(signes.load(Ordering::SeqCst), 0);

@@ -17,6 +17,7 @@ mod purge;
 
 pub use purge::{purger, purger_une};
 
+use crate::copies::Geste;
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
 use crate::{Sql, conversations, dossiers, journal, projets, souvenirs, tours, vignettes};
@@ -137,6 +138,37 @@ fn effacer_sans_vider(
     }))
 }
 
+/// La même conversation effacée d'une copie de la base (`copies`), qu'elle y soit à la corbeille ou non. `vide` : un dossier sans
+/// rien d'elle ; ses fichiers sont partis avec celle de la base.
+pub(crate) fn effacer_d_une_copie(
+    copie: &mut Connection,
+    vide: &Path,
+    id: &str,
+    par_l_utilisateur: bool,
+) -> Result<(), Probleme> {
+    copie
+        .execute(
+            "UPDATE conversations SET corbeille_le = ?2 WHERE id = ?1 AND corbeille_le IS NULL",
+            rusqlite::params![id, crate::instants::maintenant()],
+        )
+        .sql()?;
+    let dossiers = Dossiers {
+        historique: vide,
+        sorties: vide,
+        donnees: vide,
+    };
+    let pourquoi = Pourquoi {
+        raison: if par_l_utilisateur {
+            "user"
+        } else {
+            conversations::EXPIREE
+        },
+        evenement: "effacée",
+        onglet: "",
+    };
+    effacer_sans_vider(copie, &Session::default(), &dossiers, id, &pourquoi).map(|_| ())
+}
+
 /// Une prise de la corbeille des prises effacée pour de bon, avec son fichier. Rien si elle n'y était plus ;
 /// sinon les origines des références à retirer avec elle.
 pub fn effacer_prise(
@@ -155,6 +187,12 @@ pub fn effacer_prise(
         return Ok(None);
     };
     effacement::retenir(&transaction, &fichiers(&parties))?;
+    let partie = parties.first().map(|partie| Geste::Prise {
+        conversation: conversation.clone(),
+        creation: partie.creation.clone(),
+        rangs: parties.iter().map(|partie| partie.rang).collect(),
+    });
+    effacement::pour_de_bon(&transaction, partie)?;
     autour(&transaction, dossiers, &conversation, &parties)?;
     transaction.commit().sql()?;
     vider(connexion, session, dossiers, occupe);
@@ -189,6 +227,36 @@ pub fn supprimer_projet(
     id: &str,
     onglet: &str,
 ) -> Result<Vec<Value>, Probleme> {
+    let deplacees = supprimer_dans(connexion, session, id, onglet)?;
+    effacement::finir(connexion);
+    Ok(deplacees)
+}
+
+/// Le même projet supprimé d'une copie de la base (`copies`), avec ce que le serveur déplace avant.
+pub(crate) fn supprimer_projet_d_une_copie(
+    copie: &mut Connection,
+    session: &Session,
+    id: &str,
+) -> Result<(), Probleme> {
+    match projets::exiger(copie, id) {
+        Ok(_) => {}
+        Err(probleme) if probleme.code == Code::ProjetIntrouvable => return Ok(()),
+        Err(probleme) => return Err(probleme),
+    }
+    let transaction = copie.transaction().sql()?;
+    crate::references::deplacer_dans(&transaction, id, projets::INBOX)?;
+    crate::file_creations::deplacer_projet(&transaction, id, projets::INBOX)?;
+    crate::distribution::deplacer_dans(&transaction, id, projets::INBOX)?;
+    transaction.commit().sql()?;
+    supprimer_dans(copie, session, id, "").map(|_| ())
+}
+
+fn supprimer_dans(
+    connexion: &mut Connection,
+    session: &Session,
+    id: &str,
+    onglet: &str,
+) -> Result<Vec<Value>, Probleme> {
     let transaction = connexion.transaction().sql()?;
     projets::exiger(&transaction, id)?;
     let partantes = conversations::ids_du_projet(&transaction, id)?;
@@ -210,9 +278,8 @@ pub fn supprimer_projet(
     }
     souvenirs::suivre::projet_supprime(&transaction, id)?;
     projets::retirer(&transaction, id)?;
-    effacement::pour_de_bon(&transaction)?;
+    effacement::pour_de_bon(&transaction, [Geste::Projet(id.to_owned())])?;
     transaction.commit().sql()?;
-    effacement::finir(connexion);
     Ok(deplacees)
 }
 

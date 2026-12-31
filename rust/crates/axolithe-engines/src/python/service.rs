@@ -732,7 +732,7 @@ impl MoteurPython {
         })
     }
 
-    async fn a_part(
+    pub(super) async fn a_part(
         &self,
         module: &str,
         dits: &[&OsStr],
@@ -750,6 +750,7 @@ impl MoteurPython {
             dossier: self.0.options.racine.clone(),
             variables: variables(self.0.environnement.dossier()),
             annulation,
+            en_fond: true,
         })
         .await
     }

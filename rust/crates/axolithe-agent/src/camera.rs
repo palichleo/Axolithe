@@ -6,6 +6,8 @@
 use axolithe_core::json::espace;
 use serde_json::{Map, Value, json};
 
+use crate::places::{mot, table};
+
 /// Ce que la fiche d'une famille fait de la caméra du Studio dans le prompt d'un verbe (`camera`) : `move`, un mouvement
 /// de vidéo ; `angle`, l'angle d'une image à faire ; `turn`, une image montrée d'un autre angle. Sans la clé : rien.
 fn de_la_camera<'a>(manifeste: Option<&'a Value>, verbe: &str) -> &'a str {
@@ -126,28 +128,6 @@ pub fn genre_d_angle(manifeste: Option<&Value>, verbe: &str) -> &'static str {
     GENRES_D_ANGLE.into_iter().find(|genre| *genre == dit).unwrap_or("")
 }
 
-const VUES: [(&str, &str, &str); 8] = [
-    ("front", "Face", "front view"),
-    ("front_right", "3/4 droit", "front-right quarter view"),
-    ("right", "Profil droit", "right side view"),
-    ("back_right", "3/4 dos droit", "back-right quarter view"),
-    ("back", "Dos", "back view"),
-    ("back_left", "3/4 dos gauche", "back-left quarter view"),
-    ("left", "Profil gauche", "left side view"),
-    ("front_left", "3/4 gauche", "front-left quarter view"),
-];
-const HAUTEURS: [(&str, &str, &str); 4] = [
-    ("low", "contre-plongée", "low-angle shot"),
-    ("level", "", "eye-level shot"),
-    ("elevated", "plongée", "elevated shot"),
-    ("high", "plongée forte", "high-angle shot"),
-];
-const PLANS: [(&str, &str, &str); 3] = [
-    ("close", "gros plan", "close-up"),
-    ("medium", "", "medium shot"),
-    ("wide", "plan large", "wide shot"),
-];
-
 /// Ce que reçoit Qwen-Image-Edit pour remontrer une image de là (`turned` de public/camera.mjs). Essayé le 22/12 :
 /// « right side view » montre le côté gauche et « close-up » ne change rien ; à droite, dite en degrés dans les mots
 /// qu'il connaît, c'est la caméra qui tourne, décor compris. À gauche, ces mots-là couchent l'image : les mots de
@@ -194,12 +174,16 @@ fn angle(id: &str) -> Option<Angle> {
         return None;
     };
     let genre = GENRES_D_ANGLE.into_iter().find(|g| g == genre)?;
-    let (_, cote, mots_cote) = VUES.iter().find(|(cle, _, _)| cle == vue)?;
-    let (_, monte, mots_monte) = HAUTEURS.iter().find(|(cle, _, _)| cle == hauteur)?;
-    let (_, pres, mots_pres) = PLANS.iter().find(|(cle, _, _)| cle == plan)?;
-    let mots = format!("{mots_cote}, {mots_monte}, {mots_pres}");
-    let nom = [*cote, *monte, *pres]
+    let table = table();
+    let places = [
+        mot(&table.sides, vue)?,
+        mot(&table.heights, hauteur)?,
+        mot(&table.shots, plan)?,
+    ];
+    let mots = places.map(|place| place.words.as_str()).join(", ");
+    let nom = places
         .into_iter()
+        .map(|place| place.said.as_str())
         .filter(|morceau| !morceau.is_empty())
         .collect::<Vec<_>>()
         .join(", ");
@@ -229,6 +213,14 @@ pub fn eteint(id: &str) -> &'static str {
     mouvement_de(id).and_then(|m| m.eteint).unwrap_or("")
 }
 
+/// L'angle d'où une image est remontrée, dans les mots de la table (`places`).
+pub fn tourne_vers(cote: &str, hauteur: &str, plan: &str) -> Camera {
+    Camera {
+        mouvement: format!("turn:{cote}:{hauteur}:{plan}"),
+        vitesse: "normal".into(),
+    }
+}
+
 /// Une caméra choisie : son mouvement (ou son angle) et sa vitesse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Camera {
@@ -237,6 +229,11 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// Une image déjà faite, remontrée d'un autre angle.
+    pub fn tourne(&self) -> bool {
+        self.mouvement.starts_with("turn:")
+    }
+
     /// `{ move, speed }`, comme la fiche d'une prise la garde.
     pub fn json(&self) -> Value {
         json!({ "move": self.mouvement, "speed": self.vitesse })
@@ -343,7 +340,7 @@ pub fn avec_camera(prompt: &str, camera: &Camera) -> String {
     }
     let texte = sans_espaces(prompt).trim_end_matches(|c: char| espace(c) || matches!(c, ',' | ';' | ':'));
     // (Une image remontrée d'un autre angle, sans un mot écrit : son prompt est le nom de l'angle, pas pour le modèle.)
-    if texte.is_empty() || (camera.mouvement.starts_with("turn:") && texte == nom(camera)) {
+    if texte.is_empty() || (camera.tourne() && texte == nom(camera)) {
         return phrase;
     }
     let fini = {

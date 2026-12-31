@@ -19,14 +19,19 @@ export function sizeText(bytes) {
   return Math.max(1, Math.round(value / 1024 ** 2)).toLocaleString('fr-FR') + ' Mo';
 }
 
-/**
- * (0.6.225) What a download that is converted afterwards asks of the disk (the offer says `convert`, and `room`:
- * what is left to fetch plus the converted files written beside their sources before those leave): one
- * sentence, '' for a download that is not converted.
- */
+/** Un modèle qui se prépare une fois téléchargé (`convert`) demande plus de place que sa taille (`room`) : dit, ou '' pour un autre. */
 export function roomText(offer) {
   if (!offer?.convert || !(offer.room > 0)) return '';
-  return `Il faut ${sizeText(offer.room)} de place libre : après le téléchargement, les fichiers sont convertis pour le moteur d’Axolithe, puis les originaux sont effacés.`;
+  return `Il faut ${sizeText(offer.room)} de place libre, le temps de le préparer.`;
+}
+/** Tout est arrivé, et il a été arrêté pendant sa préparation : rien à télécharger, elle seule reste à faire. */
+export const resteAPreparer = offre => Boolean(offre?.convert) && offre.left === 0 && !(Number(offre.engine?.bytes) > 0);
+/** La préparation d'un téléchargement arrivé en entier (`job.preparing`) : sa part faite, et ce qui s'en dit ; rien avant elle. */
+export function preparation(job) {
+  const { written = 0, total = 0 } = job?.preparing ?? {};
+  if (!total) return null;
+  const part = Math.min(1, written / total);
+  return { part, dit: 'Préparation…' + (part > 0 ? ` ${Math.round(part * 100)}\u00a0%` : '') };
 }
 
 /** (0.6.479) An offer of the engine alone: the files of its model are all here, on a new installation. */
@@ -110,8 +115,10 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       ? []
       : (missing.files ?? []).map(file => [file.file, file.size ? sizeText(file.size) : ''].filter(Boolean).join(' · '));
   let state = 'idle',
-    left = missing.left || missing.bytes,
+    left = resteAPreparer(missing) ? 0 : missing.left || missing.bytes,
     received = 0,
+    // Une fois tout arrivé : où en est sa préparation.
+    prepare = null,
     // (0.6.479) Avec le moteur d'une installation neuve, que le serveur compte aussi dans le travail.
     total = withEngine(missing.bytes, missing),
     error = '',
@@ -131,6 +138,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
     'créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
     'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.';
 
+  const arrive = () => resteAPreparer({ ...missing, left });
   const phrase = () =>
     // (0.6.479) Où se fait le jeton, dit avec le reste, et le moteur que le bouton compte.
     tokenNeeded
@@ -139,9 +147,11 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
         ? engineText(missing)
         : [
             // (La carte ne nomme que le modèle : ses fichiers sont dans la bulle.)
-            'Il va dans votre dossier des modèles, depuis Hugging Face. ' +
-              'Le téléchargement reprend où il en était si vous l’arrêtez.',
-            roomText(missing),
+            arrive()
+              ? 'Tout est téléchargé : il reste à le préparer.'
+              : 'Il va dans votre dossier des modèles, depuis Hugging Face. ' +
+                'Le téléchargement reprend où il en était si vous l’arrêtez.',
+            arrive() ? '' : roomText(missing),
             engineText(missing),
           ]
             .filter(Boolean)
@@ -149,16 +159,17 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
 
   function boutons() {
     const taille = sizeText(withEngine(left, missing)),
+      geste = arrive() ? ['Préparer', 'préparer'] : ['Télécharger · ' + taille, 'télécharger · ' + taille],
       annuler = { mot: 'Annuler', sorte: 'doux', action: () => cancel() };
     if (state === 'running') return [{ mot: 'Arrêter', sorte: 'creux', action: () => void stop() }];
     if (state === 'ready') return [{ mot: 'Reprendre la demande', sorte: 'oui', action: () => onResume() }];
     if (state === 'done') return [];
     if (state === 'confirm')
       return [
-        { mot: 'J’ai lu, télécharger · ' + taille, sorte: 'oui', action: () => void confirm() },
+        { mot: 'J’ai lu, ' + geste[1], sorte: 'oui', action: () => void confirm() },
         { mot: 'Retour', sorte: 'doux', action: () => back() },
       ];
-    const aller = { mot: 'Télécharger · ' + taille, sorte: 'oui', action: () => void start() };
+    const aller = { mot: geste[0], sorte: 'oui', action: () => void start() };
     if (!tokenNeeded) return [aller, annuler];
     // (0.6.479) Grisé faute de jeton, la raison dans sa bulle : « Ouvrir mon compte » est ce qui débloque.
     const compte = onAccount && { mot: 'Ouvrir mon compte', sorte: 'oui', action: () => onAccount(account) };
@@ -187,7 +198,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       ];
     avance = null;
     if (state === 'running') {
-      const pourcentage = noeud('span', { classe: 'pourcentage', role: 'progressbar', 'aria-label': 'Avancée du téléchargement', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
+      const pourcentage = noeud('span', { classe: 'pourcentage', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
         compte = noeud('span', { classe: 'manque-compte mono' }),
         attend = noeud('p', { classe: 'demande-phrase manque-attente', role: 'status' });
       avance = { pourcentage, compte, attend };
@@ -224,10 +235,11 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       if (tenait) bloc.element.focus({ preventScroll: true });
     }
     if (!avance) return;
-    const part = Math.round(total ? Math.min(100, (received / total) * 100) : 0);
+    const part = Math.round(prepare ? prepare.part * 100 : total ? Math.min(100, (received / total) * 100) : 0);
     avance.pourcentage.textContent = `${part}\u00a0%`;
     avance.pourcentage.setAttribute('aria-valuenow', String(part));
-    avance.compte.textContent = `${sizeText(received)} / ${sizeText(total)}`;
+    avance.pourcentage.setAttribute('aria-label', prepare ? 'Avancée de la préparation' : 'Avancée du téléchargement');
+    avance.compte.textContent = prepare ? 'Préparation…' : `${sizeText(received)} / ${sizeText(total)}`;
     avance.attend.textContent = waiting;
     avance.attend.hidden = !waiting;
   }
@@ -290,13 +302,15 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
           // (0.6.479) The job counts the engine of a new installation too: what is left of the files alone, none
           // once it stopped while the engine was prepared (its files are all there then).
           const engine = job.engine && job.engine !== 'ready' ? Number(missing.engine?.bytes) || 0 : 0;
+          prepare = null;
           left =
-            job.engine === 'preparing' ? 0 : Math.max(0, (job.total || total) - (job.received || 0) - engine) || left;
+            job.engine === 'preparing' || (missing.convert && job.total > 0 && job.received >= job.total) ? 0 : Math.max(0, (job.total || total) - (job.received || 0) - engine) || left;
           if (job.state === 'error') error = job.error;
           return;
         }
         received = job.received;
         total = job.total || total;
+        prepare = preparation(job);
         waiting = WAITING.test(job.current ?? '') ? job.current : engineWait(job);
         render();
         await pause(poll);
@@ -346,6 +360,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
       if (job?.state === 'running' && job.workflowId === missing.workflowId) {
         state = 'running';
         ({ received = 0, total = total } = job);
+        prepare = preparation(job);
         waiting = WAITING.test(job.current ?? '') ? job.current : engineWait(job);
         render();
         return follow();

@@ -1034,7 +1034,11 @@ pub fn effacer(
     let mut dossiers: Vec<&str> = sous_agents.iter().map(String::as_str).collect();
     dossiers.push(id);
     effacement::dossiers(connexion, &dossiers)?;
-    effacement::pour_de_bon(connexion)?;
+    let gestes = dossiers.iter().map(|une| crate::copies::Geste::Conversation {
+        id: (*une).to_owned(),
+        par_l_utilisateur,
+    });
+    effacement::pour_de_bon(connexion, gestes)?;
     noter(
         connexion,
         evenement,

@@ -177,11 +177,13 @@ fn lieux(etat: &Etat) -> (std::path::PathBuf, std::path::PathBuf, std::path::Pat
 pub async fn au_lancement(etat: &Etat) {
     reprendre_les_creations(etat).await;
     let historique = etat.dossiers.historique.clone();
+    // Celles que seule tient la copie d'avant un retour ont encore leurs pièces jointes.
+    let a_cote = axolithe_store::copies::gardees_a_cote(&etat.dossiers.donnees);
     let elaguees = etat
         .base
         .faire(move |connexion| {
             let maintenant = axolithe_store::instants::maintenant_ms();
-            conversations::elaguer_jamais_enregistrees(connexion, &historique, &[], maintenant)
+            conversations::elaguer_jamais_enregistrees(connexion, &historique, &a_cote, maintenant)
         })
         .await;
     match elaguees {
@@ -264,21 +266,14 @@ async fn passer_les_corbeilles(etat: &Etat) {
     }
 }
 
-/// Une version à l'essai garde la copie de la base qui la ferait revenir : ce qui s'est effacé d'ici là en part dès qu'elle est
-/// confirmée.
-async fn finir_apres_l_essai(etat: &Etat) {
+/// Une version à l'essai peut encore rendre la base d'avant : rien de ce qu'elle nomme ne s'efface tant qu'elle n'est pas confirmée.
+async fn attendre_la_fin_de_l_essai(etat: &Etat) {
     const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(1);
-    let mut essayee = false;
-    while axolithe_store::effacement::a_l_essai(&etat.dossiers.donnees) {
-        essayee = true;
+    while axolithe_store::copies::a_l_essai(&etat.dossiers.donnees) {
         tokio::select! {
             () = tokio::time::sleep(TOUTES_LES) => {}
             () = etat.arret.annulee() => return,
         }
-    }
-    let finir = |connexion: &mut _| Ok(axolithe_store::effacement::finir(connexion));
-    if essayee && let Err(erreur) = etat.base.faire(finir).await {
-        tracing::warn!("effacements d'avant la confirmation : {erreur}");
     }
 }
 
@@ -287,7 +282,7 @@ async fn finir_apres_l_essai(etat: &Etat) {
 pub async fn corbeilles_en_continu(etat: Etat) {
     const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
     const REMIS_DE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-    finir_apres_l_essai(&etat).await;
+    attendre_la_fin_de_l_essai(&etat).await;
     /// La fenêtre demande tout d'un coup à son ouverture : le premier passage attend qu'elle soit servie.
     const D_ABORD: std::time::Duration = std::time::Duration::from_secs(5);
     tokio::select! {

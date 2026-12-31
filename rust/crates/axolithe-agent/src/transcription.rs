@@ -14,6 +14,7 @@ pub fn nom_fait(nom: &str) -> String {
         "create_video" => "Vidéo",
         "extend_video" => "Suite de la vidéo",
         "replace_character" => "Personnage remplacé",
+        "change_angle" => "Autre angle",
         "create_audio" => "Son",
         "upscale" => "Agrandissement",
         "interpolate" => "Interpolation",

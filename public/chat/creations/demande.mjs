@@ -6,6 +6,7 @@ import { noeud } from '../../composants/noeud.mjs';
 import { tempsDeLaDemande } from '../../durees.mjs';
 import { layoutCaption } from '../../layout-boxes.mjs';
 import { blocDeDemande } from '../demandes/bloc.mjs';
+import { angleDeLaDemande, bouleDeLaDemande } from './angle.mjs';
 import { quoiDit } from './mots.mjs';
 import { ligneDesReglages } from './reglages.mjs';
 import { argumentsDe } from './serie.mjs';
@@ -33,7 +34,8 @@ export const ceQuiSeCree = request => quoiDit(mediaDe(request), nombreDe(request
 
 /** « Créer 3 images » ; payante : « Créer une vidéo pour 0,42 $ ». */
 export function titreDe(request) {
-  const verbe = VERBES[verbeDe(request)] ?? VERBES.create_image,
+  // (Une image vue d'ailleurs se dit comme une vidéo.)
+  const verbe = VERBES[bouleDeLaDemande(request) ? 'refilm_video' : verbeDe(request)] ?? VERBES.create_image,
     nombre = nombreDe(request),
     titre = nombre > 1 ? verbe.plusieurs(nombre) : verbe.une;
   return request.cloud ? `${titre} pour ${request.cloud.priceLabel}` : titre;
@@ -127,9 +129,11 @@ export function demandeDeCreation(request, { creer, refuser, changer, versStudio
     { cloud } = request,
     creerMot = cloud ? `Créer · ${cloud.priceLabel}` : nombre > 1 ? `Créer les ${nombre}` : 'Créer',
     titre = titreDe(request),
-    texte = texteDemande(request),
+    // Vue d'ailleurs, elle se montre : ni texte à lire, ni réglage à changer (le Studio tient sa taille).
+    angle = angleDeLaDemande(request),
+    texte = angle ?? texteDemande(request),
     parts = imagesQuiPartent(request, voir),
-    reglages = request.choix?.length ? ligneDesReglages(request.choix, changer) : null;
+    reglages = !angle && request.choix?.length ? ligneDesReglages(request.choix, changer) : null;
   return blocDeDemande({
     nom: titre,
     titre,

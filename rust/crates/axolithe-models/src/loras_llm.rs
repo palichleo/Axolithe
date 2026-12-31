@@ -2,6 +2,13 @@
 //! de son modèle sans le réécrire. L'en-tête et les tenseurs décident, jamais un nom ni une liste de modèles : les règles
 //! sont celles de `llama-adapter.cpp` (llama.cpp b13712), dites avant d'ouvrir, la partie en cause nommée. Seule la force
 //! de l'utilisateur est donnée à llama.cpp : il lit lui-même `adapter.lora.alpha` et le divise par le rang de chaque paire.
+//!
+//! Un LoRA publié autrement (`livre`) se prépare une fois en GGUF (`chantier`), d'après la description de son modèle
+//! (`description`) ; il est ensuite un LoRA comme les autres.
+
+pub mod chantier;
+pub mod description;
+pub mod livre;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
@@ -12,11 +19,15 @@ use std::time::SystemTime;
 use axolithe_core::{Code, Probleme};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::bibliotheque::{absolu_partout, nettoye};
 use crate::gguf::{self, Formes};
+use crate::origine;
 use crate::reglages::Nombre;
+
+pub use self::chantier::{Atelier, Chantier};
+pub use self::livre::Livre;
 
 /// La force d'un LoRA, de 0 à 2, au centième.
 pub type Force = Nombre<100, 200>;
@@ -72,6 +83,8 @@ impl<'de> Deserialize<'de> for Loras {
 /// Ce qu'un modèle dit de ses tenseurs, lu une fois pour vérifier ses LoRA.
 pub struct Base {
     architecture: String,
+    /// Ce qu'il dit de ses tailles (`<architecture>.…`).
+    tailles: Map<String, Value>,
     tenseurs: BTreeMap<String, Vec<u64>>,
 }
 
@@ -82,16 +95,44 @@ impl Base {
     pub fn lire(modele: &Path) -> Result<Base, Probleme> {
         let formes =
             entete(modele).ok_or_else(|| Probleme::new(Code::GgufInvalide).avec("chemin", modele.to_string_lossy()))?;
+        let architecture = mot(&formes.metadonnees, "general.architecture");
+        let nombres = |valeur: &Value| {
+            let liste = valeur.as_array();
+            valeur.is_number() || liste.is_some_and(|liste| liste.iter().all(Value::is_number))
+        };
+        let siennes = formes.metadonnees.iter().filter(|(cle, valeur)| {
+            let suite = cle.strip_prefix(&architecture);
+            suite.is_some_and(|suite| suite.starts_with('.')) && nombres(valeur)
+        });
         Ok(Base {
-            architecture: mot(&formes.metadonnees, "general.architecture"),
+            tailles: siennes.map(|(cle, valeur)| (cle.clone(), valeur.clone())).collect(),
+            architecture,
             tenseurs: formes.tenseurs.clone(),
         })
     }
 
+    /// Ce que son en-tête dit de lui, pour reconnaître sa description.
+    pub fn dite(&self) -> Value {
+        let mut dite = self.tailles.clone();
+        dite.insert("general.architecture".into(), Value::from(self.architecture.clone()));
+        Value::Object(dite)
+    }
+
+    /// Sa largeur : ce que lit chacune de ses couches.
+    fn largeur(&self) -> Option<u64> {
+        self.tailles
+            .get(&format!("{}.embedding_length", self.architecture))?
+            .as_u64()
+    }
+
     /// Ce que `fichier` ajoute à ce modèle ; sinon, pourquoi il ne lui va pas.
     pub fn accepte(&self, fichier: &Path) -> Result<Ajouts, Probleme> {
-        let nom = fichier.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let refus = |code| Probleme::new(code).avec("nom", &nom);
+        self.accepte_au_nom(fichier, &fichier.file_name().unwrap_or_default().to_string_lossy())
+    }
+
+    /// Le même, dit à ce nom quand il ne va pas.
+    fn accepte_au_nom(&self, fichier: &Path, nom: &str) -> Result<Ajouts, Probleme> {
+        let refus = |code| Probleme::new(code).avec("nom", nom);
         let en_cause = |code, tenseur: &str| refus(code).avec("tenseur", tenseur);
         if !fichier.is_file() {
             return Err(refus(Code::LlmLoraAbsent));
@@ -177,30 +218,42 @@ fn mot(metadonnees: &serde_json::Map<String, Value>, cle: &str) -> String {
 }
 
 /// Les LoRA posés à côté de `modele` ou dans ces dossiers et leurs sous-dossiers (un lien n'est pas suivi), reconnus à leur
-/// en-tête, par ordre de nom.
-pub fn trouver(modele: &Path, dossiers: &[PathBuf]) -> Vec<PathBuf> {
+/// en-tête, par ordre de nom. Un LoRA publié (`livre`) a son dossier, qui peut être posé dans celui du modèle : c'est son GGUF
+/// quand il est prêt, sinon ses poids.
+pub fn trouver(modele: &Path, dossiers: &[PathBuf], atelier: &Atelier) -> Vec<PathBuf> {
     let mut trouves = Vec::new();
     if let Some(a_cote) = modele.parent() {
-        chercher(a_cote, false, &mut trouves);
+        chercher(a_cote, false, atelier, &mut trouves);
     }
     for dossier in dossiers {
-        chercher(dossier, true, &mut trouves);
+        chercher(dossier, true, atelier, &mut trouves);
     }
     trouves.sort();
     trouves.dedup();
     trouves
 }
 
-fn chercher(dossier: &Path, dedans: bool, trouves: &mut Vec<PathBuf>) {
+fn chercher(dossier: &Path, dedans: bool, atelier: &Atelier, trouves: &mut Vec<PathBuf>) {
+    let livre = |dossier: &Path| {
+        let reglages = dossier.join(livre::REGLAGES);
+        let livre = Livre::de(&reglages).filter(|_| reglages.is_file())?;
+        Some(livre.pret(&atelier.secours).unwrap_or(livre.poids))
+    };
+    let sien = livre(dossier);
+    let publie = sien.is_some();
+    trouves.extend(sien);
     for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
         let chemin = entree.path();
         let Ok(genre) = entree.file_type() else { continue };
         if genre.is_dir() {
             if dedans {
-                chercher(&chemin, true, trouves);
+                chercher(&chemin, true, atelier, trouves);
+            } else {
+                trouves.extend(livre(&chemin));
             }
         } else if chemin.extension().is_some_and(|fin| fin.eq_ignore_ascii_case("gguf"))
-            && entete(&chemin).is_some_and(|lu| est_un_lora(&lu))
+            // Celui qu'on a préparé d'un LoRA publié ici est déjà vu avec lui, ou ne vaut plus.
+            && entete(&chemin).is_some_and(|lu| est_un_lora(&lu) && !(publie && prepare(&lu)))
         {
             trouves.push(chemin);
         }
@@ -209,6 +262,11 @@ fn chercher(dossier: &Path, dedans: bool, trouves: &mut Vec<PathBuf>) {
 
 fn est_un_lora(lu: &Formes) -> bool {
     mot(&lu.metadonnees, "general.type") == "adapter" && mot(&lu.metadonnees, "adapter.type") == "lora"
+}
+
+/// Un GGUF fait ici.
+fn prepare(lu: &Formes) -> bool {
+    !mot(&lu.metadonnees, livre::SOURCE).is_empty() && !mot(&lu.metadonnees, origine::ORIGINAL).is_empty()
 }
 
 /// L'en-tête d'un GGUF, relu seulement quand le fichier change : la page d'un LLM le redemande à chaque ouverture.

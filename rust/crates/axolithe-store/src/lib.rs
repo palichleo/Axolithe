@@ -10,7 +10,8 @@
 //! - `prises`, `medias`, `effacement`, `corbeille`, `couverture` : les prises, leurs fichiers, leurs corbeilles.
 //! - `references` (#ref2 d'un projet), `bobines`, `distribution`, `vignettes` : leurs fiches ; leurs fichiers restent
 //!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
-//! - `passage` : les données d'avant le changement de nom prennent celui d'aujourd'hui, et toutes les copies de la base.
+//! - `copies` : les copies de la base, une par jour où l'on s'en sert ; ce qui s'efface pour de bon s'efface aussi dans elles.
+//! - `passage` : les données d'avant le changement de nom prennent celui d'aujourd'hui, et les copies brutes de la base.
 //! - `reprise` : la reprise de l'ancien dossier.
 //! - `tours` : les tours de l'agent conduits par le serveur (leur ligne ; leur sens est dans `axolithe-boucle`).
 //! - `etapes` : ce qu'Axolithe a fait pendant un tour (il pense, lit, génère, attend), gardé avec son message.
@@ -41,6 +42,7 @@ pub mod cles;
 pub mod colle;
 pub mod compact;
 pub mod conversations;
+pub mod copies;
 pub mod corbeille;
 pub mod couverture;
 pub mod dossiers;

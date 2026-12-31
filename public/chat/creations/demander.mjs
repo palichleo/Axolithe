@@ -1,6 +1,7 @@
 /** La demande d'une création, posée puis attendue : ses réglages se changent d'un clic, et la première réponse vaut partout. */
 import { ACCEPTEE, REMPLACEE } from '../../creation-mots.mjs';
-import { A_VERIFIER, demandeDeCreation, verbeDe } from './demande.mjs';
+import { bouleDeLaDemande, changeDuStudio, priseDeLaDemande } from './angle.mjs';
+import { A_VERIFIER, demandeDeCreation, mediaDe, verbeDe } from './demande.mjs';
 import { argumentsDe } from './serie.mjs';
 
 /** Sous son cadre : celle que vous lancez vous-même ne prend pas la file de ce qu'Axolithe vous demande. */
@@ -18,10 +19,11 @@ export function sousLeCadre(place) {
  * `api` ; `studio()`, `ouvrirLeStudio()`, `lancerSeul()`, `notice()` : creations.mjs. Rend `demander({ ou, request, signal,
  * redessiner, dansLeStudio, acceptee })` → `creer`, `refuser`, ou `ailleurs` quand une autre page l'a acceptée (`acceptee`).
  * `ou` : `{ poser(bloc), changer(bloc), retirer() }` ; `redessiner()` : son cadre, après un réglage ; `dansLeStudio()` : le
- * Studio à l'écran la montre aussi, préremplie. Arrêtée avec la réponse (`signal`), elle s'en va.
+ * Studio à l'écran la montre aussi, préremplie. Arrêtée avec la réponse (`signal`), elle s'en va. `voirDAilleurs(prise, demande)` :
+ * le Studio sur cette prise, sa caméra sortie à l'angle proposé (`demande` : `{ boule, taille, signal, creer(args) }`).
  */
-export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, retenirLeChoix }) {
-  return function demander({ ou, request, signal, acceptee = null, redessiner, dansLeStudio = null, dit = '' }) {
+export function quiDemande({ api, studio, ouvrirLeStudio, voirDAilleurs = null, lancerSeul, notice, retenirLeChoix }) {
+  return function demander({ ou, request, talkId, signal, acceptee = null, redessiner, dansLeStudio = null, dit = '' }) {
     const retrait = new AbortController();
     let bloc = null,
       // De quoi la retirer du Studio, où elle se montre aussi.
@@ -63,6 +65,7 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, re
           if (!retrait.signal.aborted && montrer) notice(erreur.message);
         }
       }
+      /** Vrai quand le serveur l'a pris. */
       async function changer(change, regle) {
         bloc.occuper(true);
         try {
@@ -74,9 +77,11 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, re
           Object.assign(request, revue);
           pris ||= regle === 'modele';
           if (!retrait.signal.aborted) remontrer(change, regle);
+          return true;
         } catch (erreur) {
           bloc.occuper(false);
           notice(erreur.message);
+          return false;
         }
       }
       /** La demande telle que le serveur vient de la revoir, ici et au Studio. */
@@ -114,19 +119,34 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, re
         }
         bloc.occuper(false);
       }
+      /** Au Studio, la caméra sortie sur la prise avec cet angle : son bouton répond ici, avec ce que la main en a fait. */
+      function ouvrirLAngle() {
+        const { width, height } = request.resolution ?? {};
+        voirDAilleurs(priseDeLaDemande(request, talkId), {
+          boule: bouleDeLaDemande(request),
+          taille: width && height ? `${width}x${height}` : '',
+          signal: retrait.signal,
+          async creer(args) {
+            // (Refusé par le serveur, rien ne part à un autre angle que le sien : la carte attend, et dit pourquoi.)
+            if (await changer(changeDuStudio(args, mediaDe(request) === 'video'))) await creer();
+          },
+        });
+      }
+      function versStudio() {
+        if (bouleDeLaDemande(request)) return voirDAilleurs && priseDeLaDemande(request, talkId) ? ouvrirLAngle : null;
+        if (dansLeStudio || !studio()?.accepts?.(verbeDe(request))) return null;
+        return async () => {
+          await ouvrirLeStudio();
+          await proposer(true);
+        };
+      }
       const dessiner = () =>
         demandeDeCreation(request, {
           creer,
           refuser: () => finir('refuser'),
           changer,
           voir: async rang => URL.createObjectURL(await (await api(`tools/sent/${request.requestId}/${rang}`)).blob()),
-          versStudio:
-            dansLeStudio || !studio()?.accepts?.(verbeDe(request))
-              ? null
-              : async () => {
-                  await ouvrirLeStudio();
-                  await proposer(true);
-                },
+          versStudio: versStudio(),
           direct: async () => {
             await lancerSeul().catch(erreur => notice(erreur.message));
             await creer();

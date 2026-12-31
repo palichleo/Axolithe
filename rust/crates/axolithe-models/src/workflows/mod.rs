@@ -140,6 +140,22 @@ impl Workflow {
         self.0.get("profiles").and_then(Value::as_object)
     }
 
+    /// Les fichiers qu'il fixe (ses composants, puis ses LoRA) : leur rôle (`lora` pour un LoRA), leur identifiant, leur nom.
+    pub fn fichiers_fixes(&self) -> Vec<(&str, &str, &str)> {
+        fn fixe<'a>(role: &'a str, objet: &'a Value) -> Option<(&'a str, &'a str, &'a str)> {
+            let texte = |cle: &str| objet.get(cle).and_then(Value::as_str).filter(|texte| !texte.is_empty());
+            Some((role, texte("asset")?, texte("file")?))
+        }
+        let composants = self
+            .composants()
+            .iter()
+            .filter(|(_, composant)| composant.get("policy").and_then(Value::as_str) == Some("fixed"))
+            .filter_map(|(role, composant)| fixe(role, composant));
+        composants
+            .chain(self.loras().iter().filter_map(|lora| fixe("lora", lora)))
+            .collect()
+    }
+
     /// Les fichiers qu'il nomme (ses composants, puis ses LoRA), avec leur rôle (`lora` pour un LoRA).
     pub fn fichiers(&self) -> Vec<(&str, &str)> {
         let composants = self.composants().iter().filter_map(|(role, composant)| {

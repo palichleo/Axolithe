@@ -6,6 +6,12 @@
     "name": "RIFE",
     "does": "Interpoler une vidéo.",
     "group": "retouch",
+    "sheet": {
+      "about": "Des mouvements plus fluides.",
+      "title": "Rendre fluide",
+      "says": "Il ajoute des images entre les images.",
+      "by": "RIFE 4.26"
+    },
     "license": {
       "kind": "open",
       "name": "MIT",

@@ -13,6 +13,7 @@ mod chemins;
 mod cloud;
 pub mod conversion;
 mod copies;
+pub mod copies_des_conversations;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
@@ -71,6 +72,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(llama::routes())
         .merge(modeles::routes())
         .merge(copies::routes())
+        .merge(copies_des_conversations::routes())
         .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())

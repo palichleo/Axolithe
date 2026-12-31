@@ -7,6 +7,11 @@
     "name": "Real-ESRGAN",
     "does": "Agrandir une image ou une vidéo.",
     "group": "retouch",
+    "sheet": {
+      "title": "Agrandir une vidéo",
+      "says": "Deux fois plus grande, avec son son.",
+      "by": "×2 Plus"
+    },
     "license": {
       "kind": "open",
       "name": "BSD-3-Clause",

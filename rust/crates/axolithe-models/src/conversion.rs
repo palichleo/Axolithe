@@ -14,6 +14,8 @@
 //!   de nouveau quand on veut (`faire_apprendre`). Quoi qu'il arrive à la leçon, la version reste.
 
 mod apprentissage;
+mod attendue;
+pub(crate) mod en_passage;
 mod restes;
 
 use std::fs;
@@ -204,6 +206,8 @@ struct Tache {
     etat: Etat,
     annulation: Option<Annulation>,
     fin: Option<tokio::task::JoinHandle<()>>,
+    /// Pourquoi la dernière a raté, pour qui l'attend (`attendue`).
+    echec: Option<Probleme>,
     /// Axolithe se ferme : ce que les cartes ont écrit reste, pour la fois suivante.
     ferme: bool,
     /// Quelque chose a changé que la page ne sait pas ; et les parties qu'elle a déjà.
@@ -268,6 +272,7 @@ impl Conversions {
                 etat: Etat::repos(),
                 annulation: None,
                 fin: None,
+                echec: None,
                 ferme: false,
                 a_dire: false,
                 dites: 0,
@@ -641,6 +646,7 @@ impl Interieur {
 
     /// Dit comment c'est fini ; `annulee` : raté, c'est l'utilisateur qui l'a arrêté.
     fn finir(self: &Arc<Self>, fait: Result<Vec<PathBuf>, Probleme>, annulee: bool) {
+        self.verrou().echec = fait.as_ref().err().cloned();
         self.changer(|etat| {
             (etat.remaining, etat.why) = (None, None);
             match fait {

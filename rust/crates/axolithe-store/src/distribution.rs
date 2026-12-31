@@ -11,6 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::Base;
 use crate::Sql;
+use crate::copies::Geste;
 use crate::{effacement, instants, js};
 
 /// Les limites d'une Distribution (public/distribution-model.mjs `CAST_LIMITS`).
@@ -341,7 +342,7 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &Value) -> Result<Val
             return Err(Probleme::new(Code::DistributionMembreParti));
         }
         ecrire_tous(&transaction, &projet_choisi, &dans_l_ordre(&lus))?;
-        effacement::pour_de_bon(&transaction)?;
+        effacement::pour_de_bon(&transaction, [Geste::Membre(id.clone())])?;
         transaction.commit().sql()?;
         effacement::finir(connexion);
         Ok(json!({ "removed": id }))
@@ -361,81 +362,97 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
     }
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
-        let partants = lire_tous(&transaction, &de)?;
-        if partants.membres.is_empty() && partants.illisibles.is_empty() {
-            return Ok(());
-        }
-        let restants = lire_tous(&transaction, &vers)?;
-        let mut pris: Vec<String> = restants
-            .membres
-            .iter()
-            .flat_map(|membre| {
-                let mut mots = vec![
-                    membre
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                ];
-                mots.extend(
-                    membre
-                        .get("aliases")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string),
-                );
-                mots
-            })
-            .map(|mot| replie(&mot))
-            .collect();
-        let mut venus = Vec::new();
-        for membre in &partants.membres {
-            let nom_donne = membre.get("name").and_then(Value::as_str).unwrap_or_default();
-            let mut nom = nom_donne.to_string();
-            let mut n = 2;
-            while pris.contains(&replie(&nom)) {
-                let mut unites = 0;
-                let court: String = nom_donne
-                    .chars()
-                    .take_while(|c| {
-                        unites += c.len_utf16();
-                        unites <= NOM_MAX - 5
-                    })
-                    .collect();
-                nom = format!("{court} ({n})");
-                n += 1;
-            }
-            let autres: Vec<String> = membre
-                .get("aliases")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|mot| !pris.contains(&replie(mot)))
-                .map(str::to_string)
-                .collect();
-            pris.push(replie(&nom));
-            pris.extend(autres.iter().map(|mot| replie(mot)));
-            let mut venu = membre.clone();
-            venu.insert("name".into(), json!(nom));
-            venu.insert("aliases".into(), json!(autres));
-            venus.push(Value::Object(venu));
-        }
-        let mut tous = dans_l_ordre(&restants);
-        // Ceux qui se lisent d'abord, puis ceux qui ne se lisent pas, d'ici puis de là-bas.
-        let illisibles_ici = tous.split_off(restants.membres.len());
-        tous.extend(venus);
-        tous.extend(illisibles_ici);
-        tous.extend(dans_l_ordre(&partants).split_off(partants.membres.len()));
-        ecrire_tous(&transaction, &vers, &tous)?;
-        transaction
-            .execute("DELETE FROM distribution WHERE projet = ?1", params![de])
-            .sql()?;
+        deplacer_dans(&transaction, &de, &vers)?;
         transaction.commit().sql()
     })
     .await
+}
+
+pub(crate) fn deplacer_dans(transaction: &Transaction<'_>, de: &str, vers: &str) -> Result<(), Probleme> {
+    let partants = lire_tous(transaction, de)?;
+    if partants.membres.is_empty() && partants.illisibles.is_empty() {
+        return Ok(());
+    }
+    let restants = lire_tous(transaction, vers)?;
+    let mut pris: Vec<String> = restants
+        .membres
+        .iter()
+        .flat_map(|membre| {
+            let mut mots = vec![
+                membre
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            ];
+            mots.extend(
+                membre
+                    .get("aliases")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string),
+            );
+            mots
+        })
+        .map(|mot| replie(&mot))
+        .collect();
+    let mut venus = Vec::new();
+    for membre in &partants.membres {
+        let nom_donne = membre.get("name").and_then(Value::as_str).unwrap_or_default();
+        let mut nom = nom_donne.to_string();
+        let mut n = 2;
+        while pris.contains(&replie(&nom)) {
+            let mut unites = 0;
+            let court: String = nom_donne
+                .chars()
+                .take_while(|c| {
+                    unites += c.len_utf16();
+                    unites <= NOM_MAX - 5
+                })
+                .collect();
+            nom = format!("{court} ({n})");
+            n += 1;
+        }
+        let autres: Vec<String> = membre
+            .get("aliases")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|mot| !pris.contains(&replie(mot)))
+            .map(str::to_string)
+            .collect();
+        pris.push(replie(&nom));
+        pris.extend(autres.iter().map(|mot| replie(mot)));
+        let mut venu = membre.clone();
+        venu.insert("name".into(), json!(nom));
+        venu.insert("aliases".into(), json!(autres));
+        venus.push(Value::Object(venu));
+    }
+    let mut tous = dans_l_ordre(&restants);
+    // Ceux qui se lisent d'abord, puis ceux qui ne se lisent pas, d'ici puis de là-bas.
+    let illisibles_ici = tous.split_off(restants.membres.len());
+    tous.extend(venus);
+    tous.extend(illisibles_ici);
+    tous.extend(dans_l_ordre(&partants).split_off(partants.membres.len()));
+    ecrire_tous(transaction, vers, &tous)?;
+    transaction
+        .execute("DELETE FROM distribution WHERE projet = ?1", params![de])
+        .sql()?;
+    Ok(())
+}
+
+/// Ce membre retiré d'une copie de la base (`copies`), dans le projet où il y était.
+pub(crate) fn retirer_partout(connexion: &rusqlite::Connection, id: &str) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "DELETE FROM distribution WHERE json_valid(json) AND json_extract(json, '$.id') = ?1",
+            params![id],
+        )
+        .sql()?;
+    Ok(())
 }
 
 #[cfg(test)]

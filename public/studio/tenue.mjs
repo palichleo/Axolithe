@@ -77,7 +77,8 @@ export function tenue(studio) {
   // passent avant.
   const alone = () => Boolean(etat.bound || studio.current()?.cloud);
   /** Ce qui retient toute la page un instant (une conversation qui s'ouvre) ; le reste, la file l'attend. */
-  const pageHeld = () => blocked(!alone());
+  // (La réponse en cours attend justement ce bouton : sa demande a mené ici, camera/refilmer.mjs.)
+  const pageHeld = () => (studio.demandeDeLaVue() ? '' : blocked(!alone()));
   const elseHeld = () => (alone() ? elsewhere() || (etat.working ? '' : paying()) : '');
   /**
    * A creation as an input: its run, with its conversation when it is another of the project. (0.6.596) And the

@@ -397,6 +397,8 @@ export function setupStudio({
     show,
     // (0.6.240) « Changer la caméra » of a take, asked from the Chat or the Archives.
     refilm: record => takeAction(record, 'refilm'),
+    // La même, ou une image, à l'angle que le Chat propose (`demande` : camera/refilmer.mjs) : son bouton y répond.
+    angle: (record, demande) => actFromAfar(record, record.mediaType === 'video' ? 'refilm' : 'reangle', demande),
     // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
     // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
     turn: record => actFromAfar(record, 'reangle'),

@@ -1049,7 +1049,7 @@ try {
             requestId: message.params.requestId,
             responseCode: 200,
             responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
-            body: Buffer.from(JSON.stringify(message.params.request.url.includes('/api/tools/actions') ? { upscale: ['image', 'video'] } : (studioGiven ?? shippedStudio))).toString('base64'),
+            body: Buffer.from(JSON.stringify(message.params.request.url.includes('/api/tools/actions') ? GESTES_D_ICI : (studioGiven ?? shippedStudio))).toString('base64'),
           },
         }),
       );
@@ -1078,6 +1078,7 @@ try {
   let simulated = null;
   // Whether the steps that lay the Studio out with the shipped workflows are under way.
   let laidOut = false;
+  const GESTES_D_ICI = { upscale: ['image', 'video'] };
   // (0.6.474) The tools of the Studio a step gives in their place meanwhile (stillInPlace: a model not on this computer,
   // the engine that starts); none: the shipped ones.
   let studioGiven = null;
@@ -1434,7 +1435,9 @@ try {
         const decided = await answer;
         if (decided.stop) throw decided;
         if (decided.decision === 'execute') {
-          problems.push([step, 'imitation', 'une proposition imitée acceptée : rien n’est prévu pour la créer']);
+          // (Une étape qui attend cet accord le lit ; rien ne se crée ici.)
+          if (simulated?.acceptee) simulated.acceptee(decided);
+          else problems.push([step, 'imitation', 'une proposition imitée acceptée : rien n’est prévu pour la créer']);
           throw { stop: true };
         }
         // axolithe_agent::creation::refusee, then its question (avec_question).
@@ -1519,7 +1522,8 @@ try {
     }
     if (what === 'arreter') tours.get(id).stopped = true;
     tours.get(id).answer?.(what === 'arreter' ? { stop: true } : body);
-    await answer('{}', what === 'reponse' && body.decision ? 202 : 200);
+    // (Acceptée par une étape : son travail, déjà fini, comme le serveur le rend. Sans lui, la page suivrait une création qui n'existe pas.)
+    await answer(JSON.stringify((what === 'reponse' && body.decision === 'execute' && simulated?.travail) || {}), what === 'reponse' && body.decision ? 202 : 200);
     return true;
   }
   async function paused({ requestId, request, responseStatusCode, responseHeaders }) {
@@ -1574,6 +1578,8 @@ try {
         return await answer(JSON.stringify(simulated.arrangement));
       if (/\/api\/tools\/revise$/.test(request.url) && simulated.revise)
         return await answer(JSON.stringify(simulated.revise(JSON.parse(request.postData || '{}'))));
+      // (Ce que les gestes d'une prise savent faire ici, redemandé pendant l'étape : sans lui, ils resteraient grisés après elle.)
+      if (/\/api\/tools\/actions$/.test(request.url) && simulated.actions) return await answer(JSON.stringify(simulated.actions));
       if (request.url.includes('/api/tools/')) return await answer('{}');
       return await send('Fetch.continueRequest', { requestId });
     } catch {
@@ -9033,6 +9039,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     await sizeTo(1440, 900);
   }
+  // La prise en 16:9 de sa conversation à elle (loupe), pour l'angle que le Chat en propose.
+  let enPaysage = '';
   async function loupe() {
     const drawn = await js(`(() => {
       const draw = (size, high = size) => {
@@ -9121,6 +9129,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       }),
     });
     if (!savedWide.ok) throw new Error(`history/save : ${savedWide.status} ${await savedWide.text()}`);
+    enPaysage = wideTake;
     const opened = title => () => talkInPanel(title);
     // (The page comes back where it was, in the Studio.)
     await run('rechargement avec une image agrandie', () => send('Page.reload').then(() => wait(2000)), () => js(`Boolean(document.getElementById('studio-open'))`));
@@ -12413,6 +12422,88 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
   }
   /**
+   * « Montre-la de profil, vue d'en haut » : la carte du petit chat dessine la nouvelle vue et dit son angle ; ouverte au Studio, la
+   * caméra y est déjà, et « Créer cette vue » répond à la carte pendant que la réponse l'attend. Rien ne se crée.
+   */
+  async function unAngleDuChat() {
+    const carte = `document.querySelector('#demandes > .demande')`,
+      camera = { move: 'turn:left:elevated:medium', speed: 'normal' },
+      propose = {
+        kind: 'generation', requestId: 'verif-angle', approvalToken: 'verif-angle', tool: 'create_image', workflowName: 'Qwen Image Edit', autoAllow: false, camera,
+        resolution: { width: 1344, height: 768 }, cadre: { media: 'image', largeur: 1344, hauteur: 768 }, choix: [],
+        call: { id: 'call-angle', type: 'function', function: { name: 'change_angle', arguments: '{}' } },
+        plan: { prompt: 'Profil gauche, plongée', parameters: {}, references: [{ output_id: enPaysage, output_index: 0 }] },
+      },
+      revues = [],
+      acceptees = [],
+      fini = raison => ({ choices: [{ delta: {}, finish_reason: raison }] });
+    laidOut = false;
+    simulated = {
+      studio: shippedStudio,
+      replies: [stream([{ choices: [{ delta: { content: 'La même image, de profil gauche, vue d’un peu plus haut.' } }] }, { local_tool_request: propose }, fini('tool_calls')])],
+      silence: stream([fini('stop')]),
+      revise: ({ edits }) => (revues.push(edits), { ...propose, requestId: 'verif-angle-2', approvalToken: 'verif-angle-2' }),
+      acceptee: ({ requestId }) => acceptees.push(requestId),
+      actions: GESTES_D_ICI,
+      travail: { id: 'verif-travail', callId: 'call-angle', state: 'cancelled' },
+    };
+    await send('Fetch.enable', {
+      patterns: [
+        ...['studio', 'chat', 'tours*', 'tools/*'].map(route => ({ urlPattern: '*/api/' + route, requestStage: 'Request' })),
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    try {
+      await run(
+        'Chat : un autre angle proposé, sa carte montre la nouvelle vue et dit l’angle',
+        async () => {
+          await wait(600);
+          if (!(await click('#agent-open'))) return false;
+          await wait(500);
+          await js(`(() => { const p = document.getElementById('prompt'); p.value = 'montre la de profil vue d’en haut'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+          return click('#send');
+        },
+        () =>
+          js(`(() => {
+            const carte = ${carte}, bloc = carte?.querySelector('.creation-angle'), toile = bloc?.querySelector('canvas'), panneau = document.getElementById('chat-panel').getBoundingClientRect();
+            return Boolean(toile?.checkVisibility()) && carte.querySelector('.demande-titre').textContent === 'Changer d’angle' && bloc.querySelector('p').textContent === 'Profil gauche, plongée' &&
+              toile.getContext('2d').getImageData(toile.width >> 1, toile.height >> 1, 1, 1).data[3] > 0 && toile.getBoundingClientRect().right <= panneau.right &&
+              !carte.querySelector('.creation-texte, .creation-reglage') &&
+              [...carte.querySelectorAll('.demande-gestes > .bouton')].map(bouton => bouton.textContent).join(' · ') === 'Créer · Refuser · Ouvrir dans le Studio · Lancer directement';
+          })()`),
+        { within: 15000 },
+      );
+      await run(
+        'Chat : « Ouvrir dans le Studio » sort la caméra sur la prise, à cet angle, et son bouton est allumé',
+        () => js(`(() => { [...${carte}.querySelectorAll('.bouton')].find(bouton => bouton.textContent === 'Ouvrir dans le Studio').click(); return true; })()`),
+        () =>
+          js(`(() => {
+            const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go');
+            return [...view.querySelectorAll('.camera-sortie:not(.part) .camera-mot')].slice(0, 2).map(mot => mot.textContent).join() === 'Profil gauche,Plongée' &&
+              go?.textContent === 'Créer cette vue' && !go.disabled && Boolean(${carte});
+          })()`),
+        { within: 5000 },
+      );
+      await run(
+        'Studio : « Créer cette vue » répond à la carte, avec l’angle réglé là, puis il est rendu tel qu’il était',
+        () => click('#studio-view .studio-go'),
+        async () => acceptees.join() === 'verif-angle-2' && revues.length === 1 && revues[0].camera === camera.move && (await js(`(() => {
+            const view = document.getElementById('studio-view');
+            return !${carte} && !view.querySelector('.camera-sortie:not(.part), .vue-passage') && view.querySelector('.studio-go')?.textContent === 'Créer' &&
+              [...view.querySelectorAll('.output-action:is(.output-action-reangle, .output-action-upscale)')].filter(geste => !geste.disabled && geste.getAttribute('aria-disabled') !== 'true').length === 2;
+          })()`)),
+        { within: 5000 },
+      );
+      await until(() => !tours.size, 5000);
+      if (await js(`document.body.dataset.chat === 'open'`)) await click('#conv-fold');
+    } finally {
+      simulated = null;
+      laidOut = true;
+      await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Request' }, { urlPattern: '*/api/tools/actions', requestStage: 'Request' }] });
+    }
+    await until(() => js(`document.body.dataset.chat !== 'open' && document.querySelectorAll('#studio-view .studio-bar-acts .output-action').length >= 2`), 5000);
+  }
+  /**
    * (0.6.261) The actions of the take on the screen, on an image in 16:9 at 1280 × 720. (0.6.600, EcranBarres) In the bar
    * under the screen now, at its left, in icons: whole in the bar, each under the pointer that comes on it, the reading
    * in the middle and the format at the right never over them. At the keys: « Agrandir » pressed with Entrée keeps the
@@ -12490,6 +12581,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
     );
     await uneAutreVue();
+    await unAngleDuChat();
     const focused = `(() => { const element = document.activeElement; return JSON.stringify([element?.className ?? '', element?.getAttribute?.('aria-pressed') ?? null, Boolean(element?.matches?.(':focus-visible')), Boolean(document.querySelector('#studio-view .studio-finish'))]); })()`;
     await run(
       'Studio : Entrée sur « Agrandir » au clavier, sa page, le focus resté sur lui',
@@ -12985,7 +13077,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     // (31/12) Le titre d'un groupe est dans son bloc, et tout ce qu'il annonce commence sur son axe, à 18 px du bord ; son « ? » est à 8 px,
     // sur sa ligne. (Les courbes vont d'un bord à l'autre.)
     await run('Paramètres : dans chaque page, le titre d’un groupe est dans son bloc, sur l’axe de ses lignes', async () => {
-      for (const [tab, page] of [['ai', ''], ['ai', 'memoire'], ['ai', 'ajout'], ['ai', 'dictee'], ...FRAME_PAGES]) {
+      // (La liste des modèles n'a que des cartes : ses blocs sont dans « Qui fait quoi ».)
+      for (const [tab, page] of [['ai', ''], ['ai', 'memoire'], ['ai', 'ajout'], ['ai', 'dictee'], ...FRAME_PAGES.map(([tab, page]) => [tab, tab === 'workflows' && !page ? 'qui' : page])]) {
         const faux = await js(`(async () => {
           document.getElementById('settings-tab-${tab}').click();
           ${page ? `document.querySelector('#settings-panel-${tab} [data-settings-open="${page}"]').click();` : ''}
@@ -13511,9 +13604,33 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await click('#history-delete-cancel');
       return js(`!document.getElementById('history-delete-dialog').open && document.getElementById('settings').open`);
     }, { within: 2000 });
+    // (Lot 394) Une copie se fait au calme, deux minutes sans rien : ici, le serveur en dit trois à la page.
+    const seeCopies = view => js(`(() => {
+      const real = window.vraiFetch ??= window.fetch;
+      window.fetch = ${view ? `(url, ...rest) => /\\/api\\/copies$/.test(String(url)) ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(view))}, { status: 200, headers: { 'Content-Type': 'application/json' } })) : real(url, ...rest)` : 'real'};
+      document.getElementById('settings-tab-interface').click();
+      document.getElementById('settings-tab-application').click();
+      return true;
+    })()`);
+    await run('Application : les copies des conversations, trois jours au choix, et les images dites jamais copiées', async () => {
+      await seeCopies({ copies: [{ name: 'a', day: '2020-01-31', return: true }, { name: 'b', day: '2020-01-30', return: false }, { name: 'c', day: '2020-01-03', return: false }], bytes: 9437184, folder: 'E:\\\\Un dossier au nom vraiment très long\\\\pour voir comment il se coupe\\\\Copies de mes conversations\\\\Axolithe', absent: false, failed: false });
+      if ((await until(() => js(`document.getElementById('copies-dit').textContent === 'Trois au plus · 9 Mo. Vos images et vos vidéos n’y sont pas.'`), 2000)) === false) return false;
+      return click('#copies-gestes .bouton');
+    }, async () => {
+      const seen = await js(`(() => {
+        const lines = [...document.querySelectorAll('.menu-lignes [role="menuitem"] .menu-mot')].map(line => line.textContent),
+          rows = ['copies-dit', 'copies-dossier'].map(id => document.getElementById(id).closest('.settings-row').getBoundingClientRect()),
+          body = document.getElementById('settings-body');
+        return { lines, fits: body.scrollWidth <= body.clientWidth + 1, one: rows.every(row => row.height <= 64), cut: Boolean(document.getElementById('copies-dossier').dataset.tip) };
+      })()`);
+      return seen.lines.join('|') === 'Avant votre retour|Jeudi 30 janvier 2020|Vendredi 3 janvier 2020' && seen.fits && seen.one && seen.cut;
+    }, { within: 2500 });
+    await key('Escape', 'Escape', 27);
+    await seeCopies(null);
     const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`),
       found = `[...document.querySelectorAll('#settings-found .settings-found-row')].map(row => row.querySelector('.settings-found-path').textContent + ' : ' + row.querySelector('.settings-found-name').textContent)`;
     for (const [word, wanted] of [
+      ['revenir en arrière', 'Application › Conversations : Copies de vos conversations'],
       ['supprimer historique', 'Application › Conversations : Supprimer tout l’historique'],
       ['redémarrer', 'Application : Redémarrer'],
       ['fermer', 'Application : Fermer l’application'],
@@ -13853,14 +13970,17 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
    * keeps its value is looked at last, settingsKept: a save there changes what the steps after would see.)
    */
   async function settingsGeneration() {
-    await run('Création : le Watermark, au bas de la page', () =>
-      click('#settings-tab-workflows'), () =>
+    await run('Création : le Watermark, derrière sa ligne sous « Vidéo »', async () => {
+      if (!(await click('#settings-tab-workflows'))) return false;
+      await js(`document.getElementById('modeles-genre-video').click(); true`);
+      return click('#modeles-watermark');
+    }, () =>
       js(`(() => {
         const titles = [...document.querySelectorAll('#settings-panel-workflows .watermark-settings > h3')].map(h => h.textContent),
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
         // (21/12) « Ce qu'Axolithe lance seul » est parti dans les Autorisations d'Axolithe.
         // (22/12) L'enrichissement et le regard après chaque création ne sont plus des réglages.
-        return titles.join('|') === 'Watermark des films exportés' &&
+        return titles.join('|') === 'Watermark des films exportés' && document.activeElement?.id === 'watermark-page-back' &&
           !document.getElementById('generation-auto') && !document.getElementById('generation-cloud') &&
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
@@ -15970,6 +16090,44 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     (await js(`document.getElementById('llm-lora-error').textContent.includes('est fait pour un autre modèle') && !document.getElementById('llm-lora-error').hidden`)) &&
       JSON.stringify(await loras()) === JSON.stringify([['ton-poli.gguf', 1, false]]), { within: 4000, allowed: /\/api\/settings$/ });
   await reached();
+  // Deux LoRA tels que leurs auteurs les publient : l'un se prépare (le serveur répond ici à la place du convertisseur, qui a ses
+  // essais), l'autre ne pourra pas servir.
+  const tenseur = (forme, de) => ({ dtype: 'F32', shape: forme, data_offsets: [de, de + 128] }),
+    couche = 'base_model.model.model.layers.0.self_attn.q_proj.lora_',
+    enteteLora = Buffer.from(JSON.stringify({ [couche + 'A.weight']: tenseur([2, 16], 0), [couche + 'B.weight']: tenseur([16, 2], 128) })),
+    longueur = Buffer.alloc(8),
+    publie = join(dossierLora, 'Ton de pirate', 'adapter_model.safetensors');
+  longueur.writeBigUInt64LE(BigInt(enteteLora.length));
+  for (const [nom, reglages] of [['Ton de pirate', {}], ['Réponses courtes', { use_dora: true }]]) {
+    await mkdir(join(dossierLora, nom));
+    await writeFile(join(dossierLora, nom, 'adapter_config.json'), JSON.stringify({ peft_type: 'LORA', r: 2, lora_alpha: 4, base_model_name_or_path: 'essai/Muse-1B', ...reglages }));
+    await writeFile(join(dossierLora, nom, 'adapter_model.safetensors'), Buffer.concat([longueur, enteteLora, Buffer.alloc(256)]));
+  }
+  await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
+  await click('#llm-list button[aria-label="Réglages de Essai-LoRA"]');
+  await js(`document.getElementById('llm-loras').scrollIntoView({ block: 'center' }), true`);
+  await run('Axolithe : un LoRA publié se propose à son nom, celui que le moteur n’applique pas est grisé avec sa raison', () =>
+    click('#llm-lora-add'), () => js(`(() => { const choix = ${menu}, dite = choix.map(un => un.querySelector('.menu-mot').textContent + (un.getAttribute('aria-disabled') === 'true' ? ' (non)' : ''));
+      return dite.includes('Ton de pirate') && dite.includes('Réponses courtes (non)') && !dite.join().includes('adapter_model') &&
+        choix.find(un => un.textContent.includes('Réponses courtes')).dataset.tip.includes('est un DoRA'); })()`), { within: 3000 });
+  const refuse = await js(`(() => { const box = ${menu}.find(un => un.textContent.includes('Réponses courtes')).getBoundingClientRect(); return { x: box.left + 60, y: box.top + box.height / 2 }; })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...refuse });
+  await wait(800);
+  await image('lora-publie-refuse');
+  await click('#llm-lora-add');
+  await run('Axolithe : choisi, il se prépare : sa ligne dit où il en est', async () =>
+    (await answered('models/loras/prepare', 202, { preparing: [{ path: publie, name: 'Ton de pirate', state: 'running', written: 115, total: 256, reason: '' }] })) && ajouter('Ton de pirate'),
+  async () => (await lignes()) === 'ton-poli|Ton de pirate|Ajouter un autre LoRA' && js(`document.querySelector('#llm-loras .loras-dit').textContent === 'Préparation… 44 %'`), { within: 4000 });
+  await reached();
+  await image('lora-preparation');
+  // Le vrai serveur : sans le moteur, il dit ce qui manque et ne prend rien.
+  await run('Axolithe : une préparation s’arrête, sa ligne s’en va', () => click('#llm-loras [aria-label="Arrêter la préparation"]'), async () =>
+    (await lignes()) === 'ton-poli|Ajouter un autre LoRA', { within: 4000 });
+  await run('Axolithe : ce qui manque pour le préparer se lit sur sa ligne', () => ajouter('Ton de pirate'), () =>
+    js(`document.querySelector('#llm-loras .loras-dit')?.textContent.includes('prépare ce LoRA') ?? false`), { within: 8000 });
+  await image('lora-preparation-attend');
+  await run('Axolithe : ce LoRA retiré, ceux d’avant restent', () => click('#llm-loras .loras-dit ~ [aria-label="Retirer ce LoRA"]'), async () =>
+    (await lignes()) === 'ton-poli|Ajouter un autre LoRA' && JSON.stringify(await loras()) === JSON.stringify([['ton-poli.gguf', 1, false]]), { within: 4000 });
   await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
   await run('Axolithe : le LLM des LoRA retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-LoRA"]');
@@ -16028,29 +16186,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     return click('#settings-panel-workflows [data-settings-open="localiser"]');
   }, () =>
     js(`(() => { const page = ${localiser}, rows = [...page.querySelectorAll('.set-folder')], body = document.getElementById('settings-body'); return !page.hidden && rows.length === 7 && rows.every(row => { const a = row.getBoundingClientRect(), b = body.getBoundingClientRect(); return a.width > 200 && a.left >= b.left && a.right <= b.right + 1; }) && Boolean((page.querySelector('#generation-folders-detect')?.dataset.tip || page.querySelector('#generation-folders-detect')?.title)) && rows.every(row => row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help && row.querySelector('button.set-act').textContent === 'Localiser') && !page.querySelector('details') && Boolean(page.querySelector('#generation-models-dir')) && body.scrollWidth <= body.clientWidth + 1 && document.activeElement?.matches('[data-settings-back]'); })()`), { within: 2500 });
-  // (0.6.680-0.6.683) Paramètres › Modèles (maquette du 05/12): the table of the usages, twelve rows from the server
-  // (lib/model-table.mjs), PAR DÉFAUT and AUSSI, every chip a button that opens the page of its model. This copy has
-  // none of the files: every model is to download, its chip dashed. No account: not a word of the cloud.
-  // (0.6.784) A chip by its name: a model to download has its size after it (« Krea 2 | 19,8 Go »), left out here.
-  const usageRows = `[...document.querySelectorAll('#workflow-list .mx-row')]`,
-    chip = (usage, name) =>
-      `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-chip')].find(item => [...item.childNodes].filter(part => !part.classList?.contains('mx-chip-size')).map(part => part.textContent).join('').trim() === ${JSON.stringify(name)})`,
-    // « Vos modèles » : un modèle par son nom ; les genres (Image, Vidéo, Son, 3D) filtrent les deux blocs.
-    listed = name => `#workflow-list .mx-model[data-name="${name}"]`,
-    // (« Vos modèles » peut passer sous le bord de la fenêtre : on y descend, comme à la molette.)
-    openListed = async name => (await js(`document.querySelector('${listed(name)}')?.scrollIntoView({ block: 'center' }); true`)) && tap(listed(name)),
-    ofKind = kind => js(`document.querySelector('#workflow-list .mx-kind[data-kind="${kind}"]').click(); true`),
-    choices = usage => `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-choice')]`,
-    // Le modèle d'une liste du chevron, à la touche Entrée.
-    choose = async (usage, name) => {
-      await js(`document.querySelector('#workflow-list .mx-row[data-usage="${usage}"] .mx-choose').focus()`);
-      await press('Enter', 'Enter', 13, '\r');
-      if (!(await js(`(() => { const item = ${choices(usage)}.find(one => one.firstChild.textContent === '${name}'); item?.focus(); return Boolean(item) && document.activeElement === item; })()`))) return false;
-      await press('Enter', 'Enter', 13, '\r');
-      return true;
-    },
-    modelPage = `document.getElementById('model-page')`,
+  // (31/12, maquette « page des modèles ») Paramètres › Création : une carte par famille, sa scène au-dessus. Cette copie n'a aucun fichier : tout
+  // est gris et à télécharger. Sans compte : pas un mot du cloud dans la liste.
+  const modelPage = `document.getElementById('model-page')`,
     modelBody = `document.getElementById('model-page-body')`,
+    familyBody = `document.getElementById('family-page-body')`,
     fits = `(() => { const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side'),
       top = document.getElementById('window-bar'), root = document.documentElement, at = () => [top.getBoundingClientRect().top, top.getBoundingClientRect().bottom, side.getBoundingClientRect().top, side.getBoundingClientRect().bottom].join();
     const before = at(), was = body.scrollTop;
@@ -16059,123 +16199,70 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     body.scrollTop = was;
     return before === after && body.scrollWidth <= body.clientWidth + 1 && root.scrollHeight <= innerHeight + 1 && root.scrollWidth <= innerWidth + 1 &&
       side.scrollHeight <= side.clientHeight + 1 && side.getBoundingClientRect().bottom <= innerHeight + 1 && document.getElementById('settings').scrollTop === 0; })()`,
+    // Tout tient dans la fenêtre : la page elle-même n'a rien à défiler.
+    whole = `(body => body.scrollHeight <= body.clientHeight + 1)(document.getElementById('settings-body'))`,
+    family = name => `#workflow-list [data-famille="${name}"]`,
+    ofKind = kind => js(`document.getElementById('modeles-genre-${kind}').click(); true`),
+    // La liste, d'où que l'on vienne.
+    toList = async kind => {
+      await js(`document.getElementById('settings-tab-interface').click(); document.getElementById('settings-tab-workflows').click(); true`);
+      await wait(200);
+      await js(`(() => { const page = document.getElementById('settings-panel-workflows').dataset.page; if (page) document.querySelector('[data-settings-panel="workflows"] [data-settings-page="' + page + '"] .settings-back').click(); return true; })()`);
+      await wait(200);
+      if (await js(`Boolean(document.getElementById('settings-panel-workflows').dataset.page)`)) await click('#family-page-back');
+      await wait(200);
+      return ofKind(kind);
+    },
+    openFamily = async (kind, name) => (await toList(kind)) && tap(family(name)),
+    versionCard = title => `[...${familyBody}.querySelectorAll('.modeles-carte')].find(card => card.querySelector('h3').textContent === ${JSON.stringify(title)})`,
+    // « … » d'une version, puis une ligne de son menu.
+    more = async (title, line) => {
+      if (!(await js(`(() => { const points = ${versionCard(title)}?.querySelector('.bouton-icone'); points?.focus(); return Boolean(points); })()`))) return false;
+      await press('Enter', 'Enter', 13, '\r');
+      return js(`(() => { const line = [...document.querySelectorAll('.menu-lignes button')].find(item => item.querySelector('.menu-mot').textContent === ${JSON.stringify(line)}); line?.click(); return Boolean(line); })()`);
+    },
     token = `(await (await fetch('/api/bootstrap?brief=1')).json()).token`;
-  // (28/12) Une étape d'avant a pu laisser le genre « Vidéo » (la recherche du watermark l'ouvre) : « Image » d'abord.
-  await run('onglet Modèles : le tableau des usages', async () => (await click('#settings-tab-workflows')) && ofKind('image'), () =>
+  await run('Création : une carte par famille, dans les quatre genres', async () => (await click('#settings-tab-workflows')) && ofKind('image'), () =>
     js(`(() => {
-      const rows = ${usageRows}, panel = document.getElementById('settings-panel-workflows');
-      // (0.6.785) « Voix d'un personnage », the model of the voice, after what makes the sounds. (22/12) « Upscale » twice:
-      // the model of the images, the model of the videos.
-      return rows.length === 14 &&
-        rows.map(row => row.querySelector('.mx-usage').textContent).join('|') ===
-          'Créer|Modifier|Créer|Animer une image|Prolonger|Remplacer un personnage|' +
-          'Changer d’angle|Musique|Bruitages|Voix d’un personnage|Objet 3D|Upscale|Upscale|Interpoler' &&
-        rows.filter(row => row.dataset.usage === 'upscale').map(row => row.dataset.kinds + ' ' + row.querySelector('.mx-chip > span').textContent).join('|') === 'image SeedVR2|video Real-ESRGAN · Vidéos' &&
-        rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
-        [...document.querySelectorAll('#workflow-list .mx-chip:not(.mx-more)')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
-        // Un genre à la fois : « Image » montre ses lignes et ses modèles seuls.
-        rows.filter(row => !row.hidden).map(row => row.dataset.usage).join('|') === 'image|image_edit|upscale' &&
-        [...document.querySelectorAll('#workflow-list .mx-model')].some(item => !item.hidden) &&
-        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.hidden !== item.dataset.kinds.split(' ').includes('image')) &&
-        ${chip('image', 'MOSS Image')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe' &&
-        (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
-        // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
-        // of the cloud in the table itself, and a chip to download says its size in gigabytes, in dashes.
-        (cloud => cloud?.textContent.trim() === 'Modèles en ligne' && cloud.dataset.off === 'true' && !cloud.dataset.settingsOpen &&
-          /Aucun compte qui crée/.test(cloud.dataset.tip || cloud.title) && parseFloat(getComputedStyle(cloud).opacity) < 0.6)(document.getElementById('models-cloud-open')) &&
-        !panel.querySelector('[data-settings-open="ajouter"]') && !/Ajouter un modèle|Hugging Face|jeton/i.test(panel.innerText) &&
-        !/cloud|en ligne/i.test(document.getElementById('workflow-list').innerText) &&
-        [...document.querySelectorAll('#workflow-list .mx-default .mx-chip')].every(item => / (Go|Mo)$/.test(item.querySelector('.mx-chip-size')?.textContent ?? '') && Boolean(item.querySelector('svg'))) &&
-        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.closest('.mx-offered') && / (Go|Mo)$/.test(item.querySelector('.mx-state').textContent)) &&
-        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
+      const list = document.getElementById('workflow-list'), seen = {};
+      for (const kind of ['object', 'sound', 'video', 'image']) {
+        document.getElementById('modeles-genre-' + kind).click();
+        const cards = [...list.querySelectorAll('.modeles-carte')];
+        seen[kind] = cards.map(card => card.dataset.famille).join('|');
+        if (!cards.every(card => card.tagName === 'BUTTON' && card.querySelector('canvas.scene')?.clientHeight > 80 && card.getAttribute('aria-label') &&
+          /(\\d (Go|Mo)|\\d versions)$/.test(card.querySelector('b').textContent) && /^(Libre|À conditions)$/.test(card.querySelector('.modeles-pied > span').textContent))) return false;
+        if (!${whole} || !${fits}) return false;
+      }
+      const cloud = document.getElementById('models-cloud-open');
+      return seen.image === 'MOSS Image|Qwen-Image-Edit|SeedVR2|Real-ESRGAN|Krea 2' && seen.video === 'Wan|Real-ESRGAN|RIFE|LTX 2.5|MiniMax H3' &&
+        seen.sound === 'ACE-Step|MOSS-SoundEffect|ZONOS3' && seen.object === 'TRELLIS' &&
+        // Sans compte qui crée : « Modèles en ligne » grisé, en vue, avec sa raison ; pas un mot du cloud dans la liste.
+        cloud.dataset.off === 'true' && !cloud.dataset.settingsOpen && /Aucun compte qui crée/.test(cloud.dataset.tip || '') && parseFloat(getComputedStyle(cloud).opacity) < 0.6 &&
+        !/cloud|en ligne|jeton/i.test(list.innerText) && /Qui fait quoi\\s*Axolithe choisit/.test(list.innerText);
     })()`), { within: 4000 });
-  // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
-  // lacks leads, then « Il sert à » (« L’utiliser » at the click and at the keys), its settings, its files.
-  await run('Modèles : un modèle de « Vos modèles » ouvre sa page', () => openListed('Krea 2'), () =>
-    js(`(() => {
-      const page = ${modelPage}, body = ${modelBody};
-      return page && !page.hidden && document.getElementById('model-page-title').textContent === 'Krea 2' &&
-        document.getElementById('model-page-badge').textContent === 'LOCAL' &&
-        document.getElementById('model-page-does').textContent === 'Créer · Modifier' &&
-        document.activeElement?.id === 'model-page-back' && Boolean(body.querySelector('.mx-get .model-download')) &&
-        [...body.querySelectorAll('.settings-block > h3')].map(item => item.textContent).join('|') === 'Il sert à|Ses réglages de départ|Ses fichiers' &&
-        [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer|Modifier' &&
-        (body.querySelector('.mx-license .mx-sub')?.dataset.tip || body.querySelector('.mx-license .mx-sub')?.title || '').length > 10 && Boolean(body.querySelector('.mx-license a[target="_blank"]')) && ${fits};
-    })()`), { within: 2500 });
-  // « Prendre par défaut » for « Retoucher une image », at the keys: the focus on it, Entrée.
-  await run('Modèles : « Prendre par défaut » au clavier', async () => {
-    await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
-    await press('Enter', 'Enter', 13, '\r');
+  // Une seule scène bouge à la fois ; celle sous la souris d'abord, et le mot de son geste s'allume.
+  await run('Création : la scène sous la souris joue, son mot s’allume', async () => {
+    const at = await js(`(() => { const r = document.querySelector('${family('Krea 2')}').getBoundingClientRect(); return { x: r.x + 30, y: r.y + 30 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
   }, () =>
+    js(`(() => { const lit = [...document.querySelectorAll('#workflow-list .modeles-gestes > .joue')]; return matchMedia('(prefers-reduced-motion: reduce)').matches || (lit.length === 1 && lit[0].closest('[data-famille]').dataset.famille === 'Krea 2'); })()`), { within: 2500 });
+  // Une carte ouvre sa famille : une carte par chose à faire, chacune son bouton ; rien à sélectionner.
+  await run('Création : une famille, une carte par chose à faire', () => openFamily('video', 'Wan'), () =>
     js(`(() => {
-      const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
-      return Boolean(row?.textContent.includes('Choisi par vous') && row.textContent.includes('Rendre à Axolithe'));
+      const cards = [...${familyBody}.querySelectorAll('.modeles-carte')], text = ${familyBody}.innerText;
+      return document.getElementById('family-page-title').textContent === 'Wan' && document.activeElement?.id === 'family-page-back' &&
+        cards.map(card => card.querySelector('h3').textContent).join('|') === 'Depuis un texte|Animer une image|Choisir la caméra|Remplacer quelqu’un' &&
+        cards.every(card => /^Télécharger\\s*\\d+,\\d Go$/.test(card.querySelector('.model-download').textContent) && / en tout/.test(card.querySelector('.model-download').dataset.tip || '')) &&
+        /Libre · Apache-2\\.0 · Lire/.test(text) && /Libre, sauf armée et armes/.test(text) && /La première fois, Axolithe télécharge aussi/.test(text) &&
+        !${familyBody}.querySelector('input, select') && ${whole} && ${fits};
     })()`), { within: 2500 });
-  // Back: the table, the focus on the chip that opened the page, now in PAR DÉFAUT and said chosen by the user.
-  await run('Modèles : « ‹ Modèles », le défaut choisi', () => click('#model-page-back'), () =>
-    js(`(() => {
-      const chosen = ${chip('image_edit', 'Krea 2')};
-      return ${modelPage}.hidden && Boolean(chosen?.closest('.mx-default')) && chosen.dataset.default === 'chosen' &&
-        /choisi par vous/.test(chosen.dataset.tip || chosen.title) &&
-        ${choices('image_edit')}.some(item => item.firstChild.textContent === 'Qwen-Image-Edit' && item.getAttribute('aria-checked') === 'false') &&
-        document.activeElement === document.querySelector('${listed('Krea 2')}');
-    })()`), { within: 2500 });
-  // The default chosen holds after a reload, and it is the model the server takes (GET /api/capabilities).
-  await run('Modèles : le défaut choisi tient après rechargement', async () => {
-    await send('Page.reload');
-    await wait(2000);
-    await click('#settings-open');
-    await wait(600);
-    return click('#settings-tab-workflows');
-  }, () =>
-    js(`(async () => {
-      const chosen = ${chip('image_edit', 'Krea 2')};
-      if (!chosen || chosen.dataset.default !== 'chosen') return false;
-      const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json(),
-        edit = table.usages.find(usage => usage.id === 'image_edit'),
-        krea = table.models.find(model => model.name === 'Krea 2');
-      return edit.default.explicit === true && edit.default.id === krea.id && krea.defaultFor.includes('image_edit');
-    })()`), { within: 8000 });
-  // Au chevron : MOSS Image n'est pas proposé pour « Retoucher une image » (il ne sait pas) ; Krea 2 devient le défaut de
-  // « Créer une image ».
-  await run('Modèles : le chevron change le modèle par défaut', () => choose('image', 'Krea 2'), () =>
-    js(`!${choices('image_edit')}.some(item => item.firstChild.textContent === 'MOSS Image') &&
-      Boolean(${chip('image', 'Krea 2')}?.closest('.mx-default')) && ${chip('image', 'Krea 2')}.dataset.default === 'chosen'`), { within: 2500 });
-  // Rendu à Axolithe : « Choix d'Axolithe » au chevron pour « Créer une image », « Rendre à Axolithe » sur la page de Krea 2 pour
-  // « Retoucher une image ». Plus rien n'est « choisi par vous », et le serveur ne garde aucun défaut. (Choisir soi-même le modèle
-  // qu'Axolithe prendrait est un choix : un meilleur, arrivé après, ne prend pas sa place.)
-  await run('Modèles : « Choix d’Axolithe » rend le défaut (chevron)', () => choose('image', 'Choix d’Axolithe'), () =>
-    js(`(() => {
-      const moss = ${chip('image', 'MOSS Image')};
-      return Boolean(moss?.closest('.mx-default')) && moss.dataset.default === 'axolithe' &&
-        /choix d’Axolithe/.test(moss.dataset.tip || moss.title) && !/choisi par vous/.test(moss.dataset.tip || moss.title);
-    })()`), { within: 2500 });
-  await run('Modèles : « Rendre à Axolithe » rend le défaut (sa page)', async () => {
-    if (!(await openListed('Krea 2'))) return false;
-    if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Krea 2'`), 2500)) === false) return false;
-    await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
-    await press('Enter', 'Enter', 13, '\r');
-    return true;
-  }, () =>
-    js(`(async () => {
-      const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
-      if (!row?.textContent.includes('Qwen-Image-Edit') || /Choisi par vous|Rendre à Axolithe/.test(row.textContent)) return false;
-      const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
-      return ['image', 'image_edit'].every(id => table.usages.find(usage => usage.id === id).default.explicit === false);
-    })()`), { within: 2500 });
-  // Back to the table, which the steps after start from.
-  await click('#model-page-back');
-  await until(() => js(`${chip('image', 'MOSS Image')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe'`), 3000);
   // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Axolithe a link that leaves opens
   // nothing by itself (wry answers « handled » to each new window): the page asks the server, which opens the browser
   // of the system. Never the real server here (it would open the browser of this machine): `fetch` answers in its
   // place. In a browser the link is left to the browser.
-  await run('Modèles : « Lire » la licence, dans la fenêtre d’Axolithe, passe par le serveur', async () => {
-    if (!(await tap('#workflow-list .mx-row[data-usage="image"] .mx-default .mx-chip'))) return false;
-    const link = `document.querySelector('#model-page-body .mx-license a[target="_blank"]')`;
-    if ((await until(() => js(`Boolean(${link})`), 2500)) === false) return false;
-    return js(`(() => {
-      const link = ${link}, real = window.fetch, seen = { asked: [], prevented: [], href: link.href };
+  await run('Création : « Lire » la licence, dans la fenêtre d’Axolithe, passe par le serveur', () =>
+    js(`(() => {
+      const link = ${familyBody}.querySelector('.modeles-licence a[target="_blank"]'), real = window.fetch, seen = { asked: [], prevented: [], href: link.href };
       window.__links = seen;
       window.fetch = (url, options) => String(url).endsWith('/api/links/open')
         ? (seen.asked.push(JSON.parse(options.body).url), Promise.resolve(new Response('{"opened":""}', { status: 200, headers: { 'Content-Type': 'application/json' } })))
@@ -16188,162 +16275,111 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       delete document.documentElement.dataset.fenetre;
       window.removeEventListener('click', last);
       return true;
-    })()`);
-  }, () =>
+    })()`), () =>
     js(`(() => {
-      // (0.6.786) No link clicked (its page did not open): the step fails, the check goes on.
       const seen = window.__links;
-      if (!seen) return false;
-      return seen.prevented.join() === 'false,true' && seen.asked.length === 1 && seen.asked[0] === seen.href && /^https:/.test(seen.href);
+      return Boolean(seen) && seen.prevented.join() === 'false,true' && seen.asked.length === 1 && seen.asked[0] === seen.href && /^https:/.test(seen.href);
     })()`), { within: 2500 });
-  // Nothing scrolls, at the four sizes: the table and the tallest pages of a model (LTX 2.5 and its three steps of
-  // Hugging Face; Krea 2). (« Ajouter un modèle » until 0.6.784: « Modèles cloud » is no page without an account.)
+  await run('Création : « ‹ » ramène à la liste, sur la carte ouverte', () => click('#family-page-back'), () =>
+    js(`document.getElementById('settings-panel-workflows').dataset.page === '' && document.activeElement?.dataset.famille === 'Wan'`), { within: 2500 });
+  // Rien ne défile hors du milieu, aux quatre tailles : la liste, les familles, « Qui fait quoi », les réglages d'un modèle.
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-    await run(`Modèles : seul le milieu défile (${width} × ${height})`, async () => {
+    await run(`Création : seul le milieu défile (${width} × ${height})`, async () => {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return true;
     }, async () => {
-      for (const page of ['tableau', 'LTX 2.5', 'Krea 2']) {
-        const whole = await js(`(async () => {
-          document.getElementById('settings-tab-interface').click();
-          document.getElementById('settings-tab-workflows').click();
-          await new Promise(requestAnimationFrame);
-          ${page === 'tableau' ? '' : `document.querySelector('${listed(page)}').click();`}
-          await new Promise(requestAnimationFrame);
-          await new Promise(requestAnimationFrame);
-          return ${fits};
-        })()`);
-        if (!whole) {
-          problems.push([step, 'état', `Modèles › ${page} fait défiler autre chose que son milieu à ${width} × ${height}`]);
+      for (const [page, open] of [
+        ['la liste', () => toList('video')],
+        ['Wan', () => openFamily('video', 'Wan')],
+        ['MiniMax H3', () => openFamily('video', 'MiniMax H3')],
+        ['Qui fait quoi', async () => (await toList('image')) && click('#modeles-qui')],
+        ['les réglages de LTX 2.5', async () => (await openFamily('video', 'LTX 2.5')) && more('Créer, animer, prolonger', 'Réglages de départ')],
+      ]) {
+        await open();
+        await wait(150);
+        if (!(await js(fits))) {
+          problems.push([step, 'état', `Création › ${page} fait défiler autre chose que son milieu à ${width} × ${height}`]);
           return false;
         }
       }
       return true;
     });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-  // (0.6.509, then 0.6.683) A model behind a Hugging Face account (LTX 2.5): three steps in its page, the token at the
-  // first (no connection in one click: it asks for an application of its own). (0.6.784) Its download is not greyed:
-  // without a token, its click is what leads to Hugging Face.
-  await run('Modèles : le compte Hugging Face en trois étapes', async () => {
-    await js(`document.getElementById('settings-tab-interface').click(); document.getElementById('settings-tab-workflows').click(); true`);
-    await wait(200);
-    await ofKind('video');
-    return openListed('LTX 2.5');
-  }, () =>
+  // « Qui fait quoi » : un bloc par genre, une ligne par chose à faire. Rien n'est là : « Aucun modèle » partout, sans liste.
+  await run('Création : « Qui fait quoi »', async () => (await toList('image')) && click('#modeles-qui'), () =>
     js(`(() => {
-      const body = ${modelBody}, steps = [...body.querySelectorAll('.mx-step')],
-        field = document.getElementById('model-hf-token'), get = body.querySelector('.model-download'),
-        small = [...body.querySelectorAll('.mx-name, .mx-sub, button, a, input')].filter(item => parseFloat(getComputedStyle(item).fontSize) < 12),
-        does = getComputedStyle(document.getElementById('model-page-does'));
-      return document.getElementById('model-page-title').textContent === 'LTX 2.5' && steps.length === 3 &&
-        steps.map(step => step.dataset.state).join('|') === '|waiting|' &&
-        field?.tagName === 'BUTTON' && field.textContent === 'Coller une clé' &&
-        !body.querySelector('input[type="password"]') &&
-        Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && !get.disabled &&
-        / Go$/.test(get.textContent) &&
-        Boolean(steps[1].querySelector('a[target="_blank"]')) && !small.length && ${fits} &&
-        // (0.6.771) Its uses in capitals, their accents whole (« CRÉER UNE VIDÉO »): a line taller than the letters.
-        parseFloat(does.lineHeight) >= 1.3 * parseFloat(does.fontSize);
+      const body = document.getElementById('who-page-body'), lines = [...body.querySelectorAll('.modeles-ligne')];
+      return [...body.querySelectorAll('h3')].map(title => title.textContent).join('|') === 'Vidéo|Image|Son|3D' && lines.length === 14 &&
+        lines.every(line => /Aucun modèle$/.test(line.textContent) && !line.querySelector('button')) && document.activeElement?.id === 'who-page-back' && ${fits};
     })()`), { within: 2500 });
-  // (0.6.784, retour du 05/12) The token of Hugging Face is asked for when a download needs it, and there only:
-  // « Télécharger » of LTX 2.5, no token kept, leads to the tab Cloud, its list (never a sub-page one did not go
-  // through), Hugging Face lit, the focus on its action, and why said above. Nothing is downloaded.
-  await run('Modèles : « Télécharger » sans jeton mène à Cloud, Hugging Face en surbrillance', () => click('#model-page-body .mx-step .model-download'), () =>
+  // Une licence à conditions se lit d'abord, avec ses phrases ; « Refuser » ne télécharge rien.
+  await run('Création : la licence avant de télécharger', async () => (await openFamily('video', 'LTX 2.5')) && js(`(() => { const get = ${versionCard('Créer, animer, prolonger')}.querySelector('.model-download'); get.focus(); get.click(); return true; })()`), () =>
+    js(`(() => {
+      const asked = document.querySelector('.modeles-question');
+      return asked?.open && /^LTX-2\\.x Community License/.test(asked.querySelector('h2').textContent) && /chiffre d’affaires par an/.test(asked.textContent) &&
+        Boolean(asked.querySelector('a[target="_blank"]')) && [...asked.querySelectorAll('button')].map(button => button.textContent).join('|') === 'Refuser|Accepter' &&
+        !asked.contains(document.activeElement?.closest?.('button'));
+    })()`), { within: 2500 });
+  await run('Création : « Refuser » ne télécharge rien', () => js(`document.querySelector('.modeles-question .bouton.doux').click(); true`), () =>
+    js(`(async () => {
+      const { job } = await (await fetch('/api/downloads', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
+      return !document.querySelector('.modeles-question') && job.state === 'idle' && document.activeElement?.classList.contains('model-download');
+    })()`), { within: 2500 });
+  // (0.6.784, retour du 05/12) Le jeton de Hugging Face se demande quand un téléchargement en a besoin, et là seulement : « Relier le compte » mène à
+  // l'onglet Cloud, sa liste, Hugging Face en surbrillance, et dit pourquoi. Rien n'est téléchargé.
+  await run('Création : l’éditeur demande un compte, « Relier le compte » mène à Cloud', async () => {
+    await js(`${versionCard('Créer, animer, prolonger')}.querySelector('.model-download').click(); document.querySelector('.modeles-question .bouton.creux').click(); true`);
+    if ((await until(() => js(`/^Lightricks demande un compte Hugging Face/.test(document.querySelector('.modeles-question')?.textContent ?? '')`), 2000)) === false) return false;
+    return js(`document.querySelector('.modeles-question .bouton.creux').click(); true`);
+  }, () =>
     js(`(() => {
       const home = document.getElementById('cloud-home'), lit = home.querySelector('[data-lit="true"]');
       return document.getElementById('settings-tab-cloud').getAttribute('aria-selected') === 'true' &&
         !home.hidden && document.getElementById('cloud-account').hidden &&
         /Hugging Face/.test(lit?.textContent ?? '') && lit.contains(document.activeElement) &&
         getComputedStyle(lit).outlineStyle === 'solid' &&
-        /^LTX 2\\.5 se télécharge avec votre jeton Hugging Face\\.$/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') && ${fits};
+        /^LTX 2\\.5 se télécharge avec votre compte Hugging Face\\.$/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') && ${fits};
     })()`), { within: 3000 });
-  // « Modèles cloud », greyed without an account that creates: its click leads to the list of Cloud too, why said.
-  await run('Modèles : « Modèles en ligne », sans compte qui crée, mène à Cloud', async () => {
-    await js(`document.getElementById('settings-tab-workflows').click(); true`);
-    await wait(250);
-    if (await js(`!${modelPage}.hidden`)) {
-      await click('#model-page-back');
-      await wait(250);
-    }
-    return click('#models-cloud-open');
-  }, () =>
+  await run('Création : « Modèles en ligne », sans compte qui crée, mène à Cloud', async () => (await toList('image')) && click('#models-cloud-open'), () =>
     js(`(() => {
       const home = document.getElementById('cloud-home');
       return document.getElementById('settings-tab-cloud').getAttribute('aria-selected') === 'true' && !home.hidden &&
         /^Les modèles en ligne demandent un compte qui crée/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') &&
         /Aucun compte connecté/.test(home.textContent) && ${fits};
     })()`), { within: 3000 });
-  // (0.6.785, retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ») ZONOS3 Mini has its row,
-  // « Voix d'un personnage », after what makes the sounds: its chip in dashes with its size (it is not here), and its
-  // page, with its download (never started here), what it does, its files, their folder and « Localiser », its
-  // licence. Nothing of a creation there (« Proposé à Axolithe », a default, settings), and nothing scrolls.
-  await run('Modèles : la voix d’un personnage a sa ligne', async () => {
-    await js(`document.getElementById('settings-tab-workflows').click(); true`);
-    await wait(250);
-    if (await js(`!${modelPage}.hidden`)) {
-      await click('#model-page-back');
-      await wait(250);
-    }
-    return ofKind('sound');
+  // (0.6.785) Le modèle de la voix d'un personnage n'est pas un workflow : sa carte est celle des autres, sans réglages de départ.
+  await run('Création : la voix d’un personnage a sa carte', async () => {
+    if (!(await openFamily('sound', 'ZONOS3'))) return false;
+    await wait(200);
+    return js(`${familyBody}.querySelector('.bouton-icone').click(); true`);
   }, () =>
     js(`(() => {
-      const rows = ${usageRows}, at = rows.findIndex(row => row.dataset.usage === 'voice'),
-        chip = rows[at]?.querySelector('.mx-default .mx-chip'), name = rows[at]?.querySelector('.mx-usage');
-      return rows.length === 14 && at > 0 && rows[at - 1].dataset.usage === 'sound' &&
-        name.textContent.trim() === 'Voix d’un personnage' && /Distribution/.test(name.dataset.tip || name.title) &&
-        chip?.dataset.state === 'download' && / Go$/.test(chip.querySelector('.mx-chip-size')?.textContent ?? '') &&
-        Boolean(chip.querySelector('svg')) && /^À télécharger · /.test(chip.dataset.tip || chip.title) &&
-        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
-    })()`), { within: 3000 });
-  await run('Modèles : la page du modèle de la voix', () => tap('#workflow-list .mx-row[data-usage="voice"] .mx-chip'), () =>
-    js(`(() => {
-      const page = ${modelPage}, body = ${modelBody}, get = body.querySelector('#voice-download'),
-        line = kind => body.querySelector('.mx-line[data-voice="' + kind + '"]');
-      return !page.hidden && document.getElementById('model-page-title').textContent === 'ZONOS3 Mini' &&
-        document.getElementById('model-page-badge').textContent === 'LOCAL' &&
-        document.getElementById('model-page-does').textContent === 'Voix d’un personnage' &&
-        document.activeElement?.id === 'model-page-back' &&
-        /^Télécharger · \\d,\\d Go$/.test(get?.textContent.trim() ?? '') && !get.disabled &&
-        [...body.querySelectorAll('.settings-block > h3')].map(item => item.textContent).join('|') === 'Ce qu’il fait|Fichiers' &&
-        /À télécharger/.test(line('role').textContent) &&
-        /ZONOS3-Mini-Q8_0\\.gguf · mmproj-ZONOS3-Mini-F32\\.gguf/.test(line('files').textContent) &&
-        /voice$/.test(line('folder').querySelector('.mx-sub').textContent) &&
-        line('folder').querySelector('#voice-folder-locate')?.textContent.trim() === 'Localiser' &&
-        /Apache/.test(body.querySelector('.mx-license .mx-sub')?.textContent ?? '') &&
-        Boolean(body.querySelector('.mx-license a[target="_blank"]')) &&
-        !body.querySelector('#model-offered, .mx-regs') && ${fits};
+      const [line, ...others] = [...document.querySelectorAll('.menu-lignes button')];
+      return /^Télécharger\\s*\\d,\\d Go$/.test(${familyBody}.querySelector('.model-download').textContent) && /Libre · Apache-2\\.0/.test(${familyBody}.innerText) &&
+        line?.textContent === 'Localiser ses fichiers' && /voice$/.test(line.dataset.tip || '') && !others.length && ${fits};
     })()`), { within: 2500 });
-  await run('Modèles : la voix, « ‹ Modèles » ramène au tableau', () => click('#model-page-back'), () =>
-    js(`${modelPage}.hidden && document.activeElement?.closest('.mx-row')?.dataset.usage === 'voice'`), { within: 2500 });
-  // Back to the page of LTX 2.5 (the steps after are there).
-  await run('Modèles : retour à la page de LTX 2.5', async () => {
-    await js(`document.getElementById('settings-tab-workflows').click(); true`);
-    await wait(250);
-    if (await js(`!${modelPage}.hidden`)) return true;
-    await ofKind('video');
-    return openListed('LTX 2.5');
-  }, () => js(`!${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5'`), { within: 2500 });
-  // « Ses réglages de départ » (maquette du modèle) : réglés dans la page, sans fenêtre ni bouton à presser ; ses
-  // fichiers restent la fenêtre de « Localiser » (0.6.784).
-  await run('Modèles : les réglages de départ, dans la page', async () => {}, () =>
+  await key('Escape', 'Escape', 27);
+  // « Réglages de départ », derrière « … » : réglés dans la page, sans fenêtre ni bouton à presser ; ses fichiers restent la fenêtre de « Localiser ».
+  await run('Création : « … », puis les réglages de départ, dans la page', async () => (await openFamily('video', 'LTX 2.5')) && more('Créer, animer, prolonger', 'Réglages de départ'), () =>
     js(`(() => {
       const regs = ${modelBody}.querySelector('.mx-regs'), shown = id => document.getElementById(id).getClientRects().length > 0;
-      return document.getElementById('workflow-editor').hidden && !document.getElementById('model-settings-edit') &&
-        !document.querySelector('#settings .ancien') &&
+      return document.getElementById('model-page-title').textContent === 'Créer, animer, prolonger' && document.getElementById('model-page-back').textContent === 'LTX 2.5' &&
+        [...${modelBody}.querySelectorAll('.settings-block > h3')].map(title => title.textContent).join('|') === 'Axolithe|Ses réglages de départ|Ses fichiers' &&
+        document.getElementById('workflow-editor').hidden && !document.querySelector('#settings .ancien') &&
         regs.contains(document.getElementById('native-settings-section')) && regs.contains(document.getElementById('native-lora-section')) &&
         shown('native-settings-section') && shown('native-lora-section') && !shown('native-files-section') &&
         !document.getElementById('native-workflow-save') && !document.getElementById('native-workflow-unsaved') &&
         regs.querySelectorAll('input[type="range"]').length >= 3 && ${fits};
-    })()`), { within: 1500 });
-  await run('Modèles : une ligne par réglage', async () => {}, () =>
+    })()`), { within: 2500 });
+  await run('Création : une ligne par réglage', async () => {}, () =>
     js(`(() => { const lines = [...document.querySelectorAll('#native-workflow-parameters .set-line')]; return lines.length >= 9 && lines.every(line => { const tall = line.getBoundingClientRect().height; return tall >= 40 && tall <= 52 && line.scrollWidth <= line.clientWidth + 1; }) && document.getElementById('native-workflow-enabled').checked && /choisit le format, la durée/.test(document.getElementById('native-workflow-chosen').textContent) && document.querySelector('#native-value-steps').disabled && document.querySelectorAll('#native-workflow-parameters .set-line > .help-tip').length >= 9; })()`), { within: 700 });
-  await run('Modèles : la page défile à la molette', async () => {
+  await run('Création : la page défile à la molette', async () => {
     await js(`document.getElementById('settings-body').scrollTop = 0; true`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: 600 });
   }, () => js(`document.getElementById('settings-body').scrollTop > 100 && document.documentElement.scrollTop === 0`), { within: 1500 });
   // (0.6.784) Each change is saved as it is made: a switch turned sends the model at once, with no button; turned back,
   // again. (The server of this check has no file of the model and would refuse it: `fetch` answers in its place.)
-  await run('Modèles : un réglage changé s’enregistre seul', () =>
+  await run('Création : un réglage changé s’enregistre seul', () =>
     js(`(() => {
       const real = window.fetch, sent = (window.__saves = []);
       window.fetch = (url, options) => String(url).endsWith('/api/generation/workflows') && options?.method === 'POST'
@@ -16357,10 +16393,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       toggle.click();
       return true;
     })()`), () => js(`window.__saves.length === 1 && document.getElementById('workflow-editor').hidden && document.getElementById('native-workflow-error').hidden && document.activeElement === window.__toggle`), { within: 1500 });
-  await run('Modèles : remis, enregistré de nouveau', () => js(`window.__toggle.click(); true`), () =>
+  await run('Création : remis, enregistré de nouveau', () => js(`window.__toggle.click(); true`), () =>
     js(`window.__saves.length === 2 && JSON.stringify(window.__saves[0]) !== JSON.stringify(window.__saves[1])`), { within: 1500 });
   // Un curseur au clavier : sa valeur écrite suit, et elle est enregistrée comme le reste.
-  await run('Modèles : un curseur, au clavier, s’enregistre', async () => {
+  await run('Création : un curseur, au clavier, s’enregistre', async () => {
     await js(`(() => { const range = document.querySelector('#native-workflow-parameters input[type="range"]:not(:disabled)'); window.__range = range; window.__was = range.value; range.focus(); return true; })()`);
     const up = await js(`Number(window.__range.value) < Number(window.__range.max)`),
       arrow = up ? 'ArrowRight' : 'ArrowLeft';
@@ -16373,7 +16409,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   // (0.6.784, retour du 05/12 : « Localiser ouvre la même page que Modifier ») « Localiser »: the files of the model
   // alone, a line each (found or not, « Localiser », « Détecter », where it is under its « ? »), nothing that scrolls;
   // back to the page of the model, the focus on « Localiser ».
-  await run('Modèles : « Localiser » ouvre les fichiers seuls', async () => {
+  await run('Création : « Localiser » ouvre les fichiers seuls', async () => {
     await js(`document.getElementById('model-files-locate').focus()`);
     return click('#model-files-locate');
   }, () =>
@@ -16381,14 +16417,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       const editor = document.getElementById('workflow-editor'), shown = id => document.getElementById(id).getClientRects().length > 0,
         lines = [...document.querySelectorAll('#native-workflow-components .set-line')];
       return !editor.hidden && editor.dataset.part === 'files' &&
-        document.getElementById('native-workflow-title').textContent === 'Fichiers de LTX 2.5' &&
+        document.getElementById('native-workflow-title').textContent === 'Fichiers de Créer, animer, prolonger' &&
         shown('native-files-section') && !shown('native-settings-section') && !shown('native-lora-section') && !shown('native-workflow-footer') &&
         lines.length >= 4 && lines.every(line => Math.round(line.getBoundingClientRect().height) === 46 &&
           [...line.querySelectorAll('button')].some(item => item.textContent === 'Localiser') && line.querySelector('.help-tip')) &&
         ${editorBody}.scrollHeight <= ${editorBody}.clientHeight + 1 && ${editorBody}.scrollWidth <= ${editorBody}.clientWidth + 1;
     })()`), { within: 1500 });
   await run('quitter « Localiser »', () => click('#native-workflow-back'), () =>
-    js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-files-locate' && Boolean(${modelBody}.querySelector('.mx-regs #native-settings-section'))`), { within: 1500 });
+    js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'Créer, animer, prolonger' && document.activeElement?.id === 'model-files-locate' && Boolean(${modelBody}.querySelector('.mx-regs #native-settings-section'))`), { within: 1500 });
   // (0.6.771, relecture de l'interface) Échap in the editor: back to the page of the model, as its « ‹ », the focus
   // on « Localiser ». The page under the editor took it before (back to the table, the editor left on screen).
   await run('éditeur : Échap revient à la page du modèle', async () => {
@@ -16410,28 +16446,27 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }, () =>
     js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden &&
       document.getElementById('settings').open &&
-      document.getElementById('model-page-title').textContent === 'LTX 2.5' &&
+      document.getElementById('model-page-title').textContent === 'Créer, animer, prolonger' &&
       document.activeElement?.id === 'model-files-locate'`), { within: 1500 });
-  // Its versions (MiniMax H3: Omni and De base, both to download): in the place of its page, « ‹ MiniMax H3 ».
-  await run('Modèles : les versions d’un modèle', async () => {
-    await click('#model-page-back');
-    await wait(200);
-    await ofKind('video');
-    await openListed('MiniMax H3');
+  // Ses versions (MiniMax H3 : Omni et De base, à télécharger) : à la place de sa page, « ‹ » y ramène, puis à la famille.
+  await run('Création : les versions d’un modèle', async () => {
+    if (!(await openFamily('video', 'MiniMax H3')) || !(await more('Garder vos sujets', 'Réglages de départ'))) return false;
     await wait(200);
     return click('#model-versions-open');
   }, () =>
     js(`(() => {
       const rows = [...${modelBody}.querySelectorAll('.mx-line')];
-      return document.getElementById('model-page-title').textContent === 'Versions de MiniMax H3' &&
+      return document.getElementById('model-page-title').textContent === 'Versions de « Garder vos sujets »' &&
         rows.map(row => row.querySelector('.mx-name').textContent).join('|') === 'Omni|De base' &&
         rows.every(row => row.querySelector('.model-download')) && document.activeElement?.id === 'model-page-back' && ${fits};
     })()`), { within: 2500 });
-  await run('Modèles : « ‹ MiniMax H3 », puis « ‹ Modèles »', async () => {
+  await run('Création : « ‹ » jusqu’à la liste', async () => {
     await click('#model-page-back');
-    if (!(await until(() => js(`document.getElementById('model-page-title').textContent === 'MiniMax H3'`), 1500))) return false;
-    return click('#model-page-back');
-  }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
+    if (!(await until(() => js(`document.getElementById('model-page-title').textContent === 'Garder vos sujets'`), 1500))) return false;
+    await click('#model-page-back');
+    if (!(await until(() => js(`${modelPage}.hidden && document.activeElement?.id === 'family-page-back'`), 1500))) return false;
+    return click('#family-page-back');
+  }, () => js(`document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
   await run('nouveau projet', () => openPanel().then(opened => opened && click('.projets-nouveau')), () =>

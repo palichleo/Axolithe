@@ -122,6 +122,18 @@ export function gestesDuStudio(axolithe) {
     record = indexed(record, index);
     inStudioOf(record, () => axolithe.studioUI.turn(record));
   }
+  /** La prise `{ id, index, conversation }` au Studio, sa caméra sortie à l'angle que le Chat propose (chat/creations/demander.mjs). */
+  async function voirDAilleurs({ id, index, conversation }, demande) {
+    try {
+      const { runs = [] } = await (await api(`gallery/${encodeURIComponent(conversation)}?images=0`)).json(),
+        record = runs.find(prise => prise.id === id);
+      if (!record) return void notice('Cette prise n’est plus là.');
+      // (Celle d'une autre conversation se règle dans la sienne à lui : la demande y attend.)
+      inStudioOf({ ...record, conversationId: state.conversationId }, () => axolithe.studioUI.angle(indexed(record, index), demande));
+    } catch (error) {
+      notice(error.message);
+    }
+  }
   /**
    * `run` in the Studio of the conversation of `record`, on screen: its conversation opened first when it is another
    * one, refused with why while the Studio makes a take. (0.6.928) Also the actions of the menu of a take asked from the
@@ -161,5 +173,5 @@ export function gestesDuStudio(axolithe) {
     }
     return axolithe.studioUI.castSheet(record, kind, hooks);
   }
-  return { castOfTake, prendreAuStudio, animateTake, actOnTake, turnInStudio, inStudioOf, castInWindow, castSheet };
+  return { castOfTake, prendreAuStudio, animateTake, actOnTake, turnInStudio, inStudioOf, voirDAilleurs, castInWindow, castSheet };
 }

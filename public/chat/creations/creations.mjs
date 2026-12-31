@@ -8,6 +8,7 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { madeHeld, overOf } from '../../creation-mots.mjs';
+import { bouleDeLaDemande } from './angle.mjs';
 import { ajouter, cadresDe, deplacer, laPlace, placer, vider } from './cadres.mjs';
 import { demandeDuPersonnage, mediaDe, nombreDe, verbeDe } from './demande.mjs';
 import { quiDemande, sousLeCadre } from './demander.mjs';
@@ -27,6 +28,8 @@ const SANS_FIN = new AbortController().signal,
 /** Le cadre d'une demande : ce que le serveur en dit, sinon ce que l'appel en montre. */
 export function formeDeLaDemande(request) {
   const { cadre, resolution = {} } = request;
+  // (Une prise vue d'ailleurs : la sienne est sur la carte ; ici, elle montrerait l'angle qu'on quitte.)
+  if (cadre && bouleDeLaDemande(request)) return { ...cadre, image: '' };
   return cadre ?? { media: mediaDe(request), largeur: resolution.width, hauteur: resolution.height };
 }
 const appelDe = request => request.call?.id ?? request.requestId;
@@ -49,6 +52,7 @@ const lire = texte => {
 /**
  * `api` ; `demandes` : ce qui vous attend, au bout du fil (chat/demandes/) ; `poserLaPrise(cadre, record, index, options)`
  * (prise.mjs) ; `studio()` : le Studio, où la même demande et la même prise se voient aussi ; `ouvrirLeStudio()` ;
+ * `voirDAilleurs(prise, demande)` (demander.mjs) ;
  * `revenir(talkId, signal)` : quand cette conversation est à l'écran ; `titreDe(id)`, `projetDe(id)` : d'une conversation ;
  * `lancerSeul()` : les prochaines partent sans demander ; `manque(place, request)` : il manque un fichier à son modèle ;
  * `perdues()` (relire.mjs) ; `quandAvance(evenement)` : où en est celle d'une réponse, pour le Studio ; `quandBouge()` : le
@@ -60,6 +64,7 @@ export function creationsDuChat({
   poserLaPrise,
   studio = () => null,
   ouvrirLeStudio = async () => {},
+  voirDAilleurs = null,
   revenir = async () => {},
   titreDe = () => '',
   projetDe = () => 'inbox',
@@ -80,7 +85,7 @@ export function creationsDuChat({
     /** Celles qu'une réponse a laissées sans leur fin : `appel → { place, dite }`, `dite` : la page les a dites arrêtées. */
     aRevoir = new Map(),
     commun = { api, poserLaPrise, titreDe },
-    demander = quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice, retenirLeChoix }),
+    demander = quiDemande({ api, studio, ouvrirLeStudio, voirDAilleurs, lancerSeul, notice, retenirLeChoix }),
     { noter, rater } = suitesDesCreations({ api, notice, aLaMain }),
     relire = relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues });
 
@@ -160,7 +165,7 @@ export function creationsDuChat({
     quandBouge();
     try {
       if (montrer || request.cloud) {
-        const reponse = await demander({ ou: sousLeCadre(place), request, signal, redessiner: () => (cadres = preparer(place, cle, request)) });
+        const reponse = await demander({ ou: sousLeCadre(place), request, talkId, signal, redessiner: () => (cadres = preparer(place, cle, request)) });
         if (reponse === 'refuser') {
           vider(place, cle);
           sien.finie = true;
@@ -316,7 +321,8 @@ export function creationsDuChat({
       view.generation = true;
       const place = view.generations,
         cle = appelDe(request),
-        auStudio = fromStudio && Boolean(studio()?.accepts?.(verbeDe(request))),
+        // (Une prise vue d'ailleurs se montre sur sa carte : le Studio s'ouvre dessus, il ne la relit pas.)
+        auStudio = fromStudio && !bouleDeLaDemande(request) && Boolean(studio()?.accepts?.(verbeDe(request))),
         finie = finiePar(quitter),
         repondre = (corps, options) => api(`tours/${tourId}/reponse`, { requestId: request.requestId, ...corps }, options);
       const sien = suivreIci(cle);
@@ -369,6 +375,7 @@ export function creationsDuChat({
               retirer: () => demandes.retirer(`creation-${tourId}`),
             },
             request,
+            talkId,
             signal: arret,
             acceptee,
             redessiner: () => (cadres = preparer(place, cle, request)),

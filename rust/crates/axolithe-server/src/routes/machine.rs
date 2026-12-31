@@ -153,7 +153,7 @@ async fn ouvrir_dossier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
 }
 
 /// Choisir un fichier ou un dossier par la fenêtre du système : une à la fois, jamais pendant que le modèle tourne, sauf le dossier
-/// d'un projet et un modèle à convertir, qui ne touchent à aucun modèle ouvert : c'est souvent en voyant Axolithe travailler
+/// d'un projet, un modèle à convertir et un LoRA, qui ne touchent à aucun modèle ouvert : c'est souvent en voyant Axolithe travailler
 /// ailleurs qu'on les choisit.
 async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
@@ -168,7 +168,11 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
             Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChargementModeleChat
         )
     });
-    if occupe && !matches!(genre, systeme::Genre::Projet | systeme::Genre::Original) {
+    let a_part = matches!(
+        genre,
+        systeme::Genre::Projet | systeme::Genre::Original | systeme::Genre::Lora
+    );
+    if occupe && !a_part {
         return Err(Probleme::new(Code::ArretezLeModele).into());
     }
     let _place = etat
@@ -210,7 +214,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
 async fn depart(etat: &Etat, genre: systeme::Genre) -> Result<String, Probleme> {
     let modeles = dossier_des_modeles(etat).await?;
     let chemin = match genre {
-        systeme::Genre::Modele => {
+        systeme::Genre::Modele | systeme::Genre::Lora => {
             let ici = modeles.join("LLMs");
             if tokio::fs::metadata(&ici).await.is_ok_and(|m| m.is_dir()) {
                 ici

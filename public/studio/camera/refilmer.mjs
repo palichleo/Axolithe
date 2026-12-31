@@ -108,10 +108,11 @@ export function refilmer(studio) {
     const { record } = etat.vue,
       media = mediaOf(record),
       output = record.outputs?.[0] ?? {},
-      photo = Object.assign(node('img'), { alt: nomDe(record), draggable: false }),
+      adresse = output.thumbUrl || (media === 'image' ? output.originalUrl : ''),
+      // (Une vidéo que rien n'a encore montrée n'a pas sa petite image : la première de son film.)
+      photo = adresse || media === 'image' ? Object.assign(node('img'), { alt: nomDe(record), draggable: false }) : Object.assign(node('video'), { muted: true, preload: 'metadata', src: output.originalUrl ?? '' }),
       titre = node('div', 'studio-create-line vue-titre'),
-      passage = node('div', 'vue-passage'),
-      adresse = output.thumbUrl || (media === 'image' ? output.originalUrl : '');
+      passage = node('div', 'vue-passage');
     apercu = node('canvas');
     apercu.setAttribute('role', 'img');
     apercu.setAttribute('aria-label', NOUVELLE[media].vers);
@@ -143,7 +144,7 @@ export function refilmer(studio) {
     const noms = orList([...new Set(absents.map(modeleDe))]);
     // (Dit tel quel, sans pousser à le prendre : notes/juridique/RAPPORT.md, partie 7.)
     return absents.every(item => restrictedOf(item.missing.files).length)
-      ? `Aucun des modèles libres d’Axolithe ne refilme une vidéo. ${noms} le fait, avec une licence à conditions.`
+      ? `Aucun des modèles libres d’Axolithe ne refilme une vidéo. ${noms} le fait, avec une licence à conditions. Il est dans Paramètres › Création.`
       : `Aucun modèle de cet ordinateur ne refilme une vidéo. ${noms} le fait.`;
   }
   /** L'angle gardé d'une prise, en boule ; null si elle n'en a pas. */
@@ -169,10 +170,11 @@ export function refilmer(studio) {
   }
   /**
    * La caméra sort sur cette prise (« Changer d'angle », d'où qu'il vienne) : elle reste à l'écran, la colonne passe
-   * à la nouvelle. `pied` : où était « Créer », pour qu'il ne bouge pas.
+   * à la nouvelle. `pied` : où était « Créer », pour qu'il ne bouge pas. `demande` : celle du Chat qui l'ouvre, `{ boule, taille, signal,
+   * creer(args) }` ; son angle est déjà réglé, et « Créer » lui répond tant qu'elle attend.
    */
-  function voirDAilleurs(record) {
-    const garde = angles.get(record.id),
+  function voirDAilleurs(record, demande = null) {
+    const garde = demande ?? angles.get(record.id),
       avant = studio.asItIs(),
       media = mediaOf(record);
     Object.assign(etat, { mode: media, extending: null, finishing: null, animated: null, pieceOpen: null, advanced: false, failure: '' });
@@ -194,7 +196,9 @@ export function refilmer(studio) {
       });
       studio.setCamera({ ball: boule }, 'turn');
     }
-    etat.vue = { record, avant, pied: piedDuBouton() };
+    etat.vue = { record, avant, pied: piedDuBouton(), demande };
+    // (Répondue ailleurs, le Studio reste sur la prise : son bouton crée alors comme d'habitude.)
+    demande?.signal.addEventListener('abort', () => etat.vue?.demande === demande && !etat.working && render(), { once: true });
     etat.watched = record;
     etat.cameraOpen = etat.tableFocus = true;
     render();
@@ -211,6 +215,8 @@ export function refilmer(studio) {
     if (!go?.getBoundingClientRect || !colonne) return 0;
     return Math.max(0, Math.round(colonne.getBoundingClientRect().bottom - go.getBoundingClientRect().bottom));
   }
+  /** La demande du Chat à laquelle « Créer » répond, tant qu'elle attend. */
+  const demandeDeLaVue = () => (etat.vue?.demande && !etat.vue.demande.signal.aborted ? etat.vue.demande : null);
   /** Le mot du bouton, et sa bulle quand il est allumé. */
   const motDeLaVue = () => {
     const nom = nomDe(etat.vue.record).toLowerCase();
@@ -218,6 +224,6 @@ export function refilmer(studio) {
   };
   return {
     orbitState, refilmChoice, vueRefusee, colonneDeLaVue, vignetteDeLaVue, turner, sansRefilmeur, angleGarde, angleDeLaVue, garderLAngle, rangerLaCamera,
-    voirDAilleurs, motDeLaVue,
+    voirDAilleurs, demandeDeLaVue, motDeLaVue,
   };
 }

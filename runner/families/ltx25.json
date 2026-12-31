@@ -6,6 +6,13 @@
     "name": "LTX 2.5",
     "does": "Vidéos et prolongations.",
     "group": "video",
+    "sheet": {
+      "about": "Des vidéos avec le son.",
+      "title": "Créer, animer, prolonger",
+      "says": "Depuis un texte, une image ou une vidéo.",
+      "by": "LTX 2.5",
+      "gestures": ["video", "animate", "extend"]
+    },
     "license": {
       "kind": "conditions",
       "name": "LTX-2.x Community License Agreement",

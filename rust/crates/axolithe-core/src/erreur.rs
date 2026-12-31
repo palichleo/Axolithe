@@ -92,6 +92,9 @@ codes! {
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;
     SauvegardeBaseImpossible => "sauvegarde-base-impossible", 500;
+    CopieIntrouvable => "copie-introuvable", 404;
+    CopiePasRemise => "copie-pas-remise", 500;
+    DossierDesCopiesRefuse => "dossier-des-copies-refuse", 400;
     BaseDisquePlein => "base-disque-plein", 507;
     // La machine (axolithe-machine) : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau.
     TypeDeFichierInvalide => "type-de-fichier-invalide", 400;
@@ -104,6 +107,7 @@ codes! {
     SelectionnezGguf => "selectionnez-gguf", 400;
     SelectionnezSafetensors => "selectionnez-safetensors", 400;
     SelectionnezJson => "selectionnez-json", 400;
+    SelectionnezLora => "selectionnez-lora", 400;
     SelectionnezExe => "selectionnez-exe", 400;
     ChoixFichierEnCours => "choix-fichier-en-cours", 409;
     ArretezLeModele => "arretez-le-modele", 409;
@@ -370,7 +374,7 @@ codes! {
     TelechargementMoteurPasPrepare => "telechargement-moteur-pas-prepare", 502;
     TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
     TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
-    TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
+    TelechargementPasPrepare => "telechargement-pas-prepare", 502;
     TelechargementFichierQuiNeConvientPas => "telechargement-fichier-qui-ne-convient-pas", 409;
     TelechargementPlace => "telechargement-place", 507;
     TelechargementDejaLa => "telechargement-deja-la", 409;
@@ -523,11 +527,26 @@ codes! {
     LlmLoraIncomplet => "llm-lora-incomplet", 400;
     LlmLoraTenseurAbsent => "llm-lora-tenseur-absent", 400;
     LlmLoraTaille => "llm-lora-taille", 400;
+    LlmLoraSansFichier => "llm-lora-sans-fichier", 400;
+    LlmLoraAncien => "llm-lora-ancien", 400;
+    LlmLoraGenre => "llm-lora-genre", 400;
+    LlmLoraRemplace => "llm-lora-remplace", 400;
+    LlmLoraAPart => "llm-lora-a-part", 400;
+    LlmLoraSansDescription => "llm-lora-sans-description", 409;
+    LlmLoraDescriptionAPoser => "llm-lora-description-a-poser", 409;
+    LlmLoraSansMoteur => "llm-lora-sans-moteur", 409;
+    LlmLoraMoteurImpossible => "llm-lora-moteur-impossible", 409;
+    LlmLoraPasPrepare => "llm-lora-pas-prepare", 400;
     ModeleAArreter => "modele-a-arreter", 409;
     ModeleFichiersChanges => "modele-fichiers-changes", 409;
     ModeleFichierOuvert => "modele-fichier-ouvert", 409;
     ModeleFichierProtege => "modele-fichier-protege", 409;
     ModeleFichierReste => "modele-fichier-reste", 409;
+    ModeleRangeAilleurs => "modele-range-ailleurs", 409;
+    ModeleParUnLien => "modele-par-un-lien", 409;
+    ModeleAVous => "modele-a-vous", 409;
+    ModeleToutPartage => "modele-tout-partage", 409;
+    ModeleRienAEffacer => "modele-rien-a-effacer", 404;
     CopieDeModeleInconnue => "copie-de-modele-inconnue", 404;
     CopieDeModeleOuverte => "copie-de-modele-ouverte", 409;
     MorceauDeModeleAbsent => "morceau-de-modele-absent", 400;
@@ -1113,6 +1132,7 @@ codes! {
     FaitSansLeSon => "fait-sans-le-son", 200;
     FaitMieuxClasses => "fait-mieux-classes", 200;
     AucunModeleLibre => "aucun-modele-libre", 409;
+    AucunModeleLibreUnSeul => "aucun-modele-libre-un-seul", 409;
     PrisPourLesSujets => "pris-pour-les-sujets", 200;
     PrisPourLaDuree => "pris-pour-la-duree", 200;
     PrisPourTout => "pris-pour-tout", 200;
@@ -1325,7 +1345,6 @@ codes! {
     RefilmInconnue => "refilm-inconnue", 400;
     RefilmPrise => "refilm-prise", 400;
     RefilmIntrouvable => "refilm-introuvable", 400;
-    RefilmALaMain => "refilm-a-la-main", 400;
     RefilmModifiee => "refilm-modifiee", 400;
     RefilmTaille => "refilm-taille", 400;
     RefilmTailleMax => "refilm-taille-max", 400;
@@ -1337,6 +1356,11 @@ codes! {
     RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
     OrbiteHors => "orbite-hors", 400;
     OrbitePres => "orbite-pres", 400;
+    // Un autre angle demandé avec des mots (passages/angle.rs, catalogue/angle.rs).
+    AngleMotInconnu => "angle-mot-inconnu", 400;
+    AngleInchange => "angle-inchange", 400;
+    AngleLePlusProche => "angle-le-plus-proche", 200;
+    AngleAucunModele => "angle-aucun-modele", 409;
     // « Refaire » une prise (lib/remake.mjs, public/take-remake.mjs) ; une famille inconnue (lib/families.mjs).
     RefaireAncienne => "refaire-ancienne", 400;
     RefaireMaquette => "refaire-maquette", 400;

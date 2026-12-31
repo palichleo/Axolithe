@@ -29,6 +29,8 @@ pub enum Genre {
     Bobine,
     /// La conversion d'un modèle : où elle en est.
     Conversion,
+    /// Les LoRA publiés qui se préparent pour un LLM, et les siens quand l'un d'eux le rejoint.
+    Loras,
     /// L'étude d'un modèle de chat (le Lab) : où elle en est, et la partie qu'elle vient d'essayer.
     Etude,
     /// Une maquette à dessiner pour l'outil `preview` : une page ouverte la prend.
@@ -44,6 +46,8 @@ pub enum Genre {
     /// Ce qu'une réponse a retenu (`conversation`, `rang` de son message, `etapes`), ou la liste des souvenirs à relire
     /// (`liste`).
     Memoire,
+    /// Les copies des conversations : le disque choisi est débranché (`absent`), dit une fois.
+    Copies,
 }
 
 impl Genre {
@@ -58,6 +62,7 @@ impl Genre {
             Genre::Creations => "creations",
             Genre::Bobine => "bobine",
             Genre::Conversion => "conversion",
+            Genre::Loras => "loras",
             Genre::Etude => "analyse",
             Genre::Apercu => "apercu",
             Genre::Maquettes => "maquettes",
@@ -65,6 +70,7 @@ impl Genre {
             Genre::Programme => "programme",
             Genre::Lecture => "lecture",
             Genre::Memoire => "memoire",
+            Genre::Copies => "copies",
         }
     }
 }

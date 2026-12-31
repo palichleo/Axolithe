@@ -9,12 +9,12 @@ use axolithe_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use axolithe_engines::llama::Raison;
 use axolithe_models::arbre;
 use axolithe_models::bibliotheque::{self, Bibliotheque};
-use axolithe_models::loras_llm::{self, Base};
+use axolithe_models::loras_llm::{self, Base, Livre, Loras};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 
-use super::{config, dossiers, la_bibliotheque, lire_donnees, meme_chemin, un_llm};
+use super::{config, dossiers, la_bibliotheque, lire_donnees, meme_chemin, preparer, un_llm};
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
@@ -30,31 +30,52 @@ pub(super) fn verifier(modele: &Path, chemins: &[String]) -> Result<(), Probleme
     Ok(())
 }
 
+/// Un LLM et les LoRA de ses réglages.
+pub(super) struct Sien {
+    pub modele: PathBuf,
+    pub loras: Loras,
+}
+
+impl Sien {
+    /// Rien : il a été retiré.
+    pub async fn lire(etat: &Etat, id: &str) -> Result<Option<Sien>, Probleme> {
+        let config = config(etat).await?;
+        let bibliotheque = la_bibliotheque(etat).await?;
+        let donnees = lire_donnees(etat, &bibliotheque).await?;
+        let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (du_chat, vision) = (lu("modelPath"), lu("projectorPath"));
+        // Celui que config.json fait tourner n'est pas toujours dans la liste.
+        let modele = if !du_chat.is_empty() && bibliotheque::identifiant(&du_chat, &vision) == id {
+            du_chat
+        } else {
+            match un_llm(etat, &bibliotheque, &donnees, id).await? {
+                Some(llm) => llm.model_path,
+                None => return Ok(None),
+            }
+        };
+        Ok(Some(Sien {
+            modele: modele.into(),
+            loras: Bibliotheque::options(&donnees, id, &config).loras,
+        }))
+    }
+}
+
 /// `GET /api/models/loras?id=…` : les LoRA de ce LLM, puis ceux qui sont posés à côté de lui ou dans les dossiers `loras`,
-/// chacun avec la raison pour laquelle il ne lui va pas (vide : il lui va).
+/// chacun avec la raison pour laquelle il ne lui va pas (vide : il lui va). `preparing` : ceux qui se préparent pour lui
+/// (`preparer`).
 pub(super) async fn lister(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
     let id = question.get("id").map(String::as_str).unwrap_or_default();
-    let config = config(&etat).await?;
-    let bibliotheque = la_bibliotheque(&etat).await?;
-    let donnees = lire_donnees(&etat, &bibliotheque).await?;
-    let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (du_chat, vision) = (lu("modelPath"), lu("projectorPath"));
-    // Celui que config.json fait tourner n'est pas toujours dans la liste.
-    let modele = if !du_chat.is_empty() && bibliotheque::identifiant(&du_chat, &vision) == id {
-        du_chat
-    } else {
-        match un_llm(&etat, &bibliotheque, &donnees, id).await? {
-            Some(llm) => llm.model_path,
-            // Retiré entre-temps, sa page pas encore quittée : rien à proposer.
-            None => return Ok(json(StatusCode::OK, &json!({ "files": [] }))),
-        }
+    // Retiré entre-temps, sa page pas encore quittée : rien à proposer.
+    let Some(Sien { modele, loras: siens }) = Sien::lire(&etat, id).await? else {
+        return Ok(json(StatusCode::OK, &json!({ "files": [], "preparing": [] })));
     };
-    let siens = Bibliotheque::options(&donnees, id, &config).loras;
     let dossiers = arbre::loras(&[&dossiers(&etat).await?, &etat.dossiers.modeles]);
+    let (suivi, llm) = (etat.clone(), id.to_string());
     let fichiers = tokio::task::spawn_blocking(move || {
-        let modele = PathBuf::from(modele);
+        preparer::refaire(&suivi, &llm, &modele, &siens);
+        let preparations = &suivi.loras;
         let mut chemins: Vec<String> = siens.0.into_iter().map(|lora| lora.path).collect();
-        for trouve in loras_llm::trouver(&modele, &dossiers) {
+        for trouve in loras_llm::trouver(&modele, &dossiers, &preparations.atelier) {
             let trouve = trouve.to_string_lossy().into_owned();
             if !chemins.iter().any(|sien| meme_chemin(sien, &trouve)) {
                 chemins.push(trouve);
@@ -64,18 +85,31 @@ pub(super) async fn lister(State(etat): State<Etat>, Query(question): Query<Hash
         chemins
             .into_iter()
             .map(|chemin| {
-                let refus = match &base {
-                    Ok(base) => base.accepte(Path::new(&chemin)).err(),
-                    Err(probleme) => Some(probleme.clone()),
+                let publie = Livre::de(Path::new(&chemin));
+                let refus = match (&base, &publie) {
+                    (Ok(base), Some(livre)) => preparations.refus(livre, &modele, base),
+                    (Ok(base), None) => base.accepte(Path::new(&chemin)).err().map(|refus| refus.texte()),
+                    (Err(probleme), _) => Some(probleme.texte()),
                 };
-                let nom = Path::new(&chemin).file_stem().unwrap_or_default().to_string_lossy();
-                json!({ "path": chemin, "name": nom, "reason": refus.map(|refus| refus.texte()).unwrap_or_default() })
+                let tige = || {
+                    Path::new(&chemin)
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                let nom = publie.map_or_else(tige, |livre| livre.nom);
+                json!({ "path": chemin, "name": nom, "reason": refus.unwrap_or_default() })
             })
             .collect::<Vec<_>>()
     })
     .await
     .map_err(Probleme::interne)?;
-    Ok(json(StatusCode::OK, &json!({ "files": fichiers })))
+    let preparing = etat.loras.vues(id);
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "files": fichiers, "preparing": preparing }),
+    ))
 }
 
 /// Cette demande de `POST /api/settings` ne change-t-elle que des LoRA ? Elle s'enregistre alors même pendant une réponse :

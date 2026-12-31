@@ -119,9 +119,8 @@
   },
   "refilm_video": {
     "output": "video",
-    "hand": true,
-    "summary": "Film an existing video again from another camera, placed by hand: the same scene, motion and sound, seen from another angle.",
-    "guidance": "Asked by the user's own hand only, in the Studio, where the camera is placed (lib/refilm.mjs): never offered to the chat model. No prompt and no length: the video says what is filmed, and keeps its length and its format. Its size is its own, or a smaller one chosen in the Studio (size); a larger one only takes longer.",
+    "summary": "Film an existing video again from another camera: the same scene, motion and sound, seen from another angle.",
+    "guidance": "The Studio places the camera by hand; the chat model asks for it in words, with the tool change_angle (passages/angle.rs). No prompt and no length: the video says what is filmed, and keeps its length and its format. Its size is its own, or a smaller one (size); a larger one only takes longer.",
     "arguments": {
       "camera": {
         "type": "object",

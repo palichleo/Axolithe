@@ -7,6 +7,14 @@
     "name": "Wan 2.2",
     "does": "Animer une image, sans le son.",
     "group": "video",
+    "sheet": {
+      "family": "Wan",
+      "about": "Des vidéos de 2 à 5 secondes, sans le son.",
+      "title": "Animer une image",
+      "says": "Votre image se met à bouger.",
+      "by": "Wan 2.2",
+      "order": 2
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

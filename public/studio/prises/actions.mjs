@@ -92,7 +92,7 @@ export function actionsDesPrises(studio) {
    * An action on the take on the screen (output-actions.mjs): Prolonger and Animer set the Studio as
    * before; Agrandir et affiner and Interpoler are made at once, from that take.
    */
-  function takeAction(record, id) {
+  function takeAction(record, id, demande = null) {
     // (0.6.260) Said, never silent: from the Chat or the Archives, the Studio opened and nothing happened in it.
     const why = etat.working ? whyNot() || BUSY_HERE : empeche(id);
     if (why) return notice(why);
@@ -101,7 +101,7 @@ export function actionsDesPrises(studio) {
     newTakeScreen();
     // (0.6.256, lot 4) Agrandir and Interpoler prepare their page and wait for its button: made at once before.
     const geste = { edit: editImage, reangle: voirDAilleurs, animate: animateImage, object: objectFrom, extend: extendTake, refilm: voirDAilleurs }[id];
-    return geste ? geste(record) : finishTake(record, id);
+    return geste ? geste(record, demande ?? undefined) : finishTake(record, id);
   }
   /**
    * Pourquoi une action ne part pas d'une prise maintenant, '' quand elle le peut : la même raison sous la scène, sur la bobine
@@ -127,7 +127,7 @@ export function actionsDesPrises(studio) {
    * takes of that conversation: read, and their settings taken (settle, once for a conversation) before, else they
    * came over the picture just put in « Début », the mode of the newest take with them.
    */
-  async function actFromAfar(record, id) {
+  async function actFromAfar(record, id, demande = null) {
     try {
       if (!etat.info) await load();
       if (etat.runsStale || etat.runsFor !== where()) await refresh();
@@ -136,7 +136,7 @@ export function actionsDesPrises(studio) {
     }
     if (!etat.info) return;
     if (studio.settle()) render();
-    takeAction(record, id);
+    takeAction(record, id, demande);
   }
   /** « Ouvrir » a creation (« Détails » before 0.6.198): shown whole, its details beside it (what a click on it does). */
   function showDetails(record) {

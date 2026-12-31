@@ -7,6 +7,14 @@
     "name": "TRELLIS.2",
     "does": "Un objet en 3D plus fidèle d’après une image : sa forme fine et ses couleurs.",
     "group": "object",
+    "sheet": {
+      "family": "TRELLIS",
+      "front": "object",
+      "title": "Plus fin",
+      "says": "Une photo. Des formes et des couleurs plus précises.",
+      "by": "TRELLIS.2",
+      "views": 1
+    },
     "license": {
       "kind": "open_except_arms",
       "name": "DINOv3 License",

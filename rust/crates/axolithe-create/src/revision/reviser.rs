@@ -1,5 +1,6 @@
 //! Les changements de l'utilisateur sur une proposition : chacun vérifié, le travail préparé de nouveau.
 
+use axolithe_agent::camera;
 use axolithe_agent::catalogue::Catalogue;
 use axolithe_core::{Code, Probleme};
 use axolithe_models::workflows::travail::{Aspect, Options, reglages_non_lus};
@@ -62,22 +63,36 @@ impl Createur {
             .shift_remove("nombre")
             .map(|n| crate::choix::nombre_demande(&n))
             .transpose()?;
-        // Un clip filmé de nouveau : sa caméra peut changer sur la proposition, vérifiée comme à la demande ; jamais son
-        // clip, sa longueur ni sa taille. `camera_start: null` : la caméra est tenue.
+        // Un clip filmé de nouveau : sa caméra et sa taille peuvent changer sur la proposition, vérifiées comme à la demande ;
+        // jamais son clip ni sa longueur. `camera_start: null` : la caméra est tenue.
         let mut refilm = proposition.refilm.clone();
+        let mut camera_de_l_image = proposition.camera.clone();
+        let mut taille_du_clip = None;
         if let Some(avant) = &refilm {
             let camera = autres.shift_remove("camera");
             let debut = autres.shift_remove("camera_start");
             let pivot = autres.shift_remove("pivot");
+            let taille = autres.shift_remove("size");
             if roles_changes.is_some()
                 || ajout.is_some()
                 || modele.is_some()
                 || retrait.is_some()
-                || ["width", "height", "frames", "size"]
+                || ["width", "height", "frames"]
                     .iter()
                     .any(|cle| autres.contains_key(*cle))
             {
                 return Err(Probleme::new(Code::RefilmModifiee));
+            }
+            let bornes = axolithe_agent::passages::refilm::bornes(familles.manifestes.get(workflow.pipeline()))
+                .ok_or_else(|| Probleme::new(Code::RefilmPasCeModele).avec("nom", workflow.nom()))?;
+            if taille.is_some() {
+                let fait = axolithe_agent::passages::refilm::format(&avant.clip, &bornes)?;
+                taille_du_clip = Some(axolithe_agent::passages::refilm::taille(
+                    taille.as_ref(),
+                    fait.taille,
+                    &avant.clip,
+                    &bornes,
+                )?);
             }
             if camera.is_some() || debut.is_some() || pivot.is_some() {
                 let fiche = avant.camera.fiche();
@@ -95,14 +110,26 @@ impl Createur {
                         None => demandee.insert(cle.into(), fiche.get(cle).cloned().unwrap_or(Value::Null)),
                     };
                 }
-                let bornes = axolithe_agent::passages::refilm::bornes(familles.manifestes.get(workflow.pipeline()))
-                    .ok_or_else(|| Probleme::new(Code::RefilmPasCeModele).avec("nom", workflow.nom()))?;
                 refilm = Some(crate::proposition::Refilm {
                     camera: axolithe_agent::passages::refilm::camera(&Value::Object(demandee), &bornes)?,
                     prompt: avant.prompt.clone(),
                     clip: avant.clip.clone(),
                 });
             }
+        } else if proposition.vue_d_ailleurs()
+            && let Some(demandee) = autres.shift_remove("camera")
+        {
+            // L'angle d'une image remontrée, changé au Studio.
+            let angle = camera::choix(Some(&json!({ "move": demandee })))
+                .filter(|angle| {
+                    camera::prend(
+                        familles.manifestes.get(workflow.pipeline()),
+                        "create_image",
+                        &angle.mouvement,
+                    )
+                })
+                .ok_or_else(|| Probleme::new(Code::CameraMouvementInconnu))?;
+            camera_de_l_image = Some(angle);
         }
         let choisis = match &styles {
             None => proposition.styles.clone(),
@@ -115,6 +142,18 @@ impl Createur {
         let mut args_accord = proposition.arguments_accord.clone();
         let mut entrees = proposition.entrees.clone();
         let mut tenues = proposition.tenues.clone();
+        if let Some(taille) = taille_du_clip {
+            args.insert("width".into(), json!(taille.largeur));
+            args.insert("height".into(), json!(taille.hauteur));
+        }
+        // (Sans un mot à elle, l'image porte le nom de son angle.)
+        if let (Some(avant), Some(apres)) = (&proposition.camera, &camera_de_l_image)
+            && prompt.is_none()
+            && args.get("prompt").and_then(Value::as_str) == Some(camera::nom(avant).as_str())
+        {
+            args.insert("prompt".into(), json!(camera::nom(apres)));
+            args_accord.insert("prompt".into(), json!(camera::nom(apres)));
+        }
         let workflow_valeur = workflow.clone().en_valeur();
         let verbe = verbe_de_regle(proposition.verbe(), &proposition.entrees);
         if let Some(roles) = &roles_changes {
@@ -331,7 +370,7 @@ impl Createur {
             &workflow,
             &familles,
             &crate::distribution::avec_distribution(prompt_du_travail, &proposition.distribution),
-            proposition.camera.as_ref(),
+            camera_de_l_image.as_ref(),
         )?;
         if proposition.arguments.contains_key("reuse_output") {
             verifier_les_composants(&travail, proposition.travail.get("components"))?;
@@ -380,6 +419,7 @@ impl Createur {
             styles: choisis,
             cite,
             refilm,
+            camera: camera_de_l_image,
             ..proposition.clone()
         };
         // Son guide reste tant que le clip garde sa taille, sa longueur et ses images ; sinon la page en dessine un autre,

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::rappels::faire_sortir;
 use super::{Ou, Souvenir, TEXTE_MAX, est_un_projet, etapes, lire, projet_de};
+use crate::copies::Geste as DansLesCopies;
 use crate::js::{espaces_reduits, longueur};
 use crate::recherche::citations;
 use crate::{Sql, conversations, effacement, instants, projets};
@@ -126,26 +127,47 @@ fn rendu(transaction: rusqlite::Transaction<'_>, id: &str) -> Result<Souvenir, P
 pub fn tout_oublier(connexion: &mut Connection) -> Result<usize, Probleme> {
     let transaction = connexion.transaction().sql()?;
     let nombre = super::liste(&transaction)?.len();
-    transaction
-        .execute_batch("DELETE FROM rappels; DELETE FROM a_retenir; DELETE FROM souvenirs;")
-        .sql()?;
-    citations::sans_les_souvenirs(&transaction)?;
-    effacement::pour_de_bon(&transaction)?;
+    tout_effacer_dans(&transaction)?;
+    effacement::pour_de_bon(&transaction, [DansLesCopies::TousLesSouvenirs])?;
     transaction.commit().sql()?;
     effacement::finir(connexion);
     Ok(nombre)
+}
+
+pub(crate) fn tout_effacer_dans(connexion: &Connection) -> Result<(), Probleme> {
+    connexion
+        .execute_batch("DELETE FROM rappels; DELETE FROM a_retenir; DELETE FROM souvenirs;")
+        .sql()?;
+    citations::sans_les_souvenirs(connexion).map(|_| ())
+}
+
+/// Celui-ci effacé d'une copie de la base (`copies`).
+pub(crate) fn effacer_dans(connexion: &Connection, id: &str) -> Result<(), Probleme> {
+    connexion
+        .execute("DELETE FROM souvenirs WHERE id = ?1", params![id])
+        .sql()?;
+    citations::sans_les_souvenirs(connexion).map(|_| ())
 }
 
 /// Ceux oubliés depuis plus de 30 jours, effacés pour de bon, et avec eux ceux qu'ils avaient remplacés. Combien.
 pub fn purger(connexion: &mut Connection, maintenant_ms: i64) -> Result<usize, Probleme> {
     let limite = instants::iso(maintenant_ms - conversations::CORBEILLE_MS);
     let transaction = connexion.transaction().sql()?;
+    // Ceux qu'ils avaient remplacés partent avec eux (`remplace_par`) : dits un par un aux copies.
+    let ids: Vec<String> = transaction
+        .prepare(
+            "WITH RECURSIVE partent(id) AS (SELECT id FROM souvenirs WHERE oublie_le < ?1
+                 UNION SELECT souvenirs.id FROM souvenirs JOIN partent ON souvenirs.remplace_par = partent.id)
+             SELECT id FROM partent",
+        )
+        .and_then(|mut requete| requete.query_map(params![limite], |ligne| ligne.get(0))?.collect())
+        .sql()?;
     let purges = transaction
         .execute("DELETE FROM souvenirs WHERE oublie_le < ?1", params![limite])
         .sql()?;
     if purges > 0 {
         citations::sans_les_souvenirs(&transaction)?;
-        effacement::pour_de_bon(&transaction)?;
+        effacement::pour_de_bon(&transaction, ids.into_iter().map(DansLesCopies::Souvenir))?;
     }
     transaction.commit().sql()?;
     effacement::finir(connexion);

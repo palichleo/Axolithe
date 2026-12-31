@@ -15,14 +15,11 @@
 //! les deux laisse le fichier au passage suivant, jamais sur le disque pour toujours.
 //!
 //! La même file sert à tout ce qui s'efface pour de bon : ce que `retenir`, `pour_de_bon` et `messages_partis` y marquent dans la
-//! transaction, `finir` le fait une fois la base écrite : les dossiers des conversations (`restes`), les copies de la base
-//! (`copies`), puis le journal de SQLite.
+//! transaction, `finir` le fait une fois la base écrite : les dossiers des conversations (`restes`), les copies de la base (la liste
+//! passe à `crate::copies`, qui efface dans chacune hors du fil des demandes), puis le journal de SQLite.
 
-mod copies;
 mod restes;
 
-pub(crate) use copies::{AVANT, avant_le_format, effacer_les_vieilles};
-pub use copies::{STATUT, a_l_essai, avant, sauvegardes};
 pub use restes::{Quoi, Reste};
 
 use std::fs;
@@ -34,6 +31,7 @@ use axolithe_core::Probleme;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
+use crate::copies::Geste;
 use crate::en_cours::effacer_la_coupee;
 use crate::medias::{Source, fichier_genere};
 use crate::prises::{Session, sources_citees};
@@ -57,8 +55,8 @@ struct File {
     /// Les créations coupées des conversations effacées, par le nom de leurs fichiers.
     coupees: Vec<String>,
     caches: bool,
-    /// Les copies de la base sont à effacer.
-    copies: bool,
+    /// Ce qui est à effacer de même dans les copies de la base.
+    copies: Vec<Geste>,
     /// Le journal de SQLite garde les pages d'avant.
     journal: bool,
     restes: Vec<Reste>,
@@ -93,13 +91,19 @@ fn lire_file(connexion: &Connection) -> Result<File, Probleme> {
         .map(str::to_string)
         .collect();
     let marque = |cle: &str| gardee.get(cle) == Some(&Value::Bool(true));
+    // (Une version d'avant n'y écrivait qu'une marque : toutes les copies.)
+    let copies = match gardee.get("copies") {
+        Some(Value::Array(gestes)) => gestes.iter().map(Geste::lire).collect(),
+        Some(Value::Bool(true)) => vec![Geste::Tout],
+        Some(_) | None => Vec::new(),
+    };
     let restes = gardee.get("rests").and_then(Value::as_array).into_iter().flatten();
     Ok(File {
         fichiers,
         travaux,
         coupees,
         caches: marque("caches"),
-        copies: marque("copies"),
+        copies,
         journal: marque("journal"),
         restes: restes.filter_map(Reste::lire).collect(),
     })
@@ -115,20 +119,27 @@ fn ecrire_file(connexion: &Connection, file: &File) -> Result<(), Probleme> {
         .map(|source| json!({ "subfolder": source.dossier, "filename": source.nom }))
         .collect();
     let restes: Vec<Value> = file.restes.iter().map(Reste::json).collect();
+    let copies: Vec<Value> = file.copies.iter().map(Geste::json).collect();
     ecrire_dans(
         connexion,
         Cle::Effacements,
         Some(&json!({
-            "version": 1, "files": fichiers, "jobs": file.travaux, "caches": file.caches, "copies": file.copies,
+            "version": 1, "files": fichiers, "jobs": file.travaux, "caches": file.caches, "copies": copies,
             "journal": file.journal, "rests": restes, "cut": file.coupees,
         })),
     )
 }
 
-/// Quelque chose s'efface pour de bon dans cette transaction : rien n'en restera ailleurs (`finir`).
-pub fn pour_de_bon(connexion: &Connection) -> Result<(), Probleme> {
+/// Quelque chose s'efface pour de bon dans cette transaction : rien n'en restera ailleurs (`finir`), `gestes` le refont dans
+/// chaque copie de la base.
+pub fn pour_de_bon(connexion: &Connection, gestes: impl IntoIterator<Item = Geste>) -> Result<(), Probleme> {
     let mut file = lire_file(connexion)?;
-    (file.copies, file.journal) = (true, true);
+    for geste in gestes {
+        if !file.copies.contains(&geste) {
+            file.copies.push(geste);
+        }
+    }
+    file.journal = true;
     ecrire_file(connexion, &file)
 }
 
@@ -180,15 +191,16 @@ fn ajouter(file: &mut File, restes: Vec<Reste>) {
 }
 
 /// Finit ce qu'une transaction écrite a marqué ; rien à faire quand rien ne l'est. Ce qui ne peut pas partir maintenant (un
-/// fichier tenu, la copie d'une version à l'essai) attend le passage suivant. Vrai : il en reste.
+/// fichier tenu) attend le passage suivant. Vrai : il en reste.
 pub fn finir(connexion: &Connection) -> bool {
     let fait = || -> Result<bool, Probleme> {
         let mut file = lire_file(connexion)?;
-        if !file.copies && !file.journal && file.restes.is_empty() {
+        if file.copies.is_empty() && !file.journal && file.restes.is_empty() {
             return Ok(false);
         }
         let avant = file.clone();
-        let historique = donnees(connexion).map(|donnees| donnees.join("history"));
+        let donnees = donnees(connexion);
+        let historique = donnees.as_ref().map(|donnees| donnees.join("history"));
         let mut attendent = Vec::new();
         for reste in std::mem::take(&mut file.restes) {
             if !historique
@@ -199,14 +211,17 @@ pub fn finir(connexion: &Connection) -> bool {
             }
         }
         file.restes = attendent;
-        file.copies = file.copies && !copies::effacer_toutes(connexion);
+        if let Some(donnees) = donnees.filter(|_| !file.copies.is_empty()) {
+            crate::copies::confier(&donnees, &file.copies).map_err(Probleme::interne)?;
+        }
+        file.copies.clear();
         // En dernier : ce qui précède vient de la base, et y écrit.
         file.journal = file.journal && !crate::base::vider_le_journal(connexion);
         // (Une pièce peut attendre des jours : chaque enregistrement ne la récrit pas.)
         if file != avant {
             ecrire_file(connexion, &file)?;
         }
-        Ok(file.copies || file.journal || !file.restes.is_empty())
+        Ok(file.journal || !file.restes.is_empty())
     };
     fait().unwrap_or_else(|erreur| {
         tracing::warn!("effacement pas fini : {erreur}");
@@ -222,7 +237,7 @@ pub fn retenir(connexion: &Connection, sources: &[Source]) -> Result<(), Problem
             file.fichiers.push(source.clone());
         }
     }
-    (file.caches, file.copies, file.journal) = (true, true, true);
+    (file.caches, file.journal) = (true, true);
     ecrire_file(connexion, &file)
 }
 

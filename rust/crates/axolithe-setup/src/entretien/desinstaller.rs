@@ -230,6 +230,17 @@ fn retirer_tout(
         let restees = restees.filter(|chemin| chemin.symlink_metadata().is_ok());
         fait.laisses.extend(restees.map(|chemin| chemin.display().to_string()));
     }
+    if donnees && !base_gardee {
+        // Celles des conversations, dans le dossier que l'utilisateur leur a choisi : elles seules.
+        let absents = axolithe_store::copies::retirer_celles_d_ailleurs(&installation.donnees);
+        let dits = absents.iter().map(|dossier| {
+            format!(
+                "Les copies des conversations, sur un disque débranché : {}",
+                dossier.display()
+            )
+        });
+        fait.laisses.extend(dits);
+    }
     let pieces = pieces_du_programme(disposition);
     // Les modèles d'abord (ils peuvent être dans les données, et l'inverse) : seulement cochés, et créés par l'installeur.
     let modeles_partent = match (modeles && installation.modeles_crees, donnees) {

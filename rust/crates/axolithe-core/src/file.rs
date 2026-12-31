@@ -104,6 +104,8 @@ pub enum Genre {
     ChargementModeleChat,
     ExportBobine,
     LectureFilm,
+    /// Un LoRA publié pour un LLM, préparé une fois pour llama.cpp : l'arrêt efface ce qui en est commencé.
+    PreparationLora,
     /// Un son apporté de l'ordinateur, converti pour une bobine : l'arrêt l'attend.
     ImportSon,
     Dictee,

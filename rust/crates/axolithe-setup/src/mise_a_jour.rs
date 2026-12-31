@@ -39,7 +39,7 @@ use crate::verrou;
 use crate::version::Version;
 use relance::{Echec, Ecran, lancer_et_confirmer};
 
-pub use axolithe_store::effacement::STATUT;
+pub use axolithe_store::copies::STATUT;
 /// La dernière version qui n'a pas démarré : elle n'est plus proposée (une plus récente, si).
 const REFUSEE: &str = "version-refusee.json";
 const DOSSIER: &str = "mises-a-jour";
@@ -359,7 +359,8 @@ fn copier(source: &Path, copie: &Path, dire: &mut dyn FnMut(u64)) -> std::io::Re
 }
 
 /// La base copiée avant la bascule : la nouvelle version peut changer son format (axolithe-store garde aussi sa copie
-/// avant une migration), et la version d'avant ne lirait plus une base plus récente. `dire(fait, sur)`, en octets.
+/// avant une migration), et la version d'avant ne lirait plus une base plus récente. La nouvelle version confirmée, le serveur la
+/// range avec les autres copies, ou l'efface (`axolithe_store::copies`). `dire(fait, sur)`, en octets.
 pub fn sauvegarder_la_base(
     donnees: &Path,
     version: &str,
@@ -368,8 +369,7 @@ pub fn sauvegarder_la_base(
     if !dans(donnees, BASE[0]).is_file() {
         return Ok(None);
     }
-    let sauvegardes = axolithe_store::effacement::sauvegardes(donnees);
-    let dossier = axolithe_store::effacement::avant(donnees, version);
+    let dossier = axolithe_store::copies::avant(donnees, version);
     // Refaite de rien : le journal d'une tentative d'avant se rejouerait sur la base de maintenant.
     sur::effacer_dossier(&dossier).map_err(paquet::ecriture)?;
     fs::create_dir_all(&dossier).map_err(paquet::ecriture)?;
@@ -383,19 +383,6 @@ pub fn sauvegarder_la_base(
                 dire(fait, total);
             };
             copier(source, &dossier.join(nom), &mut avancer).map_err(paquet::ecriture)?;
-        }
-    }
-    // Les trois dernières seulement.
-    if let Ok(entrees) = fs::read_dir(&sauvegardes) {
-        let mut toutes: Vec<(std::time::SystemTime, PathBuf)> = entrees
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("avant-"))
-            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-            .collect();
-        toutes.sort();
-        while toutes.len() > 3 {
-            let (_, vieille) = toutes.remove(0);
-            let _ = sur::effacer_dossier(&vieille);
         }
     }
     Ok(Some(dossier))
@@ -580,7 +567,7 @@ fn arreter_l_orphelin(statut: &Statut, disposition: &Disposition, donnees: &Path
 
 /// La base d'avant la bascule, s'il y en a une copie.
 fn sauvegarde_de(plan: &Plan) -> Option<PathBuf> {
-    let copie = axolithe_store::effacement::avant(&plan.donnees, &plan.version);
+    let copie = axolithe_store::copies::avant(&plan.donnees, &plan.version);
     copie.is_dir().then_some(copie)
 }
 

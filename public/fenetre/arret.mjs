@@ -56,8 +56,9 @@ export function arret(axolithe) {
    * itself, its server and its model, from the files of its folder. The open conversation, its draft
    * and its images are kept for the page to take back, as after an update; the page loads again
    * from the new instance once it answers.
+   * `copie` : relancé sur cette copie des conversations ; la page repart d'elle, sans reprendre celle qui était ouverte.
    */
-  async function restartApplication({ confirmed = false } = {}) {
+  async function restartApplication({ confirmed = false, copie = '' } = {}) {
     const retenu = () => state.closingApp || (!confirmed && $('restart-app').disabled);
     if (retenu() || (await state.programmes?.laisserPartir({ redemarrer: true })) === false || retenu()) return;
     // (0.6.800) The settings save themselves: what they hold in hand is kept before the server restarts.
@@ -70,10 +71,12 @@ export function arret(axolithe) {
       $('settings').close();
       // (22/12) La barre en bas à gauche le dit, comme pour une mise à jour.
       state.miseAJour.redemarre(true);
-      await api('relaunch', {
-        always: true,
-        session: compactSession(sessionOfPage()),
-      });
+      if (copie) await api('copies/revenir', { name: copie });
+      else
+        await api('relaunch', {
+          always: true,
+          session: compactSession(sessionOfPage()),
+        });
       const deadline = Date.now() + 120000;
       // Whether the instance that was to leave is the one that answers still.
       let same = false;
@@ -83,7 +86,7 @@ export function arret(axolithe) {
           const next = await serveurEnPlace(2000);
           if (next?.token && next.token !== token) {
             // Ce qui a été écrit pendant ce temps.
-            await rendreLaSession(next.token, compactSession(sessionOfPage()), true).catch(() => {});
+            if (!copie) await rendreLaSession(next.token, compactSession(sessionOfPage()), true).catch(() => {});
             return rechargerApres();
           }
           same = next?.token === token;

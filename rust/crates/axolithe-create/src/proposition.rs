@@ -4,6 +4,8 @@
 
 use axolithe_agent::camera::{self, Camera};
 use axolithe_agent::catalogue::{Catalogue, note_des_tenues};
+use axolithe_agent::passages::angle::CHANGER_D_ANGLE;
+use axolithe_agent::passages::refilm::REFILM;
 use axolithe_models::familles::Familles;
 use axolithe_models::workflows::Workflow;
 use axolithe_models::workflows::travail::{Aspect, places_decrites, reglages_modifiables};
@@ -168,12 +170,27 @@ pub struct Proposition {
 }
 
 impl Proposition {
+    /// Le verbe qui la fait. « Changer d'angle », demandé avec des mots, garde l'appel du modèle de chat : la prise dit lequel.
     pub fn verbe(&self) -> &str {
+        match self.outil() {
+            CHANGER_D_ANGLE if self.media == Media::Video => REFILM,
+            CHANGER_D_ANGLE => "create_image",
+            verbe => verbe,
+        }
+    }
+
+    /// Le nom de l'appel, tel qu'il a été fait.
+    pub fn outil(&self) -> &str {
         self.appel
             .get("function")
             .and_then(|f| f.get("name"))
             .and_then(Value::as_str)
             .unwrap_or_default()
+    }
+
+    /// Une prise déjà faite, vue d'ailleurs : son modèle ne laisse pas sa place à un autre, qui ne saurait pas le faire.
+    pub fn vue_d_ailleurs(&self) -> bool {
+        self.refilm.is_some() || self.camera.as_ref().is_some_and(Camera::tourne)
     }
 
     pub fn id_d_appel(&self) -> Option<&str> {
@@ -543,6 +560,9 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
     }
     if !proposition.styles.is_empty() {
         vue.insert("styles".into(), json!(proposition.styles));
+    }
+    if let Some(refilm) = &proposition.refilm {
+        vue.insert("refilm".into(), refilm.camera.fiche());
     }
     if let Some(camera) = &proposition.camera {
         vue.insert("camera".into(), Value::Object(camera::avec_phrase(camera)));

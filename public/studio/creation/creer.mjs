@@ -28,6 +28,8 @@ export function creer(studio) {
     if (etat.bound && !given) return void createBound();
     const onTake = given?.verb ? given : null,
       reel = onTake?.montage ?? null;
+    const demandee = given ? null : studio.demandeDeLaVue();
+    if (demandee) return repondreAuChat(demandee);
     // (0.6.175) A take of the Bobine that cannot begin is refused with its reason, said there: it got
     // nothing back, and noted « Échec · La création n'a pas pu commencer. », with a notice from here beside it.
     const refuse = why => {
@@ -90,6 +92,18 @@ export function creer(studio) {
     // (Une prise de la bobine rend la prise faite, ou dit pourquoi il n'y en a pas.)
     const [result] = await Promise.all(flown);
     if (reel) return result;
+  }
+  /** L'angle réglé ici est celui d'une demande du Chat : elle part avec lui, et se fait dans la conversation. */
+  async function repondreAuChat(demandee) {
+    let voulue;
+    try {
+      voulue = request();
+    } catch (error) {
+      return notice(error.message);
+    }
+    studio.rangerLaCamera();
+    render();
+    await demandee.creer(voulue.args);
   }
   /** La création montrée : celle qui se fait, sinon la première qui se prépare, dans le projet de la page. */
   function regard(flight = null) {

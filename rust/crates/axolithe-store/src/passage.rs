@@ -10,7 +10,7 @@ use axolithe_core::ancien_nom::{avant, des_deux, peut_passer};
 use axolithe_core::chemins::Dossiers;
 use rusqlite::{Connection, OpenFlags};
 
-use crate::effacement::{AVANT, sauvegardes};
+use crate::copies::{AVANT, sauvegardes};
 
 const BASE: &str = "axolithe.sqlite";
 
@@ -42,7 +42,7 @@ pub fn passer(dossiers: &Dossiers) {
     }
 }
 
-/// Les copies de la base de `base` : celles d'avant un changement de format, à côté d'elle, puis celles d'avant chaque mise
+/// Les copies brutes de la base `base` : celles d'avant un changement de format, à côté d'elle, puis celles d'avant chaque mise
 /// à jour (un dossier chacune). Sous les deux noms : une copie que le disque n'a pas laissé renommer en est encore une.
 /// Une base écartée (`.autre-<n>`) n'en est pas une : ses conversations ne sont nulle part ailleurs.
 pub fn copies(base: &Path) -> Vec<PathBuf> {

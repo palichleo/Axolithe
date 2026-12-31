@@ -123,9 +123,6 @@ export function progressText(job, speed = 0) {
   return `${done} · ${minutes >= 120 ? Math.round(minutes / 60) + ' h' : minutes + ' min'}`;
 }
 
-/** The share of a download that is done, from 0 to 100. */
-export const progressShare = job => (job?.total ? Math.max(0, Math.min(100, (job.received / job.total) * 100)) : 0);
-
 /**
  * The speed of a download, bytes a second: the mean over what was received since `before`
  * ({ at, received }), smoothed with the speed known until then. 0 while nothing tells it.

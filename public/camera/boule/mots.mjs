@@ -1,21 +1,19 @@
 /**
  * Où est la caméra, en trois mots : le côté, la hauteur, le plan. `dit` : ce mot s'écarte de l'ordinaire, il s'allume.
- * Les côtés gardent les noms de la liste des angles (camera.mjs) ; la hauteur et le plan ordinaires y sont muets, ici non.
+ * Dans le nom d'un angle, la hauteur et le plan ordinaires sont muets, ici non (places.mjs).
  */
 import { angleOfPose } from '../../camera-gesture.mjs';
-import { angleId, angleMove, cameraSaid } from '../../camera.mjs';
+import { cameraSaid } from '../../camera.mjs';
+import { PLACES } from '../places.mjs';
 
-const HAUTEURS = { low: 'Contre-plongée', level: 'À hauteur', elevated: 'Plongée', high: 'De haut' };
-const PLANS = { wide: 'Plan large', medium: 'Plan moyen', close: 'Gros plan' };
-
-const cote = view => angleMove(angleId('angle', { view, height: 'level', shot: 'medium' })).name;
+const nomDe = (liste, id) => liste.find(place => place.id === id).name;
 /** Les trois mots d'une place de camera-gesture.mjs, `{ azimuth, elevation, distance }`. */
 export function motsDeLaPlace(place) {
   const { view, height, shot } = angleOfPose(place);
   return [
-    { texte: cote(view), dit: view !== 'front' },
-    { texte: HAUTEURS[height], dit: height !== 'level' },
-    { texte: PLANS[shot], dit: shot !== 'medium' },
+    { texte: nomDe(PLACES.sides, view), dit: view !== 'front' },
+    { texte: nomDe(PLACES.heights, height), dit: height !== 'level' },
+    { texte: nomDe(PLACES.shots, shot), dit: shot !== 'medium' },
   ];
 }
 /** Du début à la fin : chaque mot, puis ce qu'il devient quand il change. */

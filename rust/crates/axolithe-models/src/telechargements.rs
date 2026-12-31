@@ -11,14 +11,17 @@
 //!   elle le vérifie entier à la fin) ; sinon il est laissé tel quel, et dit (`kept` de l'état, le journal).
 //! - Un dossier (un modèle diffusers, un tokenizer) se remplit sous `<nom>.download` et ne prend son nom qu'entier.
 //! - Une licence à conditions se confirme avant (`accepted`), avec son nom ; le texte d'origine est celui de
-//!   `downloads.json`, que la page montre (`licence_de`).
+//!   `downloads.json`, que la page montre (`licence_de`). Acceptée une fois, elle ne se redemande que si ce texte change (`accords`).
 //! - Un fichier que deux composants nomment n'est pris qu'une fois ; arrêter garde ce qui est arrivé ; rien n'est
 //!   jamais écrit sur un fichier de l'utilisateur.
 //! - Le jeton Hugging Face est dans le coffre du système (`axolithe_core::coffre`), jamais dans un fichier lisible.
 //!
 //! Le moteur d'une installation neuve est préparé avec le premier modèle téléchargé (`PreparationDuMoteur`, `engine`),
-//! compté dans la barre et dans la place du disque. Pas encore ici : la conversion d'un fichier que le moteur ne lit pas
-//! tel quel (`convert`, refusée en le disant, comme l'ancien serveur sans moteur).
+//! compté dans la barre et dans la place du disque. Un fichier qu'il ne lit pas tel quel (`convert`) se prépare en dernier
+//! (`preparation`).
+
+mod moteur;
+mod preparation;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -32,7 +35,11 @@ use axolithe_net::{Avancee, Demande};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub use self::preparation::Preparation;
+use crate::accords;
+use crate::conversion::Conversions;
 use crate::dossiers::meme_chemin;
+use crate::loras_llm::description::Page;
 use crate::sources::{Catalogue, Licence, Source, licence_de};
 use crate::workflows::Workflow;
 
@@ -44,6 +51,8 @@ const MARGE: u64 = 2 * 1024 * 1024 * 1024;
 const PAUSES: [u64; 5] = [5, 15, 30, 60, 120];
 /// Les essais du renommage d'un dossier qu'un antivirus lit encore (une minute).
 const RENOMMAGE: u32 = 600;
+/// La plus grande description prise pour celle d'un modèle : les plus longues (chaque couche y a sa note) font cent kilooctets.
+const DESCRIPTION_MAX: u64 = 4 * 1024 * 1024;
 
 /// Le registre des fichiers des workflows (lib/generation-assets.mjs) : ce que les téléchargements lui demandent.
 pub trait RegistreFichiers: Send + Sync {
@@ -109,7 +118,8 @@ struct AFaire {
     depot: Option<(String, String, String)>,
 }
 
-/// Ce qu'un fichier manquant demande : où il va, et ses fichiers à prendre (un, ou ceux d'un dossier).
+/// Ce qu'un fichier manquant demande : où il va, et ses fichiers à prendre (un, ou ceux d'un dossier). `conversion` : le fichier pris
+/// à préparer pour lui (`preparation`).
 #[derive(Debug, Clone)]
 struct Etape {
     manquant: Manquant,
@@ -145,6 +155,12 @@ pub struct Etat {
     /// Le moteur d'une installation neuve qu'il prépare à la suite de ses fichiers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<EtapeMoteur>,
+    /// Tout est arrivé : ses fichiers se préparent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preparing: Option<Preparation>,
+    /// Ce que les préparer prend de plus sur le disque.
+    #[serde(skip)]
+    de_plus: u64,
     /// Des fichiers partiels d'avant laissés tels quels (sans empreinte pour les vérifier).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
@@ -162,6 +178,8 @@ impl Etat {
             current: String::new(),
             error: String::new(),
             engine: None,
+            preparing: None,
+            de_plus: 0,
             kept: Vec::new(),
         }
     }
@@ -183,6 +201,8 @@ pub struct Telechargements {
     coffre: Arc<dyn Coffre>,
     place: Arc<PlaceDe>,
     absent: Arc<AbsentPour>,
+    /// Les licences à conditions déjà acceptées (`accords`).
+    accords: Mutex<Value>,
     /// L'adresse de Hugging Face (les essais donnent un serveur local).
     pub hub: String,
     pub pauses: Vec<Duration>,
@@ -192,6 +212,8 @@ pub struct Telechargements {
     fin: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Le moteur d'une installation neuve, préparé avec le premier modèle (rien : jamais à préparer ici).
     moteur: Option<Arc<dyn PreparationDuMoteur>>,
+    /// Ce qui réécrit un fichier que le moteur ne lit pas tel quel.
+    conversions: Option<Arc<Conversions>>,
 }
 
 /// `formatBytes` : « 43,7 Go », « 64 Mo », comme `toLocaleString('fr-FR')`.
@@ -319,6 +341,7 @@ impl Telechargements {
             coffre,
             place: Arc::new(axolithe_core::disque::place),
             absent: Arc::new(|_| None),
+            accords: Mutex::new(Value::Null),
             hub: HUGGING_FACE.into(),
             pauses: PAUSES.iter().map(|secondes| Duration::from_secs(*secondes)).collect(),
             tache: Arc::new(Mutex::new(Tache {
@@ -329,6 +352,7 @@ impl Telechargements {
             })),
             fin: None,
             moteur: None,
+            conversions: None,
         }
     }
 
@@ -413,6 +437,12 @@ impl Telechargements {
         self.tache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Un téléchargement tourne, ou part.
+    pub fn en_cours(&self) -> bool {
+        let tache = self.tache();
+        tache.commence || tache.etat.state == EtatTache::Running
+    }
+
     /// L'état du téléchargement, pour `GET /api/downloads`.
     pub fn etat(&self) -> Etat {
         let mut etat = self.tache().etat.clone();
@@ -458,37 +488,79 @@ impl Telechargements {
         Ok(true)
     }
 
+    /// La description d'un modèle (son `config.json`, quelques Ko), prise sur sa page et rangée dans `dossier`. Une page protégée la
+    /// donne à qui a accepté sa licence, avec son jeton.
+    pub async fn prendre_la_description(
+        &self,
+        page: &Page,
+        dossier: &Path,
+        annulation: &Annulation,
+    ) -> Result<(), Probleme> {
+        let jeton = self.jeton_lu();
+        let entetes = (!jeton.is_empty()).then(|| ("Authorization".to_string(), format!("Bearer {jeton}")));
+        let demande = Demande {
+            adresse: format!("{}/{}/resolve/{}/config.json", self.hub, page.depot, page.revision),
+            vers: dossier.join("config.json"),
+            taille: None,
+            taille_max: Some(DESCRIPTION_MAX),
+            sha256: None,
+            entetes: entetes.into_iter().collect(),
+            reprendre_sans_marque: false,
+            silence: None,
+        };
+        axolithe_net::telecharger(&demande, |_| {}, annulation)
+            .await
+            .map(|_| ())
+    }
+
     /// Les composants d'un workflow dont le fichier n'est pas là, chacun avec sa source quand elle est connue, et sa
     /// licence ; puis ses LoRA, qui sont des fichiers du modèle comme ses composants.
     pub fn manquants(&self, workflow: &Workflow) -> Vec<Manquant> {
-        let mut manquants = Vec::new();
-        let mut voir = |role: &str, asset: &str, fichier: &str| {
-            if self.registre.absent(workflow, role, asset, fichier) {
+        let accords = self.accords();
+        workflow
+            .fichiers_fixes()
+            .into_iter()
+            .filter(|(role, asset, fichier)| self.registre.absent(workflow, role, asset, fichier))
+            .map(|(role, asset, fichier)| {
                 let source = self.catalogue.get(fichier).cloned();
-                manquants.push(Manquant {
+                let license = licence_de(source.as_ref()).map(|licence| Licence {
+                    accepted: licence.restricted && accords::donne(&accords, &licence),
+                    ..licence
+                });
+                Manquant {
                     role: role.into(),
                     file: fichier.into(),
                     asset: asset.into(),
-                    license: licence_de(source.as_ref()),
+                    license,
                     source,
-                });
-            }
-        };
-        let texte = |objet: &Value, cle: &str| objet.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
-        for (role, composant) in workflow.composants() {
-            let (fichier, asset) = (texte(composant, "file"), texte(composant, "asset"));
-            let fixe = composant.get("policy").and_then(Value::as_str) == Some("fixed");
-            if fixe && !fichier.is_empty() && !asset.is_empty() {
-                voir(role, &asset, &fichier);
+                }
+            })
+            .collect()
+    }
+
+    /// Les accords donnés aux licences à conditions, tels qu'ils sont gardés.
+    fn accords(&self) -> Value {
+        self.accords.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Ceux que les réglages gardent, au lancement et après chaque accord.
+    pub fn charger_les_accords(&self, gardes: Option<&Value>) {
+        *self.accords.lock().unwrap_or_else(PoisonError::into_inner) = gardes.cloned().unwrap_or(Value::Null);
+    }
+
+    /// Les licences à conditions de ce qui manque à `workflow`, chacune une fois, qui n'ont pas encore été acceptées.
+    pub fn a_accepter(&self, workflow: &Workflow) -> Vec<Licence> {
+        let mut licences: Vec<Licence> = Vec::new();
+        for licence in self
+            .manquants(workflow)
+            .into_iter()
+            .filter_map(|manquant| manquant.license)
+        {
+            if licence.restricted && !licence.accepted && !licences.contains(&licence) {
+                licences.push(licence);
             }
         }
-        for lora in workflow.loras() {
-            let (fichier, asset) = (texte(lora, "file"), texte(lora, "asset"));
-            if !fichier.is_empty() && !asset.is_empty() {
-                voir("lora", &asset, &fichier);
-            }
-        }
-        manquants
+        licences
     }
 
     /// Où va chaque fichier manquant, et les fichiers à prendre pour lui. Un même fichier n'est pris qu'une fois.
@@ -546,17 +618,12 @@ impl Telechargements {
                         )
                     }
                 };
-                let nom = match &source.path {
-                    Some(chemin) if !chemin.is_empty() => chemin.rsplit('/').next().unwrap_or(chemin).to_string(),
-                    Some(_) | None => reqwest_nom(&adresse),
-                };
-                let pris = dossier.join(&nom);
-                // Un fichier à convertir garde le nom de sa source tant qu'il l'est ; le fichier converti prend celui
-                // que le workflow demande.
-                let cible = if source.convert.is_some() {
-                    dossier.join(&manquant.file)
+                let nom = preparation::nom_sur_place(source);
+                // Un fichier préparé prend le nom que le workflow demande ; un autre garde celui de sa source.
+                let (pris, cible) = if source.convert.is_some() {
+                    (preparation::a_preparer(&dossier, &nom), dossier.join(&manquant.file))
                 } else {
-                    pris.clone()
+                    (dossier.join(&nom), dossier.join(&nom))
                 };
                 Etape {
                     manquant: manquant.clone(),
@@ -613,20 +680,14 @@ impl Telechargements {
             let octets: u64 = connus.iter().filter_map(source).map(|source| source.size).sum();
             let connus_seuls: Vec<Manquant> = connus.iter().map(|manquant| (*manquant).clone()).collect();
             // Ce qu'un téléchargement arrêté tient déjà n'est pas pris de nouveau : ce qui reste est dit.
-            let reste = match self.plan(workflow, &connus_seuls) {
-                Ok(plan) => plan
-                    .iter()
+            let plan = self.plan(workflow, &connus_seuls).ok();
+            let reste = plan.as_ref().map_or(octets, |plan| {
+                plan.iter()
                     .flat_map(|etape| &etape.fichiers)
                     .map(|fichier| fichier.taille - deja_la(fichier))
-                    .sum(),
-                Err(_) => octets,
-            };
-            let a_convertir: u64 = connus
-                .iter()
-                .filter_map(source)
-                .filter(|source| source.convert.is_some())
-                .map(|source| source.size)
-                .sum();
+                    .sum()
+            });
+            let de_plus = plan.as_ref().map_or(0, |plan| preparation::de_plus(plan.iter()));
             let fichiers: Vec<Value> = manquants
                 .iter()
                 .map(|manquant| {
@@ -643,6 +704,7 @@ impl Telechargements {
                 .filter_map(source)
                 .find_map(|source| source.page.filter(|page| !page.is_empty()))
                 .unwrap_or_default();
+            let editeur = connus.iter().filter_map(source).find(|source| source.gated);
             offres.insert(
                 workflow.id().to_string(),
                 json!({
@@ -650,12 +712,15 @@ impl Telechargements {
                     "bytes": octets,
                     "left": reste,
                     "complete": connus.len() == manquants.len(),
-                    "convert": a_convertir > 0,
-                    "room": reste + a_convertir,
+                    // À préparer une fois là ; et ce qu'il faut de place d'ici la fin.
+                    "convert": de_plus > 0,
+                    "room": reste + de_plus,
                     "restricted": connus.iter().any(|manquant| manquant.license.as_ref().is_some_and(|licence| licence.restricted)),
                     "gated": protege,
                     "needsToken": protege && !jeton,
                     "page": page,
+                    "maker": editeur.as_ref().and_then(|source| source.maker.clone()),
+                    "byHand": editeur.as_ref().is_some_and(|source| source.by_hand),
                 }),
             );
             // Sur une installation neuve, le moteur que son clic prépare aussi (`bytes` et `left` restent ceux des
@@ -712,14 +777,8 @@ impl Telechargements {
             return Err(Probleme::new(Code::DossierModelesIntrouvable).avec("dossier", dossier.display()));
         }
         // Une licence à conditions se lit et se confirme : jamais passée sous silence.
-        let mut restreintes: Vec<&str> = Vec::new();
-        for manquant in &manquants {
-            if let Some(licence) = manquant.license.as_ref().filter(|licence| licence.restricted)
-                && !restreintes.contains(&licence.name.as_str())
-            {
-                restreintes.push(&licence.name);
-            }
-        }
+        let a_accepter = self.a_accepter(workflow);
+        let restreintes: Vec<&str> = a_accepter.iter().map(|licence| licence.name.as_str()).collect();
         if !restreintes.is_empty() && !accepte {
             let plusieurs = restreintes.len() > 1;
             return Err(Probleme::new(Code::TelechargementLicenceAConfirmer)
@@ -741,14 +800,12 @@ impl Telechargements {
             return Err(Probleme::new(Code::TelechargementCompteHuggingFace).avec("page", page));
         }
         let mut plan = self.plan(workflow, &manquants)?;
-        if plan.iter().any(|etape| etape.conversion.is_some()) {
-            return Err(Probleme::new(Code::TelechargementConversionIndisponible));
-        }
         // Rien n'est écrit par-dessus : un fichier de ce nom qui n'est pas celui du workflow reste.
         for etape in &mut plan {
             let dossier = etape.cible.parent().map(Path::to_path_buf).unwrap_or_default();
             if etape.cible.exists() {
                 let entier = etape.attente.is_none()
+                    && etape.conversion.is_none()
                     && etape
                         .fichiers
                         .first()
@@ -802,12 +859,19 @@ impl Telechargements {
         {
             compter(existant(&dossier), 0, place);
         }
-        for (_, dossier, octets, du_moteur) in &disques {
+        for (disque, dossier, octets, du_moteur) in &disques {
             let libre = (self.place)(dossier).map_err(Probleme::interne)?.libre;
+            // Ce qui se prépare s'y écrit à côté de ce qui est arrivé.
+            let ici = |etape: &&Etape| etape.cible.parent().and_then(appareil).as_ref() == Some(disque);
+            let de_plus = preparation::de_plus(plan.iter().filter(ici));
+            let octets = octets + de_plus;
             if octets + du_moteur + MARGE > libre {
-                let fichiers = format!("{} à télécharger", octets_lisibles(*octets));
+                let fichiers = match de_plus {
+                    0 => format!("{} à télécharger", octets_lisibles(octets)),
+                    _ => format!("{} pour télécharger et préparer ce modèle", octets_lisibles(octets)),
+                };
                 let installe = format!("{} pour installer le moteur de génération", octets_lisibles(*du_moteur));
-                let demande = match (*du_moteur, *octets) {
+                let demande = match (*du_moteur, octets) {
                     (0, _) => fichiers,
                     (_, 0) => installe,
                     _ => format!("{fichiers} et {installe}"),
@@ -834,6 +898,8 @@ impl Telechargements {
                 current: String::new(),
                 error: String::new(),
                 engine: moteur.as_ref().map(|_| EtapeMoteur::Waiting),
+                preparing: None,
+                de_plus: preparation::de_plus(plan.iter()),
                 kept: Vec::new(),
             };
             tache.annulation = Some(annulation.clone());
@@ -848,13 +914,17 @@ impl Telechargements {
             annulation,
             famille: workflow.pipeline().to_string(),
             moteur,
+            conversions: self.conversions.clone(),
         };
         let quand_fini = self.fin.clone();
         let fin = tokio::spawn(async move {
-            let mut resultat = travail.executer(plan).await;
-            if resultat.is_ok() {
-                resultat = travail.preparer_le_moteur().await;
+            // Le moteur d'une installation neuve avant ce qu'il prépare.
+            let resultat = async {
+                travail.prendre_les_fichiers(&plan).await?;
+                travail.preparer_le_moteur().await?;
+                travail.preparer_les_fichiers(&plan).await
             }
+            .await;
             if resultat.is_ok()
                 && let Some(quand_fini) = &quand_fini
             {
@@ -862,6 +932,7 @@ impl Telechargements {
             }
             let mut tache = travail.tache.lock().unwrap_or_else(PoisonError::into_inner);
             tache.etat.current = String::new();
+            tache.etat.preparing = None;
             match resultat {
                 Ok(()) => tache.etat.state = EtatTache::Done,
                 Err(_) if travail.annulation.est_annulee() => tache.etat.state = EtatTache::Cancelled,
@@ -981,41 +1052,10 @@ struct Travail {
     annulation: Annulation,
     famille: String,
     moteur: Option<Arc<dyn PreparationDuMoteur>>,
+    conversions: Option<Arc<Conversions>>,
 }
 
 impl Travail {
-    /// Le moteur d'une installation neuve, une fois les fichiers là : préparé puis démarré. Raté, les fichiers restent,
-    /// enregistrés, et sa raison est dite ; « Télécharger » propose alors le moteur seul.
-    async fn preparer_le_moteur(&self) -> Result<(), Probleme> {
-        let Some(moteur) = &self.moteur else { return Ok(()) };
-        if self.annulation.est_annulee() {
-            return Err(Probleme::new(Code::OperationAnnulee));
-        }
-        self.dire(|etat| etat.engine = Some(EtapeMoteur::Preparing));
-        if let Err(probleme) = moteur.preparer(self.annulation.clone()).await {
-            if self.annulation.est_annulee() {
-                return Err(probleme);
-            }
-            // (Ce qu'uv dit peut faire des pages : sa première ligne et sa dernière.)
-            let texte = probleme.texte();
-            let lignes: Vec<&str> = texte.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-            let raison = match lignes.as_slice() {
-                [] => "raison inconnue".to_string(),
-                [une] => (*une).to_string(),
-                [premiere, .., derniere] => format!("{premiere} … {derniere}"),
-            };
-            return Err(Probleme::new(Code::TelechargementMoteurPasPrepare)
-                .avec("raison", raison.chars().take(400).collect::<String>())
-                .statut(502));
-        }
-        let octets = moteur.octets();
-        self.dire(|etat| {
-            etat.engine = Some(EtapeMoteur::Ready);
-            etat.received = etat.total.min(etat.received + octets);
-        });
-        Ok(())
-    }
-
     fn dire(&self, changer: impl FnOnce(&mut Etat)) {
         changer(&mut self.tache.lock().unwrap_or_else(PoisonError::into_inner).etat);
     }
@@ -1024,13 +1064,16 @@ impl Travail {
         self.tache.lock().unwrap_or_else(PoisonError::into_inner).etat.received
     }
 
-    async fn executer(&self, plan: Vec<Etape>) -> Result<(), Probleme> {
+    async fn prendre_les_fichiers(&self, plan: &[Etape]) -> Result<(), Probleme> {
         let mut repondu = false;
         let mut nommes: Vec<PathBuf> = Vec::new();
         for etape in plan {
-            for mut fichier in etape.fichiers {
+            for mut fichier in etape.fichiers.iter().cloned() {
                 self.dire(|etat| etat.current = nom_de(&fichier.chemin));
                 self.prendre(&mut fichier, &mut repondu).await?;
+            }
+            if etape.conversion.is_some() {
+                continue;
             }
             // Un dossier que deux composants nomment : nommé une fois, pour le premier.
             let deja_nomme = nommes.iter().any(|nomme| meme_chemin(nomme, &etape.cible));
@@ -1048,15 +1091,18 @@ impl Travail {
                 .map_err(Probleme::interne)?;
                 nommes.push(etape.cible.clone());
             }
-            let (registre, manquant, cible, famille) =
-                (self.registre.clone(), etape.manquant, etape.cible, self.famille.clone());
-            tokio::task::spawn_blocking(move || {
-                registre.enregistrer(&manquant.asset, &cible, &manquant.role, &famille)
-            })
-            .await
-            .map_err(Probleme::interne)??;
+            self.enregistrer(etape).await?;
         }
         Ok(())
+    }
+
+    /// Le fichier d'un composant, là et entier : le workflow s'en sert.
+    async fn enregistrer(&self, etape: &Etape) -> Result<(), Probleme> {
+        let (registre, famille) = (self.registre.clone(), self.famille.clone());
+        let Etape { manquant, cible, .. } = etape.clone();
+        tokio::task::spawn_blocking(move || registre.enregistrer(&manquant.asset, &cible, &manquant.role, &famille))
+            .await
+            .map_err(Probleme::interne)?
     }
 
     /// Un fichier : repris où il en était, coupé il recommence après une pause, tant que les essais apportent.

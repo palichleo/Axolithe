@@ -92,11 +92,7 @@ impl<'a> Catalogue<'a> {
             .iter()
             .any(|w| self.a_une_place(w, "source", "create_image", "image"));
         resultat.insert("edit".into(), json!(if modifie { vec!["image"] } else { vec![] }));
-        let tourne = self.servants("create_image", &prets).iter().any(|w| {
-            genre_d_angle(self.famille(w), "create_image") == "turn"
-                && vaut(champ(champ(Some(w), "parameters"), "prompt"), "policy", "model")
-                && self.a_une_place(w, "source", "create_image", "image")
-        });
+        let tourne = prets.iter().any(|w| self.tourne_une_image(w));
         resultat.insert("turn".into(), json!(if tourne { vec!["image"] } else { vec![] }));
         let attendent: Vec<&Value> = self
             .workflows

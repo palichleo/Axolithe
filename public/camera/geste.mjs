@@ -11,7 +11,7 @@
  */
 import { BALL_BOUNDS, angleOfPose, ballOf, ballPlayed, ballTaken, cameraFor, effectOff, gestureAmount, gesturesOf, holdLeft, speedOfAmount } from '../camera-gesture.mjs';
 import { ANGLE_PLACES, angleId, angleMove, cameraOff, cameraSaid, cameraSpeedOver } from '../camera.mjs';
-import { orbitBounds, orbitRefusal } from '../camera-orbit.mjs';
+import { orbitBounds, orbitRefusal, orbitZone } from '../camera-orbit.mjs';
 import { ease, poseAlong } from '../maquette.mjs';
 import { croix, fois, moins, plus, unite } from './vecteurs.mjs';
 
@@ -219,12 +219,14 @@ export function poser(boule, peut) {
   }
   const l = peut.bornes,
     pres = pose => {
-      const { azimuth, elevation, distance } = angleMove(angleId('angle', angleOfPose(pose)));
-      return {
-        azimuth: l ? borne(azimuth, l.azimuth.min, l.azimuth.max) : azimuth,
-        elevation: l ? borne(elevation, l.elevation.min, l.elevation.max) : elevation,
-        distance: l ? borne(distance, l.distance.min, l.distance.max) : distance,
-      };
+      const { azimuth, elevation, distance } = angleMove(angleId('angle', angleOfPose(pose))),
+        nette = {
+          azimuth: l ? borne(azimuth, l.azimuth.min, l.azimuth.max) : azimuth,
+          elevation: l ? borne(elevation, l.elevation.min, l.elevation.max) : elevation,
+          distance: l ? borne(distance, l.distance.min, l.distance.max) : distance,
+        };
+      // (« Profil gauche, plongée », demandé au Chat : dans ces mots, le modèle ne tient qu'un peu avant la place ; elle y reste.)
+      return l && orbitZone(nette, l) === 'out' && orbitZone(pose, l) !== 'out' ? pose : nette;
     };
   return ballOf({ start: pres(b.start), end: pres(b.end) });
 }

@@ -2,7 +2,7 @@
  * Les réglages d’un modèle, ligne par ligne, et leur fenêtre.
  */
 import { icone } from '../../composants/noeud.mjs';
-import { engineOnly } from '../../missing-file.mjs';
+import { engineOnly, resteAPreparer } from '../../missing-file.mjs';
 import { SETTING_TIPS, settingName, VALUE_NAMES } from '../../setting-names.mjs';
 import { ROLES } from '../mots.mjs';
 import {
@@ -28,7 +28,11 @@ export function lignes(studio) {
     if (workflow.missing) {
       const absent = node('p', 'studio-model-note studio-absent-note', workflow.does ? workflow.does + ' ' : ''),
         // (0.6.479) Its files all here, the engine of a new installation alone to fetch (Qwen-Image-Edit, 27/11).
-        lacks = engineOnly(workflow.missing) ? 'Il manque le moteur de génération · ' : 'Pas sur cet ordinateur · ';
+        lacks = engineOnly(workflow.missing)
+          ? 'Il manque le moteur de génération · '
+          : resteAPreparer(workflow.missing)
+            ? 'Téléchargé · '
+            : 'Pas sur cet ordinateur · ';
       absent.append(node('b', 'studio-absent-size', folderGone(workflow.missing) || lacks + missingSize(workflow)));
       return absent;
     }

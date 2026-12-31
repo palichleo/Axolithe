@@ -11,6 +11,7 @@ import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
+import { copiesDesConversations } from './parametres/copies-des-conversations.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupLab } from './lab/lab.mjs';
@@ -30,6 +31,7 @@ import { setupContextMeter } from './context-meter.mjs';
 import { setupMiseAJour } from './fenetre/mise-a-jour.mjs';
 import { compactSession } from './fenetre/reprise.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
+import { pageDeCreation } from './parametres/creation/page.mjs';
 import { prepareImages } from './images.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { setupStudio } from './studio.mjs';
@@ -232,7 +234,7 @@ const {
   showStudio, showChat, goTo, goHome, answerQuestion, sendMessage, sessionOfPage, reprendreLEndroit, restoreUpdate,
   resumeAfterRestart, rendreLaSession, rechargerApres, shutdownApplication, restartApplication, creationsEnCours,
   bobineEnQuestion, laisserLaBobine, runInStudio, windowMakeHeld, makeFromWindow, castOfTake, prendreAuStudio, animateTake,
-  actOnTake, turnInStudio, inStudioOf, castInWindow, castSheet,
+  actOnTake, turnInStudio, inStudioOf, voirDAilleurs, castInWindow, castSheet,
 } = axolithe;
 
 // Chaque création de la page passe par la file du serveur, qui la fait à son tour, page fermée ou non, et l'écrit dans sa
@@ -286,6 +288,7 @@ const settingsTabs = (axolithe.settingsTabs = setupSettingsTabs({
       void checkComponents();
       void loadSystemInfo();
       void modelCopies.load();
+      void lesCopies.montrer();
       // (Cartes graphiques) What another tab changed meanwhile (the LLM chosen).
       state.paintGraphicsCards?.();
     }
@@ -329,6 +332,7 @@ const settingsPages = (axolithe.settingsPages = setupSettingsPages({
 // (0.6.663) « Votre ordinateur · en direct » (computer-live.mjs).
 const computerLive = setupComputerLive({ $, node, api });
 const modelCopies = setupModelCopies({ $, api, notice });
+const lesCopies = copiesDesConversations({ $, api, notice, relancer: copie => restartApplication({ copie }) });
 const settingsSearch = (axolithe.settingsSearch = setupSettingsSearch({
   dialog: $('settings'),
   input: $('settings-search'),
@@ -731,6 +735,7 @@ const studioUI = (axolithe.studioUI = setupStudio({
 state.studio = studioUI;
 state.file.ecouter(() => state.studio.fileChanged());
 const workflowsUI = (axolithe.workflowsUI = setupNativeWorkflows({
+  creation: pageDeCreation,
   api,
   state,
   node,
@@ -752,7 +757,7 @@ const workflowsUI = (axolithe.workflowsUI = setupNativeWorkflows({
     void state.lab.prendre(fichier);
   },
   onHelpChange: target => helpTips.refresh(target),
-  // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Modèles cloud ».
+  // (0.6.680) The pages of the tab « Création » (parametres/creation): a family, « Qui fait quoi », the settings of a model…
   // (0.6.802) Its pages lead their own way back (« ‹ Modèles », « ‹ Krea 2 »): no way kept for them by the frame.
   onShowPage: page => settingsPages.open('workflows', page, { way: false }),
   // (0.6.784) « Modèles cloud » with no account that creates: the tab Cloud, its list, what adds an account lit.
@@ -1254,6 +1259,7 @@ state.creations = creationsDuChat({
   poserLaPrise,
   studio: () => state.studio,
   ouvrirLeStudio: () => closeChat().then(() => revealStudio()),
+  voirDAilleurs,
   revenir: backHere,
   titreDe: titleOf,
   projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
@@ -1629,8 +1635,11 @@ try {
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);
+  state.fil.ecouter('copies', lesCopies.dites);
   state.fil.ecouter('conversion', etat => void state.lab.suivre(etat));
   state.fil.ecouter('analyse', etat => void state.lab.suivreLEtude(etat));
+  state.fil.ecouter('loras', dit => axolithe.suivreLesLoras(dit));
+  state.fil.ecouter('trou', () => void axolithe.lireLesLoras());
   state.fil.ecouter('trou', () => void state.lab.relire());
   state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
   state.fil.ecouter('trou', () => void state.studio?.bobine?.().relire?.());

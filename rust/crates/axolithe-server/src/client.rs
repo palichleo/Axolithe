@@ -72,7 +72,7 @@ const LECTURES: [&str; 5] = [
 
 /// Ce qui ne se change que par un programme connu : les autorisations, les services et leurs clés, les extensions et les skills,
 /// les créations, les fichiers d'un modèle, qui partent pour de bon.
-const CHANGEMENTS: [&str; 14] = [
+const CHANGEMENTS: [&str; 16] = [
     "/api/agent",
     "/api/auto-launch",
     "/api/remote",
@@ -83,8 +83,10 @@ const CHANGEMENTS: [&str; 14] = [
     "/api/file",
     "/api/film",
     "/api/generation/test",
+    "/api/generation/storage",
     "/api/models/remove",
     "/api/voice/speak",
+    "/api/voice/delete",
     "/api/extensions",
     "/api/skills",
 ];
@@ -161,6 +163,8 @@ mod essais {
             "/api/file",
             "/api/file/film",
             "/api/models/remove",
+            "/api/generation/storage/delete",
+            "/api/voice/delete",
             "/api/extensions/ajouter",
             "/api/extensions/une/autoriser",
             "/api/skills/allumer",

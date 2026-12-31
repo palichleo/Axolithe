@@ -60,6 +60,7 @@
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
 @import url('../parametres/axolithe.css') layer(lieux);
 @import url('../parametres/creation.css') layer(lieux);
+@import url('../parametres/creation/modeles.css') layer(lieux);
 @import url('../parametres/localiser.css') layer(lieux);
 @import url('../parametres/interface.css') layer(lieux);
 @import url('../parametres/cloud.css') layer(lieux);

@@ -8,6 +8,7 @@
  * The server has the same table (axolithe-agent, camera.rs) and adds the sentence; here the Studio sets the choice, the
  * page of a take names it.
  */
+import { PLACES } from './camera/places.mjs';
 
 // Each movement: its name on screen, its English words after « The camera [slowly] », or a sentence of its own
 // (`whole`) for what has no speed: a fixed shot, a camera held in the hand, one that follows its subject.
@@ -49,30 +50,13 @@ export const CAMERA_SPEEDS = [
 // four heights, from one of three distances. For an image to make it says the angle of the shot (`angle`); for one
 // to modify, the angle to show it again from (`turn`: `turned`). Not always followed (tried on 22/12): the Studio
 // says so. Its id is `kind:view:height:shot`, a movement of no speed for everything else of this table (`whole`).
-const VIEWS = {
-  front: ['Face', 'front view', 0],
-  front_right: ['3/4 droit', 'front-right quarter view', 45],
-  right: ['Profil droit', 'right side view', 90],
-  back_right: ['3/4 dos droit', 'back-right quarter view', 135],
-  back: ['Dos', 'back view', 180],
-  back_left: ['3/4 dos gauche', 'back-left quarter view', -135],
-  left: ['Profil gauche', 'left side view', -90],
-  front_left: ['3/4 gauche', 'front-left quarter view', -45],
-};
-const HEIGHTS = {
-  low: ['contre-plongée', 'low-angle shot', -30],
-  level: ['', 'eye-level shot', 0],
-  elevated: ['plongée', 'elevated shot', 30],
-  high: ['plongée forte', 'high-angle shot', 60],
-};
-const SHOTS = {
-  close: ['gros plan', 'close-up', 0.6],
-  medium: ['', 'medium shot', 1],
-  wide: ['plan large', 'wide shot', 1.6],
-};
+const byId = list => Object.fromEntries(list.map(place => [place.id, [place.said, place.words, place.at]])),
+  VIEWS = byId(PLACES.sides),
+  HEIGHTS = byId(PLACES.heights),
+  SHOTS = byId(PLACES.shots);
 /** The places an image is seen from, for who draws them or snaps to them: `{ id, value }`, in degrees or in times the distance. */
-const placesOf = table => Object.entries(table).map(([id, [, , value]]) => ({ id, value }));
-export const ANGLE_PLACES = { views: placesOf(VIEWS), heights: placesOf(HEIGHTS), shots: placesOf(SHOTS) };
+const placesOf = list => list.map(({ id, at }) => ({ id, value: at }));
+export const ANGLE_PLACES = { views: placesOf(PLACES.sides), heights: placesOf(PLACES.heights), shots: placesOf(PLACES.shots) };
 /**
  * What Qwen-Image-Edit is told to show an image again from there. (Tried on 22/12) « right side view » shows the left side
  * and « close-up » changes nothing: to the right, the camera is told how far to turn, in the words it knows, and the scene

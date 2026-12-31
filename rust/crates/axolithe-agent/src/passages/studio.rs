@@ -10,9 +10,9 @@ use serde_json::{Map, Value, json};
 use super::demande::{self, Demander, Echec, Reponse};
 use super::texte::{couper, lettre, motif, s, trim};
 
-/// Ce que le Studio peut lancer lui-même : le clic sur « Générer » est l'accord. « Changer la caméra » d'un clip et
-/// l'objet 3D d'une image ne se font qu'à la main, jamais par un outil d'Axolithe.
-pub const STUDIO_VERBES: [&str; 9] = [
+/// Ce que le Studio peut lancer lui-même : le clic sur « Générer » est l'accord ; et ce que la file repropose tel que le modèle
+/// l'a demandé (`change_angle`). L'objet 3D d'une image ne se fait qu'à la main, jamais par un outil d'Axolithe.
+pub const STUDIO_VERBES: [&str; 10] = [
     "create_image",
     "create_video",
     "extend_video",
@@ -21,6 +21,7 @@ pub const STUDIO_VERBES: [&str; 9] = [
     "upscale",
     "interpolate",
     "refilm_video",
+    super::angle::CHANGER_D_ANGLE,
     "create_object",
 ];
 

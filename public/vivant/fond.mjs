@@ -4,7 +4,7 @@
  */
 import { calerLesAnimations } from './cadence.mjs';
 import { poserEssence } from './essence.mjs';
-import { preparerLeVif } from './vif.mjs';
+import { figerLesScenes, preparerLeVif } from './vif.mjs';
 
 /** Où l'on est : chat, archives, studio, prise, reglages, interface. */
 export function lieuDeLaPage(corps, reglages) {
@@ -21,7 +21,9 @@ export function setupFond({ page = document, vue = globalThis } = {}) {
   let dit = { etat: 'repos', vide: true };
   function suivre() {
     essence.mettre(racine.dataset.lighting === 'essence');
-    essence.figer(racine.dataset.creation === 'true');
+    const cree = racine.dataset.creation === 'true';
+    essence.figer(cree);
+    figerLesScenes(cree);
     essence.suivre({ lieu: lieuDeLaPage(corps, reglages), ...dit });
     // L'anodisée lit la même chose dans fond.css.
     const fond = dit.etat === 'repos' && dit.vide ? 'vide' : dit.etat;

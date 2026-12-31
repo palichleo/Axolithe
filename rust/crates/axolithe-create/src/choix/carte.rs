@@ -2,7 +2,7 @@
 //! de la vidéo qui lui donne sa forme, et le temps qu'elle prendra ici.
 
 use axolithe_agent::catalogue::Catalogue;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::{Carte, change_de_modele};
 use crate::Media;
@@ -24,11 +24,15 @@ impl Createur {
 
     /// La clé sous laquelle les temps de cette proposition sont gardés et relus.
     pub(crate) fn cle_des_durees(&self, proposition: &Proposition) -> String {
-        let cle = crate::durees::cle(
+        self.cle_des_durees_de(
             proposition.workflow.id(),
             &proposition.parametres(),
             proposition.entrees.len(),
-        );
+        )
+    }
+
+    pub(crate) fn cle_des_durees_de(&self, workflow: &str, parametres: &Map<String, Value>, entrees: usize) -> String {
+        let cle = crate::durees::cle(workflow, parametres, entrees);
         // Sur une autre carte que la plus grande, elle n'a pas les mêmes temps.
         match self.monde().moteur().plus_grande() {
             Some(_) => format!("{cle}|{}", crate::durees::AUTRE_CARTE),

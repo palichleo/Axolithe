@@ -6,6 +6,13 @@
     "name": "ACE-Step 1.5",
     "does": "Musique, avec ou sans paroles.",
     "group": "audio",
+    "sheet": {
+      "family": "ACE-Step",
+      "about": "De la musique, avec ou sans paroles.",
+      "title": "Composer une musique",
+      "says": "D’après vos mots, avec ou sans paroles.",
+      "by": "ACE-Step 1.5 XL"
+    },
     "license": {
       "kind": "open",
       "name": "MIT",

@@ -287,6 +287,7 @@ async function settingsUI({
       };
     },
     setupModelCopies: () => ({ load: async () => {} }),
+    copiesDesConversations: () => ({ montrer: async () => {}, dites() {} }),
     setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
     // Les commandes de la page d'un LLM (tests/settings-controls.mjs, tests/llm-page.mjs) : ici, ce qu'on leur donne.
     setupContextControl: (_, regle) =>
@@ -306,6 +307,7 @@ async function settingsUI({
         saisir() {},
         choisir: regle,
       }),
+    pageDeCreation: () => null,
     setupNativeWorkflows: options => {
       workflowOptions = options;
       return workflowsUI;

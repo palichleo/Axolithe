@@ -290,15 +290,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   font: 500 11px / 1.4 var(--sans);
   letter-spacing: 0.04em;
 }
-#settings #settings-form .settings-page-head .mx-page-does {
-  min-width: 0;
-  margin: 0 0 0 14px;
-  overflow: hidden;
-  color: var(--gris-2);
-  font-size: var(--t-petit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 #settings #settings-form .settings-head-actions {
   display: flex;
   flex: none;
@@ -376,11 +367,11 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--ivoire);
 }
 /* Un bouton au bout d'une ligne (maquette) : 34 px. */
-#settings .settings-page.neuf :is(.settings-card, .mx-card, .mx-ai) .bouton {
+#settings .settings-page.neuf :is(.settings-card, .mx-card) .bouton {
   height: 34px;
   padding: 0 14px;
 }
-#settings .settings-page.neuf :is(.settings-card, .mx-card, .mx-ai) .bouton.doux {
+#settings .settings-page.neuf :is(.settings-card, .mx-card) .bouton.doux {
   padding: 0 10px;
 }
 
@@ -485,12 +476,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   opacity: 0.7;
 }
 
-/* La description à côté du nom ne prend que la place qui reste : le nom ne se coupe qu'en dernier. */
-#settings #settings-form .settings-page-head .mx-page-does {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
 /* ------------------------------------------------------------------------------------------------ Application */
 #settings .reg-jauges {
   display: grid;
@@ -577,7 +562,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   border: 0;
   min-width: 0;
 }
-#settings .reg-application :is(.settings-row-actions) {
+#settings .reg-application .settings-row-actions {
   display: flex;
   flex: none;
   gap: 8px;

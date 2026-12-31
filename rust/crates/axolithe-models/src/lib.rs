@@ -6,6 +6,8 @@
 //!   (lib/moe-placement.mjs, lib/llm-profiles.mjs).
 //! - `faits` : ce que « Vos LLM » dit d'un LLM (lib/llm-facts.mjs).
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
+//! - `accords` : les licences à conditions déjà acceptées, et le texte qui l'a été.
+//! - `poids` : ce que pèse chaque version d'un modèle de création, et ce que l'effacer rend.
 //! - `arbre`, `familles` : les dossiers d'un dossier de modèles, les familles (lib/model-tree.mjs, lib/families.mjs).
 //! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
 //! - `effort` : la force de réflexion des modèles dont le gabarit lit `reasoning_effort`.
@@ -36,6 +38,7 @@
 //!
 //! Dépend d'`axolithe-core` et `axolithe-machine`.
 
+pub mod accords;
 pub mod arbre;
 pub mod besoin;
 pub mod bibliotheque;
@@ -60,6 +63,7 @@ pub mod noms;
 pub mod origine;
 pub mod pickle;
 pub mod placement;
+pub mod poids;
 pub mod profils;
 pub mod propose;
 pub mod rangement;

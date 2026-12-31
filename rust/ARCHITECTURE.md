@@ -208,7 +208,8 @@ Un fichier, `axolithe.sqlite`, dans le dossier des données. WAL, `synchronous =
 5 s. `secure_delete`, et le journal vidé après ce qui s'efface (`effacement::finir`) : les mots effacés quittent
 le fichier. Le format est `PRAGMA user_version` ; `axolithe-store/migrations/NNNN.sql`, une par format, chacune dans une
 transaction (ratée : la base reste au format d'avant). **Avant toute migration d'une base qui a déjà un format, une
-copie entière** (`axolithe.sqlite.format-<n>.sauvegarde`, API de sauvegarde de SQLite). Une base d'un format plus
+copie entière** (`axolithe.sqlite.format-<n>.sauvegarde`, API de sauvegarde de SQLite), rangée ensuite avec les autres (« Les copies de la
+base », plus bas). Une base d'un format plus
 récent que le programme est laissée telle quelle (erreur `base-trop-recente`). **Jusqu'à la première version livrée,
 `0001.sql` se corrige sur place** (aucune base réelle n'existe) ; ensuite, tout changement est une nouvelle migration.
 
@@ -297,6 +298,9 @@ dossier choisi, seuls leurs travaux s'écrivent sans demander (§ 7).
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`axolithe-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
+Un fichier téléchargé dont la source dit `convert` finit par la même conversion (`telechargements/preparation.rs`, lot 407), toujours au processeur et en priorité
+basse : une création garde la carte et passe devant. Il arrive sous `<nom>.a-preparer`, un nom qu'aucun modèle ni aucun fichier de l'utilisateur ne porte : lui seul
+s'efface, sa version relue et dite venir de lui. Tout est pris d'abord, puis préparé fichier par fichier ; arrêté ou coupé, seule la préparation en cours recommence.
 Tout original en 16 ou 32 bits se convertit aussi, connu ou non (Léo, 27/12 : aucune règle par modèle ni par licence) : ses blocs se trouvent par leur forme
 et leur répétition. D'un modèle qu'Axolithe ne sait pas faire tourner, la page ne dit que le poids et les couches. Un refus vient toujours du fichier : illisible,
 déjà en 8 bits ou moins, sans bloc répété. La page « Lab » passe par `routes/lab.rs` (`/api/lab`) :
@@ -452,8 +456,8 @@ Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les r
 
 **Ce qui s'efface pour de bon** (26/12, `effacement.rs`) ne laisse rien. Une transaction marque ce qui est à faire hors de la base
 (`pour_de_bon`, `messages_partis`), `finir` le fait une fois écrite, et chaque passage des corbeilles reprend ce que Windows tenait :
-- Les copies de la base partent toutes (`effacement/copies.rs`), et d'elles-mêmes après 30 jours. Une seule attend : `avant-<version>`
-  tant que cette version n'a pas été vue marcher (`update-status.json`) ; le serveur l'efface dès qu'elle l'est.
+- Dans les copies de la base aussi, tout de suite : chacune se déplie, le même code y efface la même chose, et elle se recompresse
+  (`copies/effacer.rs`, ci-dessous).
 - Une autre conversation qui l'avait retrouvée (`recherche/citations.rs`) garde sa réponse ; le résultat de `recall` ne garde que
   les passages dont le numéro est celui d'une autre, avec une mention en anglais, et son étape dit « conversation effacée ». Sa
   révision monte : une page qui la tient la relit.
@@ -465,7 +469,24 @@ Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les r
   arrière, pièces jointes, résultats entiers, étapes des tours. Un souvenir qu'ils avaient remplacé revient. Restent les créations
   et les fichiers de l'utilisateur. Le journal n'en dit que le nombre.
 - La preuve (`effacement/mot_rare.rs`) : un mot posé partout, cherché octet par octet dans tout le dossier des données. Une table ou
-  une entrée neuve y porte le mot, ou dit pourquoi elle ne le portera jamais.
+  une entrée neuve y porte le mot, ou dit pourquoi elle ne le portera jamais. Dans les copies, compressées dépliées, sur un autre disque et
+  arrêté au milieu : `effacement/mot_rare/copies.rs`.
+
+**Les copies de la base** (lot 394, 31/12, `axolithe-store/src/copies/`) : `sauvegardes/axolithe-<qui>-<jour>.sqlite.gz`, la base seule, jamais
+une image ni une vidéo. Un seul endroit décide lesquelles restent, celles d'avant une mise à jour et d'avant un format comprises.
+- **Une par jour où l'on a travaillé, au premier calme** (rien ne travaille, deux regards de suite ; `routes/copies_des_conversations.rs`), par une
+  connexion à part qui tient un instant de la base sans bloquer ce qui écrit. Elle s'arrête dès que quelque chose commence et ne laisse
+  rien. Contrôlée (`quick_check`), compressée, relue octet par octet, puis renommée. Ratée, les anciennes restent, et la page le dit.
+- **Trois au plus** (`garde.rs`) : la dernière, la plus vieille de la semaine, la plus vieille du mois ; rien après 30 jours, le temps de la
+  corbeille, sauf la dernière. Rien ne commence s'il ne reste pas trois fois la base de libre.
+- **Un effacement se refait dans chaque copie** au lieu de les jeter : la corbeille s'y vide chaque jour, il n'en resterait jamais que la
+  dernière. Un geste (`Geste`) n'est fait que d'identifiants. Tout effacement neuf (`pour_de_bon`) dit le sien, ou `Tout` : la copie part. De même
+  quand elle ne s'ouvre pas ou que la place manque. Une copie qui ne porte pas l'identifiant n'est pas récrite. Ce qui reste à faire est dans
+  `sauvegardes/copies.json`, copie par copie : un disque absent l'attend, un arrêt le reprend. Celle d'une version à l'essai attend sa confirmation.
+- **Revenir** (`retour.rs`) : la copie se prépare serveur ouvert ; au lancement suivant, avant d'ouvrir la base, celle d'aujourd'hui devient une
+  copie, puis l'autre prend sa place, deux renommages. Les réglages restent ceux d'aujourd'hui, la file des créations de ce jour-là ne repart pas,
+  les pièces jointes des conversations écrites depuis restent avec leur copie.
+- **Un autre dossier** (`ailleurs.rs`) : Axolithe n'y touche que ses fichiers. Débranché, la copie se fait ici, se dit une fois, et le rejoint.
 
 ## 5. La file de travail
 
@@ -1649,6 +1670,11 @@ routes et les phrases ne changent pas.
   licence du modèle, à part de `restricted` de `downloads.json`, qui montre un texte avant un téléchargement). Une fiche muette sert ce
   que ses entrées permettent, après les autres. Les usages sont dans `textes/usages.json` ; l'un peut en préciser un autre (`in` : une
   affiche est une image), et le choix fait pour le large vaut pour le précis. Un film ne compte pas ses sujets : il garde un modèle.
+- **Un autre angle, demandé au chat** (31/12) : un seul outil, `change_angle`, pour une vidéo (`refilm_video`) et une image
+  (`create_image`, `turn:`), donné quand un modèle présent sait le faire (`catalogue/angle.rs`). Le modèle dit des mots, jamais des
+  degrés ; leur table est `public/camera/places.mjs`, lue aussi par le Rust (`places.rs`). Un mot couvre une étendue : la caméra prend la
+  place la plus proche que la fiche permet dans ces mots, sinon la plus proche de toutes, et la carte le dit (`passages/angle.rs`).
+  L'appel reste tel quel ; `Proposition::verbe` dit le verbe qui la fait. Ouvert depuis la carte, le Studio règle et lui répond.
 - **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il
   pèse). Sans modèle local, après une création, les modèles restent sur la carte cinq minutes.
 - **Le catalogue des outils** (le workflow d'un appel, ses notes, le Studio, les modèles d'une carte) : des fonctions
@@ -1790,6 +1816,17 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   n'en disant rien, chaque place fait un jeton après la pose, sinon llama.cpp efface à la demande suivante ce qu'on y a repris.
   La tête MTP et un DFLASH devinent sans eux ; les réponses restent celles du modèle avec eux. Sur un mélange d'experts, un
   LoRA actif fait renoncer le cache d'experts à calculer en partie au processeur : vitesse à mesurer.
+- **Un LoRA de LLM publié en safetensors** (lot 403 ; `axolithe-models/src/loras_llm/` : `livre`, `chantier`, `description` ;
+  `routes/modeles/preparer.rs`, `runner/lora_to_gguf.py`) se prépare une fois en GGUF par le convertisseur de llama.cpp, sans une ligne changée,
+  réseau fermé, à côté de l'original (`loras-llm` des données si son dossier ne s'écrit pas). Le GGUF porte l'empreinte de l'original et où sont
+  ses poids : l'original changé, il se refait à la même place (au lancement pour le LLM du chat, à l'ouverture de sa page pour les autres) ; l'ancien sert d'ici là. Il
+  s'écrit sous un nom de passage, noté avant (`en-cours.json`), et ne prend le sien qu'accepté par le modèle choisi (`Base::accepte`).
+  Les réglages ne gardent que le chemin du GGUF : le moteur ne sait rien de l'original. Ce que llama.cpp n'applique pas se lit dans
+  `adapter_config.json` et les noms des tenseurs, et se refuse. Sa force : llama.cpp fait alpha / rang avec un seul alpha par fichier ; rsLoRA
+  (alpha / √rang) et les alphas par couche passent par l'alpha du fichier, puis par les poids B. Le `config.json` du modèle de départ se cherche à côté du
+  LoRA, à côté du modèle, puis dans les dossiers de modèles : le convertisseur dit lequel a la même architecture et les mêmes tailles. Il ne se
+  télécharge que sur un clic. La préparation prend `Lieu::Processeur`, seule. `POST /api/models/loras/prepare` (et `/cancel`) ; le fil `loras`
+  dit où elle en est. Le Python est celui des créations : là où il ne s'installe pas (Mac, sans carte NVIDIA), la ligne le dit.
 - **Plusieurs réponses à la fois** (`llama/places.rs`, 24/12) : une à onze places (`Moteur::places`), qui ne prennent que ce qui reste
   sur les cartes. Le modèle entier est placé de nouveau avec une réserve de plus (par place, un huitième du contexte choisi, au moins
   8 192 jetons ; rien à partir de 196 608, qu'une conversation n'emplit pas d'ordinaire) ; si autre chose que le partage des couches entre

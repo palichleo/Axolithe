@@ -3,6 +3,7 @@
 //! près comme l'ancien serveur l'écrivait) et la lecture (vérifiée, refusée avec les mots d'origine) ; l'appel du
 //! modèle passe par `Demander`, que la boucle de l'agent et les fournisseurs implémentent.
 
+pub mod angle;
 pub mod arrangeur;
 pub mod demande;
 pub mod maquette;

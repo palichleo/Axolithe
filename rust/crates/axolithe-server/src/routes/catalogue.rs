@@ -33,6 +33,7 @@ use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
+mod poids;
 mod prevues;
 
 pub fn routes() -> Router<Etat> {
@@ -44,6 +45,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/generation/models/version", route_post(changer_de_version))
         .route("/api/generation/reset", route_post(retablir))
         .route("/api/generation/unhide", route_post(montrer_caches))
+        .route("/api/generation/storage", route_get(poids::peser))
+        .route("/api/generation/storage/delete", route_post(poids::effacer))
         .route("/api/generation/test", route_post(essayer))
         .route("/api/studio/preset", route_post(prereglage))
 }
@@ -300,11 +303,13 @@ fn capacites(etat: &Etat, active: bool) -> Capacites {
     capacites
 }
 
-/// Les dossiers qu'un téléchargement d'avant a mis un niveau trop bas, remis (`#repairFolders`), dit au journal.
+/// Les dossiers qu'un téléchargement d'avant a mis un niveau trop bas, remis (`#repairFolders`), dit au journal ; et ce qu'un
+/// téléchargement coupé juste après la préparation n'a pas eu le temps d'effacer.
 fn reparer_les_dossiers(etat: &Etat, livres: Option<&Livres>) {
     let Some(livres) = livres else {
         return;
     };
+    etat.modeles.telechargements.effacer_les_sources(livres);
     let (remis, rates) = etat.modeles.telechargements.reparer_les_dossiers(livres);
     for chemin in remis {
         tracing::info!(

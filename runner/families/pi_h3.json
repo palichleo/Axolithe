@@ -7,6 +7,13 @@
     "name": "pi H3",
     "does": "Vidéos de 5 à 15 s avec le son, en 4 étapes.",
     "group": "video",
+    "sheet": {
+      "title": "La même chose, plus vite",
+      "says": "D’une image à l’autre, en 4 étapes seulement.",
+      "by": "pi H3",
+      "front": "between",
+      "steps": 4
+    },
     "license": {
       "kind": "conditions",
       "name": "MiniMax H3 Community License Agreement",

@@ -11,6 +11,7 @@ La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul
 - `composants/` : un composant, un `.css` et un `.mjs`. `vivant/` : ce qui bouge, et le fond.
 - `axolithe.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
   `ancien`. On n'y ajoute rien : la règle d'un lieu va dans la feuille de ce lieu.
+- `parametres/creation/` : la page des modèles, posée par une seule prise (`creation`, `native-workflow-ui.mjs`).
 - `parametres/bloc.css` : un groupe de réglages, le même dans toutes les pages des Paramètres. `section.settings-block` > `h3`, son
   `.help-tip`, `.bloc-bout` (un geste, un total, au bout de la tête), puis `.settings-card`. Tout s'aligne à 18 px du bord.
 - Un lieu a son dossier : `fenetre/`, `chat/`, `studio/`… (`<lieu>.css`, `<lieu>.mjs`, essais dans `tests/`).
@@ -61,12 +62,16 @@ Il vous manque un composant : dites-le à la coordination, n'en faites pas un se
 import { vif, avancer, animer } from '../vivant/vif.mjs';
 vif('filet');                             // le trait d'une étape en cours, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
 const logo = vif('logo', { etat: 'travaille' });   // le logo d'Axolithe ; { uni: true } : en aplat, un petit signe ; { souris: element } : un reflet la suit
+vif('scene', { p: 0.4, souris: carte, scene: { gestes: [sceneDe('animate')], dire } });   // ce que fait un modèle, en carrés ; p : sa part en couleurs
 animer(logo, 'ecrit', { vitesse: 58 });   // ses états : vivant/logo.mjs ; 'parti' : son coup de queue, puis il s'efface
 ```
 
 Une création qui se fait, partout la même : `avancee(cadre, { image, sorte, graine })` (`vivant/avancee.mjs`), des carrés qui
 deviennent des fenêtres sur l'aperçu, et son pourcentage ; `dire`, `finir`, `arreter`. `graineDe` : le même nombre partout où la
 même création se montre. Son dessin est `vivant/attente.mjs`, ce qui l'anime `vivant/carres.mjs` (la forme `attente`, toile 2D, sans WebGL).
+
+Les scènes (`vivant/scenes/`) : une par usage (`registre.mjs`), jamais une par modèle ; une seule bouge à la fois (`tour.mjs`), aucune pendant
+une création. Un usage de plus : sa scène dans le fichier de son groupe, une ligne au registre.
 
 Ce qui bouge sans fin suit le pas de la page, 30 créneaux par seconde (`vivant/cadence.mjs`). Dans une feuille de style :
 `steps()`, chaque pas sur un créneau (`tests/fondations.mjs` le tient) ; par un script : dormir jusqu'au créneau. Jamais un

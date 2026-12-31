@@ -48,6 +48,8 @@ impl Verbe {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Outil {
     Creation(Verbe),
+    /// Une création aussi : le créateur en fait `refilm_video` ou `create_image`, selon la prise.
+    Angle,
     Film,
     Remarques,
     Choix,
@@ -60,6 +62,7 @@ impl Outil {
     pub fn nom(self) -> &'static str {
         match self {
             Outil::Creation(verbe) => verbe.nom(),
+            Outil::Angle => crate::passages::angle::CHANGER_D_ANGLE,
             Outil::Film => crate::film::OUTIL_FILM,
             Outil::Remarques => crate::remarques::OUTIL_REMARQUES,
             Outil::Choix => crate::remarques::OUTIL_CHOIX,
@@ -74,6 +77,7 @@ impl Outil {
             return Some(Outil::Creation(verbe));
         }
         [
+            Outil::Angle,
             Outil::Film,
             Outil::Remarques,
             Outil::Choix,
@@ -96,6 +100,7 @@ mod essais {
         let siens: Vec<&str> = Verbe::TOUS.iter().map(|verbe| verbe.nom()).collect();
         assert_eq!(noms, siens);
         for outil in [
+            "change_angle",
             "make_film",
             "confirm_remarks",
             "ask_between",

@@ -6,6 +6,12 @@
     "name": "Qwen-Image-Edit",
     "does": "Retoucher une image avec des mots, d’après une à trois images.",
     "group": "image",
+    "sheet": {
+      "about": "La retouche, avec des mots.",
+      "title": "Modifier une image",
+      "says": "Dites ce qui change, le reste ne bouge pas.",
+      "by": "Qwen-Image-Edit 2511"
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

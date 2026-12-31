@@ -28,6 +28,7 @@ import {
   cameraOff,
   cameraSaid,
 } from './camera.mjs';
+import { PLACES } from './camera/places.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const number = (value, otherwise) =>
@@ -231,16 +232,7 @@ export function cameraKept(parameters) {
 }
 
 // The angles of an image: eight directions around the subject, four heights, three distances.
-const VIEW_AT = {
-  0: 'front',
-  45: 'front_right',
-  90: 'right',
-  135: 'back_right',
-  180: 'back',
-  225: 'back_left',
-  270: 'left',
-  315: 'front_left',
-};
+const VIEW_AT = Object.fromEntries(PLACES.sides.map(({ id, at }) => [(at + 360) % 360, id]));
 /** The angle of an image a pose is nearest to: `{ view, height, shot }` (public/camera.mjs names them). */
 export function angleOfPose(value) {
   const { azimuth, elevation, distance } = pose(value),
@@ -294,7 +286,7 @@ export function cameraFor(camera, value, model = '') {
     if (at.view === 'front' && at.height === 'level' && at.shot === 'medium')
       return { name, state: 'ok', why: '', choice: null };
     // (Tried on 22/12: asked for the back, Qwen-Image-Edit stops at the side.)
-    if (camera === 'turn' && at.view.startsWith('back'))
+    if (camera === 'turn' && Math.abs(PLACES.sides.find(({ id }) => id === at.view).at) > PLACES.turn)
       return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle.`, limit: `${model} ne passe pas derrière le sujet.`, choice: null };
     return { name, state: 'ok', why: '', choice: { move, speed: 'normal' } };
   }

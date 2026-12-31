@@ -92,7 +92,7 @@
   height: 20px;
   color: var(--gris-2);
 }
-.vue-passage > :is(img, canvas) {
+.vue-passage > :is(img, video, canvas) {
   display: block;
   width: 112px;
   height: 64px;

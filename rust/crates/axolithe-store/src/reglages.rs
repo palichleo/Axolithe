@@ -43,6 +43,8 @@ pub enum Cle {
     /// Les choix de l'utilisateur sur ses modèles : défauts par usage, mots réécrits, modèles CLOUD ajoutés et
     /// proposés (model-choices.json).
     ChoixModeles,
+    /// Les licences à conditions acceptées : leur date, et l'empreinte du texte lu (`axolithe-models`, `accords`).
+    Licences,
     /// La dictée : sa langue, sa place, ses mots (dictation.json).
     Dictee,
     /// La voix : son modèle et le dossier de ses fichiers (voice.json).
@@ -78,6 +80,7 @@ impl Cle {
             Cle::DureesDuChat => "chat-timing",
             Cle::VersionsModeles => "model-versions",
             Cle::ChoixModeles => "model-choices",
+            Cle::Licences => "licences",
             Cle::Dictee => "dictee",
             Cle::Voix => "voix",
             Cle::Distants => "remote-llms",

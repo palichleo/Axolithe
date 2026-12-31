@@ -23,6 +23,7 @@ use serde_json::Value;
 
 pub use consultation::{Listes, de_ces_conversations, de_l_appel, liste, listes, obtenir, trier};
 pub use ecriture::{ecrire, marquer, mettre, mettre_et_finir};
+pub(crate) use effacement::effacer_d_une_copie;
 pub use effacement::{Partie, effacer_conversation, effacer_entree, sources_citees};
 pub use jetees::{corbeille, entree, mettre_a_la_corbeille, rendre};
 pub use lecture::lire;

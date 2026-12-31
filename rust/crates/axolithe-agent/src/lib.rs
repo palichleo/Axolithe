@@ -31,6 +31,7 @@ pub mod json;
 pub mod listees;
 pub mod longueur;
 pub mod motifs;
+pub mod places;
 pub mod politiques;
 pub mod prises;
 pub mod prompt_mince;

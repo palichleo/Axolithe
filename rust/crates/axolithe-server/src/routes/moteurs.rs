@@ -69,6 +69,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/voice/speak", route_post(voix_dire))
         .route("/api/voice/download", route_post(voix_telecharger))
         .route("/api/voice/cancel", route_post(voix_annuler))
+        .route("/api/voice/delete", route_post(voix_effacer))
         .route("/api/voice/settings", route_post(voix_reglages))
 }
 
@@ -1023,6 +1024,11 @@ async fn voix_annuler(State(etat): State<Etat>, entetes: HeaderMap, corps: Body)
     Ok(json(StatusCode::OK, &etat.moteurs.voix.etat()))
 }
 
+async fn voix_effacer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    corps::objet(&entetes, corps, corps::LIMITE).await?;
+    Ok(json(StatusCode::OK, &etat.moteurs.voix.effacer().await?))
+}
+
 async fn voix_reglages(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = Value::Object(corps::objet(&entetes, corps, corps::LIMITE).await?);
     let suivants = etat.moteurs.voix.suivants(&corps);
@@ -1122,23 +1128,28 @@ async fn lire_les_debuts(etat: Etat) {
 /// (`llms` : id → valeurs ; celles du LLM en usage vont aussi dans `config`, que son moteur lit).
 async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let seuls_les_loras = super::modeles::loras::seuls(&demande);
+    Ok(json(StatusCode::OK, &regler(&etat, &demande).await?))
+}
+
+/// La même chose, demandée d'ici.
+pub(crate) async fn regler(etat: &Etat, demande: &Map<String, Value>) -> Result<Value, Probleme> {
+    let seuls_les_loras = super::modeles::loras::seuls(demande);
     if !seuls_les_loras
         && (occupe(
-            &etat,
+            etat,
             &[Genre::ChoixFichier, Genre::Creation, Genre::ChargementModeleChat],
-        ) || reponse_en_cours(&etat))
+        ) || reponse_en_cours(etat))
     {
-        return Err(Probleme::new(Code::OperationEnCours).into());
+        return Err(Probleme::new(Code::OperationEnCours));
     }
-    let avant = config(&etat).await?;
+    let avant = config(etat).await?;
     let mut suivante = match demande.get("config") {
         None => avant.clone(),
         Some(donnee) => reglages_llm::normaliser_depuis(&reglages_llm::completer(donnee, &avant), &avant)?,
     };
     let generation = match demande.get("generation") {
         Some(envoyee) => {
-            let envoyee = super::catalogue::avec_ce_qui_est_garde(&etat, envoyee).await?;
+            let envoyee = super::catalogue::avec_ce_qui_est_garde(etat, envoyee).await?;
             Some(axolithe_create::reglages::verifier(&envoyee)?)
         }
         None => None,
@@ -1152,7 +1163,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         donnee => axolithe_store::conversations::consignes(donnee)?,
     };
     let actif = identifiant(&suivante);
-    let connus = super::modeles::llm_connus(&etat).await;
+    let connus = super::modeles::llm_connus(etat).await;
     let mut llms = valeurs_des_llm(demande.get("llms"), |id| {
         if id == actif {
             memoire_reglee(&suivante)
@@ -1172,17 +1183,17 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         llms.insert(actif.clone(), memoire_reglee(&suivante));
     }
     let usage = (actif.as_str(), suivante.model_path.as_str());
-    super::modeles::verifier_les_choix(&etat, &connus, &llms, usage, &avant.en_json()).await?;
+    super::modeles::verifier_les_choix(etat, &connus, &llms, usage, &avant.en_json()).await?;
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;
     // Son tirage se règle aussi pendant qu'il est ouvert : il part avec sa réponse suivante.
     if suivante.a_l_arret() != avant.a_l_arret()
         && (chat.tourne() || matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Stopping))
     {
-        return Err(Probleme::new(Code::MoteurArreterAvantReglages).into());
+        return Err(Probleme::new(Code::MoteurArreterAvantReglages));
     }
     if let Some(generation) = &generation
-        && occupe(&etat, &[Genre::ExportBobine])
+        && occupe(etat, &[Genre::ExportBobine])
     {
         let reglages_moteur = etat.moteur_python.reglages_actuels();
         let python = generation
@@ -1192,7 +1203,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
             .map(PathBuf::from);
         let eteinte = generation.get("enabled") == Some(&Value::Bool(false));
         if python != reglages_moteur.python || (reglages_moteur.active && eteinte) {
-            return Err(Probleme::new(Code::BobineExporte).into());
+            return Err(Probleme::new(Code::BobineExporte));
         }
     }
     // Des LoRA seuls s'écrivent sans attendre : rien de ce qu'une réponse en cours lit n'en change.
@@ -1208,13 +1219,13 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
                 .map_err(|refus| refus_du_modele(refus, Code::OperationEnCours))?,
         ),
     };
-    if let Err(probleme) = super::modeles::retenir_les_llm(&etat, &Value::Object(llms), &avant.en_json()).await
+    if let Err(probleme) = super::modeles::retenir_les_llm(etat, &Value::Object(llms), &avant.en_json()).await
         && demande
             .get("llms")
             .and_then(Value::as_object)
             .is_some_and(|donnees| !donnees.is_empty())
     {
-        return Err(probleme.into());
+        return Err(probleme);
     }
     if change {
         reglages::ecrire(&etat.base, Cle::Config, &suivante.en_json()).await?;
@@ -1224,23 +1235,20 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         tokio::spawn(super::modeles::loras::appliquer(etat.clone()));
     }
     if let Some(generation) = generation {
-        super::catalogue::garder_les_reglages(&etat, &Value::Object(generation)).await?;
+        super::catalogue::garder_les_reglages(etat, &Value::Object(generation)).await?;
     }
     if consignes != consignes_avant {
         reglages::ecrire(&etat.base, Cle::Consignes, &json!(consignes)).await?;
     }
     let generation = super::catalogue::config(reglages::lire(&etat.base, Cle::Generation).await?.as_ref());
-    let workflows = super::catalogue::liste_actuelle(&etat).await?;
-    Ok(json(
-        StatusCode::OK,
-        &json!({
-            "config": suivante.en_json(),
-            "instructions": consignes,
-            "generation": generation,
-            "runner": serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
-            "workflows": workflows,
-        }),
-    ))
+    let workflows = super::catalogue::liste_actuelle(etat).await?;
+    Ok(json!({
+        "config": suivante.en_json(),
+        "instructions": consignes,
+        "generation": generation,
+        "runner": serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
+        "workflows": workflows,
+    }))
 }
 
 /// Les valeurs données pour plusieurs LLM (`llmSettings`) : chacune vérifiée ; rien quand il n'y en a pas. Ce que la page

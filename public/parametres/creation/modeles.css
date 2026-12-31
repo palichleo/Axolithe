@@ -1,0 +1,416 @@
+/*
+ * Paramètres › Création : la liste des familles, une famille, « Qui fait quoi » (creation/page.mjs). Les réglages de départ d'un modèle et les modèles en
+ * ligne sont dans parametres/creation.css. Une carte : sa scène en haut (vivant/scenes/), ses mots dessous.
+ */
+.modeles-tete {
+  display: flex;
+  align-items: center;
+  margin: -2px 0 16px;
+}
+.modeles-genres > button {
+  gap: 9px;
+  padding: 0 16px;
+  font-size: var(--t-base);
+}
+.modeles-genres > button[aria-checked='true'] {
+  font-weight: 500;
+}
+.modeles-place {
+  margin-left: auto;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+
+/* ---------- les cartes : trois de front ; une famille de deux ou quatre versions, deux ; une seule, sa scène à gauche */
+.modeles-cartes {
+  --image: clamp(92px, 15.8vh, 150px);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.modeles-cartes.deux {
+  --image: clamp(108px, 18.2vh, 176px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* La première fois, la phrase du moteur tient dessous. */
+.modeles-cartes.deux:has(+ .modeles-note) {
+  --image: clamp(100px, 17vh, 170px);
+}
+.modeles-cartes.une {
+  --image: clamp(150px, 24vh, 200px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.modeles-carte {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  color: var(--gris-1);
+  line-height: 1.4;
+  text-align: left;
+}
+.modeles-carte::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--fil);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color var(--d-couleur);
+}
+.modeles-carte:hover:not([aria-disabled='true'])::after {
+  border-color: rgba(238, 232, 222, 0.3);
+}
+.modeles-carte > .scene {
+  width: 100%;
+  height: var(--image);
+}
+.modeles-cartes.une > .modeles-carte {
+  flex-direction: row;
+}
+.modeles-cartes.une .scene {
+  width: 50%;
+}
+.modeles-mots {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 11px 14px 12px;
+}
+.modeles-cartes.une .modeles-mots {
+  padding: 16px 18px 14px;
+}
+.modeles-nom {
+  overflow: hidden;
+  color: var(--ivoire);
+  font: 600 16px / 22px var(--sans);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modeles-gestes {
+  overflow: hidden;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modeles-gestes > span {
+  transition: color var(--d-petit);
+}
+.modeles-gestes > span + span::before {
+  content: ' · ';
+  color: var(--gris-2);
+}
+.modeles-gestes > .joue {
+  color: var(--ivoire);
+}
+.modeles-pied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 7px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.modeles-pied > b {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.modeles-pied > b.la {
+  color: var(--ivoire);
+}
+.modeles-carte[aria-disabled='true'] {
+  cursor: default;
+}
+.modeles-carte[aria-disabled='true'] > .modeles-mots {
+  opacity: 0.55;
+}
+.modeles-rien {
+  grid-column: 1 / -1;
+  color: var(--gris-2);
+}
+
+/* ---------- une version : ce qu'elle fait, une phrase, puis ce qu'on peut faire d'elle */
+.modeles-carte.version p {
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 20px;
+}
+.modeles-haut {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.modeles-haut > * {
+  min-width: 0;
+}
+.modeles-carte .mono {
+  font-family: var(--mono);
+  font-size: var(--t-mono);
+}
+.modeles-par {
+  overflow: hidden;
+  color: var(--gris-2);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modeles-haut > .modeles-nom {
+  flex: none;
+  max-width: 100%;
+}
+/* Trois de front : le nom de l'éditeur dessous, pour toutes. */
+.modeles-cartes:not(.deux, .une) .modeles-haut {
+  flex-direction: column;
+}
+.modeles-cartes:not(.deux, .une) .modeles-haut > * {
+  max-width: 100%;
+}
+.version .modeles-pied {
+  min-height: 34px;
+  margin-top: auto;
+  padding-top: 9px;
+}
+.modeles-pied .bouton {
+  height: 34px;
+  padding: 0 14px;
+}
+.modeles-pied .bouton.doux {
+  padding: 0 10px;
+}
+.modeles-pied .bouton > .mono {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.modeles-pied .bouton-icone {
+  width: 34px;
+  height: 34px;
+  margin-right: -8px;
+  color: var(--gris-1);
+}
+.modeles-pied .bouton-icone:hover {
+  background: var(--survol);
+  color: var(--ivoire);
+}
+.modeles-boutons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.modeles-autre {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modeles-autre > a,
+.modeles-licence > a,
+.modeles-lien > a {
+  color: inherit;
+  text-decoration-color: var(--bord);
+  text-underline-offset: 3px;
+}
+:is(.modeles-autre, .modeles-licence, .modeles-lien) > a:hover {
+  color: var(--ivoire);
+}
+.modeles-etat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+}
+.modeles-etat::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  background: var(--ivoire);
+}
+.modeles-etat.creux::before {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--gris-2);
+}
+
+/* ---------- en tête d'une famille : ce qu'elle fait, sa licence */
+.modeles-sous {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin: -12px 0 18px;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+  line-height: 1.4;
+}
+.modeles-sur {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modeles-licence {
+  flex: none;
+  max-width: 60%;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modeles-note {
+  margin: 14px 2px 0;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+
+/* ---------- sous la liste : ce qui ouvre une autre page */
+.modeles-portes {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.modeles-porte {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 18px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  color: var(--gris-1);
+  text-align: left;
+}
+.modeles-porte:hover {
+  background: linear-gradient(var(--survol), var(--survol)), var(--noir);
+  color: var(--ivoire);
+}
+.modeles-porte-mot {
+  flex: 1;
+  color: var(--ivoire);
+  font-size: var(--t-fort);
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  white-space: nowrap;
+}
+.modeles-porte-valeur {
+  white-space: nowrap;
+}
+.modeles-porte > .icone {
+  color: var(--gris-2);
+}
+#workflow-list > .native-unhide {
+  height: 34px;
+  margin-top: 6px;
+}
+
+/* ---------- « Qui fait quoi » */
+.modeles-colonnes {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.modeles-colonnes .settings-block + .settings-block {
+  margin-top: 12px;
+}
+.modeles-ligne {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 0 18px;
+  color: var(--gris-1);
+}
+.modeles-ligne + .modeles-ligne {
+  border-top: 1px solid var(--fil);
+}
+.modeles-ligne-mot {
+  flex: 1;
+  color: var(--ivoire);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.modeles-choix {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+}
+.modeles-choix > .icone {
+  color: var(--gris-2);
+}
+.modeles-choix:is(:hover, [aria-expanded='true']) {
+  color: var(--ivoire);
+}
+.modeles-seul {
+  display: flex;
+  min-width: 0;
+  padding-right: 22px;
+}
+.modeles-seul.vide {
+  color: var(--gris-2);
+  opacity: 0.7;
+}
+
+/* ---------- ce qui se demande avant de télécharger, ou d'effacer */
+.question.modeles-question {
+  width: 560px;
+  padding: 24px 26px 20px;
+}
+.question.modeles-question > h2 {
+  margin: 0;
+  font: 600 22px / 28px var(--sans);
+  letter-spacing: -0.018em;
+}
+.question.modeles-question > p {
+  margin-top: 12px;
+  color: var(--texte);
+  font-size: var(--t-lu);
+  line-height: 1.5;
+}
+.question.modeles-question > .modeles-lien {
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.question.modeles-question > .question-gestes {
+  margin-top: 22px;
+}
+
+@media (max-width: 760px) {
+  .modeles-cartes,
+  .modeles-cartes.deux {
+    --image: 132px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .modeles-cartes.une > .modeles-carte {
+    flex-direction: column;
+  }
+  .modeles-cartes.une .scene {
+    width: 100%;
+  }
+  .modeles-colonnes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .modeles-portes,
+  .modeles-sous {
+    flex-direction: column;
+  }
+  .modeles-licence {
+    margin: 0;
+    max-width: 100%;
+  }
+  .modeles-place {
+    display: none;
+  }
+}

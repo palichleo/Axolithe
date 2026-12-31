@@ -53,6 +53,11 @@ name = "moteurs"
 harness = false
 
 [[test]]
+name = "loras_publies"
+# Celui-ci joue aussi le Python qui prépare un LoRA.
+harness = false
+
+[[test]]
 name = "lab_chat"
 # Celui-ci joue aussi les outils que llama.cpp range à côté de llama-server.
 harness = false

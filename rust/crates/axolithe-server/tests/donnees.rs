@@ -605,11 +605,11 @@ async fn effacee_pour_de_bon_elle_se_dit_a_qui_la_citait_et_la_copie_d_une_versi
     let donnees = axolithe_essais::dossier().unwrap();
     let statut = |etat: &str| {
         let dit = json!({"state": etat, "version": axolithe_core::VERSION, "error": "", "pid": null});
-        std::fs::write(donnees.path().join(axolithe_store::effacement::STATUT), dit.to_string()).unwrap();
+        std::fs::write(donnees.path().join(axolithe_store::copies::STATUT), dit.to_string()).unwrap();
     };
     statut("restarting");
-    let copie = axolithe_store::effacement::avant(donnees.path(), axolithe_core::VERSION);
-    let vieille = axolithe_store::effacement::avant(donnees.path(), "0.7.1");
+    let copie = axolithe_store::copies::avant(donnees.path(), axolithe_core::VERSION);
+    let vieille = axolithe_store::copies::avant(donnees.path(), "0.7.1");
     for dossier in [&copie, &vieille] {
         std::fs::create_dir_all(dossier).unwrap();
         std::fs::write(dossier.join("axolithe.sqlite"), "copie").unwrap();
@@ -653,15 +653,18 @@ async fn effacee_pour_de_bon_elle_se_dit_a_qui_la_citait_et_la_copie_d_une_versi
         json!({"effacee": true})
     );
     assert_eq!(lue["messages"][2]["content"], "[The user deleted this conversation.]");
-    assert!(!vieille.exists());
+    let partie = async |copie: &Path, quand: &str| {
+        let la = async {
+            while copie.exists() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        assert!(tokio::time::timeout(AU_PLUS, la).await.is_ok(), "{quand}");
+    };
+    // (Celles de cet essai ne s'ouvrent pas : elles partent tout entières.)
+    partie(&vieille, "la copie d'avant une vieille version part aussitôt").await;
     assert!(copie.exists(), "elle ferait revenir la version d'avant");
     statut("done");
-    tokio::time::timeout(AU_PLUS, async {
-        while copie.exists() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("la copie part dès que la version est confirmée");
+    partie(&copie, "la copie part dès que la version est confirmée").await;
     arreter(lance).await;
 }

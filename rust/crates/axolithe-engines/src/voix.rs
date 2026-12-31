@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 use axolithe_core::file::{Genre as Travail, Lieu};
 use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_models::poids;
+use axolithe_models::workflows::travail::chemin_reel;
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
 
@@ -102,6 +104,10 @@ pub fn voix_integree(id: &str) -> Value {
 pub struct ModeleVoix {
     pub id: &'static str,
     pub nom: &'static str,
+    /// Sa famille, dans la page des modèles.
+    pub famille: &'static str,
+    /// Ce que sa licence permet, avec les mots des fiches (`model.license.kind`).
+    pub licence: &'static str,
     pub auteur: &'static str,
     pub modele: &'static str,
     pub projecteur: &'static str,
@@ -116,6 +122,8 @@ pub struct ModeleVoix {
 pub const ZONOS3_MINI: ModeleVoix = ModeleVoix {
     id: "zonos3-mini",
     nom: "ZONOS3 Mini",
+    famille: "ZONOS3",
+    licence: "open",
     auteur: "Zyphra",
     modele: "ZONOS3-Mini-Q8_0.gguf",
     projecteur: "mmproj-ZONOS3-Mini-F32.gguf",
@@ -344,6 +352,44 @@ impl Voix {
         trouves
     }
 
+    /// Ses fichiers, tels que `poids` les pèse et les efface.
+    fn version(&self) -> poids::Version {
+        let (modele, dossier) = (self.modele(), self.dossier());
+        poids::Version {
+            cle: modele.id.into(),
+            nom: modele.nom.into(),
+            pieces: self
+                .fichiers()
+                .into_iter()
+                .map(|(fichier, taille, la)| poids::Piece {
+                    chemin: la.then(|| chemin_reel(&dossier.join(fichier)).ok()).flatten(),
+                    attendu: taille,
+                    requise: true,
+                    reprenable: true,
+                })
+                .collect(),
+        }
+    }
+
+    /// « Effacer » : le moteur s'arrête, puis ses fichiers partent, s'ils sont dans le dossier des modèles.
+    pub async fn effacer(&self) -> Result<Value, Probleme> {
+        if self.telechargements.etat()["state"] == "running" {
+            return Err(Probleme::new(Code::TelechargementEnCours));
+        }
+        {
+            let _tour = self.file.lock().await;
+            self.arreter_ici().await;
+            let (version, dossier) = (self.version(), (self.options.modeles)());
+            tokio::task::spawn_blocking(move || {
+                let cle = version.cle.clone();
+                poids::effacer(&[version], &cle, &dossier)
+            })
+            .await
+            .map_err(Probleme::interne)??;
+        }
+        Ok(self.etat())
+    }
+
     /// Ce que `/api/voice` dit (sans les enregistrements, que la route ajoute).
     pub fn etat(&self) -> Value {
         let fichiers = self.fichiers();
@@ -365,18 +411,21 @@ impl Voix {
         } else {
             String::new()
         };
+        let pesee = poids::peser(&[self.version()], &(self.options.modeles)());
         let interne = self.interne();
         json!({
+            "storage": pesee.versions.values().next(),
             "installed": present && moteur,
             "reason": raison,
             "model": {
                 "id": modele.id,
                 "name": modele.nom,
+                "family": modele.famille,
                 "author": modele.auteur,
                 "bytes": fichiers.iter().map(|(_, taille, _)| taille).sum::<u64>(),
                 "left": fichiers.iter().filter(|(_, _, la)| !la).map(|(_, taille, _)| taille).sum::<u64>(),
                 "files": fichiers.iter().map(|(fichier, taille, la)| json!({ "file": fichier, "size": taille, "present": la })).collect::<Vec<_>>(),
-                "license": licence.map_or(Value::Null, |(nom, adresse)| json!({ "name": nom, "url": adresse })),
+                "license": licence.map_or(Value::Null, |(nom, adresse)| json!({ "name": nom, "url": adresse, "kind": modele.licence })),
             },
             "folder": dossier.to_string_lossy(),
             "languages": modele.langues,

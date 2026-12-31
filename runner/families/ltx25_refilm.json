@@ -7,6 +7,13 @@
     "name": "Changer d’angle (LTX 2.5)",
     "does": "Refilmer une vidéo faite depuis un autre angle : la même scène, les mêmes gestes, son son.",
     "group": "retouch",
+    "sheet": {
+      "family": "LTX 2.5",
+      "front": "camera",
+      "title": "Changer d’angle",
+      "says": "La même scène, vue d’ailleurs.",
+      "by": "LTX 2.5, et un LoRA de Cseti"
+    },
     "license": {
       "kind": "conditions",
       "name": "LTX-2.x Community License Agreement",

@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Base;
 use crate::Sql;
+use crate::copies::Geste;
 use crate::{effacement, instants, js};
 
 /// Les jours qu'une bobine passe dans la corbeille avant de partir pour de bon (`TRASH_DAYS`).
@@ -509,6 +510,23 @@ pub async fn a_la_corbeille(base: &Base) -> Result<Vec<Value>, Probleme> {
     .await
 }
 
+/// Comment une bobine qui vient de s'effacer s'efface d'une copie de la base. Une autre du même identifiant est restée : rien ne dit
+/// laquelle des deux était dans la copie.
+fn geste(transaction: &Transaction<'_>, id: &str) -> Result<Geste, Probleme> {
+    let reste: bool = transaction
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM bobines WHERE id = ?1)",
+            params![id],
+            |ligne| ligne.get(0),
+        )
+        .sql()?;
+    Ok(if reste {
+        Geste::Tout
+    } else {
+        Geste::Bobine(id.to_owned())
+    })
+}
+
 /// Une bobine de la corbeille effacée tout de suite, avec ses copies plus anciennes. Une bobine ouverte du même
 /// identifiant n'y perd rien. Rend les sons apportés de l'ordinateur qu'elle nommait.
 pub async fn effacer(base: &Base, id: &str) -> Result<BTreeSet<String>, Probleme> {
@@ -522,7 +540,7 @@ pub async fn effacer(base: &Base, id: &str) -> Result<BTreeSet<String>, Probleme
         if textes.is_empty() {
             return Err(Probleme::new(Code::BobineHorsCorbeille));
         }
-        effacement::pour_de_bon(&transaction)?;
+        effacement::pour_de_bon(&transaction, [geste(&transaction, &id)?])?;
         transaction.commit().sql()?;
         effacement::finir(connexion);
         Ok(textes.iter().filter_map(|texte| sons_de(texte)).flatten().collect())
@@ -557,7 +575,11 @@ pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<Stri
             }
         }
         if !parties.is_empty() {
-            effacement::pour_de_bon(&transaction)?;
+            let gestes: Vec<Geste> = parties
+                .iter()
+                .map(|id| geste(&transaction, id))
+                .collect::<Result<_, _>>()?;
+            effacement::pour_de_bon(&transaction, gestes)?;
         }
         transaction.commit().sql()?;
         effacement::finir(connexion);

@@ -12,16 +12,17 @@ import { noeud } from './noeud.mjs';
 
 let posees = 0;
 
-/** Rend vrai pour `oui`, faux pour `non` et pour Échap. */
-export function demander(titre, { mots = '', oui = 'Continuer', non = 'Annuler', entree = true } = {}) {
+/** Rend vrai pour `oui`, faux pour `non` et pour Échap. `dessous` : ce qui suit ses mots (un lien à lire) ; `classe`, `sorte` : son dessin à elle, celui de son oui. */
+export function demander(titre, { mots = '', dessous = [], classe = '', sorte = 'clair', oui = 'Continuer', non = 'Annuler', entree = true } = {}) {
   const id = `question-${++posees}`,
-    accepter = bouton({ mot: oui, sorte: 'clair', action: () => repondre(true) }),
+    accepter = bouton({ mot: oui, sorte, action: () => repondre(true) }),
     refuser = bouton({ mot: non, sorte: 'doux', action: () => repondre(false) }),
     fenetre = noeud(
       'dialog',
-      { classe: 'neuf question', 'aria-labelledby': id, 'aria-describedby': mots ? `${id}-mots` : null },
+      { classe: ['neuf question', classe].filter(Boolean).join(' '), 'aria-labelledby': id, 'aria-describedby': mots ? `${id}-mots` : null },
       noeud('h2', { id, texte: titre }),
       mots && noeud('p', { id: `${id}-mots`, texte: mots }),
+      ...dessous,
       noeud('div', { classe: 'question-gestes' }, refuser, accepter),
     );
   let reponse = false;

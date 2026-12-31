@@ -1,8 +1,5 @@
-import { engineOnly, engineText, roomText } from './missing-file.mjs';
-import { licenseBlock, restrictedOf } from './model-licenses.mjs';
-import { licenseSentence, linesOf, sizeText, speedOf } from './models-page.mjs';
+import { linesOf, speedOf } from './models-page.mjs';
 import { CHOICE_NAMES, SETTING_HELP, SETTING_NAMES, isSetting } from './setting-names.mjs';
-import { setupModelsUI } from './models-ui.mjs';
 import { dossierIntrouvable } from './dossier-modeles.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { nomsDesModeles } from './fiches.mjs';
@@ -78,7 +75,7 @@ export function setupNativeWorkflows(options) {
       onSettingsBusyChange = () => {},
       // A help bubble whose text changed while it may be shown.
       onHelpChange = () => {},
-      // (0.6.680) A page of the tab « Modèles » to show ('' : the table; 'modele', 'ajouter', 'localiser').
+      // (0.6.680) A page of the tab « Création » to show ('' : the list; 'famille', 'qui', 'modele', 'ajouter', 'localiser').
       onShowPage = () => {},
       // (0.6.683) « Ajouter un compte »: the tab of the accounts.
       onGoAccounts = () => {},
@@ -87,6 +84,8 @@ export function setupNativeWorkflows(options) {
       onGoLab = () => {},
       // The download followed from here is over, the settings closed perhaps: the Studio has its model.
       onDownloaded = () => {},
+      // The page of the models (parametres/creation/page.mjs), given what it can do here; none: nothing of it is drawn.
+      creation = null,
     } = options,
     $ = id => document.getElementById(id);
   let families = [];
@@ -152,13 +151,7 @@ export function setupNativeWorkflows(options) {
     hiddenWorkflows = 0,
     // What the shipped workflows can download, the download in progress, whether a token is kept.
     downloads = { offers: {}, job: { state: 'idle' }, hasToken: false },
-    following = false,
-    // (0.6.506) What the start of a download said of the engine under the list, which goes when it is stopped.
-    engineSaid = '',
-    // The workflow whose licences with conditions are shown to be confirmed, before its download;
-    // its « J’ai lu, télécharger », which takes the focus when the list is drawn again.
-    licenseAsked = '',
-    confirmFocus = null;
+    following = false;
   // Paths being registered from a file field: Save waits for them.
   const pendingFiles = new Set();
   const element = (tag, id, text = '') => {
@@ -350,8 +343,6 @@ export function setupNativeWorkflows(options) {
     runnerStatus();
     if (ready && $('settings').open) void refresh({ settings: false }).catch(failure => notice(failure.message));
   }
-  /** A licence with conditions among those of what a workflow downloads: read and confirmed first. */
-  const asksLicense = offer => restrictedOf(offer?.files).length > 0;
   // (0.6.119) The page « Modèles »: the lines the server sends (`models`: a model as the user names it, its
   // workflows and its versions), and the speed of the download under way (bytes a second, with what it was last
   // measured from).
@@ -360,33 +351,17 @@ export function setupNativeWorkflows(options) {
     sampled = null,
     startingDownload = false;
 
-  /** Starts the download of what `record` lacks; `accepted`: its licences with conditions were read and accepted. */
-  async function startDownload(record, accepted) {
+  /** Starts the download `id` of the server; `accepted`: its licences with conditions were read and accepted. */
+  async function startDownload(id, accepted) {
     // (0.6.288) One start at a time: the refusal of a second click (« déjà en cours ») was written in red
     // under the list while the first download went on.
     if (startingDownload) return;
     startingDownload = true;
     try {
       importStatus('');
-      licenseAsked = '';
       speed = 0;
       sampled = null;
-      downloads.job = await (await api('downloads/start', { id: record.id, ...(accepted ? { accepted: true } : {}) })).json();
-      // (0.6.479) The engine of a new installation comes with it: said where the end of the download is said. (Or
-      // with a version of a section downloaded on its own, model-sections.mjs.)
-      const offer = downloads.offers?.[record.id] ?? downloads.versions?.[record.id],
-        // (A file the engine converts needs it there: it comes before the files then, axolithe-models/telechargements.rs.)
-        when = engineOnly(offer)
-          ? 'maintenant'
-          : offer?.convert
-            ? 'avant les fichiers, qui en ont besoin'
-            : 'après les fichiers';
-      if (downloads.job.engine && offer?.engine?.bytes > 0)
-        importStatus(
-          (engineSaid =
-            `Le moteur de génération d’Axolithe s’installe ${when} : ` +
-            `environ ${sizeText(offer.engine.bytes)}, une seule fois pour tous les modèles.`),
-        );
+      downloads.job = await (await api('downloads/start', { id, ...(accepted ? { accepted: true } : {}) })).json();
       renderList();
       followDownload();
     } catch (failure) {
@@ -396,91 +371,13 @@ export function setupNativeWorkflows(options) {
       startingDownload = false;
     }
   }
-  /**
-   * « Télécharger · 27,3 Go », in the place of the version (capture 65): what the model lacks, the
-   * version Axolithe ships it with. Its licences are under the pointer; one with conditions is shown
-   * at the click, to accept or to refuse (19/11), and nothing is downloaded before.
-   */
-  function downloadControl(model, record, offer, bytes) {
-    const size = sizeText(bytes),
-      start = button(
-        '',
-        () => {
-          // (0.6.784, retour du 05/12) The token of Hugging Face is asked for when a download needs it, and there
-          // only: no token kept, the click leads to Paramètres › Cloud, Hugging Face lit (its one field is there).
-          if (offer.needsToken) {
-            licenseAsked = '';
-            importStatus('');
-            return void onGoToken(`${model.name} se télécharge avec votre jeton Hugging Face.`);
-          }
-          if (asksLicense(offer)) {
-            licenseAsked = record.id;
-            confirmFocus = null;
-            importStatus('');
-            renderList();
-            return void confirmFocus?.focus();
-          }
-          return startDownload(record, false);
-        },
-        'secondary model-download',
-      );
-    start.append(icon('download'), node('span', '', 'Télécharger · ' + size));
-    // (0.6.225) Converted after its download (Wan 2.2 Caméra): the room it needs meanwhile is said with it.
-    // (0.6.479) And the engine of a new installation, which the same click prepares.
-    const room = [roomText(offer), engineText(offer, sizeText)].filter(Boolean).join(' ');
-    start.setAttribute('aria-label', `Télécharger ${model.name} (${size})` + (room ? '. ' + room : ''));
-    // (0.6.479) Its files all here: the engine it fetches, as the Studio and the Bobine say it.
-    const named = licenseSentence(offer.files) || `Télécharger ${model.name} (${size})`;
-    start.title = engineOnly(offer)
-      ? engineText(offer, sizeText)
-      : room
-        ? `${named.replace(/\.?$/, '.')} ${room}`
-        : named;
-    start.dataset.nativeControl = 'true';
-    if (downloads.job.state === 'running') {
-      start.disabled = true;
-      start.dataset.unavailable = 'true';
-      start.title = 'Un autre téléchargement est en cours.';
+  /** « Arrêter »: what came is kept, and the next « Télécharger » goes on from there. */
+  async function stopDownload() {
+    try {
+      downloads.job = await (await api('downloads/cancel', {})).json();
+    } catch (failure) {
+      importStatus(failure.message, true);
     }
-    return start;
-  }
-  /** « Arrêter », in the place of « Télécharger » while its download runs (capture 68). */
-  function stopControl() {
-    const stop = button(
-      'Arrêter',
-      async () => {
-        try {
-          downloads.job = await (await api('downloads/cancel', {})).json();
-        } catch (failure) {
-          importStatus(failure.message, true);
-        }
-      },
-      'bouton creux model-stop',
-    );
-    stop.title = 'Arrêter le téléchargement ; il reprendra où il en était.';
-    stop.dataset.nativeControl = 'true';
-    return stop;
-  }
-  /** The licences with conditions of a download, under its line: « Refuser » downloads nothing. */
-  function licenseConfirm(record, offer) {
-    const block = node('div', 'model-license'),
-      actions = node('div', 'model-license-actions'),
-      licenses = licenseBlock({ node, files: offer.files, confirm: true }),
-      refuse = button(
-        'Refuser',
-        () => {
-          licenseAsked = '';
-          renderList();
-        },
-        'text-button',
-      ),
-      accept = button('Accepter et télécharger', () => startDownload(record, true), 'secondary');
-    refuse.dataset.nativeControl = accept.dataset.nativeControl = 'true';
-    confirmFocus = accept;
-    actions.append(refuse, accept);
-    if (licenses) block.append(licenses);
-    block.append(actions);
-    return block;
   }
   /** Keeps the version at `path` for the model of the workflow `workflowId`; the page is drawn with it. */
   async function pickVersion(workflowId, path) {
@@ -537,21 +434,6 @@ export function setupNativeWorkflows(options) {
     reset.dataset.nativeControl = 'true';
     return reset;
   }
-  /**
-   * « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Axolithe.
-   * (0.6.782, retour du 05/12) The row of a version has no switch « Proposé à Axolithe » any more (0.6.508): « Utiliser »
-   * is enough there, the switch is in the page of the model. A version that was not offered the last time it served
-   * comes back so (as its settings come back with it): said under the pointer of « Utiliser », never a surprise.
-   */
-  function useControl(part) {
-    const take = button('Utiliser', () => pickVersion(part.entry.id, part.version.path), 'text-button model-use');
-    take.setAttribute('aria-label', 'Utiliser ' + part.name);
-    take.title =
-      `Prendre ${part.label} : ${part.line.name} n’utilise qu’une version à la fois.` +
-      (part.offered === false ? ' Avec elle, il n’est pas proposé à Axolithe (réglé ainsi la dernière fois).' : '');
-    take.dataset.nativeControl = 'true';
-    return take;
-  }
   /** Follows a download while it runs; at its end, the list says again what each workflow lacks. */
   function followDownload() {
     if (following) return;
@@ -559,7 +441,8 @@ export function setupNativeWorkflows(options) {
     const step = async () => {
       try {
         const next = (await (await api('downloads')).json()).job;
-        const ended = downloads.job.state === 'running' && next.state !== 'running';
+        // (« Arrêter » may have been answered « arrêté » already: what is followed ends with the state read here.)
+        const ended = next.state !== 'running';
         downloads.job = next;
         // How fast it comes, for the time left under its line.
         const now = { at: Date.now(), received: next.received ?? 0 };
@@ -568,20 +451,11 @@ export function setupNativeWorkflows(options) {
         if (ended) {
           following = false;
           if (next.state === 'error') importStatus(next.error, true);
-          // (0.6.479) With the engine of a new installation, prepared and started by the same click.
-          else if (next.state === 'done')
-            importStatus(
-              next.engine === 'ready'
-                ? `${next.name} est prêt, avec le moteur de génération.`
-                : `${next.name} : fichiers téléchargés et rangés.`,
-            );
-          // (0.6.506) Stopped: « … s’installe maintenant » stayed under the list after « Arrêter » (27/11). What
-          // is left is on the button of its line again.
-          else if (engineSaid && $('native-import-status').textContent === engineSaid) importStatus('');
-          engineSaid = '';
+          const offer = downloads.offers?.[next.workflowId] ?? downloads.versions?.[next.workflowId];
           if ($('settings').open) await refresh({ settings: false }).catch(() => renderList());
           else renderList();
           onDownloaded();
+          await modelsUI?.fini(next, offer);
           return;
         }
         if ($('settings').open && !draft) updateProgress();
@@ -592,76 +466,56 @@ export function setupNativeWorkflows(options) {
     };
     setTimeout(step, 1000);
   }
-  /** The download in progress, without drawing the page again: its trait, its figures. */
+  /** The download in progress, without drawing the page again: its figures, and the colours of its scene. */
   function updateProgress() {
-    modelsUI.progress();
+    modelsUI?.progress();
   }
-  /**
-   * (0.6.680) The page « Modèles »: the table of the usages, the page of the model open, « Modèles cloud »
-   * (public/models-ui.mjs; « Ajouter un modèle » until 0.6.784). The list of a line a model (0.6.119-0.6.509) is
-   * gone: each of its actions is in the page of its model.
-   */
+  /** What the page of the models shows, drawn again with what the server said last. */
   function renderList() {
-    modelsUI.renderTable();
-    modelsUI.renderModel();
-    modelsUI.renderAdd();
+    modelsUI?.render();
     setBusy(busy);
   }
-  const modelsUI = setupModelsUI({
-    node,
-    icon,
-    api,
-    get: () => ({ lines: linesOf(models, workflows), workflows, downloads, families, hiddenWorkflows }),
-    el: {
-      table: () => $('workflow-list'),
-      page: () => $('model-page'),
-      modelBack: () => $('model-page-back'),
-      modelTitle: () => $('model-page-title'),
-      modelBadge: () => $('model-page-badge'),
-      modelDoes: () => $('model-page-does'),
-      modelBody: () => $('model-page-body'),
-      add: () => $('model-add-list'),
-      // (0.6.784) « Modèles cloud », at the head of the tab: greyed without an account that creates.
-      cloudOpen: () => $('models-cloud-open'),
-    },
-    show: page => onShowPage(page),
-    goAccounts: why => onGoAccounts(why),
-    goToken: why => onGoToken(why),
-    goLab: path => onGoLab(path),
-    status: (message, failed) => importStatus(message, failed),
-    setBusy: () => setBusy(busy),
-    refresh: () => refresh({ settings: false }),
-    // (0.6.784) Two windows: « Modifier », the settings and the LoRA of the model; « Localiser », its files.
-    settings: (record, name) => settingsInPage(record, name),
-    locate: (record, name) => edit(record, { name, part: 'files' }),
-    // (0.6.785) A folder chosen in the window of the system (the files of the voice); '' : nothing chosen.
-    pickFolder: async initial => {
-      try {
-        return (await run(signal => browse('directory', initial, signal))) || '';
-      } catch (failure) {
-        if (!controller.signal.aborted) importStatus(failure.message, true);
-        return '';
-      }
-    },
-    // (Tel que la page le tient : un second appui peut attendre que le premier soit gardé.)
-    offered: record => (inPage && draft?.id === record.id ? $('native-workflow-enabled').checked : record.enabled !== false),
-    setOffered,
-    unhide: async () => {
-      try {
-        const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());
-        if (result) apply(result, { settings: false });
-      } catch (failure) {
-        importStatus(failure.message, true);
-      }
-    },
-    resetControl,
-    downloadControl,
-    stopControl,
-    licenseConfirm,
-    useControl,
-    licenseAsked: () => licenseAsked,
-    speed: () => speed,
-  });
+  /** Paramètres › Création (parametres/creation/page.mjs): its one plug. Without it, the rest of this module works. */
+  const modelsUI =
+    creation?.({
+      api,
+      get: () => ({ lines: linesOf(models, workflows), workflows, downloads, families, hiddenWorkflows }),
+      show: page => onShowPage(page),
+      goAccounts: why => onGoAccounts(why),
+      goToken: why => onGoToken(why),
+      goLab: path => onGoLab(path),
+      status: (message, failed) => importStatus(message, failed),
+      setBusy: () => setBusy(busy),
+      refresh: () => refresh({ settings: false }),
+      start: startDownload,
+      stop: stopDownload,
+      speed: () => speed,
+      use: part => pickVersion(part.entry.id, part.version.path),
+      // (0.6.784) The settings and the LoRA of the model, in its page; « Localiser », its files, in a window.
+      settings: (record, name) => settingsInPage(record, name),
+      locate: (record, name) => edit(record, { name, part: 'files' }),
+      // (0.6.785) A folder chosen in the window of the system (the files of the voice); '' : nothing chosen.
+      pickFolder: async initial => {
+        try {
+          return (await run(signal => browse('directory', initial, signal))) || '';
+        } catch (failure) {
+          if (!controller.signal.aborted) importStatus(failure.message, true);
+          return '';
+        }
+      },
+      // (Tel que la page le tient : un second appui peut attendre que le premier soit gardé.)
+      offered: record => (inPage && draft?.id === record.id ? $('native-workflow-enabled').checked : record.enabled !== false),
+      setOffered,
+      unhide: async () => {
+        try {
+          const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());
+          if (result) apply(result, { settings: false });
+        } catch (failure) {
+          importStatus(failure.message, true);
+        }
+      },
+      resetControl,
+    }) ?? null;
   function apply(result, { settings = true } = {}) {
     workflows = result.workflows || [];
     if (result.models) models = result.models;
@@ -694,11 +548,11 @@ export function setupNativeWorkflows(options) {
   async function read(settings, session, refresh, signal) {
     const current = () => session === version && refresh === refreshVersion && !signal.aborted;
     try {
-      // (0.6.680) With the table of what each model knows how to do, and the licences (models-ui.mjs); not at the start
+      // (0.6.680) With the table of what each model knows how to do, and the licences (parametres/creation); not at the start
       // of the page (`table: false`), which waits for this answer and shows no table (each reads the workflows again).
       const [result] = await Promise.all([
         api('generation', undefined, { signal }).then(answer => answer.json()),
-        settings?.table === false ? null : modelsUI.load(signal),
+        settings?.table === false ? null : modelsUI?.load(signal),
       ]);
       if (!current()) return;
       const fill = settings?.settings !== false || owed === session;
@@ -2024,9 +1878,7 @@ export function setupNativeWorkflows(options) {
     if (inPage) leavePage();
     else if (draft) leaveEditor();
     importStatus('');
-    // A licence left unconfirmed is asked again from the start the next time.
-    licenseAsked = '';
-    modelsUI.reset();
+    modelsUI?.reset();
   }
   $('generation-test').onclick = async () => {
     if (busy || $('generation-test').getAttribute?.('aria-disabled') === 'true') return;
@@ -2041,8 +1893,6 @@ export function setupNativeWorkflows(options) {
     }
   };
   $('native-workflow-back').onclick = () => requestBack();
-  // (0.6.682) « ‹ Modèles » of the page of a model (« ‹ Krea 2 » over its versions).
-  $('model-page-back').onclick = () => modelsUI.back();
   $('native-workflow-close').onclick = () => options.onRequestClose?.();
   // (0.6.784) Saved at each change: what a control of the window says it changed (`change`: a switch, a list, a file,
   // a field left or Entrée in it), and what a button of it did (a LoRA removed, « Valeur de base »). A click in a
@@ -2090,8 +1940,8 @@ export function setupNativeWorkflows(options) {
     });
   };
   function importStatus(message, failed = false) {
-    // (0.6.682) Said where the user is: under the table, and in the page of a model.
-    const places = ['native-import-status', 'model-page-status', 'model-locate-status']
+    // (0.6.682) Said where the user is: over the list, in the page of a family, of a model.
+    const places = ['native-import-status', 'family-page-status', 'model-page-status', 'model-locate-status']
       .map(id => $(id))
       .filter(Boolean);
     for (const place of places) {
@@ -2099,7 +1949,7 @@ export function setupNativeWorkflows(options) {
       place.textContent = message;
       place.className = failed ? 'config-error' : 'field-help';
     }
-    const shown = modelsUI.opened() ? $('model-page-status') : $('native-import-status');
+    const shown = places.find(place => !place.closest?.('[data-settings-page][hidden]'));
     if (failed && shown) {
       shown.scrollIntoView?.({ block: 'nearest' });
       shown.focus();
@@ -2174,14 +2024,8 @@ export function setupNativeWorkflows(options) {
      * (Cartes graphiques) The table of the usages as the last reading of the settings gave it (GET /api/capabilities,
      * read at each opening): which model each usage takes by default, local or cloud. Null before it is read.
      */
-    capabilities: () => modelsUI.tableData() ?? null,
-    /**
-     * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Modèles cloud » (the
-     * page « ajouter ») is drawn again in sight, its chips measured; the table, back from a page, too.
-     */
-    pageShown: page => {
-      if (page === 'ajouter') modelsUI.renderAdd();
-      if (page === '') modelsUI.renderTable();
-    },
+    capabilities: () => modelsUI?.tableData() ?? null,
+    /** A page of the tab « Création » was shown (the frame of the settings tells it). */
+    pageShown: page => modelsUI?.shown(page),
   };
 }

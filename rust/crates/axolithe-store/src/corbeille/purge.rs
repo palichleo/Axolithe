@@ -18,8 +18,7 @@ pub fn purger_une(
     effacer_sans_vider(connexion, session, dossiers, id, &pourquoi)
 }
 
-/// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon, les copies de la base aussi
-/// vieilles aussi ; puis ce que Windows tenait au passage d'avant. Combien, et ce qui en reste à faire.
+/// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon ; puis ce que Windows tenait au passage d'avant. Combien, et ce qui en reste à faire.
 pub fn purger(
     connexion: &mut Connection,
     session: &Session,
@@ -60,7 +59,6 @@ pub fn purger(
         }
     }
     souvenirs::gestes::purger(connexion, maintenant_ms)?;
-    effacement::effacer_les_vieilles(connexion, maintenant_ms);
     vider(connexion, session, dossiers, occupe);
     Ok((purgees, suites))
 }

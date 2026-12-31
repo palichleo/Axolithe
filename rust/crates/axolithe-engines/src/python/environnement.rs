@@ -453,6 +453,8 @@ pub struct Appel {
     pub dossier: PathBuf,
     pub variables: Vec<(String, OsString)>,
     pub annulation: Annulation,
+    /// Un long travail que personne n'attend devant l'écran : ce que l'ordinateur fait d'autre passe devant.
+    pub en_fond: bool,
 }
 
 /// Ce qu'il a dit (la fin de chaque sortie).
@@ -474,6 +476,9 @@ pub async fn executer(appel: Appel) -> Result<Sortie, Probleme> {
     let mut commande = Commande::new(&appel.programme)
         .arguments(&appel.arguments)
         .dossier(&appel.dossier);
+    if appel.en_fond {
+        commande = commande.priorite_basse();
+    }
     for (nom, valeur) in &appel.variables {
         commande = commande.variable(nom, valeur);
     }
@@ -802,6 +807,7 @@ impl Environnement {
             dossier: self.0.options.racine.clone(),
             variables: variables(self.dossier()),
             annulation: annulation.clone(),
+            en_fond: false,
         }
     }
 

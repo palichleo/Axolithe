@@ -12,6 +12,8 @@
 //! Qu'une famille prenne un format, c'est elle qui le dit (`reads` de son composant), pas le fichier ; ce qui
 //! distingue ses fichiers des autres aussi (`fingerprint`, sinon `signature`).
 
+mod reecrits;
+
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -19,6 +21,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
+pub use self::reecrits::octets_reecrits;
 use crate::etroits;
 use crate::gguf::lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
 use crate::rangement;
@@ -127,7 +130,7 @@ fn refus(texte: impl Into<String>) -> Refus {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Tenseur {
     pub genre: String,
-    forme: Value,
+    pub forme: Value,
     pub octets: u64,
     pub debut: u64,
     pub piece: usize,

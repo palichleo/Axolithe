@@ -434,11 +434,11 @@ pub(crate) fn se_repete(proposition: &Proposition) -> bool {
             .is_none_or(|serie| serie.meme && serie.rang == 1)
 }
 
-/// Le modèle de cette proposition peut se changer : pas celui d'une prise refaite, d'un brouillon à finir, d'un clip
-/// filmé de nouveau ou d'une maquette.
+/// Le modèle de cette proposition peut se changer : pas celui d'une prise refaite, d'un brouillon à finir, d'une prise vue d'un
+/// autre angle ou d'une maquette.
 pub(crate) fn change_de_modele(proposition: &Proposition) -> bool {
     proposition.refaite_de.is_none()
-        && proposition.refilm.is_none()
+        && !proposition.vue_d_ailleurs()
         && proposition.maquette.is_none()
         && !proposition.arguments.contains_key("reuse_output")
 }

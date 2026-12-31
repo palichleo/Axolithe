@@ -2169,6 +2169,15 @@ async fn la_voix_dite_et_gardee() {
         )
     );
     drop(creation);
+    // « Effacer » : le moteur les lâche, puis ils partent.
+    let place = vue["storage"]["here"].as_u64().unwrap();
+    assert!(place > 0 && vue["storage"]["free"] == place, "{}", vue["storage"]);
+    let effacee = demander(&lance, "POST", "/api/voice/delete", "{}").await.json();
+    assert_eq!(
+        (&effacee["installed"], &effacee["storage"]["here"]),
+        (&json!(false), &json!(0)),
+        "{effacee}"
+    );
     arreter(lance).await;
 }
 

@@ -44,14 +44,14 @@
   margin-right: 8px;
   padding: 0 10px;
 }
-#settings .settings-block > h3 ~ :is(.settings-card, .mx-card, .mx-none-kind):not(.reg-tuiles) {
+#settings .settings-block > h3 ~ :is(.settings-card, .mx-card):not(.reg-tuiles) {
   border-top: 1px solid var(--fil);
 }
 #settings .settings-block > .reg-tuiles {
   padding: 2px 18px 18px; /* (2 : le tour de l’image choisie) */
 }
 /* Rien à montrer : la même phrase partout. */
-#settings .settings-block :is(.llm-empty, .history-trash-empty, .mx-none-kind) {
+#settings .settings-block :is(.llm-empty, .history-trash-empty) {
   margin: 0;
   padding: 18px;
   color: var(--gris-2);

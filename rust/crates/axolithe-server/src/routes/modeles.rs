@@ -25,7 +25,7 @@ use axolithe_models::loras_llm::Lora;
 use axolithe_models::origine::Marque;
 use axolithe_models::reglages::{self as reglages_du_llm, Dflash};
 use axolithe_models::reunis::Modele;
-use axolithe_models::sources::{self, licences_par_workflow};
+use axolithe_models::sources::{self, Licence, licences_par_workflow};
 use axolithe_models::telechargements::{AbsentPour, DossierDe, Telechargements};
 use axolithe_models::workflows::{self, Origine, Workflow};
 use axolithe_store::reglages::{self, Cle};
@@ -41,6 +41,7 @@ use crate::reponse::{Resultat, json};
 use crate::routes::distants::tenir_le_chat;
 
 pub(crate) mod loras;
+pub(crate) mod preparer;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -50,6 +51,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/models/select", route_post(choisir))
         .route("/api/models/files", route_get(fichiers_du_llm))
         .route("/api/models/loras", route_get(loras::lister))
+        .route("/api/models/loras/prepare", route_post(preparer::preparer))
+        .route("/api/models/loras/prepare/cancel", route_post(preparer::arreter))
         .route("/api/models/remove", route_post(retirer))
         .route("/api/downloads", route_get(telechargement))
         .route("/api/downloads/start", route_post(commencer))
@@ -75,6 +78,7 @@ impl Modeles {
         catalogue: &crate::routes::catalogue::CatalogueServeur,
         coffre: Arc<dyn Coffre>,
         moteur_python: &axolithe_engines::python::MoteurPython,
+        donnees: &Path,
     ) -> Self {
         let sources = sources::lire_catalogue(&catalogue.moteur.join("downloads.json"));
         let (lus, familles_lues) = (catalogue.dossiers.clone(), catalogue.familles.clone());
@@ -94,7 +98,11 @@ impl Modeles {
             telechargements: Telechargements::new(sources, catalogue.registre_des_fichiers(), dossier_de, coffre)
                 .avec_fin(fin)
                 .avec_dossiers_choisis(absent)
-                .avec_moteur(Arc::new(MoteurAPreparer(moteur_python.clone()))),
+                .avec_moteur(Arc::new(MoteurAPreparer(moteur_python.clone())))
+                .avec_conversion(
+                    crate::routes::conversion::convertisseur(moteur_python),
+                    donnees.join("telechargement-conversion.json"),
+                ),
             familles: catalogue.familles.clone(),
             moteur: catalogue.moteur.clone(),
             dossiers: catalogue.dossiers.clone(),
@@ -804,7 +812,7 @@ fn definitions(etat: &Etat) -> Result<Vec<(Origine, Workflow)>, Probleme> {
 }
 
 /// Les fichiers d'un modèle livré : téléchargés en arrière-plan, suivis par `GET /api/downloads`. `accepted` : les
-/// licences à conditions de ces fichiers ont été montrées, lues et confirmées.
+/// licences à conditions de ces fichiers ont été montrées, lues et confirmées ; l'accord est gardé (`accords`).
 async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     if etat.arret.est_annulee() {
@@ -831,12 +839,37 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         ),
     };
     let accepte = entree.get("accepted") == Some(&Value::Bool(true));
+    if accepte {
+        garder_l_accord(&etat, etat.modeles.telechargements.a_accepter(&workflow)).await?;
+    }
     let etat_tache = etat
         .modeles
         .telechargements
         .commencer(&workflow, livre, accepte)
         .await?;
     Ok(json(StatusCode::OK, &etat_tache))
+}
+
+/// Ces licences ont été lues et acceptées, telles qu'elles sont écrites aujourd'hui.
+async fn garder_l_accord(etat: &Etat, licences: Vec<Licence>) -> Result<(), Probleme> {
+    if licences.is_empty() {
+        return Ok(());
+    }
+    let date = axolithe_store::instants::maintenant();
+    let gardes = reglages::changer(&etat.base, Cle::Licences, move |avant| {
+        Ok(axolithe_models::accords::avec(avant, &licences, &date))
+    })
+    .await?;
+    etat.modeles.telechargements.charger_les_accords(Some(&gardes));
+    Ok(())
+}
+
+/// Au lancement : les licences déjà acceptées.
+pub async fn au_lancement(etat: &Etat) {
+    match reglages::lire(&etat.base, Cle::Licences).await {
+        Ok(gardes) => etat.modeles.telechargements.charger_les_accords(gardes.as_ref()),
+        Err(probleme) => tracing::warn!("licences acceptées : {probleme}"),
+    }
 }
 
 async fn arreter(State(etat): State<Etat>) -> Resultat {

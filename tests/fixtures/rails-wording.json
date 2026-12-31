@@ -858,6 +858,119 @@
        "additionalProperties": false
       }
      }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "change_angle",
+      "description": "Show a video or an image already made from another camera angle: same scene, same moment. A new take is made, the first one stays. Not to make it again, nor to change what it shows.",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "object",
+         "properties": {
+          "image": {
+           "type": "integer",
+           "minimum": 0,
+           "description": "Position of an image the user attached (0 = first)."
+          },
+          "resource": {
+           "type": "string",
+           "description": "ID of an active resource."
+          },
+          "frame": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2,
+           "description": "Frame of a video resource used as an image."
+          },
+          "output": {
+           "type": "string",
+           "description": "run_id of an earlier result in this conversation."
+          },
+          "index": {
+           "type": "integer",
+           "minimum": 0,
+           "description": "Output position within that run (default 0)."
+          },
+          "take": {
+           "type": "integer",
+           "minimum": 1,
+           "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
+          }
+         },
+         "additionalProperties": false,
+         "description": "The take to show from elsewhere."
+        },
+        "side": {
+         "type": "string",
+         "enum": [
+          "front",
+          "front_right",
+          "right",
+          "back_right",
+          "back",
+          "back_left",
+          "left",
+          "front_left"
+         ],
+         "description": "Where the camera stands. left, right: in profile. Omit it to stay in front."
+        },
+        "height": {
+         "type": "string",
+         "enum": [
+          "low",
+          "level",
+          "elevated",
+          "high"
+         ],
+         "description": "low: looking up. elevated, high: looking down. Omit it to stay level."
+        },
+        "distance": {
+         "type": "string",
+         "enum": [
+          "close",
+          "medium",
+          "wide"
+         ],
+         "description": "Only when asked: nearer or farther. Images only."
+        },
+        "from": {
+         "type": "object",
+         "properties": {
+          "side": {
+           "type": "string",
+           "enum": [
+            "front",
+            "front_right",
+            "right",
+            "back_right",
+            "back",
+            "back_left",
+            "left",
+            "front_left"
+           ]
+          },
+          "height": {
+           "type": "string",
+           "enum": [
+            "low",
+            "level",
+            "elevated",
+            "high"
+           ]
+          }
+         },
+         "description": "When the camera moves during the video, as in « tourne autour » or « de face à profil »: where it starts. side and height are then where it ends."
+        }
+       },
+       "required": [
+        "source"
+       ],
+       "additionalProperties": false
+      }
+     }
     }
    ],
    "fresh": [
@@ -2050,6 +2163,133 @@
        "required": [
         "source",
         "intention"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "change_angle",
+      "description": "Show a video or an image already made from another camera angle: same scene, same moment. A new take is made, the first one stays. Not to make it again, nor to change what it shows.",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "take": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "take"
+           ]
+          },
+          {
+           "type": "object",
+           "properties": {
+            "ref": {
+             "type": "integer"
+            },
+            "frame": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "ref"
+           ]
+          },
+          {
+           "type": "object",
+           "properties": {
+            "output": {
+             "type": "string",
+             "enum": [
+              "44444444-4444-4444-8444-444444444444"
+             ],
+             "description": "run_id of an earlier result in this conversation."
+            },
+            "index": {
+             "type": "integer",
+             "minimum": 0,
+             "description": "Output position within that run (default 0)."
+            }
+           },
+           "required": [
+            "output"
+           ]
+          }
+         ],
+         "description": "The take to show from elsewhere."
+        },
+        "side": {
+         "type": "string",
+         "enum": [
+          "front",
+          "front_right",
+          "right",
+          "back_right",
+          "back",
+          "back_left",
+          "left",
+          "front_left"
+         ],
+         "description": "Where the camera stands. left, right: in profile. Omit it to stay in front."
+        },
+        "height": {
+         "type": "string",
+         "enum": [
+          "low",
+          "level",
+          "elevated",
+          "high"
+         ],
+         "description": "low: looking up. elevated, high: looking down. Omit it to stay level."
+        },
+        "distance": {
+         "type": "string",
+         "enum": [
+          "close",
+          "medium",
+          "wide"
+         ],
+         "description": "Only when asked: nearer or farther. Images only."
+        },
+        "from": {
+         "type": "object",
+         "properties": {
+          "side": {
+           "type": "string",
+           "enum": [
+            "front",
+            "front_right",
+            "right",
+            "back_right",
+            "back",
+            "back_left",
+            "left",
+            "front_left"
+           ]
+          },
+          "height": {
+           "type": "string",
+           "enum": [
+            "low",
+            "level",
+            "elevated",
+            "high"
+           ]
+          }
+         },
+         "description": "When the camera moves during the video, as in « tourne autour » or « de face à profil »: where it starts. side and height are then where it ends."
+        }
+       },
+       "required": [
+        "source"
        ],
        "additionalProperties": false
       }

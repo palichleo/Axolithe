@@ -995,7 +995,7 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                 Err(probleme) => refuser(natif, probleme),
             }
         }
-        Some(Outil::Creation(_)) => creation(lu, appel, &conversation, &projet).await,
+        Some(Outil::Creation(_) | Outil::Angle) => creation(lu, appel, &conversation, &projet).await,
         None => Err(Probleme::new(Code::AgentOutilIndisponible)),
     }
 }

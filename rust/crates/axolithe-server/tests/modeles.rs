@@ -669,6 +669,79 @@ async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
     let (statut, refus) = demander(&lance, "POST /api/downloads/start", Some(json!({ "id": restreint }))).await;
     assert_eq!(statut, 409, "{refus}");
     assert!(refus["error"].as_str().unwrap().contains("à conditions"), "{refus}");
+    // Celle d'un éditeur qui demande un compte : acceptée, elle ne se redemande plus, même relancé ; le compte, si.
+    let (_, vu) = demander(&lance, "GET /api/generation", None).await;
+    let reserve = vu["downloads"]["offers"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, offre)| offre["gated"] == true && offre["restricted"] == true)
+        .map(|(id, _)| id.clone())
+        .unwrap();
+    let demande = |accepte: Value| json!({ "id": reserve, "accepted": accepte });
+    let (statut, _) = demander(&lance, "POST /api/downloads/start", Some(demande(json!(true)))).await;
+    assert_eq!(statut, 403);
+    arreter(lance).await;
+    let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
+    let (statut, _) = demander(&lance, "POST /api/downloads/start", Some(demande(Value::Null))).await;
+    assert_eq!(statut, 403);
+    let (_, vu) = demander(&lance, "GET /api/generation", None).await;
+    let fichiers = vu["downloads"]["offers"][&reserve]["files"].as_array().unwrap();
+    assert!(
+        fichiers
+            .iter()
+            .map(|fichier| &fichier["license"])
+            .filter(|licence| licence["restricted"] == true)
+            .all(|licence| licence["accepted"] == true)
+    );
+    arreter(lance).await;
+}
+
+/// « Effacer » un modèle de création : seulement dans le dossier des modèles ; un fichier rangé ailleurs reste, avec sa raison.
+#[tokio::test]
+async fn effacer_un_modele_rend_sa_place_et_ne_touche_pas_a_ce_qui_est_ailleurs() {
+    const MODELE: &str = "5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85";
+    let dossier = axolithe_essais::dossier().unwrap();
+    let (modeles, ailleurs) = (dossier.path().join("models"), dossier.path().join("comfy"));
+    let octets = axolithe_essais::pth::agrandisseur(false);
+    let poser = |ou: &Path| {
+        std::fs::create_dir_all(ou).unwrap();
+        std::fs::write(ou.join("RealESRGAN_x4plus.pth"), &octets).unwrap();
+        ou.join("RealESRGAN_x4plus.pth")
+    };
+    let fichier = poser(&modeles.join("upscale_models"));
+    let lance = lancer_sur(&dossier.path().join("data"), &modeles).await;
+    let peser = async || {
+        let (statut, pesee) = demander(&lance, "GET /api/generation/storage", None).await;
+        assert_eq!(statut, 200, "{pesee}");
+        pesee
+    };
+    let effacer = async || {
+        let corps = json!({ "key": MODELE });
+        demander(&lance, "POST /api/generation/storage/delete", Some(corps)).await
+    };
+    let pesee = peser().await;
+    let taille = json!(octets.len());
+    assert_eq!(
+        pesee["versions"][MODELE],
+        json!({ "bytes": taille, "here": taille, "free": taille, "keep": "" })
+    );
+    assert_eq!(pesee["total"], taille);
+    let (statut, bilan) = effacer().await;
+    assert_eq!((statut, &bilan["freed"]), (200, &taille), "{bilan}");
+    assert!(!fichier.exists());
+    assert_eq!(peser().await["versions"][MODELE]["here"], 0);
+    assert_eq!(effacer().await.0, 404);
+    // Dans un dossier à part (ComfyUI…), il sert, et il reste.
+    let fichier = poser(&ailleurs);
+    let reglages = json!({ "generation": { "enabled": true, "upscaleRoot": ailleurs.to_string_lossy() } });
+    let (statut, garde) = demander(&lance, "POST /api/settings", Some(reglages)).await;
+    assert_eq!(statut, 200, "{garde}");
+    let version = &peser().await["versions"][MODELE];
+    assert_eq!((&version["here"], &version["free"]), (&taille, &json!(0)));
+    assert!(version["keep"].as_str().unwrap().contains("ailleurs"), "{version}");
+    assert_eq!(effacer().await.0, 409);
+    assert!(fichier.exists());
     arreter(lance).await;
 }
 

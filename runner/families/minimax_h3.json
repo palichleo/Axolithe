@@ -6,6 +6,10 @@
     "name": "MiniMax H3",
     "does": "Vidéos de 5 à 15 s, avec le son.",
     "group": "video",
+    "sheet": {
+      "about": "Des vidéos de 5 à 15 secondes, avec le son.",
+      "front": "subjects"
+    },
     "license": {
       "kind": "conditions",
       "name": "MiniMax H3 Community License Agreement",
@@ -13,8 +17,29 @@
     },
     "order": 2,
     "names": [
-      { "match": "omni", "name": "Omni", "usages": ["video", "subjects", "extend"] },
-      { "match": "^(?!.*ref2va).*fl2va", "name": "De base", "usages": ["video", "animate", "between"] }
+      {
+        "match": "omni",
+        "name": "Omni",
+        "usages": ["video", "subjects", "extend"],
+        "sheet": {
+          "title": "Garder vos sujets",
+          "says": "Vos personnages, vos animaux ou vos objets, d’après une à trois images.",
+          "by": "H3 Omni, par FastVideo",
+          "front": "subjects"
+        }
+      },
+      {
+        "match": "^(?!.*ref2va).*fl2va",
+        "name": "De base",
+        "usages": ["video", "animate", "between"],
+        "sheet": {
+          "title": "D’une image à l’autre",
+          "says": "Commence sur une image, finit sur une autre. En 20 étapes.",
+          "by": "H3 de base",
+          "front": "between",
+          "steps": 20
+        }
+      }
     ],
     "downloads": ["minimax_h3_fl2va_pruned_int8_convrot.safetensors"]
   },

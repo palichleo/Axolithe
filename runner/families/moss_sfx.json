@@ -6,6 +6,13 @@
     "name": "MOSS-SoundEffect v2",
     "does": "Bruitages.",
     "group": "audio",
+    "sheet": {
+      "family": "MOSS-SoundEffect",
+      "about": "Des bruitages et des ambiances.",
+      "title": "Faire un bruitage",
+      "says": "Des pas, la pluie, une porte : ce que vous décrivez.",
+      "by": "MOSS-SoundEffect v2"
+    },
     "license": {
       "kind": "open",
       "name": "Apache-2.0",

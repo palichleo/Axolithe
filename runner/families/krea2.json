@@ -6,6 +6,13 @@
     "name": "Krea 2",
     "does": "Photos, illustrations, retouche d’une image.",
     "group": "image",
+    "sheet": {
+      "about": "Photos et illustrations.",
+      "front": "image",
+      "title": "Créer et modifier",
+      "says": "D’après vos mots, ou à partir de votre image.",
+      "by": "Krea 2 Turbo"
+    },
     "license": {
       "kind": "conditions",
       "name": "Krea 2 Community License Agreement v.1",

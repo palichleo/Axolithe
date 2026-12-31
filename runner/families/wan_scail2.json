@@ -6,6 +6,14 @@
     "name": "Wan 2.1 SCAIL-2",
     "does": "Remplacer un personnage dans une vidéo.",
     "group": "video",
+    "sheet": {
+      "family": "Wan",
+      "front": "replace",
+      "title": "Remplacer quelqu’un",
+      "says": "Les mêmes gestes, un autre personnage.",
+      "by": "SCAIL-2, sur Wan 2.1",
+      "order": 4
+    },
     "license": {
       "kind": "open_except_arms",
       "name": "SAM License",
