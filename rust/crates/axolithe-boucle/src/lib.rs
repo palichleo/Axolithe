@@ -26,6 +26,7 @@ pub mod local;
 pub mod maquettes;
 pub mod notes;
 pub mod passage;
+pub mod prises_lues;
 pub mod relire;
 pub mod repete;
 pub mod taches;

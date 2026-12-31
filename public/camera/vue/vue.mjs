@@ -1,8 +1,10 @@
 /**
  * Ce que la caméra voit : la photo tant qu'elle reste en face (plus près, plus loin), le mannequin dès qu'elle la quitte. La
- * photo ne sait rien de ses autres côtés : elle ne reste jamais là pendant que la caméra tourne.
+ * photo ne sait rien de ses autres côtés : elle ne reste jamais là pendant que la caméra tourne. Sans carte graphique, la photo
+ * reste, assombrie, et suit ce que la main déplace ; sans photo, le mannequin est plat.
  */
-import { RAD, long } from '../vecteurs.mjs';
+import { RAD, fois, long, plus } from '../vecteurs.mjs';
+import { vuePlate } from './plat.mjs';
 
 // La photo de loin : ce qui l'entoure est elle-même, réduite à quelques points puis étalée, et assombrie.
 const FLOU = 20;
@@ -22,16 +24,27 @@ const cote = (image, l, h) => (image[l] || image[h]);
 /** `photo` : une image ou une vidéo de la page. */
 const tailleDe = photo => ({ l: cote(photo, 'naturalWidth', 'videoWidth'), h: cote(photo, 'naturalHeight', 'videoHeight') });
 
-/** Le dessinateur de cette vue. `decor` : vue/decor.mjs, ou null : la photo seule, assombrie quand la caméra la quitte. */
+/** Ce que l'optique de cette caméra fait d'une vue de `l` × `h` (decor.mjs, `mannequin`, `K`). */
+export function optique({ fov }, l, h) {
+  const f = 1 / Math.tan((fov * RAD) / 2);
+  return [(f * h) / l, f];
+}
+/** Où tombe, dans l'image, le milieu de la photo quand la caméra regarde à côté : en parts de sa hauteur, vers la droite et vers le bas. */
+function decalage({ o, d }) {
+  if (d[2] > -0.1) return [0, 0];
+  const [x, y] = plus(o, fois(d, (-1 - o[2]) / d[2])), haut = 2 * Math.tan((CHAMP * RAD) / 2);
+  return [-x / haut, y / haut];
+}
+/** Le dessinateur de cette vue. `decor` : vue/decor.mjs, ou null sans carte graphique. */
 export function peintre(decor) {
   const flou = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
 
-  /** La photo couvre la vue de face ; `zoom` : combien de fois plus grande. */
-  function poserLaPhoto(c, photo, zoom, l, h) {
+  /** La photo couvre la vue de face ; `zoom` : combien de fois plus grande ; `glisse` : `decalage`, de combien elle s'en va. */
+  function poserLaPhoto(c, photo, zoom, [gx, gy], l, h) {
     const { l: il, h: ih } = tailleDe(photo);
     if (!(il > 0 && ih > 0)) return false;
     const k = Math.max(l / il, h / ih) * zoom, pl = il * k, ph = ih * k;
-    if (zoom < 0.999) {
+    if (zoom < 0.999 || gx || gy) {
       flou.width = FLOU;
       flou.height = Math.max(2, Math.round((FLOU * h) / l));
       flou.getContext('2d').drawImage(photo, 0, 0, flou.width, flou.height);
@@ -40,31 +53,30 @@ export function peintre(decor) {
       c.fillStyle = `rgba(9,9,8,${PENOMBRE})`;
       c.fillRect(0, 0, l, h);
     }
-    c.drawImage(photo, (l - pl) / 2, (h - ph) / 2, pl, ph);
+    c.drawImage(photo, (l - pl) / 2 + gx * h * zoom, (h - ph) / 2 + gy * h * zoom, pl, ph);
     return true;
   }
   /**
-   * `P` : la caméra (geste.mjs, `poseA`, vue sous CHAMP) ; `venue` : la part du mannequin, de 0 à 1. Rend vrai si la photo ou
-   * le mannequin a été dessiné.
+   * `P` : la caméra (geste.mjs, `poseA`, vue sous CHAMP) ; `venue` : la part du mannequin, de 0 à 1 ; `autour` : son décor, `monde`,
+   * `defile` et `pas` (decor.mjs, `mannequin`).
    */
-  return function peindre(toile, { P, photo, venue }) {
+  return function peindre(toile, { P, photo, venue, autour }) {
     const c = toile.getContext('2d'), { width: l, height: h } = toile;
     c.clearRect(0, 0, l, h);
     // (Un zoom resserre le champ, un pas en avant rapproche : la photo grandit autant.)
     const zoom = Math.tan((CHAMP * RAD) / 2) / Math.tan((P.fov * RAD) / 2) / Math.max(0.05, long([P.o[0], P.o[1], P.o[2] + 1])),
-      vue = photo && (venue < 1 || !decor) ? poserLaPhoto(c, photo, zoom, l, h) : false;
+      vue = photo && (venue < 1 || !decor) ? poserLaPhoto(c, photo, zoom, decalage(P), l, h) : false;
     if (!decor) {
       if (vue && venue > 0) {
         c.fillStyle = `rgba(9,9,8,${PENOMBRE * venue})`;
         c.fillRect(0, 0, l, h);
       }
-      return vue;
+      if (!vue) vuePlate(c, P, l, h, autour);
+      return;
     }
     const part = vue ? venue : 1;
-    if (part <= 0) return true;
-    const f = 1 / Math.tan((P.fov * RAD) / 2);
-    decor.mannequin(P, [(f * h) / l, f], l, h, { venue: part, cote: Math.max(8, Math.round(l / CARRES)) });
+    if (part <= 0) return;
+    decor.mannequin(P, optique(P, l, h), l, h, { ...autour, venue: part, cote: Math.max(8, Math.round(l / CARRES)) });
     decor.verser(c, l, h);
-    return true;
   };
 }

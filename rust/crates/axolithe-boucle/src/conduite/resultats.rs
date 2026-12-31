@@ -16,7 +16,7 @@ const REGARD: Duration = Duration::from_millis(25);
 impl Conduite {
     /// Dans la demande au modèle, chaque résultat arrivé prend la place de celui de son appel.
     pub(super) fn dire_les_resultats(&self, demande: &mut Value) {
-        let arrives = self.services.creations.resultats_arrives(&self.vivant.conversation);
+        let arrives = self.services.prises.resultats_arrives(&self.vivant.conversation);
         for (appel, contenu) in arrives {
             for cle in ["messages", axolithe_agent::corps::ENTIERE] {
                 let messages = demande.get_mut(cle).and_then(Value::as_array_mut);
@@ -34,7 +34,7 @@ impl Conduite {
         if attendent.is_empty() {
             return 0;
         }
-        let arrives = self.services.creations.resultats_arrives(&self.vivant.conversation);
+        let arrives = self.services.prises.resultats_arrives(&self.vivant.conversation);
         let venu = |m: &Value| arrives.iter().any(|(appel, _)| repond_a(m, appel));
         attendent.into_iter().filter(|m| !venu(m)).count()
     }

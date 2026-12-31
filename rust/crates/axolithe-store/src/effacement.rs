@@ -1,4 +1,5 @@
-//! Ce qu'une prise effacée pour de bon laisse sur le disque, parti avec elle (lib/erase-media.mjs) : son fichier
+//! Ce qu'une prise effacée pour de bon laisse sur le disque, parti avec elle (lib/erase-media.mjs ; de même ce qu'a
+//! écrit une création coupée d'une conversation effacée) : son fichier
 //! dans le dossier des sorties, l'image à côté d'un objet en 3D, la fiche que le moteur a écrite d'elle
 //! (`output-manifests/<nom>.json`, son travail et son prompt), le guide d'un clip guidé (à côté d'elle), les lignes de ce travail dans le journal des
 //! générations, et les caches faits des prompts (vidés en entier : rien n'y dit à qui).
@@ -33,6 +34,7 @@ use axolithe_core::Probleme;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
+use crate::en_cours::effacer_la_coupee;
 use crate::medias::{Source, fichier_genere};
 use crate::prises::{Session, sources_citees};
 use crate::reglages::{Cle, ecrire_dans, lire_dans};
@@ -45,13 +47,15 @@ pub const CACHES_DES_PROMPTS: [[&str; 2]; 3] = [
     ["runner-input", "maquette"],
 ];
 /// La fin du nom du guide gardé avec un clip guidé (`output-manifests/<nom>.guide.mp4`, `axolithe-create`).
-pub const FIN_DU_GUIDE: &str = ".guide.mp4";
+pub(crate) const FIN_DU_GUIDE: &str = ".guide.mp4";
 const ESSAIS: u32 = 12;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 struct File {
     fichiers: Vec<Source>,
     travaux: Vec<String>,
+    /// Les créations coupées des conversations effacées, par le nom de leurs fichiers.
+    coupees: Vec<String>,
     caches: bool,
     /// Les copies de la base sont à effacer.
     copies: bool,
@@ -80,11 +84,20 @@ fn lire_file(connexion: &Connection) -> Result<File, Probleme> {
         .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()))
         .map(str::to_string)
         .collect();
+    let coupees = gardee
+        .get("cut")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
     let marque = |cle: &str| gardee.get(cle) == Some(&Value::Bool(true));
     let restes = gardee.get("rests").and_then(Value::as_array).into_iter().flatten();
     Ok(File {
         fichiers,
         travaux,
+        coupees,
         caches: marque("caches"),
         copies: marque("copies"),
         journal: marque("journal"),
@@ -107,7 +120,7 @@ fn ecrire_file(connexion: &Connection, file: &File) -> Result<(), Probleme> {
         Cle::Effacements,
         Some(&json!({
             "version": 1, "files": fichiers, "jobs": file.travaux, "caches": file.caches, "copies": file.copies,
-            "journal": file.journal, "rests": restes,
+            "journal": file.journal, "rests": restes, "cut": file.coupees,
         })),
     )
 }
@@ -126,6 +139,18 @@ pub(crate) fn messages_partis(connexion: &Connection, restes: Vec<Reste>, creati
     file.journal = true;
     file.caches |= creation;
     ajouter(&mut file, restes);
+    ecrire_file(connexion, &file)
+}
+
+/// Les créations coupées (`en_cours`) d'une conversation effacée pour de bon dans cette transaction : ce que le moteur en a
+/// écrit part avec elle, et leur prompt des caches et du journal des générations.
+pub(crate) fn creations_coupees(connexion: &Connection, noms: Vec<String>) -> Result<(), Probleme> {
+    if noms.is_empty() {
+        return Ok(());
+    }
+    let mut file = lire_file(connexion)?;
+    file.caches = true;
+    file.coupees.extend(noms);
     ecrire_file(connexion, &file)
 }
 
@@ -219,6 +244,10 @@ pub struct Lieux<'a> {
 pub fn vider(connexion: &Connection, session: &Session, lieux: &Lieux<'_>, occupe: bool) -> Result<Bilan, Probleme> {
     let mut file = lire_file(connexion)?;
     let mut bilan = Bilan::default();
+    for nom in std::mem::take(&mut file.coupees) {
+        let ecrits = effacer_la_coupee(lieux.sorties, lieux.donnees, &nom);
+        file.fichiers.extend(ecrits);
+    }
     if !file.fichiers.is_empty() {
         let citees = sources_citees(connexion, session)?;
         for source in std::mem::take(&mut file.fichiers) {

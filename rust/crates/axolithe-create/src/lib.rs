@@ -1,8 +1,8 @@
 //! Axolithe, la création : de la demande à la prise rangée (étape 5, ARCHITECTURE.md § 11).
 //!
 //! - `createur` : ce que les routes et la boucle de l'agent appellent (lib/tool-runtime.mjs, `ToolRuntime`, en
-//!   types) ; `demande`, `revision`, `attente`, `execution`, `rangement`, `relance`, `entrees`, `series`, `reprise` : son
-//!   travail.
+//!   types) ; `demande`, `revision`, `attente`, `execution`, `rangement`, `relance`, `entrees`, `series` : son
+//!   travail. (La prise rangée et la reprise au lancement sont à la base : `axolithe_store::en_cours`.)
 //! - `cadre`, `choix` : ce qu'une création sera et ses réglages, tels que la page les montre pour n'importe quel modèle.
 //! - `proposition`, `travail` : une proposition et une création, leurs états fermés, ce que la page en lit.
 //! - `monde` : ce que la création lit et fait hors d'elle (le catalogue, le moteur, le modèle de chat), que le serveur
@@ -35,7 +35,6 @@ pub mod proposition;
 mod rangement;
 pub mod reglages;
 mod relance;
-pub mod reprise;
 pub mod revision;
 pub mod series;
 pub mod styles;

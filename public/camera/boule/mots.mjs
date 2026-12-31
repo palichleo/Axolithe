@@ -3,7 +3,7 @@
  * Les côtés gardent les noms de la liste des angles (camera.mjs) ; la hauteur et le plan ordinaires y sont muets, ici non.
  */
 import { angleOfPose } from '../../camera-gesture.mjs';
-import { angleId, angleMove } from '../../camera.mjs';
+import { angleId, angleMove, cameraSaid } from '../../camera.mjs';
 
 const HAUTEURS = { low: 'Contre-plongée', level: 'À hauteur', elevated: 'Plongée', high: 'De haut' };
 const PLANS = { wide: 'Plan large', medium: 'Plan moyen', close: 'Gros plan' };
@@ -23,8 +23,7 @@ export const motsDuTrajet = (debut, fin) => {
   const arrivee = motsDeLaPlace(fin);
   return motsDeLaPlace(debut).map((mot, i) => (mot.texte === arrivee[i].texte ? mot : { texte: `${mot.texte} → ${arrivee[i].texte.toLowerCase()}`, dit: true }));
 };
-/** Les mouvements d'une vidéo (geste.mjs, `mouvements`), un par ligne. */
-export const motsDuMouvement = mouvements =>
-  mouvements.length ? mouvements.map(({ nom, vitesse }) => ({ texte: vitesse ? `${nom} ${vitesse}` : nom, dit: true })) : [{ texte: 'Plan fixe', dit: false }];
+/** Ce que fait la caméra d'une vidéo (geste.mjs, `mouvements` ou `gestesDits`), un par ligne. */
+export const motsDuMouvement = dits => (dits.length ? dits.map(texte => ({ texte, dit: true })) : [{ texte: cameraSaid('static'), dit: false }]);
 /** Sur une ligne : « 3/4 droit, plongée », « Face » ; `lien` : ' + ' entre deux mouvements. */
 export const enLigne = (mots, lien = ', ') => mots.filter(({ dit }, i) => dit || !i).map(({ texte }, i) => (i ? texte.toLowerCase() : texte)).join(lien);

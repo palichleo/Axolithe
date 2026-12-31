@@ -77,6 +77,24 @@ pub fn liste(
     Ok(liste)
 }
 
+/// Les prises rangées pour cet appel dans cette conversation, la plus ancienne d'abord.
+pub fn de_l_appel(
+    connexion: &Connection,
+    session: &Session,
+    conversation: &str,
+    appel: &str,
+) -> Result<Vec<Map<String, Value>>, Probleme> {
+    let mut fiches: Vec<Map<String, Value>> = liste(connexion, session, conversation, false, false)?
+        .into_iter()
+        .filter(|f| f.get("callId").and_then(Value::as_str) == Some(appel))
+        .collect();
+    fiches.sort_by(|a, b| {
+        let date = |f: &Map<String, Value>| f.get("createdAt").and_then(Value::as_str).unwrap_or("").to_string();
+        date(a).cmp(&date(b))
+    });
+    Ok(fiches)
+}
+
 /// Les créations encore là de ces conversations, de la base et de la session, celles d'une conversation à la
 /// corbeille comprises : la question de sa suppression définitive montre ce qui part avec elle.
 pub fn de_ces_conversations(

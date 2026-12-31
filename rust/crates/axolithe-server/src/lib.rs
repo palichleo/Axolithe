@@ -21,7 +21,9 @@ pub use axolithe_outils::pdf::{SOUS_COMMANDE as LIRE_PDF, lire_a_part as lire_un
 
 pub use controle::{DemandeDeRelance, ReglesControle, Relanceur};
 pub use etat::Etat;
-pub use serveur::{ChoixCoffre, Lance, Options, identite, installation, installation_posee, lancer};
+pub use serveur::{
+    ChoixCoffre, Lance, Options, identite, installation, installation_posee, lancer, lancer_sans_creation,
+};
 
 /// La vitrine des maquettes d'une conversation, donnée aux essais : l'outil `preview` y montre et y fait vérifier les siennes.
 pub use routes::apercus::POLITIQUE as POLITIQUE_D_UNE_MAQUETTE;

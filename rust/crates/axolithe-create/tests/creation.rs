@@ -8,6 +8,7 @@
 
 mod commun;
 
+use std::path::Path;
 use std::time::Duration;
 
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Politique};
@@ -355,8 +356,8 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
         drop(banc);
     }
     let relance = banc_dans(dossier.path());
-    let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
-    assert_eq!(reprise.rangees, vec![id_de_la_prise.clone()]);
+    let (rangees, _) = reprendre(&relance, dossier.path()).await;
+    assert_eq!(rangees, std::slice::from_ref(&id_de_la_prise));
     assert!(en_cours(&relance).await.is_empty());
     let session = std::sync::Arc::default();
     let id = id_de_la_prise.clone();
@@ -379,8 +380,7 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
     );
     assert!(lue["parameters"].get("generation_time").is_none());
     // Reprise deux fois : c'est la même prise.
-    let encore = relance.createur.reprendre_au_lancement().await.unwrap();
-    assert!(encore.rangees.is_empty());
+    assert!(reprendre(&relance, dossier.path()).await.0.is_empty());
 }
 
 #[tokio::test]
@@ -395,9 +395,9 @@ async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
         drop(banc);
     }
     let relance = banc_dans(dossier.path());
-    let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
-    assert!(reprise.rangees.is_empty());
-    assert_eq!(reprise.oubliees.len(), 1);
+    let (rangees, oubliees) = reprendre(&relance, dossier.path()).await;
+    assert!(rangees.is_empty());
+    assert_eq!(oubliees.len(), 1);
     assert!(en_cours(&relance).await.is_empty());
     let restes: Vec<_> = std::fs::read_dir(dossier.path().join("sorties"))
         .unwrap()
@@ -1607,8 +1607,22 @@ async fn une_prise_que_la_base_refuse_est_rangee_au_lancement_suivant() {
         fini["record"]["id"].as_str().unwrap().to_string()
     };
     let relance = banc_dans(dossier.path());
-    assert_eq!(relance.createur.reprendre_au_lancement().await.unwrap().rangees, [id]);
+    assert_eq!(reprendre(&relance, dossier.path()).await.0, [id]);
     assert_eq!(prises_de(&relance).await.len(), 1);
+}
+
+/// La reprise au lancement, que la base fait avec ou sans le Studio : les prises rangées et les créations oubliées.
+async fn reprendre(banc: &Banc, dossier: &Path) -> (Vec<String>, Vec<String>) {
+    let (sorties, donnees) = (dossier.join("sorties"), dossier.join("donnees"));
+    let session = std::sync::Arc::default();
+    let reprise = en_cours::reprendre(&banc.base, &session, &sorties, &donnees)
+        .await
+        .unwrap();
+    let ids = reprise
+        .rangees
+        .iter()
+        .map(|prise| prise["id"].as_str().unwrap().to_string());
+    (ids.collect(), reprise.oubliees)
 }
 
 async fn sql(banc: &Banc, texte: &'static str) {

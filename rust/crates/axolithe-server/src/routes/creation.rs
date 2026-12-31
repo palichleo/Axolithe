@@ -549,24 +549,13 @@ fn suivre_la_creation(etat: &Etat) {
     });
 }
 
-/// Au lancement : les sources des créations cloud, puis les prises que le dernier lancement n'a pas rangées.
+/// Au lancement : les sources des créations cloud, puis la file et les traces (les prises que le dernier lancement n'a
+/// pas rangées l'ont été avant, `donnees::au_lancement`).
 pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
     suivre_la_creation(etat);
     monde.lier(etat);
     etat.distant
         .donner_les_sources(std::sync::Arc::new(SourcesDuCreateur(etat.createur.clone())));
-    match etat.createur.reprendre_au_lancement().await {
-        Ok(reprise) => {
-            if !reprise.rangees.is_empty() || !reprise.oubliees.is_empty() {
-                tracing::info!(
-                    "créations reprises au lancement : {} rangées, {} sans fichier",
-                    reprise.rangees.len(),
-                    reprise.oubliees.len()
-                );
-            }
-        }
-        Err(probleme) => tracing::warn!("reprise des créations : {probleme}"),
-    }
     // La file d'abord : une création coupée repart, sa trace d'avant n'a rien à dire.
     super::file::pompe::au_lancement(etat).await;
     super::traces::au_lancement(etat).await;

@@ -8,20 +8,15 @@ use crate::createur::Createur;
 use crate::demande::Contexte;
 
 impl Createur {
-    /// Les prises rangées pour l'appel `appel` dans la conversation, la plus ancienne d'abord.
+    /// Les prises rangées pour l'appel `appel` dans la conversation, la plus ancienne d'abord (`prises::de_l_appel`).
     pub async fn prises_de_l_appel_rangees(&self, conversation: &str, appel: &str) -> Vec<Map<String, Value>> {
-        let mut fiches: Vec<Map<String, Value>> = self
-            .fiches(conversation)
+        let session = self.options().session.clone();
+        let (conversation, appel) = (conversation.to_string(), appel.to_string());
+        self.options()
+            .base
+            .faire(move |connexion| axolithe_store::prises::de_l_appel(connexion, &session, &conversation, &appel))
             .await
             .unwrap_or_default()
-            .into_iter()
-            .filter(|f| f.get("callId").and_then(Value::as_str) == Some(appel))
-            .collect();
-        fiches.sort_by(|a, b| {
-            let date = |f: &Map<String, Value>| f.get("createdAt").and_then(Value::as_str).unwrap_or("").to_string();
-            date(a).cmp(&date(b))
-        });
-        fiches
     }
 
     /// Le verbe de l'appel n'est fait par aucun workflow prêt et son workflow livré manque d'un fichier (`lackingFile`) :

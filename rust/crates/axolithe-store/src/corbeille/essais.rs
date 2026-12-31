@@ -616,6 +616,7 @@ fn ce_qui_en_reste(raison: &str) -> Vec<souvenirs::Souvenir> {
                     VALUES ('{une}', 'inbox', 'studio', 1, 'image', 'secret', '{{}}', 'x');
                  INSERT INTO file_creations (id, conversation, projet, lieu, etat, media, modele, prompt, demande, cree_le)
                     VALUES ('f{rang}', '{une}', 'inbox', 'studio', 'attend', 'image', 'm', 'secret', '{{}}', 'x');
+                 INSERT INTO creations_en_cours VALUES ('e{rang}', '{une}', NULL, 'coupee{rang}', 'image', 1, 'x', 'secret');
                  INSERT INTO dossiers VALUES ('{une}', 'secret', 'x');
                  INSERT INTO programmes (conversation, numero, commande, dossier, automatique, lance_le)
                     VALUES ('{une}', 1, 'secret', 'd', 0, 'x');
@@ -635,19 +636,15 @@ fn ce_qui_en_reste(raison: &str) -> Vec<souvenirs::Souvenir> {
             .unwrap();
         fs::create_dir_all(monde.historique().join(une).join("programmes")).unwrap();
     }
-    // Une création envoyée au moteur se range, ou se reprend au lancement : sa ligne part avec elle, pas ici.
     let attendues = |journal: i64| {
         move |(table, nombre): &(String, i64)| match table.as_str() {
-            "creations_en_cours" => true,
             "journal" => *nombre == journal,
             _ => *nombre == 0,
         }
     };
     let avant = nommees(&monde);
     assert!(
-        avant
-            .iter()
-            .all(|(table, nombre)| *nombre > 0 || table == "creations_en_cours"),
+        avant.iter().all(|(_, nombre)| *nombre > 0),
         "une table neuve : l'essai doit la remplir. {avant:?}"
     );
     monde.jouer(Action::Supprimer(0)).unwrap();

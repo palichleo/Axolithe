@@ -8,14 +8,16 @@
  *   b.dessiner({ camera, pres, chemin, vive });   à chaque image de qui l'emploie : elle ne tourne pas seule
  *
  * `limites` : geste.mjs, `limites`. `debut()` rend la pose d'où part la main ; `tient(pose, sens)` et `lache()` : gestes.mjs ; `refuse(raison)` : la
- * main tire là où elle ne peut pas ; `recentrer()` : la cible ; `sortir()` : Échap. `raisons` : pourquoi un sens est fermé (`az`, `el`, `pres`).
+ * main tire là où elle ne peut pas ; `recentrer()` : la cible ; `sortir()` : Échap. `raisons` : pourquoi un sens est fermé.
  */
 import { icone, noeud } from '../../composants/noeud.mjs';
 import { BOULE, autour, dessinateur, prise } from './dessin.mjs';
 import { gestes } from './gestes.mjs';
-import { pas, places } from './pose.mjs';
+import { pas, places, seule } from './pose.mjs';
 
-const TOUCHES = { ArrowLeft: ['az', -1], ArrowRight: ['az', 1], ArrowUp: ['el', 1], ArrowDown: ['el', -1], '+': ['pres', 1], '=': ['pres', 1], '-': ['pres', -1] };
+// Une flèche va de côté (0) ou de haut en bas (1), dans les deux sens de ce qu'elle déplace.
+const FLECHES = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, 1], ArrowDown: [1, -1] };
+const DISTANCE = { '+': 1, '=': 1, '-': -1 };
 const AIDES = { tour: 'Déplacer la caméra', loin: 'Reculer, approcher' };
 // Le temps de voir où l'on est avant qu'un mot ne vienne.
 const ATTENTE = 450;
@@ -85,10 +87,15 @@ export function boule({ decor = null, debut, tient, lache, refuse, recentrer, so
   saisie.ondblclick = () => recentrer();
   cible.onclick = () => cible.getAttribute('aria-disabled') !== 'true' && recentrer();
   element.onkeydown = evenement => {
-    if (evenement.altKey || evenement.ctrlKey || evenement.metaKey) return;
-    if (evenement.key === 'Escape') sortir();
-    else if (evenement.key === 'Home') recentrer();
-    else if (TOUCHES[evenement.key] && evenement.target === saisie) pousser(...TOUCHES[evenement.key]);
+    const { key, altKey, ctrlKey, metaKey, shiftKey } = evenement,
+      ici = evenement.target === saisie,
+      { decor, sujet, tour } = limites.sens,
+      sens = ctrlKey ? sujet : shiftKey && decor ? decor : tour;
+    if (altKey || metaKey || (ctrlKey && !(ici && sujet && FLECHES[key]))) return;
+    if (key === 'Escape') sortir();
+    else if (key === 'Home') recentrer();
+    else if (ici && FLECHES[key]) pousser(sens[FLECHES[key][0]], FLECHES[key][1]);
+    else if (ici && DISTANCE[key]) pousser('pres', DISTANCE[key]);
     else return;
     evenement.preventDefault();
     evenement.stopPropagation();
@@ -96,7 +103,7 @@ export function boule({ decor = null, debut, tient, lache, refuse, recentrer, so
   /** Un pas du clavier. Un sens fermé, ou une place que le modèle ne fait pas : rien ne bouge, et la raison se dit. */
   function pousser(sens, vers) {
     const ici = debut('tour'),
-      depart = limites.seul ? { az: 0, el: 0, pres: 0, [sens]: ici[sens] } : ici,
+      depart = limites.seul ? seule(ici, sens) : ici,
       la = pas(depart, sens, vers, limites),
       non = la[sens] === depart[sens] ? raisons[sens] || limites.bute : limites.refus?.(la);
     if (!non) tient(la, limites.seul ? sens : '');
@@ -108,7 +115,7 @@ export function boule({ decor = null, debut, tient, lache, refuse, recentrer, so
     element,
     /** Les places qui se font (pose.mjs, `places`). */
     places: () => connues,
-    tirerLaPhoto: main.tirerLaPhoto,
+    tirerLImage: main.tirerLImage,
     tirerLeBouton: main.tirerLeBouton,
     molette: main.molette,
     viser: () => saisie.focus({ preventScroll: true }),
@@ -122,7 +129,7 @@ export function boule({ decor = null, debut, tient, lache, refuse, recentrer, so
         points = connues.filter(({ pres }) => !pres).map(autour);
       }
       raisons = pourquoi;
-      saisie.setAttribute('aria-label', `La caméra : ${resume}. Flèches pour tourner et monter, plus et moins pour la distance.`);
+      saisie.setAttribute('aria-label', `La caméra : ${resume}. Flèches pour tourner et monter, plus et moins pour la distance${limites.sens.decor ? ', Maj et flèches pour tourner sur place, Ctrl et flèches pour glisser de côté' : ''}.`);
       cible.setAttribute('aria-label', centre.nom);
       cible.dataset.tip = centre.nom;
       cible.setAttribute('aria-disabled', String(centre.eteint));

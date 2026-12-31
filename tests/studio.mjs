@@ -10779,7 +10779,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
       hand = (move, speed = 'normal') => table().hand(ballFor({ move, speed })),
       escape = () => page.pageKeys.forEach(listen => listen({ key: 'Escape', target: globalThis.document.body, preventDefault() {}, stopPropagation() {} }));
     // The Studio opens on the settings of the newest take of its conversation: its camera with them, sent as it was.
-    assert.deepEqual([now().on, now().name.textContent, page.prompt().value], [true, 'Panoramique vers le haut rapide', 'Le phare s’allume.']);
+    assert.deepEqual([now().on, now().name.textContent, page.prompt().value], [true, 'Panoramique rapide vers le haut', 'Le phare s’allume.']);
     await generate();
     assert.deepEqual(camera(), ['tilt_up', 'fast']);
 
@@ -10798,7 +10798,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     await generate();
     assert.deepEqual(camera(), [undefined, undefined]);
     now().toggle.onclick();
-    assert.deepEqual([now().name.textContent, page.table().told.cas], ['Panoramique vers le haut rapide', 'video']);
+    assert.deepEqual([now().name.textContent, page.table().told.cas], ['Panoramique rapide vers le haut', 'video']);
     now().toggle.onclick();
     assert.equal(page.table(), undefined, 'forgotten: nothing left to set');
 
@@ -10807,11 +10807,11 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     const first = page.table();
     assert.deepEqual([first.told.cas, first.told.modele, first.told.guide, first.told.photo, first.aimed], ['video', 'LTX 2.5', false, null, 1]);
     // This model turns around the subject with an image alone.
-    assert.equal(capacites(first.told).raisons.cote, 'Pour tourner autour du sujet, donnez une image de début.');
+    assert.equal(capacites(first.told).raisons.az, 'Pour tourner autour du sujet, donnez une image de début.');
     assert.deepEqual([now().on, now().open.attributes['aria-expanded']], [false, 'true']);
     // A gesture chooses it: a panoramic, slow, then fast, as the menu gave them. Nothing is written in the prompt.
     hand('pan_left', 'slow');
-    assert.deepEqual([now().on, now().said], [true, ['Panoramique gauche lent', 'ok', '']]);
+    assert.deepEqual([now().on, now().said], [true, ['Panoramique lent à gauche', 'ok', '']]);
     assert.equal(page.table(), first, 'the same one, its gesture not cut');
     // Drawn again meanwhile: the same one still, with what it was told.
     studio.render();
@@ -10846,7 +10846,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     studio.show(plain);
     assert.deepEqual([page.table(), now().on, now().name.textContent], [undefined, false, 'Au choix du modèle']);
     studio.show(made);
-    assert.deepEqual([page.prompt().value, now().name.textContent], ['Le phare s’allume.', 'Panoramique vers le haut rapide']);
+    assert.deepEqual([page.prompt().value, now().name.textContent], ['Le phare s’allume.', 'Panoramique rapide vers le haut']);
     // (0.6.212) One made with a movement the words do not hold since then: its prompt, the camera off, none sent.
     studio.show({ ...made, id: 'r3', parameters: { ...made.parameters, camera: { move: 'orbit_left', speed: 'slow' }, camera_prompt: 'The camera orbits.' } });
     assert.deepEqual([page.prompt().value, now().on], ['Le phare s’allume.', false]);
@@ -10860,14 +10860,14 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     // Wan 2.2: the same line, the same words. Wan 2.2 Caméra reads the camera itself: what is not in its list is said
     // (why in the bubble) and not sent; its two settings as the menu set them.
     model('w');
-    assert.deepEqual(now().said, ['Panoramique vers le haut rapide', 'ok', '']);
+    assert.deepEqual(now().said, ['Panoramique rapide vers le haut', 'ok', '']);
     model('c');
     assert.deepEqual(now().said.slice(1), ['off', 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.']);
     await generate();
     assert.deepEqual([sent().camera, revised()?.camera], [undefined, undefined]);
     hand('pan_left');
     assert.deepEqual(table().told.camera, { moves: ['dolly_in', 'pan_left'], speed: true });
-    assert.deepEqual(now().said, ['Panoramique gauche', 'ok', '']);
+    assert.deepEqual(now().said, ['Panoramique à gauche', 'ok', '']);
     await generate();
     assert.deepEqual([revised().camera, revised().camera_speed, 'camera' in sent()], ['pan_left', 1, false]);
     // (Capture 96) A model that does not take it: the line kept, greyed, why in its bubble, its × in place of the switch;
@@ -10875,14 +10875,14 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     table();
     model('o');
     assert.deepEqual([page.table(), now().toggle, now().remove.attributes['aria-label'], now().open.disabled], [undefined, undefined, 'Retirer', true]);
-    assert.deepEqual(now().said, ['Panoramique gauche', 'off', 'Caméra gardée : MiniMax H3 Omni ne la prend pas.']);
+    assert.deepEqual(now().said, ['Panoramique à gauche', 'off', 'Caméra gardée : MiniMax H3 Omni ne la prend pas.']);
     now().open.onclick();
     assert.deepEqual([page.table(), notices.at(-1)], [undefined, 'Caméra gardée : MiniMax H3 Omni ne la prend pas.']);
     assert.deepEqual(body.find('studio-plateau-note').map(line => line.children[1].textContent), ['La caméra ne partira pas avec MiniMax H3 Omni.']);
     await generate();
     assert.deepEqual(camera(), [undefined, undefined]);
     model('l');
-    assert.deepEqual(now().said, ['Panoramique gauche', 'ok', '']);
+    assert.deepEqual(now().said, ['Panoramique à gauche', 'ok', '']);
     // Its × takes it away, and the line with it; back under LTX 2.5 off, its switch brings it back.
     model('o');
     now().remove.onclick();
@@ -10890,7 +10890,7 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     model('l');
     assert.equal(now().on, false);
     now().toggle.onclick();
-    assert.equal(now().name.textContent, 'Panoramique gauche');
+    assert.equal(now().name.textContent, 'Panoramique à gauche');
 
     // An image of start: the camera shows it. (Its relief is not made here: a page without 3D.)
     body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0').children[0].onclick();
@@ -10926,7 +10926,7 @@ test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no l
     page.mode('video');
     lineOf(body).open.onclick();
     page.table().hand(ballFor({ move: 'pan_left', speed: 'normal' }));
-    assert.equal(lineOf(body).name.textContent, 'Panoramique gauche');
+    assert.equal(lineOf(body).name.textContent, 'Panoramique à gauche');
     // « Prolonger »: its clip, no camera; nothing of it is sent.
     prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [1, undefined, 0, 0]);
@@ -10936,7 +10936,7 @@ test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no l
     assert.deepEqual([sent().name, 'camera' in sent().arguments, 'camera_speed' in sent().arguments], ['extend_video', false, false]);
     // The continuation left: the camera is in its line again, as it was set, and goes with a new video.
     prolongWindow(body).way('Retirer').onclick();
-    assert.deepEqual([prolonged(body).length, lineOf(body).name.textContent, page.table()], [0, 'Panoramique gauche', undefined]);
+    assert.deepEqual([prolonged(body).length, lineOf(body).name.textContent, page.table()], [0, 'Panoramique à gauche', undefined]);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.camera, sent().arguments.camera_speed], ['create_video', 'pan_left', 'normal']);
   } finally {

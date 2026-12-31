@@ -15,7 +15,7 @@ use super::{Lieux, vider};
 use crate::changements::Carnet;
 use crate::conversations::{self, Options, Raison};
 use crate::corbeille::{self, Dossiers, Pourquoi};
-use crate::{Base, apercus, feuilles, prises, sous_agents, tours};
+use crate::{Base, apercus, en_cours, feuilles, prises, sous_agents, tours};
 
 /// Aucun autre mot ne lui ressemble. L'index de la recherche n'écrit d'un mot que ce qui le distingue du précédent : sa fin se
 /// cherche aussi.
@@ -39,10 +39,6 @@ const TABLES_SANS_LE_MOT: &[(&str, &str)] = &[
     ("bobines_d_avant", "des identifiants"),
     ("compteurs_prises", "des nombres"),
     ("compteurs_references", "des nombres"),
-    (
-        "creations_en_cours",
-        "une création que le moteur fait, reprise ou rangée au lancement",
-    ),
     ("depenses_cloud", "des montants"),
     ("distribution", "à l'utilisateur, dans son projet"),
     ("dossiers", "le dossier choisi pour une conversation, parti avec elle"),
@@ -271,6 +267,7 @@ impl Monde {
             };
             tours::ecrire(&self.base().tenir(), &ligne).unwrap();
             self.fichiers(une, image);
+            self.coupee(une, rang, image);
         }
         let fiche = json!({
             "mediaType": "image", "id": PRISE, "conversationId": ICI, "workflowId": "krea-2", "workflowName": "Krea 2",
@@ -304,6 +301,28 @@ impl Monde {
         let chemin = self.donnees().join(nom);
         fs::create_dir_all(chemin.parent().unwrap()).unwrap();
         fs::write(chemin, contenu).unwrap();
+    }
+
+    /// Une création de `une` coupée par un arrêt et jamais reprise : sa ligne en cours, ce que le moteur avait écrit.
+    fn coupee(&self, une: &str, rang: usize, image: &[u8]) {
+        let nom = format!("coupee-{rang}");
+        let ligne = en_cours::EnCours {
+            id: format!("aaaaaaaa-0000-4000-8000-00000000010{rang}"),
+            conversation: une.into(),
+            appel: None,
+            nom_de_sortie: nom.clone(),
+            media: "image".into(),
+            ecrite: true,
+            commencee_le: crate::instants::maintenant(),
+            fiche: json!({"prompt": mot("Un phare")}).as_object().cloned().unwrap(),
+        };
+        en_cours::garder(&self.base().tenir(), &ligne).unwrap();
+        let rendue = json!({"filename": format!("{nom}.png"), "subfolder": "image", "type": "output"});
+        let ecrit = json!({"prompt": mot("Un phare"), "outputs": [rendue]});
+        self.poser(&format!("output-manifests/{nom}.json"), ecrit.to_string().as_bytes());
+        self.poser(&format!("output-manifests/{nom}.guide.mp4"), MOT.as_bytes());
+        self.poser(&format!("output/image/{nom}.png"), image);
+        self.poser(&format!("output/{nom}.png.tmp"), image);
     }
 
     /// Ce que la réponse de `une` a écrit dans son dossier.
@@ -619,7 +638,7 @@ fn un_message_modifie_et_sa_reponse_ne_laissent_pas_un_mot_dans_les_donnees() {
     let monde = Monde::new();
     let donnees = monde.donnees().to_owned();
     // Ce que l'utilisateur garde ailleurs reste : la création dans sa bibliothèque, son fichier, sa vignette, ce qui attend encore
-    // dans la file, et le brouillon de la page.
+    // dans la file ou le lancement suivant, et le brouillon de la page.
     let gardes = [
         "output",
         "output-manifests",
@@ -627,7 +646,10 @@ fn un_message_modifie_et_sa_reponse_ne_laissent_pas_un_mot_dans_les_donnees() {
         "update-session.json",
         "update-session.rejected.json",
     ];
-    monde.sql("DELETE FROM creations; DELETE FROM sorties; DELETE FROM traces; DELETE FROM file_creations;");
+    monde.sql(
+        "DELETE FROM creations; DELETE FROM sorties; DELETE FROM traces; DELETE FROM file_creations; \
+         DELETE FROM creations_en_cours;",
+    );
     for nom in gardes {
         let chemin = donnees.join(nom);
         let _ = fs::remove_dir_all(&chemin);

@@ -224,7 +224,7 @@ impl Conduite {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        self.services.creations.refaire_les_copies(&ici, &id).await;
+        self.services.prises.refaire_les_copies(&ici, &id).await;
         lire(ici, arguments).await
     }
 
@@ -314,7 +314,7 @@ impl Conduite {
             ];
             let planche = self
                 .services
-                .creations
+                .prises
                 .planche(
                     vues.iter()
                         .map(|(p, lue)| {

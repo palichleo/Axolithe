@@ -122,11 +122,12 @@ export function touches(studio) {
     },
     true,
   );
-  // Échap range la caméra : l'angle reste comme il est réglé.
+  // Échap range la caméra : l'angle reste comme il est réglé. (Son menu ouvert se ferme d'abord, lui seul.)
   document.addEventListener?.(
     'keydown',
     event => {
       if (event.key !== 'Escape' || event.defaultPrevented || !etat.table || etat.pieceOpen || etat.advanced || document.querySelector?.('dialog[open]')) return;
+      if (event.target.closest?.('.panneau')) return;
       if (etat.table.camera.element.contains?.(event.target) || event.target === document.body) {
         event.preventDefault();
         closeCamera();

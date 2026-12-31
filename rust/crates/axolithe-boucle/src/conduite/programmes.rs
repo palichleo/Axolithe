@@ -131,7 +131,7 @@ async fn preparer(
         conversation: conversation.to_string(),
         projet: donnees.projet,
         message,
-        copies: services.creations.copies_jointes(conversation, messages).await,
+        copies: services.prises.copies_jointes(conversation, messages).await,
         demande: donnees.demande,
         consignes: lue["instructions"].as_str().map(str::to_string),
         revision: None,

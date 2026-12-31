@@ -365,6 +365,7 @@ async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
             workspace: workspace.path().to_path_buf(),
         }),
         creations: Arc::new(SansCreations),
+        prises: Arc::new(SansCreations),
     }));
     let tour = boucle
         .commencer(Nouveau {

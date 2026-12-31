@@ -35,6 +35,7 @@ use axolithe_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse 
 use axolithe_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use axolithe_boucle::creations::{Accord, Confiee, Contexte, Creations, Reglages, SansCreations};
 use axolithe_boucle::film::{AEcrire, Ecrit, PlanEcrit};
+use axolithe_boucle::prises_lues::PrisesLues;
 use axolithe_boucle::tour::DemandeDuTour;
 use axolithe_core::evenements::Fil;
 use axolithe_core::file::{Acces, Case, File, Lieu};
@@ -283,7 +284,7 @@ fn monde_avec(
     dossier: axolithe_essais::Dossier,
     reponses: Vec<Ecrite>,
     workflows: Vec<Value>,
-    creations: Arc<dyn Creations>,
+    creations: Arc<impl Creations + PrisesLues + 'static>,
 ) -> Monde {
     let base = Base::ouvrir(&dossier.path().join("axolithe.sqlite")).unwrap();
     // Les familles livrées, quand des workflows sont offerts : les outils de création se disent d'après elles.
@@ -303,7 +304,8 @@ fn monde_avec(
         file: File::new(),
         fil,
         modeles: Arc::new(FauxModeles(modele.clone(), workflows, familles)),
-        creations,
+        creations: creations.clone(),
+        prises: creations,
     });
     Monde {
         _dossier: dossier,
@@ -1109,17 +1111,6 @@ impl Creations for FaussesCreations {
         }
     }
 
-    fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
-        assert_eq!(conversation, CONVERSATION);
-        let encore = self
-            .pas_encore
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
-        if encore.is_ok() {
-            return Vec::new();
-        }
-        self.arrives.clone()
-    }
-
     fn connue(&self, proposition: &str) -> bool {
         proposition == PROPOSITION
     }
@@ -1199,10 +1190,6 @@ impl Creations for FaussesCreations {
         SANS.table()
     }
 
-    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
-        SANS.prises_de_l_appel(conversation, appel)
-    }
-
     fn ecrire_la_scene(
         &self,
         arguments: Value,
@@ -1211,25 +1198,6 @@ impl Creations for FaussesCreations {
         case: axolithe_core::file::Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         SANS.ecrire_la_scene(arguments, messages, conversation, case)
-    }
-
-    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
-        SANS.refaire_les_copies(conversation, id)
-    }
-
-    fn copies_jointes<'a>(&'a self, _: &'a str, _: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
-        async {
-            if let Some((demandees, rendues)) = &self.copies {
-                demandees.notify_one();
-                rendues.notified().await;
-            }
-            Map::new()
-        }
-        .boxed()
-    }
-
-    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
-        SANS.planche(prises)
     }
 
     fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
@@ -1274,6 +1242,42 @@ impl Creations for FaussesCreations {
             })
         }
         .boxed()
+    }
+}
+
+impl PrisesLues for FaussesCreations {
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        SANS.prises_de_l_appel(conversation, appel)
+    }
+
+    fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
+        assert_eq!(conversation, CONVERSATION);
+        let encore = self
+            .pas_encore
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+        if encore.is_ok() {
+            return Vec::new();
+        }
+        self.arrives.clone()
+    }
+
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
+        SANS.refaire_les_copies(conversation, id)
+    }
+
+    fn copies_jointes<'a>(&'a self, _: &'a str, _: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
+        async {
+            if let Some((demandees, rendues)) = &self.copies {
+                demandees.notify_one();
+                rendues.notified().await;
+            }
+            Map::new()
+        }
+        .boxed()
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        SANS.planche(prises)
     }
 }
 

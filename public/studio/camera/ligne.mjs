@@ -2,9 +2,9 @@
  * La caméra : sa ligne sous les images, « Changer d'angle » parmi les gestes d'une prise, et la boule qui la règle sur l’écran
  * (public/camera/). Avant de créer, c'est un réglage du formulaire ; sur une prise, c'est la nouvelle prise (refilmer.mjs).
  */
-import { ballAs, ballFor, ballMove, ballOf, ballPlayed, cameraFor, gestureAmount } from '../../camera-gesture.mjs';
+import { ballAs, ballFor, ballMove, ballOf, ballPlayed, ballTaken, cameraFor, gestureAmount } from '../../camera-gesture.mjs';
 import { angleMove, cameraHasSpeed, cameraSpeedOver } from '../../camera.mjs';
-import { auRepos, bouge, bouleDe, camerasDe, capacites, mouvements, placer, poser } from '../../camera/geste.mjs';
+import { auRepos, bouge, bouleDe, camerasDe, capacites, gestesDits, placer, poser } from '../../camera/geste.mjs';
 import { enLigne, motsDeLaPlace, motsDuMouvement, motsDuTrajet } from '../../camera/boule/mots.mjs';
 import { icone } from '../../composants/noeud.mjs';
 import { fiche } from '../../fiches.mjs';
@@ -84,16 +84,16 @@ export function ligneDeCamera(studio) {
     draft.camera = draft.cameraLast = { move, speed, ball };
   }
   /** How far a model that reads the camera itself is asked to go: the gesture, whole at the end of the take. */
-  const ownSpeed = draft =>
+  const ownSpeed = (workflow, draft) =>
     cameraSpeedOver(
-      gestureAmount(ballIn(draft.camera)),
+      gestureAmount(ballTaken(workflow.camera, ballIn(draft.camera))),
       Number(draft.length) > 0 ? Math.round(draft.length * 4) * 4 + 1 : 0,
     );
   /** The camera chosen, as this model is asked for it: two of its settings when it reads the camera itself, words otherwise. */
   function sayCamera(workflow, draft, camera, { args, edits }) {
     if (workflow.camera.moves) {
       edits.camera = camera.move;
-      if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = ownSpeed(draft);
+      if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = ownSpeed(workflow, draft);
     } else {
       args.camera = camera.move;
       if (cameraHasSpeed(camera.move)) args.camera_speed = camera.speed;
@@ -182,7 +182,7 @@ export function ligneDeCamera(studio) {
     return block;
   }
   /** Ce que cette boule fait, en une ligne : les mots de la boule elle-même. */
-  const dite = (boule, means) => (means.cas === 'video' ? enLigne(motsDuMouvement(mouvements(boule)), ' + ') : enLigne(means.cas === 'prise' ? motsDuTrajet(boule.start, boule.end) : motsDeLaPlace(placer(boule).start)));
+  const dite = (boule, means) => (means.cas === 'video' ? enLigne(motsDuMouvement(gestesDits(boule)), ' + ') : enLigne(means.cas === 'prise' ? motsDuTrajet(boule.start, boule.end) : motsDeLaPlace(placer(boule).start)));
   /** Ce que dit la ligne, remis à jour sur place après un geste, et ce que la caméra sortie sait du Studio. */
   function paintCamera() {
     if (etat.table && !etat.vue) {
@@ -277,7 +277,8 @@ export function ligneDeCamera(studio) {
       choisi: Boolean(draft.camera),
       etiquette: 'À créer',
       attente: relief?.preparing ? MAQUETTE_SAID.preparing : '',
-      avis: video && draft.camera ? maquette.cameraWarning() : '',
+      // (Suivre le sujet n'a pas de trajet : même avec le relief de son image, la vidéo se fait alors par les mots.)
+      avis: !video || !draft.camera ? '' : relief.guide && ballIn(draft.camera).effect === 'follow' ? MAQUETTE_SAID.follow : maquette.cameraWarning(),
       format,
       // (Une image à modifier garde sa forme tant qu'aucune taille n'est choisie.)
       garde: cameraLine.kind === 'turn' && !(workflow.limits && draft.size),

@@ -1,15 +1,15 @@
 /**
- * La main sur la caméra : tirer (la boule, la photo ou le bouton d'où elle sort), tourner l'anneau, la molette, le clavier. Rien
+ * La main sur la caméra : tirer (la boule, ce qu'on attrape dans l'image, ou le bouton d'où elle sort), tourner l'anneau, la molette, le clavier. Rien
  * n'est dessiné ici ; ce que la main demande est rendu en poses (pose.mjs).
  *
- *   debut(quoi) : elle vient de saisir ('tour', 'loin') ; rend la pose d'où l'on part.
- *   tient(pose, sens, bute) : la pose tenue. `sens` : 'az', 'el', 'pres' pour un modèle à un seul mouvement, '' sinon ; `bute` : elle
+ *   debut(quoi) : elle vient de saisir ('tour', 'loin' ; 'decor' ou 'sujet' dans l'image) ; rend la pose d'où l'on part.
+ *   tient(pose, sens, bute) : la pose tenue. `sens` : celui que garde un modèle à un seul mouvement, '' sinon ; `bute` : elle
  *     tire plus loin que le modèle ne tourne.
  *   echelle() : la taille de la boule, 1 en vraie grandeur : plus petite, le même geste tourne autant.
  *   lache() : elle a lâché.   refuse(sens) : elle tire dans un sens fermé.
  */
 import { angleDe, distanceA, prise } from './dessin.mjs';
-import { borner, tenue } from './pose.mjs';
+import { borner, redresser, seule, tenue } from './pose.mjs';
 
 // Un clic qui tremble n'est pas un geste.
 const JEU = 3;
@@ -17,9 +17,9 @@ const JEU = 3;
 const CHOIX = 6;
 // Un peu de jeu au bout : la main sent la butée, puis elle se dit (degrés).
 const BUTEE = { jeu: 14, dite: 5 };
-// Des degrés par point tiré, la boule en vraie grandeur. La photo suit la main : la caméra va dans l'autre sens.
-const PAR_LA_BOULE = { az: 0.62, el: 0.5 };
-const PAR_LA_PHOTO = { az: -0.34, el: -0.28 };
+// Des degrés par point tiré, vers la droite et vers le bas, la boule en vraie grandeur. L'image suit la main : la caméra va dans l'autre sens.
+const PAR_LA_BOULE = [0.62, -0.5];
+const PAR_L_IMAGE = [-0.34, 0.28];
 // Un cran de molette : une fraction de plan, et le repos après lequel elle est lâchée.
 const CRAN = 0.24;
 const REPOS = 260;
@@ -37,19 +37,22 @@ export function gestes({ limites, surLaBoule, echelle, debut, tient, lache, refu
     if (lim.seul && !main.sens) return;
     const brute = borner(main.brute, lim);
     // (Un seul mouvement : le sens tenu part d'où il en était, les autres reviennent.)
-    tient(tenue(lim.seul ? { az: 0, el: 0, pres: 0, [main.sens]: brute[main.sens] } : brute, lim), main.sens, bute);
+    if (lim.seul) tient(tenue(seule(brute, main.sens), lim), main.sens, bute);
+    else tient(tenue(main.droit ? redresser(brute, main.base, lim.sens[main.quoi]) : brute, lim), '', bute);
   }
   /** Le sens que la main a choisi ; '' tant qu'elle hésite, ou s'il est fermé (elle le sait alors). */
   function choisir(x, y) {
     if (Math.hypot(x, y) < CHOIX) return '';
-    const sens = Math.abs(x) >= Math.abs(y) ? 'az' : 'el';
+    const sens = limites().sens[main.quoi][Math.abs(x) >= Math.abs(y) ? 0 : 1];
     if (!ferme(limites()[sens] ?? [0, 1])) return sens;
     refuse(sens);
     return '';
   }
-  function saisir(quoi) {
+  /** `droit` : tiré à peu près droit, il va droit (ce qu'on attrape dans l'image). */
+  function saisir(quoi, droit = false) {
     clearTimeout(repos);
-    main = { quoi, sens: quoi === 'loin' ? 'pres' : '', brute: { ...debut(quoi) }, x: 0, y: 0 };
+    const base = { ...debut(quoi) };
+    main = { quoi, droit, base, sens: quoi === 'loin' ? 'pres' : '', brute: { ...base }, x: 0, y: 0 };
   }
   function lacher() {
     clearTimeout(repos);
@@ -57,23 +60,25 @@ export function gestes({ limites, surLaBoule, echelle, debut, tient, lache, refu
     main = null;
     lache();
   }
-  function tirer(dx, dy, par) {
+  function tirer(dx, dy, [aDroite, enBas]) {
+    const { sens, seul } = limites(),
+      [cote, haut] = sens[main.quoi];
     main.x += dx;
     main.y += dy;
-    if (limites().seul) main.sens ||= choisir(main.x, main.y);
-    main.brute.az += dx * par.az;
-    main.brute.el -= dy * par.el;
+    if (seul) main.sens ||= choisir(main.x, main.y);
+    main.brute[cote] += dx * aDroite;
+    main.brute[haut] += dy * enBas;
     demander();
   }
   /** Suit la main jusqu'à ce qu'elle lâche ; `avance(evenement, dx, dy)`. Sans mouvement, rien n'a eu lieu. */
-  function suivre(evenement, quoi, avance) {
+  function suivre(evenement, quoi, avance, droit = false) {
     let { clientX: x, clientY: y } = evenement;
     const id = evenement.pointerId,
       bouger = e => {
         if (e.pointerId !== id) return;
         if (!main) {
           if (Math.hypot(e.clientX - x, e.clientY - y) < JEU) return;
-          saisir(quoi);
+          saisir(quoi, droit);
         }
         avance(e, e.clientX - x, e.clientY - y);
         [x, y] = [e.clientX, e.clientY];
@@ -91,9 +96,14 @@ export function gestes({ limites, surLaBoule, echelle, debut, tient, lache, refu
   }
   const surLaCamera = (_, dx, dy) => tirer(dx / echelle(), dy / echelle(), PAR_LA_BOULE);
   return {
-    /** La caméra tenue par la photo. */
-    tirerLaPhoto(evenement) {
-      if (!evenement.button) suivre(evenement, 'tour', (_, dx, dy) => tirer(dx, dy, PAR_LA_PHOTO));
+    /**
+     * La caméra tenue par l'image : elle tourne comme par la boule. `quoi`, `parPoint(pres)` : ce qu'on y a attrapé, et de combien de degrés
+     * il faut aller pour qu'il suive la main point pour point, à cette distance.
+     */
+    tirerLImage(evenement, quoi = 'tour', parPoint = null) {
+      if (evenement.button) return;
+      const par = () => (parPoint ? [-parPoint(main.brute.pres), parPoint(main.brute.pres)] : PAR_L_IMAGE);
+      suivre(evenement, quoi, (_, dx, dy) => tirer(dx, dy, par()), Boolean(parPoint));
     },
     /** Le bouton tiré : la main tient déjà la caméra qui en sort. */
     tirerLeBouton(evenement) {

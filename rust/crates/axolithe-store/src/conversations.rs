@@ -1054,11 +1054,14 @@ fn oublier_une(connexion: &Connection, une: &str, par_l_utilisateur: bool) -> Re
     crate::lectures::vider(connexion, une)?;
     let oublies = souvenirs::suivre::conversation_effacee(connexion, une, par_l_utilisateur)?;
     let touchees = citations::effacer(connexion, une, oublies)?;
+    // Une création coupée par un arrêt et pas encore reprise : ses fichiers partent aussi.
+    effacement::creations_coupees(connexion, crate::en_cours::noms_de(connexion, une)?)?;
     // Les mots de ses réponses, le prompt de ses créations.
     for (table, colonne) in [
         ("tours", "conversation"),
         ("traces", "conversation"),
         ("file_creations", "conversation"),
+        ("creations_en_cours", "conversation"),
         ("dossiers", "conversation"),
         ("conversations", "id"),
     ] {

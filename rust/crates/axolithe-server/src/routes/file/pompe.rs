@@ -5,9 +5,9 @@ use std::sync::Weak;
 use std::time::{Duration, Instant};
 
 use axolithe_agent::film::plans::{self, Demande, Depart};
+use axolithe_core::avancee::part_faite;
 use axolithe_core::{Code, Probleme};
 use axolithe_create::execution::Acceptation;
-use axolithe_create::travail::part_faite;
 use axolithe_store::file_creations::{self, DEPARTS_COUPES, EtatDeLigne, Ligne};
 use axolithe_store::{bobines, instants};
 use serde_json::{Value, json};

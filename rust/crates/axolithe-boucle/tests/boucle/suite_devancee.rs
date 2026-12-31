@@ -438,6 +438,7 @@ async fn axolithe_arrete_pendant_le_passage_cache_la_suite_reste_due() {
             fil: avant.fil.clone(),
             modeles: avant.modeles.clone(),
             creations: avant.creations.clone(),
+            prises: avant.prises.clone(),
         });
         monde.boucle = Boucle::new(monde.services.clone());
         let repris = monde.boucle.au_lancement().await.unwrap();

@@ -39,6 +39,7 @@ pub mod memoire;
 pub mod modeles;
 pub mod moteur_python;
 pub mod moteurs;
+mod prises_lues;
 pub mod programmes;
 pub mod recherche;
 mod references;

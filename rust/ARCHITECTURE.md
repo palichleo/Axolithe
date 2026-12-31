@@ -11,7 +11,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | Crate | Ce qu'elle fait | Dépend de | Étapes |
 |---|---|---|---|
 | `axolithe-core` | erreurs et textes, dossiers, écritures sûres, signal d'arrêt, fil d'événements, file de travail | — | 1 |
-| `axolithe-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
+| `axolithe-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches ; les créations coupées reprises au lancement (§ 11) | core | 1, 2 |
 | `axolithe-calcul` | la feuille de calcul, sans disque ni réseau : les lignes du modèle lues, comprises (unités, conversions faites deux fois), calculées deux fois par deux chemins, et rendues en textes prêts à montrer. La page ne calcule rien : elle montre ces textes, les mêmes partout | — | feuille |
 | `axolithe-essais` | ce que les bancs d'essai partagent (le dossier temporaire effacé à la fin du fil, l'attente d'un état, des ports à eux) ; dépendance d'essai seulement, rien dans le programme | — | — |
 | `axolithe-net` | le client HTTP partagé (reqwest, rustls avec ring, racines du système ; https seulement, http vers 127.0.0.1 pour les essais), les téléchargements qui reprennent (`.partie`, `Range` + `If-Range`) et se vérifient (SHA-256) | core | 3, 4 |
@@ -1605,11 +1605,12 @@ routes et les phrases ne changent pas.
   le plus nouveau aussi ; ce qui ne tient pas de place entre deux de ses travaux se dit dans `servent_bientot`. Un agent qui attend
   l'utilisateur ne retient rien. Ce qui ne se lit pas (programme protégé, Mac, Linux sans GameMode ou sans carte NVIDIA) : la carte
   se garde.
-- **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
+- **Une prise n'est jamais perdue** (à la base, `axolithe_store::en_cours` : avec ou sans le Studio) : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
   restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
-  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. De même quand le moteur
+  fois, c'est la même) ; sinon les fichiers à moitié écrits et la fiche du moteur sont effacés et la ligne retirée. Sa conversation
+  effacée pour de bon avant cela : la ligne part avec elle, et ce que le moteur en avait écrit (30/12). De même quand le moteur
   répond une erreur, ou que « Arrêter » arrive, après avoir écrit le fichier ENTIER et sa fiche : la prise est rangée
   (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La base la refuse (un disque plein) : montrée dans
   cette session, sa ligne reste, et le lancement suivant la range ; payante, sa ligne du registre reste à retrouver (24/12). La page fermée ou la
@@ -1653,9 +1654,12 @@ routes et les phrases ne changent pas.
 - **Le catalogue des outils** (le workflow d'un appel, ses notes, le Studio, les modèles d'une carte) : des fonctions
   pures d'`axolithe-agent::catalogue`, sur la liste des workflows que la création lui donne.
 - **`Createur`** (`createur.rs`) est ce que les routes et la boucle de l'agent (étape 6) appellent : `proposer`,
-  `reviser`, `accepter`, `refuser`, `arreter`, `etat` (suivre), `relancer`, `refaire`, `suivante`, `finir_serie`,
-  `reprendre_au_lancement`. Il ne dépend que de ses traits (`Monde` : la base, les fichiers, le moteur, la liste des
+  `reviser`, `accepter`, `refuser`, `arreter`, `etat` (suivre), `relancer`, `refaire`, `suivante`, `finir_serie`. Il ne dépend que de ses traits (`Monde` : la base, les fichiers, le moteur, la liste des
   workflows), que le serveur implémente et que les essais remplacent.
+- **La boucle sans la création** (30/12) : ce qui crée passe par le trait `Creations` (vide : `SansCreations`) ; les prises
+  et les images jointes qu'elle lit, par `PrisesLues`, que le serveur sert toujours (`routes/prises_lues.rs`).
+  `lancer_sans_creation` lance le serveur ainsi (`tests/base_seule.rs`) ; les outils de création offerts au modèle et
+  les routes de la création, eux, sont encore là.
 
 ## 12. Compiler et essayer
 

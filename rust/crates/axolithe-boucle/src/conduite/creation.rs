@@ -21,8 +21,8 @@ use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
 use axolithe_agent::creation as mots;
 use axolithe_agent::serie;
+use axolithe_core::avancee::part_faite;
 use axolithe_core::{Code, Probleme};
-use axolithe_create::travail::part_faite;
 use axolithe_store::a_reprendre::Reprise;
 use axolithe_store::etapes::Genre;
 

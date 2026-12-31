@@ -21,6 +21,17 @@
   height: 100%;
   transition: opacity var(--d-petit);
 }
+/* Ce qu'on va attraper s'éclaire. */
+.camera-vue > .camera-contour {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  filter: drop-shadow(0 0 3px rgba(9, 9, 8, 0.6));
+  pointer-events: none;
+}
+.camera-vue > .camera-contour.mis {
+  opacity: 0.92;
+}
 .camera-vue.nue {
   background: none;
 }
@@ -93,15 +104,49 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 1px;
+  transition: opacity var(--d-petit);
+}
+:is(.camera-mots, .camera-indice, .camera-tenue) {
   font-size: calc(9px + 10px * var(--b, 1));
   font-weight: 500;
   line-height: 1.42;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
-  transition: opacity var(--d-petit);
+  white-space: nowrap;
+}
+.camera-indice {
+  color: var(--gris-1);
+}
+:is(.camera-indice, .camera-mots):empty {
+  display: none;
+}
+/* Comment la caméra est tenue : un mot sous les autres, qui s'ouvre. */
+.camera-tenue {
+  position: relative;
+  margin-top: 1px;
+  color: var(--gris-2);
+  pointer-events: auto;
+  transition: color var(--d-couleur);
+}
+.camera-tenue:is(:hover, .dit, [aria-expanded='true']) {
+  color: var(--ivoire);
+}
+.camera-sortie.refuse .camera-tenue.dit {
+  color: var(--gris-2);
+}
+.camera-tenue > .icone {
+  position: absolute;
+  top: calc(50% - 7px);
+  left: calc(100% + 1px);
+}
+.camera-tenue[aria-expanded='true'] > .icone {
+  transform: rotate(180deg);
+}
+/* (Le menu descend dessus : elle ne dépasse pas à côté.) */
+.camera-tenue[aria-expanded='true'] ~ .camera-note {
+  visibility: hidden;
 }
 .camera-mot {
   color: rgba(238, 232, 222, 0.44);
-  white-space: nowrap;
 }
 .camera-mot.dit {
   color: var(--ivoire);

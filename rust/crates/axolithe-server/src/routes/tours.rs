@@ -24,7 +24,9 @@ use axolithe_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, R
 use axolithe_boucle::conduite::creation::Decision;
 use axolithe_boucle::conduite::{Boucle, ModeleActuel, Modeles, Modifier, Nouveau, Reponse, Services, Verdict};
 use axolithe_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
-use axolithe_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages};
+use axolithe_boucle::creations::{
+    Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages, SansCreations,
+};
 use axolithe_boucle::local::ModeleLocal;
 use axolithe_boucle::passage::{self, Relais};
 use axolithe_boucle::tour::DemandeDuTour;
@@ -43,6 +45,7 @@ mod proposition;
 use crate::corps;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
+use crate::routes::prises_lues::PrisesDuServeur;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -64,7 +67,12 @@ pub fn routes() -> Router<Etat> {
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
 pub fn boucle(etat: &Etat) -> Boucle {
     let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur::new(etat));
-    let creations: Arc<dyn Creations> = Arc::new(CreationsDuServeur { etat: etat.faible() });
+    let creations: Arc<dyn Creations> = if etat.avec_creation {
+        Arc::new(CreationsDuServeur { etat: etat.faible() })
+    } else {
+        Arc::new(SansCreations)
+    };
+    let prises = Arc::new(PrisesDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
         base: etat.base.clone(),
         donnees: etat.dossiers.donnees.clone(),
@@ -74,6 +82,7 @@ pub fn boucle(etat: &Etat) -> Boucle {
         file: etat.file.clone(),
         modeles,
         creations,
+        prises,
     }))
 }
 
@@ -271,27 +280,6 @@ impl Creations for CreationsDuServeur {
         async move { crate::routes::film::ecrire(&self.etat()?, film).await }.boxed()
     }
 
-    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
-        async move {
-            match self.etat() {
-                Ok(etat) => etat
-                    .createur
-                    .prises_de_l_appel_rangees(conversation, appel)
-                    .await
-                    .into_iter()
-                    .map(Value::Object)
-                    .collect(),
-                Err(_) => Vec::new(),
-            }
-        }
-        .boxed()
-    }
-
-    fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
-        self.etat()
-            .map_or_else(|_| Vec::new(), |etat| etat.arrives.de(conversation))
-    }
-
     fn ecrire_la_scene(
         &self,
         arguments: Value,
@@ -302,25 +290,6 @@ impl Creations for CreationsDuServeur {
         async move {
             let etat = self.etat().map_err(|p| p.texte())?;
             crate::routes::agent::ecrire_la_scene(&etat, &arguments, &messages, &conversation, case).await
-        }
-        .boxed()
-    }
-
-    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
-        async move {
-            if let Ok(etat) = self.etat() {
-                crate::routes::agent::faire_les_copies(&etat, conversation, id).await;
-            }
-        }
-        .boxed()
-    }
-
-    fn copies_jointes<'a>(&'a self, conversation: &'a str, messages: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
-        async move {
-            match self.etat() {
-                Ok(etat) => crate::routes::agent::copies_jointes(&etat, conversation, messages).await,
-                Err(_) => Map::new(),
-            }
         }
         .boxed()
     }
@@ -376,20 +345,6 @@ impl Creations for CreationsDuServeur {
                     },
                 )
                 .await
-        }
-        .boxed()
-    }
-
-    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
-        async move {
-            let etat = self.etat().ok()?;
-            let ffmpeg = etat.ffmpeg.obtenir().await.ok()?;
-            let travail = etat.dossiers.donnees.join("tmp");
-            tokio::fs::create_dir_all(&travail).await.ok()?;
-            axolithe_media::planche::planche_des_prises(&ffmpeg, &prises, &travail, &Annulation::new())
-                .await
-                .inspect_err(|probleme| tracing::info!("planche des prises non dessinée : {probleme}"))
-                .ok()
         }
         .boxed()
     }

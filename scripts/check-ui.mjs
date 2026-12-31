@@ -11748,25 +11748,116 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         document.getElementById('studio-prompt')?.value === 'Un phare dans la tempête, la nuit'`),
     );
   }
+  /** Où est le focus, et ce que dit la ligne « Caméra ». */
+  const at = async () =>
+    JSON.parse(
+      await js(`(() => {
+        const now = document.activeElement,
+          line = document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
+        return JSON.stringify([
+          now?.classList.contains('boule-saisie') ? 'boule' : now?.classList.contains('camera-block-open') ? 'ligne' : String(now?.className || now?.tagName),
+          line?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
+          line?.querySelector('.camera-block-name')?.textContent ?? '',
+          Boolean(now?.matches(':focus-visible')),
+          Boolean(document.querySelector('#studio-view .camera-sortie:not(.part)')),
+        ]);
+      })()`),
+    );
+  /**
+   * Une vidéo à créer, sans image de début : le sujet et le décor tirés dans la grande image, puis comment la caméra est tenue. Avec ou sans carte
+   * graphique ; à la fin, la caméra avance de nouveau, comme avant ces gestes.
+   */
+  async function attraper() {
+    const vu = async () =>
+        JSON.parse(
+          await js(`(() => {
+            const camera = document.querySelector('#studio-view .camera-sortie:not(.part)'), dit = nom => camera?.querySelector(nom)?.textContent ?? '',
+              place = element => { const la = element?.getBoundingClientRect(); return la ? [la.left, la.top, la.width, la.height] : null; },
+              menu = document.querySelector('.menu-lignes:popover-open'), mots = [...(camera?.querySelectorAll('.camera-mot') ?? [])];
+            return JSON.stringify({
+              vue: place(camera?.querySelector('.camera-vue')), tenue: place(camera?.querySelector('.camera-tenue')), mots: mots.map(mot => mot.textContent), bas: Math.max(0, ...mots.map(mot => mot.getBoundingClientRect().bottom)),
+              indice: dit('.camera-indice'), comment: dit('.camera-tenue'), contour: Boolean(camera?.querySelector('.camera-contour.mis')), menu: place(menu), haut: innerHeight,
+              choix: [...(menu?.querySelectorAll('button') ?? [])].map(place),
+            });
+          })()`),
+        ),
+      souris = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
+      survoler = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
+      // Une part de l'image, de 0 à 1 : son milieu est le sujet, son coin en haut le décor.
+      endroit = async (x, y) => {
+        const [gauche, haut, l, h] = (await vu()).vue;
+        return [gauche + l * x, haut + h * y];
+      },
+      tirer = async (x, y, dx, dy) => {
+        await survoler(x, y);
+        await souris('mousePressed', x, y);
+        for (let pas = 1; pas <= 6; pas++) await souris('mouseMoved', x + (dx * pas) / 6, y + (dy * pas) / 6);
+        await souris('mouseReleased', x + dx, y + dy);
+        await survoler(x, 5);
+      },
+      cliquer = async ([x, y, l, h]) => {
+        await survoler(x + l / 2, y + h / 2);
+        await souris('mousePressed', x + l / 2, y + h / 2);
+        await souris('mouseReleased', x + l / 2, y + h / 2);
+      },
+      dire = (faux, quoi) => faux && problems.push([step, 'état', quoi]);
+    await run(
+      'Studio : dans l’image d’une vidéo à créer, le sujet survolé s’éclaire et dit « Travelling de côté », le décor « Panoramique »',
+      async () => {
+        await press('Home', 'Home', 36);
+        await survoler(...(await endroit(0.06, 0.2)));
+        const decor = await vu();
+        dire(decor.indice !== 'Panoramique' || decor.contour, 'sur le décor : ' + decor.indice + (decor.contour ? ', contour allumé' : ''));
+        await survoler(...(await endroit(0.5, 0.4)));
+      },
+      async () => {
+        const la = await vu();
+        return la.indice === 'Travelling de côté' && la.contour && !la.mots.length;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Studio : le sujet tiré, la caméra glisse de côté ; le décor tiré, elle tourne sur place à la place',
+      async () => {
+        await tirer(...(await endroit(0.5, 0.4)), 170, 6);
+        const { mots } = await vu();
+        dire(mots.length !== 1 || !mots[0].startsWith('Travelling') || !mots[0].endsWith('à gauche'), 'le sujet tiré : ' + mots);
+        await tirer(...(await endroit(0.06, 0.2)), 170, -6);
+      },
+      async () => {
+        const { mots } = await vu();
+        return mots.length === 1 && mots[0].startsWith('Panoramique') && mots[0].endsWith('à gauche') && (await at())[2] === mots[0];
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Studio : « Stable » s’ouvre sous les mots, « Suit le sujet » remplace le mouvement ; Échap ne ferme que le menu',
+      async () => {
+        await cliquer((await vu()).tenue);
+        const ouvert = await vu();
+        dire(ouvert.choix.length !== 3, 'le menu n’a pas ses trois choix : ' + ouvert.choix.length);
+        dire(ouvert.menu && (ouvert.menu[1] < ouvert.bas || ouvert.menu[1] + ouvert.menu[3] > ouvert.haut), 'le menu couvre les mots, ou sort de la fenêtre');
+        if (ouvert.choix.length === 3) await cliquer(ouvert.choix[2]);
+        const suit = await vu();
+        dire(suit.comment !== 'Suit le sujet' || suit.mots.length, 'choisi : ' + [suit.comment, ...suit.mots].join(', '));
+        await cliquer(suit.tenue);
+        await press('Escape', 'Escape', 27);
+      },
+      async () => {
+        const la = await vu();
+        return Boolean(la.vue) && !la.menu && la.comment === 'Suit le sujet' && (await at())[2] === 'Suit le sujet';
+      },
+      { within: 2000 },
+    );
+    // Au clavier de nouveau, comme il était.
+    await js(`document.querySelector('#studio-view .boule-saisie').focus()`);
+    await key('+', 'Equal', 187);
+  }
   /**
    * La caméra avec de vrais gestes, en 1440 × 900 : au clavier depuis sa ligne ; puis une prise à l'écran, l'icône pressée, la
    * boule tirée, la colonne qui dit vers quoi, et le formulaire rendu tel qu'il était, l'image à sa place tout du long.
    */
   async function cameraKeys() {
-    const at = async () =>
-      JSON.parse(
-        await js(`(() => {
-          const now = document.activeElement,
-            line = document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
-          return JSON.stringify([
-            now?.classList.contains('boule-saisie') ? 'boule' : now?.classList.contains('camera-block-open') ? 'ligne' : String(now?.className || now?.tagName),
-            line?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
-            line?.querySelector('.camera-block-name')?.textContent ?? '',
-            Boolean(now?.matches(':focus-visible')),
-            Boolean(document.querySelector('#studio-view .camera-sortie:not(.part)')),
-          ]);
-        })()`),
-      );
     await run(
       'Studio : Entrée sur la ligne Caméra sort la boule, le focus dessus (1440 × 900)',
       async () => {
@@ -11806,6 +11897,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       { within: 1000 },
     );
+    await attraper();
     await run(
       'Studio : Échap range la caméra, le focus rendu à la ligne, le réglage gardé',
       () => press('Escape', 'Escape', 27),

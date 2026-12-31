@@ -20,6 +20,7 @@ import {
   ballFor,
   ballMove,
   ballOf,
+  ballTaken,
   cameraFor,
   cameraKept,
   effectOff,
@@ -79,9 +80,17 @@ test('a model that reads the camera itself is given the same two settings as bef
         assert.deepEqual(now.choice, { move: id, speed: cameraHasSpeed(id) ? speed : 'normal' });
         assert.equal(now.state, 'ok');
       } else {
-        assert.deepEqual([now.state, now.choice, now.why], ['off', null, 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.'], id);
+        // (Comment elle est tenue se nomme : elle ne se voit pas sur la boule.)
+        const tenue = { handheld: 'À l’épaule', follow: 'Suit le sujet' }[id];
+        assert.deepEqual([now.state, now.choice, now.why], ['off', null, tenue ? `Wan 2.2 Caméra ne fait pas « ${tenue} ». La vidéo partira sans.` : 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.'], id);
       }
     }
+  // A movement made in the hand: the movement goes, at its own speed, and what is left is said.
+  const both = { effect: 'handheld', end: { azimuth: 60, elevation: 0, distance: 1 } },
+    said = cameraFor(camera, both, 'Wan 2.2 Caméra');
+  assert.deepEqual([said.choice, said.state, said.why], [{ move: 'orbit_right', speed: 'fast' }, 'ok', 'Wan 2.2 Caméra ne fait pas « À l’épaule ».']);
+  assert.equal(gestureAmount(ballTaken(camera, both)), 2);
+  assert.equal(ballTaken(true, both).effect, 'handheld');
   // Its chips: none of them is in its list.
   assert.deepEqual(['zoom', 'handheld', 'follow'].map(effect => effectOff(camera, effect, 'Wan 2.2 Caméra')), Array(3).fill('Wan 2.2 Caméra ne le fait pas.'));
   assert.deepEqual(['zoom', 'handheld', 'follow'].map(effect => effectOff(true, effect, 'LTX 2.5')), ['', '', '']);

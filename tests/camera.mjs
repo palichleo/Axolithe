@@ -21,13 +21,13 @@ test('each movement of the camera has its fixed sentence, at each speed', () => 
   assert.deepEqual(
     CAMERA_MOVES.map(move => [move.id, move.name, cameraSentence({ move: move.id, speed: 'slow' })]),
     [
-      ['static', 'Fixe', 'The camera stays perfectly still, a locked-off static shot.'],
+      ['static', 'Plan fixe', 'The camera stays perfectly still, a locked-off static shot.'],
       ['dolly_in', 'Travelling avant', 'The camera slowly dollies in.'],
       ['dolly_out', 'Travelling arrière', 'The camera slowly dollies out.'],
-      ['truck_left', 'Travelling latéral gauche', 'The camera slowly trucks to the left.'],
-      ['truck_right', 'Travelling latéral droit', 'The camera slowly trucks to the right.'],
-      ['pan_left', 'Panoramique gauche', 'The camera slowly pans to the left.'],
-      ['pan_right', 'Panoramique droit', 'The camera slowly pans to the right.'],
+      ['truck_left', 'Travelling à gauche', 'The camera slowly trucks to the left.'],
+      ['truck_right', 'Travelling à droite', 'The camera slowly trucks to the right.'],
+      ['pan_left', 'Panoramique à gauche', 'The camera slowly pans to the left.'],
+      ['pan_right', 'Panoramique à droite', 'The camera slowly pans to the right.'],
       ['tilt_up', 'Panoramique vers le haut', 'The camera slowly tilts up.'],
       ['tilt_down', 'Panoramique vers le bas', 'The camera slowly tilts down.'],
       ['crane_up', 'Grue montante', 'The camera slowly cranes up.'],
@@ -37,7 +37,7 @@ test('each movement of the camera has its fixed sentence, at each speed', () => 
       ['orbit_left', 'Orbite gauche', 'The camera slowly orbits around the subject to the left.'],
       ['orbit_right', 'Orbite droite', 'The camera slowly orbits around the subject to the right.'],
       ['handheld', 'À l’épaule', 'Handheld camera, with a slight natural shake.'],
-      ['follow', 'Suivi du sujet', 'The camera follows the subject, keeping it in frame.'],
+      ['follow', 'Suit le sujet', 'The camera follows the subject, keeping it in frame.'],
     ],
   );
   // The three speeds of the list; the normal one adds no word.
@@ -73,7 +73,7 @@ test('a choice of camera is of the list or is none; the page of a take names it 
     assert.equal(cameraSentence(none), '');
     assert.equal(cameraLabel(none), '');
   }
-  // (Capture 107) « Travelling avant, lent »; the speed agrees with its movement; the normal one is not said.
+  // (Capture 107) « Travelling avant lent »; the speed agrees with its movement, before where it goes; the normal one is not said.
   assert.deepEqual(
     [
       { move: 'dolly_in', speed: 'slow' },
@@ -86,7 +86,7 @@ test('a choice of camera is of the list or is none; the page of a take names it 
       { move: 'static', speed: 'slow' },
       { move: 'handheld' },
     ].map(cameraLabel),
-    ['Travelling avant, lent', 'Travelling avant', 'Travelling avant, rapide', 'Grue montante, lente', 'Orbite gauche, lente', 'Orbite droite, rapide', 'Panoramique vers le haut, lent', 'Fixe', 'À l’épaule'],
+    ['Travelling avant lent', 'Travelling avant', 'Travelling avant rapide', 'Grue montante lente', 'Orbite gauche lente', 'Orbite droite rapide', 'Panoramique lent vers le haut', 'Plan fixe', 'À l’épaule'],
   );
 });
 

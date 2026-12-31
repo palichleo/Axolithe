@@ -4,34 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use axolithe_core::Probleme;
-use axolithe_store::en_cours::{self, EnCours};
-use axolithe_store::prises;
+use axolithe_store::en_cours::{self, EnCours, guide_garde};
 use serde_json::{Map, Value, json};
 
 use crate::Media;
 use crate::createur::Createur;
 use crate::proposition::{self, Maquette, Proposition};
-
-/// Les fichiers qu'une création écrit avant de les mettre à leur place (runner/media.py, runner/video/).
-const FINS_TEMPORAIRES: [&str; 7] = [
-    ".tmp.mp4",
-    ".tmp.wav",
-    ".tmp.mux.mp4",
-    ".mux.mp4",
-    ".png.tmp",
-    ".wav.tmp",
-    ".glb.tmp",
-];
-
-/// Ce qui reste d'une création qui n'est pas allée au bout, sous son nom (`leftTemporaries`).
-fn effacer_les_temporaires(sorties: &Path, nom: &str) {
-    if nom.is_empty() || nom.contains(['/', '\\']) || nom.contains("..") {
-        return;
-    }
-    for fin in FINS_TEMPORAIRES {
-        let _ = std::fs::remove_file(sorties.join(format!("{nom}{fin}")));
-    }
-}
 
 impl Createur {
     /// La création gardée en base avant que le moteur ne la fasse : sa prise se rangera même si le serveur s'arrête.
@@ -67,10 +45,7 @@ impl Createur {
     /// Le guide d'un clip gardé avec sa prise, pour « Refaire », et sa caméra dans sa fiche.
     async fn garder_le_guide(&self, guide: &proposition::Guide, travail: &Value, fiche: &mut Map<String, Value>) {
         let nom = axolithe_agent::valeur::dit(travail.get("outputName"));
-        let (de, vers) = (
-            PathBuf::from(&guide.chemin),
-            proposition::guide_garde(&self.options().donnees, &nom),
-        );
+        let (de, vers) = (PathBuf::from(&guide.chemin), guide_garde(&self.options().donnees, &nom));
         let copie = tokio::task::spawn_blocking(move || {
             std::fs::create_dir_all(vers.parent().unwrap_or(Path::new(".")))?;
             std::fs::copy(de, &vers)
@@ -94,14 +69,13 @@ impl Createur {
     /// Efface ce qu'une création sans prise a laissé sous son nom : ses fichiers temporaires, son guide.
     pub(crate) async fn effacer_les_restes(&self, nom: String) {
         let sorties = self.options().sorties.clone();
-        let guide = proposition::guide_garde(&self.options().donnees, &nom);
-        let _ = tokio::task::spawn_blocking(move || {
-            effacer_les_temporaires(&sorties, &nom);
-            if !nom.is_empty() && !nom.contains(['/', '\\']) {
-                let _ = std::fs::remove_file(guide);
-            }
-        })
-        .await;
+        let donnees = self.options().donnees.clone();
+        let _ = tokio::task::spawn_blocking(move || en_cours::effacer_les_restes(&sorties, &donnees, &nom)).await;
+    }
+
+    /// Ce que le moteur a écrit d'une création, quand tout y est (`en_cours::reponse_ecrite`).
+    pub(crate) async fn reponse_ecrite(&self, creation: &EnCours) -> Option<Value> {
+        en_cours::reponse_ecrite(&self.options().sorties, &self.options().donnees, creation).await
     }
 
     /// L'historique est gardé (les préférences de la page) : la prise s'écrit dans la base.
@@ -258,100 +232,30 @@ impl Createur {
         fiche
     }
 
-    /// La prise rangée (`#saveRecord`) d'après ce que le moteur rend, sa fiche écrite dans son fichier ; la création
-    /// en cours retirée dans la même transaction. `durees` : celles comptées ; d'une prise reprise au lancement, le
-    /// temps du moteur seul quand il se lit.
+    /// La prise rangée par la base (`en_cours::ranger`), puis sa fiche écrite dans son fichier.
     pub(crate) async fn ranger(
         &self,
         en_cours: &EnCours,
         reponse: &Value,
         durees: Option<&Value>,
     ) -> Result<Map<String, Value>, Probleme> {
-        let mut fiche = en_cours.fiche.clone();
-        let dites = reponse.get("metadata").cloned().unwrap_or(Value::Null);
-        let dessinees = dites.get("parameters").cloned().unwrap_or(Value::Null);
-        if let Some(parametres) = fiche.get_mut("parameters").and_then(Value::as_object_mut) {
-            let mut faits = Map::new();
-            for cle in ["frames", "fps", "width", "height"] {
-                let dessine = dessinees
-                    .get(cle)
-                    .filter(|v| axolithe_agent::valeur::fini(Some(v)).is_some());
-                let valeur = if dessine.is_some() || !["frames", "fps"].contains(&cle) {
-                    dessinees.get(cle)
-                } else {
-                    dites.get(cle)
-                };
-                if let Some(v) = valeur.filter(|v| axolithe_agent::valeur::fini(Some(v)).is_some()) {
-                    faits.insert(cle.into(), v.clone());
-                }
+        let options = self.options();
+        let non_enregistree = |probleme: &Probleme| {
+            let fait = match en_cours.media.as_str() {
+                "video" => "de la vidéo",
+                "audio" => "du son",
+                "object" => "de l’objet 3D",
+                _ => "de l’image",
+            };
+            if let Some(t) = self.etat().travail.as_mut() {
+                t.avertissement = Some(format!(
+                    "Historique {fait} non enregistré : {} Les liens restent disponibles dans cette session.",
+                    probleme.texte()
+                ));
             }
-            let suite = dites
-                .get("continuation")
-                .filter(|s| axolithe_store::js::vrai(Some(s)))
-                .cloned();
-            let utilise = dessinees
-                .get("prompt")
-                .and_then(Value::as_str)
-                .filter(|p| !p.trim_matches(axolithe_core::json::espace).is_empty())
-                .filter(|_| axolithe_store::js::vrai(parametres.get("expandPrompt")))
-                .map(|p| p.chars().take(16000).collect::<String>());
-            *parametres = ordonner(parametres, &faits, durees, suite, utilise);
-        }
-        fiche.insert("createdAt".into(), json!(axolithe_store::instants::maintenant()));
-        let sorties: Vec<Value> = reponse
-            .get("outputs")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|source| {
-                let mut sortie = Map::new();
-                sortie.insert("source".into(), source.clone());
-                let taille = [source.get("width"), source.get("height")]
-                    .iter()
-                    .all(|v| axolithe_agent::valeur::entier(*v).is_some_and(|n| n > 0 && n <= 131_072));
-                if taille {
-                    sortie.insert("width".into(), source.get("width").cloned().unwrap_or(Value::Null));
-                    sortie.insert("height".into(), source.get("height").cloned().unwrap_or(Value::Null));
-                }
-                Value::Object(sortie)
-            })
-            .collect();
-        fiche.insert("outputs".into(), Value::Array(sorties));
-        let session = self.options().session.clone();
-        let entree = Value::Object(fiche);
-        let id = en_cours.id.clone();
-        let ecrite = en_cours.ecrite;
-        let rangee = {
-            let (session, entree) = (session.clone(), entree.clone());
-            self.options()
-                .base
-                .faire(move |connexion| prises::mettre_et_finir(connexion, &session, &entree, ecrite, Some(&id)))
-                .await
         };
-        let rangee = match rangee {
-            Ok(rangee) => rangee,
-            Err(probleme) if ecrite => {
-                let fait = match en_cours.media.as_str() {
-                    "video" => "de la vidéo",
-                    "audio" => "du son",
-                    "object" => "de l’objet 3D",
-                    _ => "de l’image",
-                };
-                if let Some(t) = self.etat().travail.as_mut() {
-                    t.avertissement = Some(format!(
-                        "Historique {fait} non enregistré : {} Les liens restent disponibles dans cette session.",
-                        probleme.texte()
-                    ));
-                }
-                // Sa ligne en cours reste : le lancement suivant la rangera (`reprendre_au_lancement`).
-                let (session, entree) = (session.clone(), entree.clone());
-                self.options()
-                    .base
-                    .faire(move |connexion| prises::mettre(connexion, &session, &entree, false))
-                    .await?
-            }
-            Err(probleme) => return Err(probleme),
-        };
+        let (base, session) = (&options.base, &options.session);
+        let rangee = en_cours::ranger(base, session, en_cours, reponse, durees, non_enregistree).await?;
         let sorties = self.options().sorties.clone();
         let version = self.options().version.clone();
         let ecrite_fiche = Value::Object(rangee.clone());
@@ -370,70 +274,4 @@ impl Createur {
         .await;
         Ok(rangee)
     }
-}
-
-/// Les paramètres d'une prise dans l'ordre de `#saveRecord` : ceux du travail (ce que le moteur a fait à leur place),
-/// ce qu'il a fait de plus, ce que la création ajoute ; ses durées après l'empreinte du workflow, sa suite après ses
-/// versions, le prompt réécrit à la fin.
-fn ordonner(
-    parametres: &Map<String, Value>,
-    faits: &Map<String, Value>,
-    durees: Option<&Value>,
-    suite: Option<Value>,
-    utilise: Option<String>,
-) -> Map<String, Value> {
-    const APRES_LA_SUITE: [&str; 9] = [
-        "user_overrides",
-        "routing_notes",
-        "styles",
-        "seed_given",
-        "camera",
-        "camera_prompt",
-        "cast_prompt",
-        "refilm",
-        "maquette",
-    ];
-    let mut rangee = Map::new();
-    let mut ajoutes = false;
-    let mut suite = suite;
-    for (cle, valeur) in parametres {
-        if cle == "reference_count" && !ajoutes {
-            for (fait, v) in faits {
-                if !rangee.contains_key(fait) {
-                    rangee.insert(fait.clone(), v.clone());
-                }
-            }
-            ajoutes = true;
-        }
-        if ajoutes
-            && APRES_LA_SUITE.contains(&cle.as_str())
-            && let Some(s) = suite.take()
-        {
-            rangee.insert("continuation".into(), s);
-        }
-        let valeur = if ajoutes {
-            valeur
-        } else {
-            faits.get(cle).unwrap_or(valeur)
-        };
-        rangee.insert(cle.clone(), valeur.clone());
-        if cle == "workflow_digest"
-            && let Some(durees) = durees
-        {
-            let moteur = durees.get("engine_ms").cloned().unwrap_or(Value::Null);
-            rangee.insert("generation_duration_ms".into(), moteur.clone());
-            rangee.insert("runner_duration_ms".into(), moteur);
-            // Le temps entier, seulement quand il a été compté (une prise reprise au lancement n'a que celui du moteur).
-            if durees.get("total_ms").is_some() {
-                rangee.insert("generation_time".into(), durees.clone());
-            }
-        }
-    }
-    if let Some(s) = suite {
-        rangee.insert("continuation".into(), s);
-    }
-    if let Some(utilise) = utilise {
-        rangee.insert("expanded_prompt".into(), json!(utilise));
-    }
-    rangee
 }

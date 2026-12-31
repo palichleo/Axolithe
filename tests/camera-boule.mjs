@@ -5,9 +5,11 @@ import { ballFor, ballOf, gestureMove } from '../public/camera-gesture.mjs';
 import { CAMERA_MOVES } from '../public/camera.mjs';
 import { distanceA, prise } from '../public/camera/boule/dessin.mjs';
 import { enLigne, motsDeLaPlace, motsDuMouvement, motsDuTrajet } from '../public/camera/boule/mots.mjs';
-import { borner, pas, places, rejoindre, tenue } from '../public/camera/boule/pose.mjs';
-import { FACE, allure, capacites, limites, mener, mouvements, nommer, noteDe, placer, poseA, poseDe, poser, refus } from '../public/camera/geste.mjs';
+import { borner, pas, places, redresser, rejoindre, tenue } from '../public/camera/boule/pose.mjs';
+import { FACE, allure, capacites, gestesDits, limites, mener, mouvements, noteDe, placer, poseA, poseDe, poser, refus, tenir, tenuePerdue } from '../public/camera/geste.mjs';
+import { invitation } from '../public/camera/invitation.mjs';
 import { lecture } from '../public/camera/lecture.mjs';
+import { mannequinPlat } from '../public/camera/vue/plat.mjs';
 import { quitteLaFace } from '../public/camera/vue/vue.mjs';
 import { posesOf } from '../public/maquette.mjs';
 
@@ -18,7 +20,7 @@ const LISTE = { moves: CAMERA_MOVES.map(({ id }) => id).filter(id => !/zoom|hand
   creer = capacites({ cas: 'image', camera: 'angle', modele: 'Peintre' }),
   tourner = capacites({ cas: 'image', camera: 'turn', modele: 'Retoucheur' }),
   prise_ = capacites({ cas: 'prise', refilm: { distance: { min: 1, max: 1, unavailable: 'Il garde la distance.' } } }),
-  pose = (az, el = 0, pres = 0) => ({ az, el, pres }),
+  pose = (az, el = 0, pres = 0, autres = {}) => ({ ...FACE, az, el, pres, ...autres }),
   tenueEn = azimuth => ({ start: { azimuth, elevation: 0, distance: 1 }, end: { azimuth, elevation: 0, distance: 1 } });
 
 test('ce que la caméra montre est exactement le trajet du guide que le modèle reçoit', () => {
@@ -39,26 +41,64 @@ test('ce que la caméra montre est exactement le trajet du guide que le modèle 
 
 test('guidée par le relief, tout se combine ; ailleurs, un seul mouvement, et le suivant remplace le précédent', () => {
   const tout = poser(mener(null, pose(40, 20, 0.6), guide), guide);
-  assert.deepEqual(mouvements(tout).map(({ nom }) => nom).sort(), ['Orbite droite', 'Plongée', 'Travelling avant']);
-  // Ce qu'une prise d'avant faisait en plus reste ; suivre le sujet, lui, rend la main.
-  assert.equal(mener({ aim: { x: 30, y: 0 } }, pose(40), guide).aim.x, 30);
-  assert.equal(mener({ effect: 'follow' }, pose(40), guide).effect, null);
+  assert.deepEqual(mouvements(tout).sort(), ['Orbite droite', 'Plongée', 'Travelling avant']);
+  // Le décor tiré, puis le sujet, s'ajoutent à la boule.
+  const plus = poser(mener(tout, { ...poseDe(tout), px: 30, sx: -30 }, guide), guide);
+  assert.deepEqual(mouvements(plus).sort(), ['Orbite droite', 'Panoramique à droite', 'Plongée', 'Travelling avant', 'Travelling à gauche']);
   let boule = mener(null, pose(40), lit, { sens: 'az' });
-  assert.deepEqual(poseDe(boule, lit), pose(40));
-  boule = mener(boule, pose(0, 25), lit, { sens: 'el' });
-  assert.deepEqual([gestureMove(boule).move, gestureMove(boule).lost, poseDe(boule, lit)], ['crane_up', [], pose(0, 25)], 'il monte droit : c’est une grue');
+  assert.deepEqual(poseDe(boule), pose(40));
+  assert.equal(limites(lit).sens.tour[1], 'sy', 'la boule tirée vers le haut : il monte droit, c’est une grue');
+  boule = mener(boule, pose(0, 0, 0, { sy: 25 }), lit, { sens: 'sy' });
+  assert.deepEqual([gestureMove(boule).move, gestureMove(boule).lost, poseDe(boule)], ['crane_up', [], pose(0, 0, 0, { sy: 25 })]);
+  boule = mener(boule, pose(0, 0, 0, { px: -40 }), lit, { sens: 'px' });
+  assert.deepEqual([gestureMove(boule).move, gestureMove(boule).lost], ['pan_left', []]);
   boule = mener(boule, pose(0, 0, 0.6), lit, { sens: 'pres' });
   assert.deepEqual([gestureMove(boule).move, gestureMove(boule).lost], ['dolly_in', []]);
+});
+
+test('à l’épaule s’ajoute aux mouvements, suivre le sujet les remplace, et un geste reprend la main', () => {
+  const tourne = mener(null, pose(40), guide);
+  assert.deepEqual(gestesDits(tenir(tourne, 'handheld', guide)), ['Orbite droite', 'À l’épaule']);
+  assert.deepEqual(gestesDits(tenir(tenir(tourne, 'handheld', guide), '', guide)), ['Orbite droite'], 'stable : le mouvement reste');
+  const suit = tenir(tourne, 'follow', guide);
+  assert.deepEqual([gestesDits(suit), poseDe(suit)], [['Suit le sujet'], FACE]);
+  assert.deepEqual(gestesDits(mener(suit, pose(0, 0, 0, { px: 30 }), guide)), ['Panoramique à droite']);
+  // Un seul à la fois : la main remplace le mouvement, et le mouvement la main.
+  assert.deepEqual(gestesDits(tenir(mener(null, pose(0, 0, 0.6), mots, { sens: 'pres' }), 'handheld', mots)), ['À l’épaule']);
+  assert.deepEqual(gestesDits(mener({ effect: 'handheld' }, pose(0, 0, 0, { sx: 30 }), mots, { sens: 'sx' })), ['Travelling à droite']);
+  // Une image et une prise ne se tiennent pas.
+  assert.deepEqual([creer.tenues, prise_.tenues], [null, null]);
+});
+
+test('un modèle qui ne tient pas la caméra ainsi le dit, et garde le mouvement', () => {
+  assert.deepEqual(lit.tenues, { '': '', handheld: 'Lecteur ne le fait pas.', follow: 'Lecteur ne le fait pas.' });
+  assert.deepEqual([mots.tenues, guide.tenues].map(tenues => Object.values(tenues).join('')), ['', '']);
+  const garde = { effect: 'handheld', end: { azimuth: 40, elevation: 0, distance: 1 } };
+  assert.deepEqual(gestesDits(poser(garde, lit)), ['Orbite droite']);
+  assert.equal(tenuePerdue(garde, lit), 'Lecteur ne fait pas « À l’épaule ».');
+  assert.equal(tenuePerdue(garde, guide), '');
+  // Sans mouvement à côté, elle reste écrite, refusée : jamais effacée en silence.
+  assert.deepEqual([gestesDits(poser({ effect: 'handheld' }, lit)), refus({ effect: 'handheld' }, lit)], [['À l’épaule'], 'Lecteur ne fait pas « À l’épaule ».']);
+});
+
+test('tiré à peu près droit, il va droit ; en biais, il fait deux mouvements', () => {
+  const tire = (px, py) => redresser(pose(0, 0, 0, { px, py }), FACE, ['px', 'py']);
+  assert.deepEqual([tire(20, 5).px, tire(20, 5).py], [20, 0]);
+  assert.deepEqual([tire(-4, 20).px + 0, tire(-4, 20).py], [0, 20]);
+  assert.ok(tire(20, 18).py > 15, 'en biais, les deux');
 });
 
 test('un sens que le modèle ne sait pas faire est fermé, avec ce qui manque, sans dire qui le ferait', () => {
   assert.deepEqual([limites(mots).az, limites(mots).el, limites(mots).pres], [[0, 0], [0, 0], [-1, 1]], 'par des mots seuls : avancer ou reculer');
   assert.deepEqual(mener(ballFor({ move: 'dolly_in', speed: 'normal' }), pose(60), mots, { sens: 'az' }), ballFor({ move: 'dolly_in', speed: 'normal' }));
-  assert.equal(mots.raisons.cote, 'Mots ne sait pas tourner autour du sujet.');
-  assert.equal(capacites({ modele: 'Relief', sansImage: true }).raisons.cote, 'Pour tourner autour du sujet, donnez une image de début.');
-  assert.equal(capacites({ modele: 'Relief', pourquoi: 'La 3D n’est pas disponible ici.' }).raisons.cote, 'Tourner autour du sujet demande le relief de l’image. La 3D n’est pas disponible ici.');
-  assert.deepEqual([guide, lit].map(peut => Object.values(peut.raisons)), [['', '', ''], ['', '', '']]);
-  assert.deepEqual([limites(prise_).pres, prise_.raisons.distance], [[0, 0], 'Il garde la distance.']);
+  // Sur place et de côté, par des mots aussi ; de haut en bas, le sujet ne monte pas.
+  assert.deepEqual(['px', 'py', 'sx', 'sy'].map(sens => limites(mots)[sens][1]), [60, 60, 60, 0]);
+  assert.equal(capacites({ modele: 'Relief', sansImage: true }).raisons.sy, 'Pour monter ou descendre, donnez une image de début.');
+  assert.equal(mots.raisons.az, 'Mots ne sait pas tourner autour du sujet.');
+  assert.equal(capacites({ modele: 'Relief', sansImage: true }).raisons.az, 'Pour tourner autour du sujet, donnez une image de début.');
+  assert.equal(capacites({ modele: 'Relief', pourquoi: 'La 3D n’est pas disponible ici.' }).raisons.az, 'Tourner autour du sujet demande le relief de l’image. La 3D n’est pas disponible ici.');
+  assert.deepEqual([guide, lit].map(peut => Object.values(peut.raisons).join('')), ['', '']);
+  assert.deepEqual([limites(prise_).pres, prise_.raisons.pres], [[0, 0], 'Il garde la distance.']);
   // Un mouvement gardé d'un autre modèle : dit, jamais montré comme s'il venait.
   assert.match(refus(ballFor({ move: 'orbit_left', speed: 'normal' }), mots), /^Mots ne sait pas tourner autour du sujet/);
   assert.equal(refus(ballFor({ move: 'orbit_left', speed: 'normal' }), guide), '');
@@ -118,15 +158,15 @@ test('la note ne vient que pour une limite : un seul mouvement à la fois, jamai
 test('chaque mouvement de la liste se redit sous le même nom, même ceux que la boule ne propose plus', () => {
   for (const { id, name } of CAMERA_MOVES) {
     const boule = poser(ballFor({ move: id, speed: 'normal' }), mots);
-    assert.equal(nommer(boule, mots), id === 'static' ? 'Plan fixe' : name);
+    assert.equal(enLigne(motsDuMouvement(gestesDits(boule))), name);
     assert.equal(gestureMove(boule).move, id);
   }
-  assert.equal(nommer(ballFor({ move: 'orbit_left', speed: 'slow' }), guide), 'Orbite gauche, lente');
-  assert.equal(nommer({ end: { azimuth: 40, elevation: 30, distance: 1 } }, guide), 'Plongée + Orbite droite');
+  assert.deepEqual(mouvements(ballFor({ move: 'pan_right', speed: 'slow' })), ['Panoramique lent à droite']);
+  assert.deepEqual(mouvements({ end: { azimuth: 40, elevation: 30, distance: 1 } }), ['Plongée', 'Orbite droite']);
 });
 
 test('un petit geste revient à zéro ; un modèle à un seul mouvement garde le plus grand', () => {
-  assert.equal(nommer(poser(mener(null, pose(4, 3), guide), guide), guide), 'Plan fixe');
+  assert.deepEqual(mouvements(poser(mener(null, pose(4, 3), guide), guide)), []);
   assert.deepEqual(poser(ballOf({ end: { azimuth: 50, elevation: 10, distance: 1 } }), lit).end, { azimuth: 50, elevation: 0, distance: 1 });
 });
 
@@ -144,6 +184,41 @@ test('sans profondeur, la photo ne reste que de face : la distance s’y montre,
   const quitte = boule => quitteLaFace(poseA(ballOf(boule), 1, { fov: 40 }));
   assert.deepEqual([null, { end: { distance: 0.6 } }, { effect: 'zoom', end: { distance: 0.6 } }].map(quitte), [false, false, false]);
   assert.deepEqual([{ end: { azimuth: 5 } }, { end: { elevation: -5 } }, { aim: { x: 5, y: 0 } }, { shift: { x: 0, y: 5 } }].map(quitte), [true, true, true, true]);
+});
+
+test('sans carte graphique, le mannequin plat se tourne avec la boule, et suit ce que la main déplace', () => {
+  const vu = boule => {
+    const formes = [];
+    let fil = [];
+    const c = { save() {}, restore() {}, clip() {}, stroke() {}, rect() {}, moveTo() {}, closePath() {}, beginPath: () => (fil = []), lineTo: (x, y) => fil.push([x, y]), fill: () => formes.push({ ton: c.fillStyle, x: fil.reduce((somme, [x]) => somme + x, 0) / fil.length }) };
+    mannequinPlat(c, poseA(ballOf(boule), 1, { fov: 40 }), 300, 300);
+    return formes;
+  };
+  const face = vu(null),
+    { ton } = face.at(-1),
+    nez = formes => formes.find(forme => forme.ton === ton).x;
+  assert.ok(Math.abs(nez(face) - 150) < 1, 'de face, le nez au milieu, par-dessus');
+  assert.ok(nez(vu({ end: { azimuth: -45 } })) > 160 && nez(vu({ end: { azimuth: 45 } })) < 140, 'tourné, il s’en va de l’autre côté');
+  assert.notEqual(vu({ end: { azimuth: 180 } }).at(-1).ton, ton, 'de dos, la tête le cache');
+  assert.ok(nez(vu({ shift: { x: 10, y: 0 } })) < 100 && nez(vu({ aim: { x: 10, y: 0 } })) < 100, 'la caméra à droite, il part à gauche');
+});
+
+test('la première fois, le décor glisse puis le sujet ; une seule fois, et jamais ce que le modèle ne fait pas', t => {
+  const avant = globalThis.localStorage,
+    garde = new Map();
+  globalThis.localStorage = { getItem: cle => garde.get(cle) ?? null, setItem: (cle, mot) => garde.set(cle, mot) };
+  t.after(() => (globalThis.localStorage = avant));
+  const invite = invitation('video');
+  invite.commencer(0, sens => sens !== 'sx');
+  assert.deepEqual([invite.encours, garde.size], [false, 0], 'gardée pour un modèle qui le fait');
+  invite.commencer(0, () => true);
+  const vu = [100, 1030, 2530].map(heure => invite.a(heure));
+  assert.deepEqual(vu.map(({ quoi }) => quoi), ['', 'decor', 'sujet']);
+  assert.ok(Math.abs(vu[1].pose.px - 11) < 0.01 && Math.abs(vu[2].pose.sx + 11) < 0.01);
+  assert.deepEqual([invite.a(9000), invite.encours, invite.finie(), invite.finie()], [null, false, true, false]);
+  const encore = invitation('video');
+  encore.commencer(0, () => true);
+  assert.equal(encore.encours, false);
 });
 
 test('le mouvement se joue trois fois, puis attend à l’arrivée', () => {

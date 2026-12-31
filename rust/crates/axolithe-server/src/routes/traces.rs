@@ -5,9 +5,9 @@
 use std::time::Duration;
 
 use axolithe_agent::creation as mots;
+use axolithe_core::avancee::part_faite;
 use axolithe_core::evenements::Genre;
 use axolithe_core::{Code, Probleme};
-use axolithe_create::travail::part_faite;
 use axolithe_store::a_reprendre::Reprise;
 use axolithe_store::file_creations::{self, EtatDeLigne, Ligne};
 use axolithe_store::refaire::Resultat;
@@ -523,14 +523,14 @@ mod essais {
             let (faible, trace, ratee) = (etat.faible(), trace.clone(), ratee.clone());
             async move { ecrire(&faible, trace, Ecriture::Fin(ratee.into())).await }
         });
-        let creations = etat.boucle().services().creations.clone();
+        let prises = etat.boucle().services().prises.clone();
         let arrives = attendre_que("le résultat arrivé", async || {
-            let arrives = creations.resultats_arrives(CONVERSATION);
+            let arrives = prises.resultats_arrives(CONVERSATION);
             if arrives.is_empty() { Err("rien") } else { Ok(arrives) }
         })
         .await;
         assert_eq!(arrives, [("a".to_string(), ratee.clone())]);
-        assert!(creations.resultats_arrives("ailleurs").is_empty());
+        assert!(prises.resultats_arrives("ailleurs").is_empty());
         let garde = async || {
             let historique = etat.dossiers.historique.clone();
             let lue = etat
@@ -547,6 +547,6 @@ mod essais {
             .unwrap();
         ecriture.await.unwrap();
         assert_eq!(garde().await, json!(ratee));
-        assert!(creations.resultats_arrives(CONVERSATION).is_empty());
+        assert!(prises.resultats_arrives(CONVERSATION).is_empty());
     }
 }

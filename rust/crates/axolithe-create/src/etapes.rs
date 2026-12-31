@@ -117,7 +117,7 @@ pub enum Phase {
 impl Phase {
     pub fn nom(self) -> &'static str {
         match self {
-            Phase::Chargement => "chargement",
+            Phase::Chargement => axolithe_core::avancee::CHARGEMENT,
             Phase::Creation => "creation",
             Phase::Fin => "fin",
         }

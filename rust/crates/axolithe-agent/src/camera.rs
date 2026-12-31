@@ -71,15 +71,15 @@ const fn feminin(id: &'static str, nom: &'static str, mots: &'static str, eteint
 const MOUVEMENTS: [Mouvement; 17] = [
     entier(
         "static",
-        "Fixe",
+        "Plan fixe",
         "The camera stays perfectly still, a locked-off static shot.",
     ),
     mouvement("dolly_in", "Travelling avant", "dollies in"),
     mouvement("dolly_out", "Travelling arrière", "dollies out"),
-    mouvement("truck_left", "Travelling latéral gauche", "trucks to the left"),
-    mouvement("truck_right", "Travelling latéral droit", "trucks to the right"),
-    mouvement("pan_left", "Panoramique gauche", "pans to the left"),
-    mouvement("pan_right", "Panoramique droit", "pans to the right"),
+    mouvement("truck_left", "Travelling à gauche", "trucks to the left"),
+    mouvement("truck_right", "Travelling à droite", "trucks to the right"),
+    mouvement("pan_left", "Panoramique à gauche", "pans to the left"),
+    mouvement("pan_right", "Panoramique à droite", "pans to the right"),
     mouvement("tilt_up", "Panoramique vers le haut", "tilts up"),
     mouvement("tilt_down", "Panoramique vers le bas", "tilts down"),
     feminin("crane_up", "Grue montante", "cranes up", GRUE_RATEE),
@@ -105,7 +105,7 @@ const MOUVEMENTS: [Mouvement; 17] = [
     ),
     entier(
         "follow",
-        "Suivi du sujet",
+        "Suit le sujet",
         "The camera follows the subject, keeping it in frame.",
     ),
 ];
@@ -299,7 +299,7 @@ pub fn phrase(camera: &Camera) -> String {
     angle(&camera.mouvement).map(|a| a.phrase).unwrap_or_default()
 }
 
-/// Le nom de la caméra dans les mots de la page (`cameraLabel`) : « Travelling avant, lent ».
+/// Le nom de la caméra dans les mots de la page (`cameraLabel`) : « Travelling avant lent », « Panoramique lent à droite ».
 pub fn nom(camera: &Camera) -> String {
     let Some(camera) = faite(Some(&camera.json())) else {
         return String::new();
@@ -309,11 +309,16 @@ pub fn nom(camera: &Camera) -> String {
             .iter()
             .find(|(id, _, _)| *id == camera.vitesse)
             .map_or("", |(_, _, dit)| dit[usize::from(m.elle)]);
-        return if dit.is_empty() {
-            m.nom.to_string()
-        } else {
-            format!("{}, {dit}", m.nom)
-        };
+        if dit.is_empty() {
+            return m.nom.to_string();
+        }
+        // (La vitesse avant l'endroit où elle va.)
+        let ou = [" à ", " vers "]
+            .iter()
+            .filter_map(|mot| m.nom.find(mot))
+            .min()
+            .unwrap_or(m.nom.len());
+        return format!("{} {dit}{}", &m.nom[..ou], &m.nom[ou..]);
     }
     angle(&camera.mouvement).map(|a| a.nom).unwrap_or_default()
 }
@@ -394,8 +399,9 @@ mod essais {
         let orbite = json!({ "move": "orbit_left", "speed": "fast" });
         assert!(choix(Some(&orbite)).is_none());
         assert_eq!(faite(Some(&orbite)), Some(camera("orbit_left", "fast")));
-        assert_eq!(nom(&camera("crane_up", "slow")), "Grue montante, lente");
-        assert_eq!(nom(&camera("dolly_in", "slow")), "Travelling avant, lent");
+        assert_eq!(nom(&camera("crane_up", "slow")), "Grue montante lente");
+        assert_eq!(nom(&camera("dolly_in", "slow")), "Travelling avant lent");
+        assert_eq!(nom(&camera("pan_right", "slow")), "Panoramique lent à droite");
         // Un mouvement sans vitesse la perd.
         assert_eq!(
             faite(Some(&json!({ "move": "handheld", "speed": "fast" }))),

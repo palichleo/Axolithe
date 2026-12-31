@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use axolithe_core::{Code, Probleme};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Le dossier de chaque genre de création, sous le dossier des sorties.
 pub const DOSSIERS: [&str; 4] = ["image", "video", "son", "objet"];
@@ -153,6 +153,22 @@ pub fn media_genere(racine: &Path, source: &Source) -> Result<(PathBuf, &'static
         return Err(mauvais());
     }
     Ok((chemin, mime, info))
+}
+
+/// La source de la sortie `rang` d'une prise (`sourceMedia`) : refusée retirée, ou sans original de cet ordinateur.
+pub fn source_d_origine(fiche: &Map<String, Value>, rang: usize) -> Result<Source, Probleme> {
+    let sortie = fiche
+        .get("outputs")
+        .and_then(Value::as_array)
+        .and_then(|sorties| sorties.get(rang));
+    if sortie.is_some_and(|s| crate::js::vrai(s.get("removed"))) {
+        return Err(Probleme::new(Code::PriseEffacee));
+    }
+    sortie
+        .and_then(|s| s.get("source"))
+        .and_then(Source::depuis)
+        .filter(|_| fiche.get("provider").and_then(Value::as_str) == Some("native"))
+        .ok_or_else(|| Probleme::new(Code::OriginalIndisponible))
 }
 
 /// Ce qu'une lecture du dossier des sorties dit des fichiers des prises (`outputPresence`). Une lecture de chaque

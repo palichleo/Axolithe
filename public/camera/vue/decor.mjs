@@ -4,7 +4,7 @@
 import { BULLE, BUSTE, PLEIN } from './nuanceurs.mjs';
 
 // Le sol sous le mannequin, dans l'unité du sujet.
-const SOL = -0.62;
+export const SOL = -0.62;
 
 /** Le décor. `perdu()` : la carte graphique l'a repris. Rend null quand ce navigateur ne sait pas dessiner en 3D, ou trop lentement. */
 export function creerDecor({ perdu = () => {} } = {}) {
@@ -72,9 +72,10 @@ export function creerDecor({ perdu = () => {} } = {}) {
   return {
     /**
      * Le mannequin vu par `vue` ({ o, d, r, u }) avec l'optique `K` (x, y), en `l` × `h`. `fond` : avec le sien. `venue` : la
-     * part de lui qui est là, de 0 à 1, par carrés de `cote` points.
+     * part de lui qui est là, de 0 à 1, par carrés de `cote` points. `monde` : 1 avec un décor autour de lui, qui a filé de `defile` ;
+     * `pas` : de combien il monte en marchant.
      */
-    mannequin(vue, K, l, h, { fond = true, venue = 1, cote = 8 } = {}) {
+    mannequin(vue, K, l, h, { fond = true, venue = 1, cote = 8, monde = 0, defile = 0, pas = 0 } = {}) {
       const u = preparer(buste, l, h);
       for (const n of ['o', 'r', 'u', 'd']) gl.uniform3fv(u[n], vue[n]);
       gl.uniform3f(u.K, K[0], K[1], 0);
@@ -83,6 +84,9 @@ export function creerDecor({ perdu = () => {} } = {}) {
       gl.uniform1f(u.sol, SOL);
       gl.uniform1f(u.venue, venue);
       gl.uniform1f(u.cote, cote);
+      gl.uniform1f(u.monde, monde);
+      gl.uniform1f(u.defile, defile);
+      gl.uniform1f(u.pas, pas);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     /** La peau d'une boule de centre (x, y) et de ce rayon. */

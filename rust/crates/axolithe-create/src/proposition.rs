@@ -67,13 +67,6 @@ pub fn meme_taille(avant: Option<&Value>, apres: &Map<String, Value>) -> bool {
     })
 }
 
-/// Où le guide d'une prise est gardé, à côté de la fiche du moteur : il part avec elle (`axolithe_store::effacement`).
-pub fn guide_garde(donnees: &std::path::Path, nom_de_sortie: &str) -> std::path::PathBuf {
-    donnees
-        .join("output-manifests")
-        .join(format!("{nom_de_sortie}{}", axolithe_store::effacement::FIN_DU_GUIDE))
-}
-
 /// Le guide avec lequel une prise a été faite, quand il est encore là : « Refaire » s'en sert de nouveau.
 pub fn guide_de_la_prise(donnees: &std::path::Path, fiche: &Map<String, Value>) -> Option<Guide> {
     let parametres = fiche.get("parameters")?;
@@ -82,7 +75,7 @@ pub fn guide_de_la_prise(donnees: &std::path::Path, fiche: &Map<String, Value>) 
     if nom.is_empty() || !nom.chars().all(sur) {
         return None;
     }
-    let chemin = guide_garde(donnees, nom);
+    let chemin = axolithe_store::en_cours::guide_garde(donnees, nom);
     chemin.is_file().then(|| Guide {
         chemin: chemin.to_string_lossy().into_owned(),
         camera: parametres.get("guide_camera").filter(|c| c.is_object()).cloned(),

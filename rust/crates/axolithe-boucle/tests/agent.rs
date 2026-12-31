@@ -26,6 +26,7 @@ use axolithe_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use axolithe_boucle::creations::{
     Accord as AccordDeCreation, Contexte as ContexteDeCreation, Creations, Reglages, SansCreations,
 };
+use axolithe_boucle::prises_lues::PrisesLues;
 use axolithe_boucle::tour::DemandeDuTour;
 use axolithe_core::evenements::Fil;
 use axolithe_core::file::{Acces, EtatTravail, File, Lieu};
@@ -526,7 +527,12 @@ fn monde(reponses: Vec<Vec<Value>>) -> Monde {
 
 /// Un monde dont le modèle se voit offrir ces workflows (avec les familles livrées), ces créations, et l'Agent allumé
 /// ou non.
-fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<dyn Creations>, allume: bool) -> Monde {
+fn monde_avec(
+    reponses: Vec<Vec<Value>>,
+    workflows: Vec<Value>,
+    creations: Arc<impl Creations + PrisesLues + 'static>,
+    allume: bool,
+) -> Monde {
     monde_complet(reponses, workflows, creations, allume, None, None)
 }
 
@@ -534,7 +540,7 @@ fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<d
 fn monde_complet(
     reponses: Vec<Vec<Value>>,
     workflows: Vec<Value>,
-    creations: Arc<dyn Creations>,
+    creations: Arc<impl Creations + PrisesLues + 'static>,
     allume: bool,
     web: Option<axolithe_outils::web::Toile>,
     recherche: Option<axolithe_outils::web::Exa>,
@@ -568,7 +574,8 @@ fn monde_complet(
             web,
             recherche,
         }),
-        creations,
+        creations: creations.clone(),
+        prises: creations,
     });
     Monde {
         dossier,
@@ -2861,10 +2868,6 @@ impl Creations for CreationRatee {
         SANS.table()
     }
 
-    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
-        SANS.prises_de_l_appel(conversation, appel)
-    }
-
     fn ecrire_la_scene(
         &self,
         arguments: Value,
@@ -2873,14 +2876,6 @@ impl Creations for CreationRatee {
         case: axolithe_core::file::Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         SANS.ecrire_la_scene(arguments, messages, conversation, case)
-    }
-
-    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
-        SANS.refaire_les_copies(conversation, id)
-    }
-
-    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
-        SANS.planche(prises)
     }
 
     fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
@@ -2903,6 +2898,20 @@ impl Creations for CreationRatee {
         projet: &'a str,
     ) -> BoxFuture<'a, Result<Value, Probleme>> {
         SANS.proposer_a_la_main(nom, arguments, conversation, projet)
+    }
+}
+
+impl PrisesLues for CreationRatee {
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        SANS.prises_de_l_appel(conversation, appel)
+    }
+
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
+        SANS.refaire_les_copies(conversation, id)
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        SANS.planche(prises)
     }
 }
 
@@ -3364,6 +3373,7 @@ fn monde_a_sortie(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool,
             recherche: None,
         }),
         creations: Arc::new(SansCreations),
+        prises: Arc::new(SansCreations),
     });
     Monde {
         dossier,

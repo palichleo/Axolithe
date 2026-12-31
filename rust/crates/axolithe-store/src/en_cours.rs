@@ -1,12 +1,24 @@
 //! Les créations envoyées au moteur et pas encore rangées (`creations_en_cours`) : écrites avant que le moteur ne
 //! reçoive le travail, retirées avec la prise rangée (`prises::mettre_et_finir`) ou quand la création n'a rien fait.
-//! Une ligne qui reste au lancement est reprise par la création (rust/ARCHITECTURE.md § 11).
+//! Ici aussi ce qu'elles écrivent sur le disque ; la prise rangée (`rangement`) ; et, au lancement, les lignes qui restent
+//! reprises (`reprise`), avec ou sans le Studio (rust/ARCHITECTURE.md § 11).
+
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 
 use crate::Sql;
+use crate::effacement::FIN_DU_GUIDE;
+use crate::medias::{Source, fichier_genere};
 use axolithe_core::Probleme;
+
+mod rangement;
+mod reprise;
+
+pub use rangement::ranger;
+pub use reprise::{Reprise, reprendre};
 
 /// Une création en cours : ce qu'il faut pour ranger sa prise.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +68,15 @@ pub fn retirer(connexion: &Connection, id: &str) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Le nom des fichiers de chaque création en cours d'une conversation.
+pub(crate) fn noms_de(connexion: &Connection, conversation: &str) -> Result<Vec<String>, Probleme> {
+    let mut requete = connexion
+        .prepare("SELECT nom_de_sortie FROM creations_en_cours WHERE conversation = ?1")
+        .sql()?;
+    let noms = requete.query_map(params![conversation], |ligne| ligne.get(0)).sql()?;
+    noms.collect::<Result<Vec<_>, _>>().sql()
+}
+
 /// Toutes les créations en cours, la plus ancienne d'abord. Une fiche qui ne se lit pas est rendue vide : la reprise
 /// la retire sans rien ranger.
 pub fn toutes(connexion: &Connection) -> Result<Vec<EnCours>, Probleme> {
@@ -84,6 +105,98 @@ pub fn toutes(connexion: &Connection) -> Result<Vec<EnCours>, Probleme> {
         })
         .sql()?;
     lignes.collect::<Result<Vec<_>, _>>().sql()
+}
+
+/// Les fichiers qu'une création écrit avant de les mettre à leur place (runner/media.py, runner/video/).
+const FINS_TEMPORAIRES: [&str; 7] = [
+    ".tmp.mp4",
+    ".tmp.wav",
+    ".tmp.mux.mp4",
+    ".mux.mp4",
+    ".png.tmp",
+    ".wav.tmp",
+    ".glb.tmp",
+];
+
+/// Ce qui reste d'une création qui n'est pas allée au bout, sous son nom (`leftTemporaries`).
+fn effacer_les_temporaires(sorties: &Path, nom: &str) {
+    if nom.is_empty() || nom.contains(['/', '\\']) || nom.contains("..") {
+        return;
+    }
+    for fin in FINS_TEMPORAIRES {
+        let _ = fs::remove_file(sorties.join(format!("{nom}{fin}")));
+    }
+}
+
+/// Le guide gardé avec un clip guidé, à côté de la fiche du moteur.
+pub fn guide_garde(donnees: &Path, nom_de_sortie: &str) -> PathBuf {
+    donnees
+        .join("output-manifests")
+        .join(format!("{nom_de_sortie}{FIN_DU_GUIDE}"))
+}
+
+/// La fiche que le moteur écrit d'une création, avec ses fichiers : ce qu'il aurait répondu (runner/media.py).
+fn fiche_du_moteur(donnees: &Path, nom_de_sortie: &str) -> PathBuf {
+    donnees.join("output-manifests").join(format!("{nom_de_sortie}.json"))
+}
+
+/// Efface ce qu'une création sans prise a laissé sous son nom : ses fichiers temporaires, son guide.
+pub fn effacer_les_restes(sorties: &Path, donnees: &Path, nom: &str) {
+    effacer_les_temporaires(sorties, nom);
+    if !nom.is_empty() && !nom.contains(['/', '\\']) {
+        let _ = fs::remove_file(guide_garde(donnees, nom));
+    }
+}
+
+/// La fiche que le moteur a écrite pour cette création (`output-manifests/<nom>.json`), quand chacun de ses fichiers
+/// est là, entier (à sa place, pas un `.tmp`, non vide) : ce qu'il aurait répondu. Sinon rien.
+pub async fn reponse_ecrite(sorties: &Path, donnees: &Path, creation: &EnCours) -> Option<Value> {
+    let nom = &creation.nom_de_sortie;
+    if nom.is_empty() || nom.contains(['/', '\\']) || nom.contains("..") || creation.fiche.is_empty() {
+        return None;
+    }
+    let fiche = fiche_du_moteur(donnees, nom);
+    let sorties = sorties.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let reponse = axolithe_core::json::lire(&std::fs::read(fiche).ok()?).ok()?;
+        let rendues = reponse.get("outputs").and_then(Value::as_array)?;
+        let entieres = !rendues.is_empty()
+            && rendues.iter().all(|sortie| {
+                Source::depuis(sortie)
+                    .and_then(|source| fichier_genere(&sorties, &source).ok())
+                    .and_then(|(chemin, _)| std::fs::metadata(chemin).ok())
+                    .is_some_and(|infos| infos.is_file() && infos.len() > 0)
+            });
+        entieres.then_some(reponse)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Une création coupée dont la conversation s'efface pour de bon : ce que le moteur dit avoir rendu, à effacer comme les
+/// fichiers d'une prise (sa fiche part avec eux) ; ses restes partent ici, et sa fiche quand elle ne nomme rien.
+pub(crate) fn effacer_la_coupee(sorties: &Path, donnees: &Path, nom: &str) -> Vec<Source> {
+    if nom.is_empty() || nom.contains(['/', '\\']) || nom.contains("..") {
+        return Vec::new();
+    }
+    let fiche = fiche_du_moteur(donnees, nom);
+    let lue = fs::read(&fiche)
+        .ok()
+        .and_then(|octets| axolithe_core::json::lire(&octets).ok());
+    let rendues: Vec<Source> = lue
+        .as_ref()
+        .and_then(|lue| lue.get("outputs"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Source::depuis)
+        .collect();
+    if rendues.is_empty() {
+        let _ = fs::remove_file(fiche);
+    }
+    effacer_les_restes(sorties, donnees, nom);
+    rendues
 }
 
 #[cfg(test)]

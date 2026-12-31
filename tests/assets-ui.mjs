@@ -1108,7 +1108,7 @@ test('(0.6.611) « Plus de détails » in words, model by model: never the JSON,
   shown = more();
   assert.deepEqual(
     [shown['Caméra'], shown['Ajouté au prompt (caméra)']],
-    ['Travelling avant, lent', 'The camera slowly moves in.'],
+    ['Travelling avant lent', 'The camera slowly moves in.'],
   );
   // (0.6.244) A clip filmed again from another camera.
   const refilm = { camera: { azimuth: 30, elevation: 10, distance: 1 } };

@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use axolithe_core::Annulation;
+use axolithe_core::avancee::{self, part_faite};
 use axolithe_core::file::Place;
 use serde_json::{Map, Value, json};
 
@@ -34,11 +35,11 @@ impl EtatTravail {
             EtatTravail::Verification => "checking",
             EtatTravail::Liberation => "unloading",
             EtatTravail::Generation => "generating",
-            EtatTravail::Rendu => "releasing",
-            EtatTravail::Relance => "restarting",
-            EtatTravail::Faite => "done",
-            EtatTravail::Echouee => "error",
-            EtatTravail::Arretee => "cancelled",
+            EtatTravail::Rendu => avancee::RENDU,
+            EtatTravail::Relance => avancee::RELANCE,
+            EtatTravail::Faite => avancee::FAITE,
+            EtatTravail::Echouee => avancee::ECHOUEE,
+            EtatTravail::Arretee => avancee::ARRETEE,
         }
     }
 
@@ -56,24 +57,6 @@ impl EtatTravail {
             EtatTravail::Faite | EtatTravail::Echouee | EtatTravail::Arretee => Moment::Fini,
         }
     }
-}
-
-/// La part à retenir d'une création qu'on arrête, lue de `status` : celle qu'elle dit depuis son arrêt (`part`), sinon
-/// celle de la création elle-même. Le chargement, la carte rendue, le modèle de chat relancé et la fin ne comptent pas.
-pub fn part_faite(vue: &Value) -> Option<f64> {
-    let apres = [
-        EtatTravail::Rendu,
-        EtatTravail::Relance,
-        EtatTravail::Faite,
-        EtatTravail::Echouee,
-        EtatTravail::Arretee,
-    ]
-    .iter()
-    .any(|etat| vue["state"] == etat.nom());
-    let en_creation = !apres && vue["phase"] != Phase::Chargement.nom();
-    vue["part"]
-        .as_f64()
-        .or_else(|| vue["fraction"].as_f64().filter(|_| en_creation))
 }
 
 /// L'image que le moteur a jusqu'ici, et son numéro.
@@ -233,29 +216,5 @@ impl Travail {
             dit.insert("proposal".into(), vue.clone());
         }
         Value::Object(dit)
-    }
-}
-
-#[cfg(test)]
-mod essais_de_la_part {
-    use super::*;
-
-    #[test]
-    fn la_part_retenue_est_celle_de_la_creation_pas_de_l_arret_ni_de_la_relance() {
-        let vue = |state: &str, phase: &str| json!({ "state": state, "phase": phase, "fraction": 0.97 });
-        assert_eq!(part_faite(&vue("generating", "creation")), Some(0.97));
-        for (state, phase) in [
-            ("unloading", "chargement"),
-            ("generating", "chargement"),
-            ("releasing", "fin"),
-            ("restarting", "fin"),
-        ] {
-            assert_eq!(part_faite(&vue(state, phase)), None, "{state} {phase}");
-        }
-        // Finie, seule compte celle de l'instant où on l'a arrêtée.
-        let mut finie = vue("cancelled", "fin");
-        assert_eq!(part_faite(&finie), None);
-        finie["part"] = json!(0.42);
-        assert_eq!(part_faite(&finie), Some(0.42));
     }
 }

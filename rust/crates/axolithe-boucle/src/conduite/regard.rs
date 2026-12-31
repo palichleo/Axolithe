@@ -279,7 +279,7 @@ impl Conduite {
             return Some(regard);
         }
         let noms: Vec<String> = cases.iter().map(|(nom, _)| nom.clone()).collect();
-        if let Some(planche) = self.services.creations.planche(cases).await {
+        if let Some(planche) = self.services.prises.planche(cases).await {
             let toutes = noms.len() == creees.len();
             regard.joint = format!(
                 "Une planche jointe par l’interface {} côte à côte, chacune sous son numéro{}.",

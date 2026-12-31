@@ -1,4 +1,4 @@
-//! Ce que le serveur donne à la boucle (le modèle de chat, la base, la file, les créations), et ce que la page lui envoie : une
+//! Ce que le serveur donne à la boucle (le modèle de chat, la base, la file, les créations, les prises), et ce que la page lui envoie : une
 //! demande, puis des réponses à ce que le tour attend.
 
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use super::creation;
 use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
+use crate::prises_lues::PrisesLues;
 use crate::tour::DemandeDuTour;
 use axolithe_core::evenements::Fil;
 use axolithe_core::file::{Acces, Case, File, Lieu};
@@ -126,6 +127,8 @@ pub struct Services {
     pub file: Arc<File>,
     pub modeles: Arc<dyn Modeles>,
     pub creations: Arc<dyn Creations>,
+    /// Ce qui lit les prises et les pièces jointes, avec ou sans le Studio.
+    pub prises: Arc<dyn PrisesLues>,
 }
 
 /// Une demande de la page pour un tour.

@@ -2,7 +2,7 @@
  * (0.6.521) The ball of the camera before a take is made (claude_design/camera-boule-30-11, version 2, his « Ok,
  * c'est carré » of 30/11): one sphere for every model that takes a camera, the gesture made on it read as what
  * that model is given. The user never sees a degree, a sentence of the prompt nor a notch: only the name of what
- * is recognised (« Panoramique gauche », « 3/4 droit, plongée »), greyed or amber when the model will not do it
+ * is recognised (« Panoramique à gauche », « 3/4 droit, plongée »), greyed or amber when the model will not do it
  * or was never tried with it, and why under the pointer.
  *
  * A ball is `{ start, end, aim, shift, effect }`:
@@ -26,6 +26,7 @@ import {
   cameraMade,
   cameraOf,
   cameraOff,
+  cameraSaid,
 } from './camera.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -264,6 +265,15 @@ export function ballAs(value, kind) {
   return ball;
 }
 
+/** How the camera is held, as an effect of the ball: in the hand, or after its subject. */
+const HOLDS = ['handheld', 'follow'];
+/** What is said of a hold the model does not make, '' otherwise: « Wan 2.2 Caméra ne fait pas « À l’épaule ». ». */
+export const holdLeft = (camera, ball, model) => (HOLDS.includes(ball?.effect) && effectOff(camera, ball.effect, model) ? `${model} ne fait pas « ${cameraSaid(ball.effect)} ».` : '');
+/** A ball as this model takes it: a hold it does not make goes, and the movement made with it stays. */
+export function ballTaken(camera, value) {
+  const ball = ballOf(value);
+  return holdLeft(camera, ball, '') && gesturesOf(ball).length ? { ...ball, effect: null } : ball;
+}
 /**
  * What a model is given of a ball, and what the Studio says of it: `{ name, state, why, choice }`.
  * - `name`: what is recognised, in a few words, never a degree.
@@ -288,13 +298,14 @@ export function cameraFor(camera, value, model = '') {
       return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle.`, limit: `${model} ne passe pas derrière le sujet.`, choice: null };
     return { name, state: 'ok', why: '', choice: { move, speed: 'normal' } };
   }
-  const made = gestureMove(ball),
+  const made = gestureMove(ballTaken(camera, ball)),
     choice = { move: made.move, speed: made.speed },
-    name = MOVE_NAMES[made.move] ?? '';
+    name = cameraSaid(made.move),
+    left = holdLeft(camera, ball, model);
   if (camera?.moves) {
     if (!camera.moves.includes(made.move))
-      return { name, state: 'off', why: `${model} ne fait pas ce mouvement : la vidéo partira sans.`, choice: null };
-    return { name, state: 'ok', why: '', choice };
+      return { name, state: 'off', why: left ? `${left} La vidéo partira sans.` : `${model} ne fait pas ce mouvement : la vidéo partira sans.`, choice: null, ...(left && { limit: left }) };
+    return { name, state: 'ok', why: left, choice };
   }
   if (camera !== true) return { name, state: 'off', why: '', choice: null };
   if (cameraOff(made.move)) {
@@ -320,27 +331,6 @@ export function ballMove(camera, value) {
   const ball = ballAs(value, camera);
   return { move: angleId(camera, angleOfPose(camera === 'angle' ? ball.start : ball.end)), speed: 'normal' };
 }
-// The name on screen of a movement: its name of the list without its speed (the ball shows how far it goes).
-const MOVE_NAMES = {
-  static: 'Fixe',
-  dolly_in: 'Travelling avant',
-  dolly_out: 'Travelling arrière',
-  truck_left: 'Travelling latéral gauche',
-  truck_right: 'Travelling latéral droit',
-  pan_left: 'Panoramique gauche',
-  pan_right: 'Panoramique droit',
-  tilt_up: 'Panoramique vers le haut',
-  tilt_down: 'Panoramique vers le bas',
-  crane_up: 'Grue montante',
-  crane_down: 'Grue descendante',
-  zoom_in: 'Zoom avant',
-  zoom_out: 'Zoom arrière',
-  orbit_left: 'Orbite gauche',
-  orbit_right: 'Orbite droite',
-  handheld: 'À l’épaule',
-  follow: 'Suivi du sujet',
-};
-
 /**
  * Why an effect is greyed for that model, '' when it takes it: all of them for an image;
  * for a model that reads the camera itself, what is not in its list.

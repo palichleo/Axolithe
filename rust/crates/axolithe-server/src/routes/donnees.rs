@@ -171,9 +171,11 @@ fn lieux(etat: &Etat) -> (std::path::PathBuf, std::path::PathBuf, std::path::Pat
     )
 }
 
-/// Ce que le serveur fait des fiches à son lancement : les pièces jointes de conversations jamais enregistrées
-/// (30 jours après). Les corbeilles, elles, se regardent une fois Axolithe ouvert (`corbeilles_en_continu`).
+/// Ce que le serveur fait des fiches à son lancement : les créations coupées par un arrêt rangées ou effacées, avec ou
+/// sans le Studio ; les pièces jointes de conversations jamais enregistrées (30 jours après). Les corbeilles, elles, se
+/// regardent une fois Axolithe ouvert (`corbeilles_en_continu`).
 pub async fn au_lancement(etat: &Etat) {
+    reprendre_les_creations(etat).await;
     let historique = etat.dossiers.historique.clone();
     let elaguees = etat
         .base
@@ -193,6 +195,26 @@ pub async fn au_lancement(etat: &Etat) {
         .await
     {
         tracing::warn!("dossiers de conversations jamais enregistrées : {erreur}");
+    }
+}
+
+/// Les prises que le dernier lancement n'a pas rangées (`en_cours::reprendre`), leur fiche écrite dans leurs fichiers.
+async fn reprendre_les_creations(etat: &Etat) {
+    let (sorties, donnees) = (&etat.dossiers.sorties, &etat.dossiers.donnees);
+    match axolithe_store::en_cours::reprendre(&etat.base, &etat.session, sorties, donnees).await {
+        Ok(reprise) => {
+            for prise in &reprise.rangees {
+                super::moteurs::estampiller(etat, prise).await;
+            }
+            if !reprise.rangees.is_empty() || !reprise.oubliees.is_empty() {
+                tracing::info!(
+                    "créations reprises au lancement : {} rangées, {} sans fichier",
+                    reprise.rangees.len(),
+                    reprise.oubliees.len()
+                );
+            }
+        }
+        Err(probleme) => tracing::warn!("reprise des créations : {probleme}"),
     }
 }
 

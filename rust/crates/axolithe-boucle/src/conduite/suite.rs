@@ -292,7 +292,7 @@ async fn preparer(
         conversation: conversation.to_string(),
         projet: prete.donnees.projet.clone(),
         message: note::a_faire(&messages, &prete.appel),
-        copies: services.creations.copies_jointes(conversation, &messages).await,
+        copies: services.prises.copies_jointes(conversation, &messages).await,
         demande: prete.donnees.demande.clone(),
         consignes: lue["instructions"].as_str().map(str::to_string),
         revision: lue["revision"].as_i64(),

@@ -720,6 +720,7 @@ async fn jouer(histoire: &Histoire, fixes: &HashMap<bool, u64>) -> Result<Vec<Re
             workspace: workspace.path().to_path_buf(),
         }),
         creations: Arc::new(SansCreations),
+        prises: Arc::new(SansCreations),
     });
     let garde = axolithe_store::conversations::ajouter_original(&services.historique_dossier, CONVERSATION, &PNG);
     let fichier = garde.unwrap()["file"].as_str().unwrap().to_string();

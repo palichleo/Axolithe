@@ -2,7 +2,7 @@
 //! arrêter et suivre une création (lib/tool-runtime.mjs, `ToolRuntime`, découpé en types : ARCHITECTURE.md § 11).
 //! Le travail d'une demande est dans `demande.rs` (proposer), `revision.rs` (réviser), `attente.rs` (avant l'accord),
 //! `execution.rs` (lancer, suivre), `rangement.rs` (ranger), `relance.rs` (relancer, refaire), `entrees.rs` (les entrées
-//! résolues), `series.rs` (les séries) et `reprise.rs` (au lancement).
+//! résolues), `series.rs` (les séries) ; la reprise au lancement est à la base (`axolithe_store::en_cours`).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;

@@ -11,7 +11,7 @@ use axolithe_media::image_fixe::Laquelle;
 use axolithe_models::workflows::Workflow;
 use axolithe_models::workflows::travail::{Aspect, entrees_demandees, places_decrites};
 use axolithe_store::js::est_uuid;
-use axolithe_store::medias::{Source, media_genere};
+use axolithe_store::medias::{media_genere, source_d_origine};
 use axolithe_store::references::{self, Partie};
 use axolithe_store::{conversations, prises};
 use serde_json::{Map, Value, json};
@@ -296,30 +296,13 @@ impl Createur {
         let id = reference.get("output_id").and_then(Value::as_str).unwrap_or_default();
         let fiche = self.fiche(&sienne, id, true).await?;
         let rang = entier(reference.get("output_index")).unwrap_or(0).max(0) as usize;
-        let sortie = fiche
-            .get("outputs")
-            .and_then(Value::as_array)
-            .and_then(|s| s.get(rang))
-            .cloned();
-        if sortie
-            .as_ref()
-            .is_some_and(|s| axolithe_store::js::vrai(s.get("removed")))
-        {
-            return Err(Probleme::new(Code::PriseEffacee));
-        }
-        let source = sortie
-            .as_ref()
-            .and_then(|s| s.get("source"))
-            .and_then(Source::depuis)
-            .filter(|_| fiche.get("provider").and_then(Value::as_str) == Some("native"));
-        let Some(source) = source else {
-            return Err(Probleme::new(Code::OriginalIndisponible));
-        };
+        let source = source_d_origine(&fiche, rang)?;
+        let sortie = fiche.get("outputs").and_then(Value::as_array).and_then(|s| s.get(rang));
         let sorties = options.sorties.clone();
         let (chemin, mime, _) = tokio::task::spawn_blocking(move || media_genere(&sorties, &source))
             .await
             .map_err(Probleme::interne)??;
-        let nom = match sortie.as_ref().and_then(|s| entier(s.get("take"))) {
+        let nom = match sortie.and_then(|s| entier(s.get("take"))) {
             Some(prise) => format!("Prise {prise}"),
             None => axolithe_agent::valeur::dit(fiche.get("workflowName")),
         };

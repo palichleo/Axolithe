@@ -193,6 +193,16 @@ fn passer_les_donnees(dossiers: &Dossiers) {
 
 /// Lance le serveur et rend la main une fois qu'il écoute.
 pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
+    ouvrir(options, true).await
+}
+
+/// Comme `lancer`, sans la création : la boucle reçoit `SansCreations`, rien d'elle ne part au lancement, et tout ce qui
+/// existe déjà reste à lire, ranger et effacer.
+pub async fn lancer_sans_creation(options: Options) -> Result<Lance, Probleme> {
+    ouvrir(options, false).await
+}
+
+async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme> {
     let dossiers = options.dossiers;
     fs::create_dir_all(&dossiers.donnees).map_err(donnees_inaccessibles(&dossiers))?;
     let verrou = prendre_verrou_a_temps(&dossiers, VERROU_RENDU_EN).await?;
@@ -350,6 +360,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         extensions: axolithe_extensions::Extensions::new(dossiers.donnees.join("extensions")),
         lectures_en_fond: routes::lectures::Suivies::default(),
         a_retenir: routes::memoire::Reveil::default(),
+        avec_creation,
         arrives: std::sync::Arc::default(),
         dossiers,
         base,
@@ -369,7 +380,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         let _ = cartes.plan().await;
     });
     routes::moteurs::au_lancement(&etat).await;
-    routes::creation::au_lancement(&etat, &monde).await;
+    if avec_creation {
+        routes::creation::au_lancement(&etat, &monde).await;
+    }
     routes::tours::au_lancement(&etat).await;
     routes::memoire::au_lancement(&etat);
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));

@@ -11,7 +11,7 @@
 
 // Each movement: its name on screen, its English words after « The camera [slowly] », or a sentence of its own
 // (`whole`) for what has no speed: a fixed shot, a camera held in the hand, one that follows its subject.
-// `she`: its French name is feminine (« Grue montante, lente »).
+// `she`: its French name is feminine (« Grue montante lente »).
 // (0.6.212) `off`: what the words alone do not hold, said by the user on the real videos of 22/11 (LTX 2.5,
 // from an image, « Normale »): for « Orbite gauche » the camera stayed still while the subject turned round, for
 // « Grue montante » it ended looking down on him. Those movements and their mirrors stay in the list, greyed,
@@ -20,13 +20,13 @@
 const ORBIT_FAILS = 'Pas fiable par les mots seuls : à l’essai, la caméra est restée fixe.';
 const CRANE_FAILS = 'Pas fiable par les mots seuls : à l’essai, la caméra a fini en plongée.';
 export const CAMERA_MOVES = [
-  { id: 'static', name: 'Fixe', whole: 'The camera stays perfectly still, a locked-off static shot.' },
+  { id: 'static', name: 'Plan fixe', whole: 'The camera stays perfectly still, a locked-off static shot.' },
   { id: 'dolly_in', name: 'Travelling avant', words: 'dollies in' },
   { id: 'dolly_out', name: 'Travelling arrière', words: 'dollies out' },
-  { id: 'truck_left', name: 'Travelling latéral gauche', words: 'trucks to the left' },
-  { id: 'truck_right', name: 'Travelling latéral droit', words: 'trucks to the right' },
-  { id: 'pan_left', name: 'Panoramique gauche', words: 'pans to the left' },
-  { id: 'pan_right', name: 'Panoramique droit', words: 'pans to the right' },
+  { id: 'truck_left', name: 'Travelling à gauche', words: 'trucks to the left' },
+  { id: 'truck_right', name: 'Travelling à droite', words: 'trucks to the right' },
+  { id: 'pan_left', name: 'Panoramique à gauche', words: 'pans to the left' },
+  { id: 'pan_right', name: 'Panoramique à droite', words: 'pans to the right' },
   { id: 'tilt_up', name: 'Panoramique vers le haut', words: 'tilts up' },
   { id: 'tilt_down', name: 'Panoramique vers le bas', words: 'tilts down' },
   { id: 'crane_up', name: 'Grue montante', words: 'cranes up', she: true, off: CRANE_FAILS },
@@ -36,7 +36,7 @@ export const CAMERA_MOVES = [
   { id: 'orbit_left', name: 'Orbite gauche', words: 'orbits around the subject to the left', she: true, off: ORBIT_FAILS },
   { id: 'orbit_right', name: 'Orbite droite', words: 'orbits around the subject to the right', she: true, off: ORBIT_FAILS },
   { id: 'handheld', name: 'À l’épaule', whole: 'Handheld camera, with a slight natural shake.' },
-  { id: 'follow', name: 'Suivi du sujet', whole: 'The camera follows the subject, keeping it in frame.' },
+  { id: 'follow', name: 'Suit le sujet', whole: 'The camera follows the subject, keeping it in frame.' },
 ];
 // The speeds: the name of the list, the English adverb, how the page of a take says it after the movement.
 export const CAMERA_SPEEDS = [
@@ -181,13 +181,18 @@ export function cameraSentence(value) {
   return move.whole ?? `The camera ${adverb ? adverb + ' ' : ''}${move.words}.`;
 }
 
-/** A choice as the page of a take names it: « Travelling avant, lent », « Grue montante », « Fixe »; '' for none. */
+/**
+ * A movement of the list as the page says it, the same words everywhere: « Travelling avant lent », « Panoramique lent à droite » (the speed
+ * before where it goes), « Grue montante », « Plan fixe ». `name`: another name of it (raised around the subject: « Plongée », feminine).
+ */
+export function cameraSaid(id, speed = 'normal', { name = moveOf(id).name, she = moveOf(id).she } = {}) {
+  const said = cameraHasSpeed(id) ? speedOf(speed).said[she ? 1 : 0] : '';
+  return said ? name.replace(/(?= (?:à|vers) |$)/, ' ' + said) : name;
+}
+/** A choice as the page of a take names it (`cameraSaid`); '' for none. */
 export function cameraLabel(value) {
   const choice = cameraMade(value);
-  if (!choice) return '';
-  const move = moveOf(choice.move),
-    said = speedOf(choice.speed).said[move.she ? 1 : 0];
-  return move.name + (said ? ', ' + said : '');
+  return choice ? cameraSaid(choice.move, choice.speed) : '';
 }
 
 /** Whether a prompt is only the name of the angle an image is shown again from (« Profil droit, plongée »). */
