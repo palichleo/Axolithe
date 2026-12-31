@@ -489,7 +489,11 @@ async fn un_programme_laisse_en_marche_n_obtient_rien_longtemps_apres_la_reponse
             &Annulation::new(),
         )
         .await;
-        assert_eq!(ordinaire, "fini");
+        // (Ailleurs que sous Windows, son gardien est ce programme d'essais : l'en-tête des essais vient d'abord.)
+        assert_eq!(
+            ordinaire.strip_prefix("\nrunning 1 test\n").unwrap_or(&ordinaire),
+            "fini"
+        );
         assert_eq!(programmes.en_cours(None).len(), 1);
 
         fs::write(Path::new(&siege).join("partez"), "").unwrap();

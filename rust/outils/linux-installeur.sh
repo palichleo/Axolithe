@@ -28,7 +28,7 @@ docker run --rm \
     set -e
     apt-get update -qq >/dev/null && apt-get install -y -qq nodejs >/dev/null
     node rust/outils/fabriquer.mjs --travail --sans-fenetre > /tmp/fabrique.json
-    installeur=$(ls /cible/paquet/Installer-Axolithe-*-linux-*)
+    installeur=$(ls /cible/paquet/Installer-Axolithe-*-linux-* | grep -v "\.tar\.gz$" | tail -n 1)
     echo "== installer ($installeur)"
     "$installeur" --sans-fenetre --racine-essai /tmp/essai $MOTEURS
     racine=/tmp/essai/Programmes/Axolithe
@@ -47,11 +47,13 @@ docker run --rm \
     fi
     echo "== désinstaller : refusé tant qu’Axolithe est ouvert"
     "$racine/installer-axolithe" --sans-fenetre --desinstaller || true
+    # (Il se relance d’une copie, qui répond un peu après.)
+    sleep 4; test -x "$racine/installer-axolithe"
     kill %1 2>/dev/null || pkill -f "axolithe serve" || true
     sleep 3
     echo "== désinstaller"
     "$racine/installer-axolithe" --sans-fenetre --desinstaller
-    sleep 2
+    sleep 4; test ! -e "$racine"
     ls /tmp/essai /tmp/essai/Programmes /tmp/essai/Menu
     echo "données gardées :"; ls /tmp/essai/Donnees
   '

@@ -164,7 +164,12 @@ async fn axolithe_ouvert_refuse_la_desinstallation() {
     );
     assert!(disposition.actuelle().is_some(), "rien n'a été retiré");
     drop(ecoute);
-    assert_eq!(ouvert::port(&choix.emplacements.donnees), None);
+    // Sous Linux, un programme lancé au même instant par un autre essai garde une copie de l'écoute jusqu'à son départ.
+    let ferme = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while ouvert::port(&choix.emplacements.donnees).is_some() {
+        assert!(std::time::Instant::now() < ferme, "un port fermé n'est plus à personne");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     desinstaller(&disposition, false, false).unwrap();
 }
 

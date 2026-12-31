@@ -664,7 +664,15 @@ fn le_port_est_celui_donne_puis_celui_du_serveur_d_ici_puis_ceux_d_axolithe() {
     );
     // Il s'arrête : son port est fermé avant que le dossier soit rendu.
     drop(serveur);
-    assert_eq!(port::decider(None, None, donnees.path()), ceux_d_axolithe);
+    // Sous Linux, un programme lancé au même instant par un autre essai garde une copie de l’écoute jusqu’à son départ.
+    attendre_ici("un port fermé n’est plus repris", || {
+        let port = port::decider(None, None, donnees.path());
+        if port == ceux_d_axolithe {
+            Ok(())
+        } else {
+            Err(format!("{port:?}"))
+        }
+    });
 }
 
 #[test]

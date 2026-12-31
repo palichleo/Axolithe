@@ -470,6 +470,12 @@ async fn un_serveur_reste_ouvert_apres_la_reponse_et_s_arrete_par_son_numero() {
     );
 }
 
+/// Ce que la commande a écrit. Ailleurs que sous Windows, son gardien est ce programme d'essais (`role_gardien`), et l'en-tête des
+/// essais vient d'abord ; celui d'Axolithe n'écrit rien.
+fn de_la_commande(texte: &str) -> &str {
+    texte.strip_prefix("\nrunning 1 test\n").unwrap_or(texte)
+}
+
 #[tokio::test]
 async fn une_commande_au_bout_de_son_delai_continue_et_sa_fin_se_dit() {
     let banc = Banc::new();
@@ -488,7 +494,8 @@ async fn une_commande_au_bout_de_son_delai_continue_et_sa_fin_se_dit() {
         "rien ne disait qu'elle durerait"
     );
     assert!(
-        texte.starts_with("un\n\n[Still running after 2 s: it goes on in the background as program 1."),
+        de_la_commande(&texte)
+            .starts_with("un\n\n[Still running after 2 s: it goes on in the background as program 1."),
         "{texte}"
     );
     let programme = banc.programmes.trouver(UNE, numero).unwrap();
@@ -506,7 +513,8 @@ async fn une_commande_au_bout_de_son_delai_continue_et_sa_fin_se_dit() {
         avis.contains("not written by the user") && avis.ends_with("un\ndeux\n</axolithe_program>"),
         "{avis}"
     );
-    assert_eq!(fs::read_to_string(&programme.fichier).unwrap(), "un\ndeux\n");
+    let ecrit = fs::read_to_string(&programme.fichier).unwrap();
+    assert_eq!(de_la_commande(&ecrit), "un\ndeux\n");
 }
 
 /// Lancé comme une commande ordinaire, un site qui a dit son adresse et se tait rend la main bien avant son délai. Une commande
@@ -591,7 +599,7 @@ async fn un_programme_qui_finit_tout_de_suite_en_erreur_se_voit_dans_la_reponse(
     };
     assert_eq!(fin, FinDeCommande::Code(Some(1)));
     assert!(
-        texte.starts_with("port 3000 already in use\n\n[It did not keep running: it ended after "),
+        de_la_commande(&texte).starts_with("port 3000 already in use\n\n[It did not keep running: it ended after "),
         "{texte}"
     );
     assert!(texte.contains("exit code 1"), "{texte}");
