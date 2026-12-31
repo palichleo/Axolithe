@@ -3,7 +3,8 @@
 //! la réponse, il se refait depuis le début, et sa demande est jugée de nouveau. L'accord ne vaut que si elle est
 //! exactement celle qui était montrée ; sinon, elle est reposée. Ce qui était parti avant l'arrêt (un sous-agent, une
 //! page, l'appel pendant lequel un sous-agent demandait) garde son résultat et n'est jamais refait. Aux questions du modèle,
-//! ce que l'utilisateur répond est le résultat de l'appel : lui non plus ne se refait pas.
+//! ce que l'utilisateur répond est le résultat de l'appel : lui non plus ne se refait pas. Un bloc proposé a pu être ajouté
+//! entre-temps : son appel se refait aussitôt, et c'est lui qui montre de nouveau la carte s'il le faut.
 //!
 //! La ligne du tour garde pour cela la réponse en cours (`EnCours`) ; sans elle (une version d'avant), ou si la
 //! conversation ne lui correspond plus, le tour finit interrompu. Un sous-agent que la réponse attendait est coupé : sa demande
@@ -19,7 +20,8 @@ use super::{Arret, Conduite, dossier};
 use crate::accords::{Choix, Question};
 use crate::tour::{Attente, EnCours, EtatTour};
 use axolithe_core::Probleme;
-use axolithe_outils::{Demande, questions};
+use axolithe_outils::posees::Posee;
+use axolithe_outils::{Demande, bloc, questions};
 use axolithe_store::conversations;
 use axolithe_store::etapes::Genre;
 
@@ -160,10 +162,10 @@ impl Conduite {
         Some(en_cours)
     }
 
-    /// De même, quand l'appel `appel` pose lui-même les questions du modèle.
-    pub(super) fn a_reprendre_aux_questions(&self, appel: &str) -> Option<Box<EnCours>> {
+    /// De même, quand l'appel `appel` fait lui-même demander `posee`.
+    pub(super) fn a_reprendre_aux_questions(&self, appel: &str, posee: &Posee) -> Option<Box<EnCours>> {
         let mut en_cours = self.en_cours_avant(appel)?;
-        en_cours.montree = Some(questions::GENRE.into());
+        en_cours.montree = Some(posee.genre().into());
         Some(en_cours)
     }
 
@@ -189,7 +191,8 @@ impl Conduite {
         let continuer = question["kind"] == "continuer";
         let du_dossier = question["kind"] == dossier::GENRE;
         let interroge = question["kind"] == questions::GENRE;
-        if continuer || du_dossier || interroge {
+        let d_un_bloc = question["kind"] == bloc::GENRE;
+        if continuer || du_dossier || interroge || d_un_bloc {
             self.vivant.etape_commence(Genre::Attend, "");
         } else {
             self.vivant
@@ -197,7 +200,10 @@ impl Conduite {
         }
         let id = id_de(&question, "id");
         let mut dites = None;
-        let choix = if interroge {
+        let choix = if d_un_bloc {
+            // Rien à attendre : l'appel se refait, et le demande lui-même.
+            Some(Choix::Autoriser)
+        } else if interroge {
             dites = self.reponses_aux_questions(&id, None).await;
             dites.is_some().then_some(Choix::Autoriser)
         } else {
@@ -231,7 +237,7 @@ impl Conduite {
             if let Some(dites) = dites {
                 self.deja.rendus.insert(appel, questions::rendu(&dites));
             } else if let (false, Choix::Autoriser | Choix::Refuser, Some(montree)) =
-                (continuer, choix, en_cours.montree)
+                (continuer || d_un_bloc, choix, en_cours.montree)
             {
                 if let Some(objet) = question.as_object_mut() {
                     for ajoute in AJOUTES {

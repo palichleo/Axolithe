@@ -133,7 +133,7 @@ We also remade 14 creations with the same seeds on two versions, 0.7.362 and a d
 **Windows**
 
 1. Get `Installer-Axolithe-<version>-windows-x86_64.exe` from the [latest release](../../releases/latest). It is about 57 MB.
-2. Run it and pick a folder. It downloads the engines your computer needs, several GB with an NVIDIA card. If it gets interrupted, it resumes.
+2. Run it and pick a folder. It downloads the engines your computer needs. If it gets interrupted, it resumes. The Studio (images, videos, sounds, 3D: 2.1 GB more) can be added here, or later in Axolithe with the "+" at the top right.
 3. Windows may say "Windows protected your PC", because the app has no Windows code-signing certificate. Click "More info", then "Run anyway".
 
 **Linux** (x86_64, WebKitGTK 4.1): get `Installer-Axolithe-<version>-linux-x86_64.tar.gz`, extract it, then run `Installer Axolithe.sh` (right-click, "Run as a program", or from a terminal). If WebKitGTK is missing, it says what to install.

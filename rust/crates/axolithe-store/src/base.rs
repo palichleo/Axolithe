@@ -184,25 +184,31 @@ fn illisible(chemin: &Path, cause: impl std::fmt::Display) -> Probleme {
 impl Base {
     /// Ouvre (ou crée) la base à `chemin` et la met au dernier format.
     pub fn ouvrir(chemin: &Path) -> Result<Base, Probleme> {
-        Base::ouvrir_avec(chemin, MIGRATIONS)
+        Base::ouvrir_en_disant(chemin, |_| {})
     }
 
     /// Comme `ouvrir` ; `dire` suit la mise au dernier format, s'il y en a une à faire.
     pub fn ouvrir_en_disant(chemin: &Path, dire: impl Fn(Avancee) + Send + Sync + 'static) -> Result<Base, Probleme> {
-        Base::preparer(chemin, MIGRATIONS, &(Arc::new(dire) as Dire))
+        let (base, neuve) = Base::preparer(chemin, MIGRATIONS, &(Arc::new(dire) as Dire))?;
+        crate::blocs::a_l_ouverture(&base.tenir(), neuve)?;
+        Ok(base)
     }
 
+    /// Au format de ces `migrations` seulement : une base d'avant, pour les essais.
+    #[cfg(test)]
     pub(crate) fn ouvrir_avec(chemin: &Path, migrations: &[Migration]) -> Result<Base, Probleme> {
-        Base::preparer(chemin, migrations, &(Arc::new(|_| {}) as Dire))
+        Ok(Base::preparer(chemin, migrations, &(Arc::new(|_| {}) as Dire))?.0)
     }
 
-    fn preparer(chemin: &Path, migrations: &[Migration], dire: &Dire) -> Result<Base, Probleme> {
+    /// La base au dernier format, et si elle vient d'être créée.
+    fn preparer(chemin: &Path, migrations: &[Migration], dire: &Dire) -> Result<(Base, bool), Probleme> {
         let (mut connexion, format) = brancher(chemin, OpenFlags::SQLITE_OPEN_CREATE)?;
         migrer(&mut connexion, chemin, format, migrations, dire, Garde::CelleDAvant)?;
-        Ok(Base {
+        let base = Base {
             connexion: Arc::new(Mutex::new(connexion)),
             chemin: chemin.to_path_buf(),
-        })
+        };
+        Ok((base, format == 0))
     }
 
     /// Le format de la base ouverte.
@@ -744,6 +750,11 @@ mod essais {
                     .unwrap()
                     .retain(|ligne| !ligne.contains("\"inbox\""));
             }
+            // Une base d'avant reçoit aussi ses blocs (`crate::blocs`) : une ligne de réglage en plus, la seule.
+            let reglages = apres.get_mut("reglages").unwrap();
+            let en_tout = reglages.len();
+            reglages.retain(|ligne| !ligne.contains("\"blocs\""));
+            assert_eq!(reglages.len() + 1, en_tout);
             assert_eq!(apres, attendus);
 
             let copie = Connection::open(sauvegarde_de(&chemin, 18)).unwrap();

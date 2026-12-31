@@ -12,6 +12,8 @@
  * (the way in and out), beyond hidden; 0.42 s on cubic-bezier(.16,1,.3,1), transform and opacity only.
  */
 
+import { icone } from './composants/noeud.mjs';
+
 /** The box of the take, at the size of the maquette (a window of 1912 × 1020). */
 export const BOX = Object.freeze({ width: 1180, height: 720 });
 /** The space around the take in its box. */
@@ -343,13 +345,8 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, on
 
 /** The drawing of Infos (the maquette): a panel at the right of a frame. */
 function panelGlyph(node) {
-  const svgNS = 'http://www.w3.org/2000/svg';
   if (!globalThis.document?.createElementNS) return node('span', 'take-card-glyph');
-  const svg = document.createElementNS(svgNS, 'svg'),
-    use = document.createElementNS(svgNS, 'use');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'take-card-glyph');
-  use.setAttribute('href', '#k-pann');
-  svg.append(use);
+  const svg = icone('pann');
+  svg.setAttribute('class', 'icone take-card-glyph');
   return svg;
 }

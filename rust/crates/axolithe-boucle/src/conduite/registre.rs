@@ -12,7 +12,7 @@ use super::{Commence, Nouveau, Reponse, Services, Suivis, Vivant, creation, memo
 use crate::tour::{Attente, Donnees, EtatTour};
 use axolithe_agent::dites::Dites;
 use axolithe_core::{Code, Probleme};
-use axolithe_outils::questions;
+use axolithe_outils::posees;
 use axolithe_store::{conversations, tours};
 
 /// Le temps qu'un réglage changé sur une carte attend que le tour prenne celui d'avant.
@@ -234,11 +234,11 @@ impl Boucle {
         // Des réponses qui ne répondent pas à tout ne partent pas : la question attend encore.
         if let (Reponse::Questions { id, reponses }, Some(Attente::Accord { demande, .. })) =
             (&mut reponse, vivant.attente())
-            && demande["kind"] == questions::GENRE
+            && posees::en_est_une(&demande)
             && demande["id"] == id.as_str()
         {
             *reponses =
-                questions::reponses(&demande, reponses).ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
+                posees::reponses(&demande, reponses).ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
         }
         // Chaque réponse à ce qu'elle concerne : le verdict d'un personnage à sa vérification, une réponse sur des
         // prises à sa question.
@@ -248,11 +248,11 @@ impl Boucle {
             // Un accord, à la demande montrée seulement : une page d'avant ne répond pas à une autre.
             (Reponse::Accord { id, .. }, Some(attente)) => {
                 matches!(&attente, Attente::Accord { demande, .. }
-                    if demande["id"] == id.as_str() && demande["kind"] != questions::GENRE)
+                    if demande["id"] == id.as_str() && !posees::en_est_une(demande))
             }
             (Reponse::Questions { id, .. }, Some(attente)) => {
                 matches!(&attente, Attente::Accord { demande, .. }
-                    if demande["id"] == id.as_str() && demande["kind"] == questions::GENRE)
+                    if demande["id"] == id.as_str() && posees::en_est_une(demande))
             }
             (Reponse::Decision(_), Some(_)) => true,
             (Reponse::Revue(revue), Some(attente)) => {

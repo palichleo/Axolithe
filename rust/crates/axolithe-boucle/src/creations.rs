@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::film::{AEcrire, Ecrit};
 use axolithe_core::file::Case;
-use axolithe_core::{Code, Probleme};
+use axolithe_core::{Code, Probleme, blocs};
 
 /// Ce qu'une demande au créateur sait en plus de son appel (`runtime.request`).
 #[derive(Debug, Clone, Default)]
@@ -145,7 +145,7 @@ pub trait Creations: Send + Sync {
     }
     /// Écrit un film dans une bobine neuve, plan par plan.
     fn ecrire_le_film(&self, _film: AEcrire) -> BoxFuture<'_, Result<Ecrit, Probleme>> {
-        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
+        async { Err(blocs::absent(blocs::CREATION)) }.boxed()
     }
 }
 
@@ -154,7 +154,7 @@ pub struct SansCreations;
 
 impl Creations for SansCreations {
     fn proposer(&self, _appel: Value, _contexte: Contexte) -> BoxFuture<'_, Result<Value, Probleme>> {
-        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
+        async { Err(blocs::absent(blocs::CREATION)) }.boxed()
     }
 
     fn accepter(&self, _accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
@@ -234,6 +234,6 @@ impl Creations for SansCreations {
         _conversation: &'a str,
         _projet: &'a str,
     ) -> BoxFuture<'a, Result<Value, Probleme>> {
-        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
+        async { Err(blocs::absent(blocs::CREATION)) }.boxed()
     }
 }

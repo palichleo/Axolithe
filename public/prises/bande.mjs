@@ -3,7 +3,7 @@ import { icone, noeud } from '../composants/noeud.mjs';
 
 export function dessin(nom) {
   const svg = icone(nom);
-  svg.setAttribute('class', 'media-glyph');
+  svg.setAttribute('class', 'icone media-glyph');
   return svg;
 }
 export function action({ id, mot, dit = mot, signe, geste, bout = false }) {

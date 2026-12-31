@@ -26,6 +26,11 @@
 .format-bouton:disabled {
   opacity: 0.55;
 }
+/* Un mot devant, quand ce qu'on voit n'est pas ce qu'on règle (« À créer », sur une prise). */
+.format-bouton[data-mot]:not([data-mot=''])::before {
+  color: var(--gris-2);
+  content: attr(data-mot);
+}
 .format-marque,
 .format-liste i {
   display: block;

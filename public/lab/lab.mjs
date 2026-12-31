@@ -18,6 +18,7 @@ import { avec, pourcent } from './mots.mjs';
 import { laPartie } from './panneau/partie.mjs';
 import { lesVersions } from './panneau/versions.mjs';
 import { intituler } from './parties.mjs';
+import { laPreparation } from './preparation.mjs';
 import { lesReglages } from './reglages.mjs';
 import { resumer } from './resume.mjs';
 import { leServeur } from './serveur.mjs';
@@ -35,7 +36,7 @@ const VERSIONS = 'lab-versions',
  * `page` : son bloc. `avance` : ce qui se lit à côté de « Lab » dans la colonne. `api(route, demande)`, `choisir()`, `change(genre)` :
  * voir serveur.mjs. `vues` : voir visite.mjs. `bulles` : la bulle de la page (help-tips.mjs).
  */
-export function setupLab({ page, avance, api, choisir, change = () => {}, vues, bulles }) {
+export function setupLab({ page, avance, api, choisir, change = () => {}, vues, bulles, blocs }) {
   const etat = new Etat(),
     serveur = leServeur(etat, { api, choisir, change }),
     scene = noeud('div', { classe: 'lab-scene' }),
@@ -65,7 +66,7 @@ export function setupLab({ page, avance, api, choisir, change = () => {}, vues, 
     reglages = lesReglages(etat, { ...serveur, regler }, bulles),
     partie = laPartie(fermerLaPartie),
     versions = lesVersions(VERSIONS, fermerLeClassement),
-    depot = leDepot(etat, ancre => void choisirUnModele(ancre, { aligne: 'center' })),
+    depot = leDepot(etat, ancre => void choisirUnModele(ancre, { aligne: 'center' }), laPreparation(blocs, { change: () => etat.changer({}), reprendre: serveur.reprendre })),
     voile = ou => noeud('i', { classe: `lab-voile ${ou}`, 'aria-hidden': 'true' }),
     espace = noeud('div', { classe: 'lab-espace' }, tete.element, scene, voile('haut'), voile('bas'), partie.element, versions.element, visite.element, reglages.element, pointe);
   page.append(depot.element, espace);

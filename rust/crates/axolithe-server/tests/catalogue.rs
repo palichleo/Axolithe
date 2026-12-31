@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use axolithe_core::chemins::Dossiers;
 use axolithe_essais::AU_PLUS;
-use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
+use axolithe_server::{ChoixCoffre, Lance, Options, lancer_avec_les_blocs as lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -77,6 +77,13 @@ struct Essai {
 }
 
 impl Essai {
+    /// Python manque, et cet ordinateur peut l'avoir : le Lab le demande avant de travailler.
+    fn sans_python(&self) {
+        let python = axolithe_server::blocs::pieces::Fausse::new(1, std::time::Duration::ZERO, None);
+        let blocs = &self.lance.etat.blocs;
+        blocs.poser_une_piece("python", std::sync::Arc::new(python));
+    }
+
     async fn nouveau() -> Essai {
         let racine = axolithe_essais::dossier().unwrap();
         let depot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -251,7 +258,8 @@ async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
     );
     assert!(workflows.iter().all(|w| w["builtin"] == true));
     assert_eq!(corps["hiddenWorkflows"], 0);
-    assert_eq!(corps["config"]["enabled"], true);
+    // Un ancien « éteint » n'existe plus : la création est là avec son bloc.
+    assert!(corps["config"].get("enabled").is_none());
     assert!(corps["folders"]["models"].is_string());
     assert!(corps["defaultFolders"]["vae"].as_str().unwrap().ends_with("vae"));
     assert!(
@@ -317,13 +325,14 @@ async fn convertir_un_fichier_se_refuse_en_disant_pourquoi() {
             ("couche.2.up.weight", vec![512, 256]),
         ],
     );
+    essai.sans_python();
     for (demande, code) in [
         (json!({}), "version-invalide"),
         (json!({ "path": ici.join("absent.gguf") }), "version-absente"),
         (json!({ "path": ici.join("inconnu.gguf") }), "lab-illisible"),
         (json!({ "path": deja }), "lab-deja"),
-        // Un modèle qu'Axolithe ne connaît pas se convertit comme un autre : seul le moteur manque ici.
-        (json!({ "path": neuf }), "conversion-sans-moteur"),
+        // Un modèle qu'Axolithe ne connaît pas se convertit comme un autre : seul Python manque ici.
+        (json!({ "path": neuf }), "lab-a-preparer"),
     ] {
         let refus = essai.post("/api/lab/convert", demande.clone()).await;
         assert_eq!(refus.corps["code"], code, "{demande} : {}", refus.corps);
@@ -625,9 +634,10 @@ async fn le_lab_dit_les_fichiers_et_ce_que_donnerait_leur_conversion() {
         (&json!(false), &json!(0), &json!(4)),
         "{prevue}"
     );
-    // Lancer sans moteur installé : dit, et rien d'écrit.
+    // Lancer sans Python : dit, et rien d'écrit.
+    essai.sans_python();
     let lance = essai.post("/api/lab/convert", json!({ "path": original })).await;
-    assert_eq!(lance.corps["code"], "conversion-sans-moteur", "{}", lance.corps);
+    assert_eq!(lance.corps["code"], "lab-a-preparer", "{}", lance.corps);
     assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
 }
 

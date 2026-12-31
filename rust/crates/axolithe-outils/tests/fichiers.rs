@@ -43,7 +43,7 @@ impl Dossier {
 
     fn boite(&self, octets: usize, images: Option<Arc<dyn Images>>) -> Boite {
         outils_d_agent(Options {
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             workspace: Workspace::dossier(&self.travail()).unwrap(),
             limites: Limites {
                 octets,
@@ -236,7 +236,7 @@ async fn lire_hors_du_workspace_demande_l_accord_et_un_refus_ne_lit_rien() {
     );
     // Sans Workspace : tout l'ordinateur, une recherche sans chemin se demande aussi.
     let sans = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::aucun(&d.travail()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,
@@ -585,7 +585,7 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
     assert_eq!(oui.demandes().len(), 1);
     // Sans Workspace : tout l'ordinateur, chaque écriture se demande.
     let sans = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::aucun(&d.travail()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,
@@ -681,7 +681,7 @@ async fn ecrire_dans_le_programme_d_axolithe_se_demande_dans_le_workspace_aussi(
     let d = Dossier::new(&[("Axolithe/versions/1/runner/a.py", b"un\n"), ("neuf/a.py", b"x\n")]);
     let siens = ["Axolithe/versions", "Axolithe/actuelle.json"].map(|sien| d.travail().join(sien));
     let b = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(&d.travail()).unwrap().avec_axolithe(&siens, &[]),
         limites: Limites {
             octets: 64 * 1024,
@@ -731,7 +731,7 @@ async fn les_cles_d_axolithe_ne_se_lisent_ni_ne_se_changent_quel_que_soit_l_acco
     let secret = dossier.travail().join("donnees/cles.json");
     fs::hard_link(&secret, dossier.travail().join("donnees/second-nom")).unwrap();
     let boite = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(&dossier.travail())
             .unwrap()
             .avec_secrets(&[secret.clone(), dossier.travail().join("donnees/media-secret")]),

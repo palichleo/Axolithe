@@ -327,11 +327,11 @@ export function setupTuiles(a) {
     pick.type = 'button';
     pick.setAttribute(
       'aria-label',
-      [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans le Studio']
+      [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir']
         .filter(Boolean)
         .join(' · '),
     );
-    pick.dataset.tip = 'Ouvrir dans le Studio';
+    pick.dataset.tip = 'Ouvrir la bobine';
     // (0.6.623) Never chosen: while takes are, a click on it does nothing.
     pick.onclick = () => void (a.choosing() || a.openBobine?.({ id: bobine.id }));
     pick.append(strip);

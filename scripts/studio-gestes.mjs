@@ -348,15 +348,18 @@ export async function studioGestes({ js, run, until, send, wait, click, socket, 
     },
   );
   await run(
-    'Studio (gestes) : « Upscale » annonce la taille qu’il fera, et « À upscaler » respire sous sa vignette',
-    () => true,
+    'Studio (gestes) : « Upscale » montre avant de cliquer la taille qu’il fera, à l’échelle, et « À upscaler » respire sous sa vignette',
+    () => until(() => js(`Boolean(document.querySelector('#studio-view .avant-cadres.est-pret'))`), 5000),
     async () =>
       rien(
         await js(`(() => {
-          const faits = [], dit = document.querySelector('#studio-view .studio-next')?.textContent ?? '',
+          const faits = [], dit = document.querySelector('#studio-view .avant-dit')?.textContent ?? '',
             trouve = /^640 × 366 → (\\d+) × (\\d+)$/.exec(dit);
           // (× 2 ou × 4 d'une image de 640 × 366.)
-          if (!trouve || !['1280 732', '2560 1464'].includes(trouve[1] + ' ' + trouve[2])) faits.push('sous « Upscale » : « ' + dit + ' »');
+          if (!trouve || !['1280 732', '2560 1464'].includes(trouve[1] + ' ' + trouve[2])) faits.push('avant « Upscale » : « ' + dit + ' »');
+          const boite = nom => document.querySelector('#studio-view .avant-cadres ' + nom)?.getBoundingClientRect() ?? { width: 0 },
+            part = boite('.avant-present').width / boite('.avant-futur').width;
+          if (trouve && Math.abs(part - 640 / trouve[1]) > 0.01) faits.push('l’image d’aujourd’hui tient ' + part.toFixed(2) + ' du cadre à venir');
           const vignette = document.querySelector('#studio-view .studio-finish .studio-slot'), mot = document.querySelector('#studio-view .studio-finish .studio-piece-word');
           if (!mot) return [...faits, 'pas de page « Upscale »'];
           const texte = document.createRange();

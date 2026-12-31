@@ -30,8 +30,8 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
             liste.extend(outils.iter().cloned());
         }
         objet.insert("tool_choice".into(), json!("auto"));
-        // `recall` seul, l'Agent éteint : ce que la création permet ne change pas.
-        let plusieurs = !crate::anciennes::lui_seul(boite);
+        // L'Agent éteint : ce que la création permet ne change pas.
+        let plusieurs = !eteint(boite);
         objet.insert("parallel_tool_calls".into(), json!(plusieurs));
         if !boite.consignes().is_empty()
             && let Some(systeme) = objet
@@ -46,6 +46,13 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
         }
     }
     definitions.extend(outils);
+}
+
+/// La capacité Agent est éteinte : la boîte n'a que ce qui se donne sans elle, `recall` et le bloc à proposer.
+pub fn eteint(boite: &Boite) -> bool {
+    let sans_elle = [anciennes::NOM, axolithe_outils::bloc::NOM];
+    let mut outils = boite.outils().iter();
+    outils.all(|outil| sans_elle.contains(&outil.spec().nom.as_str()))
 }
 
 /// Ce que l'utilisateur a demandé en dernier, son texte seul ; vide quand il n'a rien écrit.
@@ -340,7 +347,7 @@ mod essais {
     fn boite(dossier: &std::path::Path) -> Boite {
         outils_d_agent(Options {
             workspace: Workspace::dossier(dossier).expect("workspace"),
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             limites: Limites {
                 octets: 8 * 1024,
                 dossier: None,

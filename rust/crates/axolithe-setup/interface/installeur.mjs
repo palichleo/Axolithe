@@ -27,6 +27,7 @@ export const etat = {
   ancien: null, // l'ancienne version (en Node) à reprendre : { dossier, conversations, prises, … }
   bureau: true,
   dictee: true,
+  blocs: [], // les blocs d'Axolithe à ajouter tout de suite, par leur nom
   parcours: null, // l'installation en cours
   plancher: 0, // où en était, de 0 à 1, ce qu'on reprend
   moteurRefuse: '', // le llama-server localisé ne convient pas
@@ -246,7 +247,7 @@ export const actions = {
   installer() {
     etat.plancher = etat.depart?.interrompue ? (avanceeGardee('installation').avance?.() ?? 0) : 0;
     etat.parcours = { elements: [], journal: [], pourcent: etat.plancher * 100, programme: false, fini: false };
-    envoyer({ type: 'installer', bureau: Boolean(etat.depart?.bureau) && etat.bureau, dictee: etat.dictee });
+    envoyer({ type: 'installer', bureau: Boolean(etat.depart?.bureau) && etat.bureau, dictee: etat.dictee, blocs: etat.blocs });
     aller('installation');
   },
   /** Ce qui restait d'une installation coupée. */

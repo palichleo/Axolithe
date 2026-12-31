@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axolithe_core::{Annulation, Code, Probleme};
-use axolithe_engines::python::environnement::{Environnement, EtatPreparation, OptionsEnvironnement};
+use axolithe_engines::python::environnement::{Environnement, OptionsEnvironnement};
 use axolithe_models::llama::{Builds, Systeme, VERSIONS};
 use axolithe_models::visual_cpp::{Pas, VisualCpp};
 use serde_json::Value;
@@ -189,33 +189,14 @@ pub async fn preparer_python(
 ) -> Result<(), Probleme> {
     let mut options = OptionsEnvironnement::new(version_installee.to_path_buf(), donnees.join("runtime"));
     options.visual_cpp = visual_cpp;
-    let environnement = Arc::new(Environnement::new(options));
-    let travail = tokio::spawn(environnement.assurer(false));
-    let mut arrete = false;
-    // uv ne dit pas où il en est : la place prise sur le disque depuis le départ le dit pour lui. Elle ne recule jamais,
-    // et n'atteint pas la fin d'elle-même.
-    let total = axolithe_engines::python::environnement::place_prise(
-        axolithe_engines::python::environnement::Systeme::courant().os,
-    );
-    let libre = || axolithe_core::disque::place(donnees).map_or(0, |place| place.libre);
-    let (depart, mut pris) = (libre(), 0u64);
-    while !travail.is_finished() {
-        if annulation.est_annulee() && !arrete {
-            environnement.annuler().await;
-            arrete = true;
+    let fait = Environnement::new(options).assurer_en_disant(annulation, avancee).await;
+    fait.map_err(|probleme| {
+        if probleme.code == Code::OperationAnnulee {
+            Probleme::new(Code::InstallationArretee)
+        } else {
+            probleme
         }
-        let statut = environnement.statut();
-        if statut.state == EtatPreparation::Installing {
-            pris = pris.max(depart.saturating_sub(libre())).min(total / 100 * 98);
-            avancee(pris, total, statut.progress);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    travail.await.map_err(Probleme::interne)??;
-    if annulation.est_annulee() {
-        return Err(Probleme::new(Code::InstallationArretee));
-    }
-    Ok(())
+    })
 }
 
 /// Un LLM du catalogue conseillé, téléchargé dans `LLMs/<dossier>` des modèles. Rend les chemins du modèle et de son

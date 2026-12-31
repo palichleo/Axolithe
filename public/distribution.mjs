@@ -109,7 +109,7 @@ export function setupDistribution({
     const url = urlOf(source);
     if (url) return Object.assign(node('img', className), { src: url, alt: '', draggable: false, loading: 'lazy' });
     const blank = node('span', 'cast-blank ' + className);
-    blank.append(icon('image'));
+    blank.append(icon('cree'));
     return blank;
   };
 
@@ -530,8 +530,8 @@ export function setupDistribution({
         return;
       }
       void remove(member);
-    }, 'trash', 'Retirer de la distribution');
-    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', 'Fermer');
+    }, 'corb', 'Retirer de la distribution');
+    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'x', 'Fermer');
     top.append(kinds, trash, close);
     const title = (words, sign = '') => {
       const element = node('div', 'cast-sheet-title');
@@ -550,9 +550,9 @@ export function setupDistribution({
     const pencil = button('cast-sheet-pencil', '', () => {
       name.focus?.();
       name.select?.();
-    }, 'edit', 'Changer son nom');
+    }, 'ecrit', 'Changer son nom');
     nameRow.append(name, pencil);
-    who.append(title(KIND_WORDS[member.kind], character ? 'person' : 'place'), nameRow);
+    who.append(title(KIND_WORDS[member.kind], character ? 'perso' : 'lieu'), nameRow);
     head.append(pictureEl(referenceOf(member), 'cast-sheet-portrait'), who);
 
     // « On l'appelle » : son nom, puis ses autres noms (× pour en retirer un), « + Un autre nom ».
@@ -598,7 +598,7 @@ export function setupDistribution({
       const aliases = (draftOf(member.id) ?? member).aliases,
         items = aliases.map((word, at) => {
           const chip = node('span', 'cast-name', word);
-          chip.append(button('cast-name-remove', '', () => setAliases(aliases.filter((_, index) => index !== at)), 'close', `Retirer « ${word} »`));
+          chip.append(button('cast-name-remove', '', () => setAliases(aliases.filter((_, index) => index !== at)), 'x', `Retirer « ${word} »`));
           return chip;
         }),
         tail = typing ? [aliasField()] : aliases.length < CAST_LIMITS.aliases ? [button('cast-name-add', 'Un autre nom', () => {
@@ -675,7 +675,7 @@ export function setupDistribution({
       if (plate) pick.append(node('span', 'cast-sheet-thumb-mark', 'Planche'));
       const drop = button('cast-sheet-thumb-remove', '', async () => {
         await pictured(member.id, member.pictures.filter((_, index) => index !== at));
-      }, 'close', 'Retirer cette image');
+      }, 'x', 'Retirer cette image');
       item.append(pick, drop);
       strip.append(item);
     });
@@ -698,7 +698,7 @@ export function setupDistribution({
     error.hidden = !errors.has(member.id);
     // Dans la fenêtre : défaite à son pied, et seulement là.
     const leave = hosted
-      ? button('cast-sheet-leave', character ? 'Ne plus en faire un personnage' : 'Ne plus en faire un lieu', () => sheet?.leave?.(), 'leave')
+      ? button('cast-sheet-leave', character ? 'Ne plus en faire un personnage' : 'Ne plus en faire un lieu', () => sheet?.leave?.(), 'retire')
       : null;
     // (0.6.695) Sans image : à sa place, sous sa tête, les trois chemins qui lui en donnent une.
     pane.replaceChildren(
@@ -733,9 +733,9 @@ export function setupDistribution({
       return box;
     }
     box.append(
-      button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => withPicture(member, record)), 'image', 'Son image : une image de vos prises'),
-      button('cast-way', 'De l’ordinateur', () => pickFile(member), 'folder', 'Son image : un fichier PNG ou JPEG de l’ordinateur, gardé comme une prise du projet'),
-      button('cast-way', 'La décrire', () => describe(member), 'wand', 'Son image : Axolithe la crée d’après ce que vous en dites'),
+      button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => withPicture(member, record)), 'cree', 'Son image : une image de vos prises'),
+      button('cast-way', 'De l’ordinateur', () => pickFile(member), 'dossier', 'Son image : un fichier PNG ou JPEG de l’ordinateur, gardé comme une prise du projet'),
+      button('cast-way', 'La décrire', () => describe(member), 'etincelles', 'Son image : Axolithe la crée d’après ce que vous en dites'),
     );
     return box;
   }
@@ -875,7 +875,7 @@ export function setupDistribution({
       node('span', 'cast-sheet-plate-title', hasSheet(member) ? 'Refaire sa planche' : 'Faire sa planche'),
       node('span', 'cast-sheet-plate-said', 'Face, profil, dos : il reste le même partout'),
     );
-    card.append(icon('grid'), words);
+    card.append(icon('grille'), words);
     card.title = plate.tip;
     card.onclick = plate.run;
     if (plate.why) card.setAttribute('aria-disabled', 'true');
@@ -954,8 +954,8 @@ export function setupDistribution({
     // (0.6.695) Les deux autres chemins d'une image : l'ordinateur, une description.
     if (more)
       menu.append(
-        button('cast-chooser-blank', 'Une image de l’ordinateur…', () => pickFile(more), 'folder'),
-        button('cast-chooser-blank', 'La décrire…', () => describe(more), 'wand'),
+        button('cast-chooser-blank', 'Une image de l’ordinateur…', () => pickFile(more), 'dossier'),
+        button('cast-chooser-blank', 'La décrire…', () => describe(more), 'etincelles'),
       );
     // (0.6.897) Dans la fenêtre d'une image (une fenêtre modale : ce qui est hors d'elle ne répond pas) : dans celle-ci.
     (anchor?.closest?.('dialog') ?? page?.document?.body)?.append(menu);

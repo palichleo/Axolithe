@@ -10,7 +10,7 @@ export const MODES = [
     id: 'video',
     verb: 'create_video',
     label: 'Vidéo',
-    icon: 'video',
+    icon: 'anime',
     output: 'Timeline',
     none: 'Aucune vidéo pour l’instant',
   },
@@ -18,17 +18,17 @@ export const MODES = [
     id: 'image',
     verb: 'create_image',
     label: 'Image',
-    icon: 'image',
+    icon: 'cree',
     output: 'Images',
     none: 'Aucune image pour l’instant',
   },
-  { id: 'audio', verb: 'create_audio', label: 'Son', icon: 'wave', output: 'Sons', none: 'Aucun son pour l’instant' },
+  { id: 'audio', verb: 'create_audio', label: 'Son', icon: 'son', output: 'Sons', none: 'Aucun son pour l’instant' },
   // (0.6.555, objets 3D lot 4) An object made from one image (TRELLIS): no prompt, its image and its fineness.
   {
     id: 'object',
     verb: 'create_object',
     label: OBJECT_KIND,
-    icon: 'cube',
+    icon: 'objet',
     output: 'Objets 3D',
     none: 'Aucun objet 3D pour l’instant',
   },
@@ -77,7 +77,7 @@ export const ROLES = {
 // Each input image says what it is with a picto (axolithe-design.md 13), and (0.6.201, his decision of 21/11:
 // « des mots sous les pièces, en 12 px ») with a word under it (WORDS). Its whole name is in its tooltip
 // and for screen readers. A subject shows « @ », and « @1 » once given.
-export const PICTO = { source: 'edit', start_image: 'start', end_image: 'end', dialogue: 'wave' };
+export const PICTO = { source: 'ecrit', start_image: 'depart', end_image: 'fin', dialogue: 'son' };
 export const ADD = {
   source: 'Ajouter l’image à modifier',
   start_image: 'Ajouter l’image de début',
@@ -101,11 +101,10 @@ export const FINISH = {
   upscale: {
     word: 'À upscaler',
     go: 'Upscale',
-    needless: 'Upscale n’a pas besoin de prompt.',
     line: 'Taille',
     step: 'Upscale…',
     badge: '↳ AGRANDIE',
-    glyph: 'act-upscale',
+    glyph: 'upsc',
     intention: media => `Agrandir ${media === 'video' ? 'la vidéo' : 'l’image'}.`,
     // (0.6.260) Why « × n » is greyed on its page: the same take made larger twice is the same take.
     once: 'Upscale fait une seule prise : la même, faite deux fois, donne la même image.',
@@ -113,11 +112,10 @@ export const FINISH = {
   interpolate: {
     word: 'À interpoler',
     go: 'Interpoler',
-    needless: 'Interpoler n’a pas besoin de prompt.',
     line: 'Images',
     step: 'Interpolation…',
     badge: '↳ INTERPOLÉE',
-    glyph: 'act-interpolate',
+    glyph: 'fluid',
     intention: () => 'Rendre la vidéo plus fluide.',
     once: 'Interpoler fait une seule prise : la même vidéo interpolée deux fois donne la même vidéo.',
   },

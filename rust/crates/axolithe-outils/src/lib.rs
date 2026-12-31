@@ -31,6 +31,8 @@
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
 //! - `questions` (`ask_user`) : une à quatre questions du modèle, avec des réponses à cliquer ; ajouté par le serveur.
+//! - `bloc` (`add_to_axolithe`) : un bloc d'Axolithe qui manque, proposé par une carte ; ajouté par le serveur. `posees` : ce que ces
+//!   deux-là font demander à l'utilisateur.
 //! - `apercu` (`preview`) : une maquette HTML montrée à l'utilisateur, et ce qui n'y va pas rendu au modèle ; ajouté par le
 //!   serveur, qui garde les versions et les fait ouvrir.
 //! - `feuille` (`worksheet`) : une feuille de calcul que l'utilisateur change sans le modèle (`axolithe_calcul`) ; ajoutée par le
@@ -46,6 +48,7 @@ pub mod anciennes;
 pub mod apercu;
 pub mod appel;
 pub mod arguments;
+pub mod bloc;
 pub mod changements;
 pub mod chaque_fichier;
 pub mod chercher;
@@ -69,6 +72,7 @@ pub mod modifier;
 mod octets;
 pub mod outil;
 pub mod plan;
+pub mod posees;
 pub mod programmes;
 pub mod projet;
 pub mod questions;
@@ -92,8 +96,8 @@ pub use workspace::{Chemin, Lieu, Workspace};
 /// Ce que la boîte d'outils reçoit.
 pub struct Options {
     pub workspace: Workspace,
-    /// Les outils de création sont offerts à côté de ceux-ci (la capacité Création, allumée).
-    pub creation: bool,
+    /// Ce que le modèle apprend de la création, à côté de ces outils.
+    pub creation: consignes::Creation,
     /// La taille d'un résultat (`taille::taille_pour` la règle sur la fenêtre du modèle) et où garder ce qui dépasse.
     pub limites: Limites,
     /// De quoi montrer une image au modèle ; rien quand il ne voit pas les images.
@@ -203,7 +207,7 @@ mod essais {
         let toile = || web::Toile::pour_essais(&[], &[]).unwrap();
         let boite = outils_d_agent(Options {
             workspace: Workspace::dossier(dossier.path()).unwrap(),
-            creation: true,
+            creation: consignes::Creation::Offerte,
             limites: Limites {
                 octets: 8 * 1024,
                 dossier: None,

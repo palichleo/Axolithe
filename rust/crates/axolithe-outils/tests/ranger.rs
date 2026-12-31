@@ -253,7 +253,7 @@ impl Monde {
 
     fn boite_sur(&self, workspace: Workspace) -> Boite {
         outils_d_agent(Options {
-            creation: false,
+            creation: axolithe_outils::consignes::Creation::Eteinte,
             workspace,
             limites: Limites {
                 octets: 50 * 1024,

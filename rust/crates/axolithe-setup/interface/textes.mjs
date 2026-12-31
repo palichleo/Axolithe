@@ -1,11 +1,10 @@
 /** Les mots de l'installateur. On dit « vous », et peu. Un nom en « Bulle » : ce qui se lit au survol. */
 export const T = {
   // L'accueil.
-  sansCreation: 'Vos images et vos vidéos se créeront en ligne.',
   /** `detail` : pourquoi rien ne se crée ici (« Demande une carte NVIDIA », « Pas encore sur Mac »). */
   sansCreationBulle: detail => {
     const faut = detail.match(/^Demande (.+)$/)?.[1];
-    return faut ? `Pour les créer sur cet ordinateur, il faut ${faut}.` : `Axolithe ne les crée ${detail.charAt(0).toLowerCase() + detail.slice(1)}.`;
+    return faut ? `Pour créer sur cet ordinateur, il faut ${faut}.` : `Il ne crée ${detail.charAt(0).toLowerCase() + detail.slice(1)}.`;
   },
   toujoursLa: 'Vos conversations et vos créations sont toujours là.',
   installer: 'Installer',
@@ -31,7 +30,7 @@ export const T = {
   ancien: 'Ancienne version',
   ancienBulle: 'Pour reprendre ses conversations et ses prises, sans y toucher',
   ancienLecture: 'Lecture…',
-  creation: 'Images et vidéos sur cet ordinateur',
+  ajouterPlusTard: 'vous pourrez l’ajouter plus tard',
   place: (besoin, libre, disque) => `Axolithe prend ${besoin} · ${libre} libres sur le disque ${disque.replace(':', '')}`,
   manque: (combien, disque) => `Il manque ${combien} sur le disque ${disque.replace(':', '')}.`,
   manqueQuoiFaire: 'Libérez de la place, ou changez de dossier.',
@@ -48,7 +47,7 @@ export const T = {
     ffmpeg: 'Lecture et export des vidéos',
     'moteur-chat': 'Moteur du chat',
     dictee: 'Dictée',
-    python: 'Moteur des images et des vidéos',
+    python: 'Python et ses bibliothèques',
     'modele-chat': 'Votre modèle de chat',
   },
   manquent: {
@@ -58,7 +57,7 @@ export const T = {
     ffmpeg: 'la lecture des vidéos',
     'moteur-chat': 'le moteur du chat',
     dictee: 'la dictée',
-    python: 'le moteur des images et des vidéos',
+    python: 'Python et ses bibliothèques',
     'modele-chat': 'votre modèle de chat',
   },
   sur: (fait, total) => `${fait} sur ${total}`,

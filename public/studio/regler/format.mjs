@@ -12,14 +12,16 @@ export function formatEtTaille(studio) {
     etat, node, futureFrame, locked, drafts, clipSize, imageSuivie, sizing, shownSizes, current, render, reshape,
     screenShape, finishOn, keptShape, select, aiTarget, resolutionSpec,
   } = studio;
-  // Le format et la taille, sous l'écran : un bouton, et le cadre dont on tire le coin (studio/format.mjs). Fait une fois,
-  // remis dans la barre à chaque dessin : il reste ouvert, le clavier dedans, pendant qu'on y choisit.
+  // Le format et la taille, au bord du cadre (ecran/bord.mjs) : un bouton, et le cadre dont on tire le coin (studio/format.mjs).
+  // Fait une fois, remis à chaque dessin : il reste ouvert, le clavier dedans, pendant qu'on y choisit.
   const shapePicker = cadreDuFormat({
+    align: 'center',
     onPick: (format, size, how) => pickShape(format, size, how),
     onFormat: format => pickShapeFormat(format),
     onVise: ratio => {
       etat.aimedRatio = ratio;
       futureFrame();
+      studio.tenirAuBord();
     },
   });
   /**

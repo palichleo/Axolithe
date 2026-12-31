@@ -52,7 +52,7 @@ export function avancement(studio) {
   function advanceRow() {
     const row = node('div', 'studio-avance'),
       word = node('span', 'studio-avance-mot', advanceWord()),
-      halt = button('studio-stop', '', stop, 'stop'),
+      halt = button('studio-stop', '', stop, 'carre'),
       words = file?.attendent().length ? 'Arrêter la création : la suivante part' : 'Arrêter la création';
     row.setAttribute('role', 'progressbar');
     row.setAttribute('aria-label', 'Création en cours');

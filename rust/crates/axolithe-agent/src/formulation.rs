@@ -4,6 +4,8 @@
 
 use serde_json::{Map, Value};
 
+use axolithe_core::blocs::Creation;
+
 use crate::motif;
 use crate::textes::consignes;
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, role_est, texte, vrai};
@@ -275,8 +277,12 @@ pub fn resultats_locaux(messages: &[Value], debut: usize) -> Vec<Value> {
 }
 
 /// Les messages tels qu'un grand modèle les reçoit (`capableMessages`).
-pub fn messages_capables(messages: &[Value], vision: bool) -> Vec<Value> {
+pub fn messages_capables(messages: &[Value], vision: bool, creation: Creation) -> Vec<Value> {
     let c = consignes();
+    let consigne = match creation {
+        Creation::Offerte | Creation::Eteinte => &c.consigne_capable,
+        Creation::Absente => &c.consigne_capable_sans_creation,
+    };
     messages
         .iter()
         .enumerate()
@@ -290,10 +296,7 @@ pub fn messages_capables(messages: &[Value], vision: bool) -> Vec<Value> {
                     Some(reste) => {
                         let mut nouveau = message.as_object().cloned().unwrap_or_default();
                         let aveugle = if vision { "" } else { c.aveugle.as_str() };
-                        nouveau.insert(
-                            "content".into(),
-                            Value::String(format!("{}{aveugle}{reste}", c.consigne_capable)),
-                        );
+                        nouveau.insert("content".into(), Value::String(format!("{consigne}{aveugle}{reste}")));
                         Value::Object(nouveau)
                     }
                     None => message.clone(),

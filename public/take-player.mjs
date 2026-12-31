@@ -11,6 +11,7 @@
  * Espace), which stays in the hand while the clip plays, as « pause »; on the line ← → a second,
  * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound.
  */
+import { icone } from './composants/noeud.mjs';
 import { dureeDite } from './durees.mjs';
 
 export const figures = value => {
@@ -23,7 +24,6 @@ export const figures = value => {
 export const playerTime = (current, total) => figures(current) + ' / ' + figures(total);
 /** How far ← and → go in a clip, in seconds. */
 export const STEP = 1;
-const WINDOW_ICONS = { play: '#k-play', pause: '#k-pause', sound: '#k-vol', fullscreen: '#k-plein' };
 
 /**
  * What would bring the browser's player back to a video, taken away (0.6.97): its controls, the
@@ -62,17 +62,7 @@ export function setupTakePlayer({
   neuf = false,
 }) {
   if (!host) return { attach() {}, detach() {}, toggle: () => false, element: null };
-  const symbol = name => {
-    const page = globalThis.document;
-    if (!page?.createElementNS) return node('span', 'take-player-icon');
-    const svg = page.createElementNS('http://www.w3.org/2000/svg', 'svg'),
-      use = page.createElementNS('http://www.w3.org/2000/svg', 'use');
-    svg.setAttribute('aria-hidden', 'true');
-    // Dans la fenêtre d'une prise, les icônes de la maquette (« k- »).
-    use.setAttribute('href', ((inline || neuf) && WINDOW_ICONS[name]) || '#i-' + name);
-    svg.append(use);
-    return svg;
-  };
+  const symbol = name => (globalThis.document?.createElementNS ? icone(name) : node('span', 'take-player-icon'));
   const play = node('button', 'take-play take-player-play'),
     bar = node('div', 'take-player-bar'),
     seek = node('input', 'take-player-seek'),
@@ -81,7 +71,7 @@ export function setupTakePlayer({
   play.type = sound.type = 'button';
   Object.assign(seek, { type: 'range', min: '0', max: '1000', step: '1', value: '0' });
   seek.setAttribute('aria-label', 'Position dans ' + what);
-  sound.append(symbol('sound'));
+  sound.append(symbol('vol'));
   // (0.6.913) In the window of a take, as the maquette has it: the time before the line.
   bar.append(...(inline ? [time, seek] : [seek, time]), sound);
   // (0.6.611) The ▶ of the bar, and the full screen (the window of a take: claude_design, planche Vidéo 9:16).
@@ -94,7 +84,7 @@ export function setupTakePlayer({
   }
   if (whole) {
     whole.type = 'button';
-    whole.append(symbol('fullscreen'));
+    whole.append(symbol('plein'));
     bar.append(whole);
   }
   // (0.6.913, « voir une prise ») In the window of a take, its time in two parts: « 04.02 », then « / 15.04 S » in grey
@@ -173,7 +163,7 @@ export function setupTakePlayer({
       const full = Boolean(globalThis.document?.fullscreenElement),
         said = full ? 'Quitter le plein écran' : 'Plein écran';
       if (whole.dataset.shows !== said) {
-        whole.replaceChildren(symbol(full ? 'fullscreen-exit' : 'fullscreen'));
+        whole.replaceChildren(symbol(full ? 'reduire' : 'plein'));
         whole.dataset.shows = said;
       }
       whole.setAttribute('aria-label', said);

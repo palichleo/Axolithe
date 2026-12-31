@@ -514,8 +514,7 @@
   color: var(--ivoire);
 }
 .bobine-add-plan > svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 :is(.bobine-ghost, .bobine-drop, .bobine-edge-hint) {
   position: absolute;
@@ -538,8 +537,7 @@
   cursor: pointer;
 }
 .bobine-ghost svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 
 /* ---------- la tête de lecture */
@@ -619,8 +617,7 @@
   opacity: 0.4;
 }
 .montage-pop-button > svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 .montage-pop-rule {
   width: 1px;
@@ -731,8 +728,7 @@
   color: var(--ivoire);
 }
 .bobine-menu-tool > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 .bobine-menu-row > .bobine-name {
   flex: 1;
@@ -785,9 +781,8 @@
   color: var(--ivoire);
 }
 .bobine-menu-new-box > svg {
+  --petite: 1;
   display: block;
-  width: 14px;
-  height: 14px;
 }
 
 /* ---------- pendant qu'on porte une image : où elle peut aller, par-dessus la règle */
@@ -821,8 +816,7 @@
   box-shadow: none;
 }
 .montage-photo > svg {
-  width: 13px;
-  height: 13px;
+  --petite: 1;
 }
 .montage-photo-side {
   display: none;

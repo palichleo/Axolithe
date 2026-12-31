@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use axolithe_core::blocs::PYTHON;
 use axolithe_core::evenements::Genre as Evenement;
 use axolithe_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use axolithe_core::{Annulation, Code, Probleme, disque};
@@ -223,10 +224,7 @@ async fn faire(
         if !accords.moteur {
             return Err(Probleme::new(Code::LlmLoraSansMoteur));
         }
-        tokio::select! {
-            pret = python.demarrer() => { pret?; }
-            () = annulation.annulee() => return Err(Probleme::new(Code::OperationAnnulee)),
-        }
+        crate::routes::blocs::preparer_une_piece(etat, PYTHON, annulation).await?;
         etat.loras.changer(qui, |vue| vue.state = Ou::Running);
         dire(etat, &qui.llm, None);
     }

@@ -199,7 +199,7 @@ export function enrichir(studio) {
       row = node('div', 'studio-enrich'),
       // (0.6.600, PlanVideo) « Améliorer le prompt », two sparks (the wand of before): its words in its bubble.
       label = etat.enriching ? 'Amélioration du prompt…' : 'Améliorer le prompt',
-      make = aiTarget(button('studio-enrich-go', '', enrich, 'sparks'), 'enrich');
+      make = aiTarget(button('studio-enrich-go', '', enrich, 'etincelles'), 'enrich');
     make.append(node('span', 'sr-only', label));
     make.setAttribute('aria-label', label);
     make.setAttribute('aria-keyshortcuts', MODIFIER === '⌘' ? 'Meta+E' : 'Control+E');
@@ -234,7 +234,7 @@ export function enrichir(studio) {
           draft.before = null;
           render();
         },
-        'undo',
+        'annule',
       );
       back.append(node('span', 'sr-only', 'Revenir à mon texte'));
       back.setAttribute('aria-label', 'Revenir à mon texte');

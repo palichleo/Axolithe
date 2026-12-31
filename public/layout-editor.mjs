@@ -331,9 +331,9 @@ export function setupLayoutEditor({
       still = held(),
       element = node('div', 'studio-piece studio-boxes' + (off ? ' is-off' : '') + (open ? ' is-open' : '')),
       tile = node('div', 'studio-slot is-filled' + (off ? ' is-off' : '')),
-      pick = press('studio-slot-pick', '', toggle, 'boxes'),
+      pick = press('studio-slot-pick', '', toggle, 'boites'),
       mark = node('span', 'studio-boxes-count' + (count >= LAYOUT_LIMITS.boxes ? ' is-full' : ''), String(count)),
-      remove = press('studio-slot-remove', '', takeBack, 'close'),
+      remove = press('studio-slot-remove', '', takeBack, 'x'),
       word = node('span', 'studio-piece-word', 'Boîtes'),
       said = 'Boîtes · ' + count;
     // (Its case is what « Générer » greyed by a box lights up: pressGo, `boxes-0`.)
@@ -414,7 +414,7 @@ export function setupLayoutEditor({
         name = LAYOUT_NAMES[box.label],
         line = node('li', 'studio-boxes-line' + (lack.length ? ' is-missing' : '')),
         pick = press('studio-boxes-pick', '', () => choose(index)),
-        remove = press('studio-boxes-remove', '', () => removeBox(index), 'close');
+        remove = press('studio-boxes-remove', '', () => removeBox(index), 'x');
       pick.append(
         node('span', 'studio-boxes-num', String(index + 1)),
         node('span', 'studio-boxes-type', name),

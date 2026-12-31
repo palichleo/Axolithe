@@ -43,7 +43,7 @@ impl Conversation<'_> {
     fn boite(&self) -> Boite {
         let workspace = Workspace::dossier(self.dossier).unwrap();
         outils_d_agent(Options {
-            creation: false,
+            creation: axolithe_outils::consignes::Creation::Eteinte,
             workspace: workspace.avec_empreintes(self.registre.de(self.id)),
             limites: Limites {
                 octets: 50 * 1024,

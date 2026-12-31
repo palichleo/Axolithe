@@ -7,6 +7,7 @@ import { KINDS } from '../public/prises/rangees.mjs';
 import { vues } from '../public/fenetre/vues.mjs';
 import { FORMATS } from '../public/formats.mjs';
 import { poserLesPoints } from '../public/studio/format.mjs';
+import { ABSENT, blocsDEssai } from './fixtures/blocs.mjs';
 
 // (0.6.148) La Bobine (ex-Montage, the fourth mode of the Studio from 0.6.137 to 0.6.146): a page of its
 // own, three fixed columns (« Prises », the preview, « À créer ») over a timeline of four tracks, a small
@@ -603,7 +604,7 @@ test('the small bar of a take chosen: its sound, its frame, opened, taken out; a
   assert.deepEqual([find(f.track('plans'), 'montage-pop').length, f.pop().attributes['aria-label']], [1, 'Réglages de la prise']);
   // (0.6.459, Bobine Pro, B03) Son, Cadre, Ouvrir, Retirer: four buttons, nothing between them.
   assert.deepEqual(f.popLabels(), ['Son de la prise', 'Remplir le cadre', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)']);
-  assert.deepEqual([f.get('montage-pop-rule').length, find(f.pop(), 'montage-pop-button').map(button => button.children[0].className)], [0, ['icon-volume', 'icon-fit', 'icon-open', 'icon-trash']]);
+  assert.deepEqual([f.get('montage-pop-rule').length, find(f.pop(), 'montage-pop-button').map(button => button.children[0].className)], [0, ['icon-vol', 'icon-contenir', 'icon-ouvrir', 'icon-corb']]);
   // Its frame in one button, from one to the other: pressed, it fills the frame; its title says what it is.
   const frame = () => f.button('Remplir le cadre');
   assert.deepEqual([frame().attributes['aria-pressed'], frame().title], ['false', 'Cadre : la prise entière, avec des bandes si son format diffère (cliquez pour remplir)']);
@@ -612,7 +613,7 @@ test('the small bar of a take chosen: its sound, its frame, opened, taken out; a
     'fill',
     'true',
     'Cadre : plein cadre, ce qui dépasse est coupé (cliquez pour ajuster)',
-    'icon-fill',
+    'icon-remplir',
   ]);
   frame().onclick();
   assert.deepEqual([plan(0).frame, frame().attributes['aria-pressed']], ['fit', 'false']);
@@ -622,7 +623,7 @@ test('the small bar of a take chosen: its sound, its frame, opened, taken out; a
   const sound = () => f.button('Son de la prise');
   assert.deepEqual([sound().attributes['aria-pressed'], sound().title], ['true', 'Son : entendu dans la lecture (cliquez pour le couper)']);
   sound().onclick();
-  assert.deepEqual([plan(0).volume, sound().attributes['aria-pressed'], sound().title, sound().children[0].className], [0, 'false', 'Son : coupé (cliquez pour le remettre)', 'icon-volume-off']);
+  assert.deepEqual([plan(0).volume, sound().attributes['aria-pressed'], sound().title, sound().children[0].className], [0, 'false', 'Son : coupé (cliquez pour le remettre)', 'icon-muet']);
   assert.equal(find(f.plans()[0], 'montage-piece-wave')[0].dataset.muted, 'true');
   sound().onclick();
   assert.deepEqual([plan(0).volume, find(f.plans()[0], 'montage-piece-wave')[0].dataset.muted], [1, 'false']);
@@ -3298,12 +3299,36 @@ test('une bobine des Archives s’ouvre où l’on est, même quand une créatio
     notice: text => done.push(['notice', text]),
     newConversation: async project => void done.push(['new', project]),
   };
-  const { openBobine, bobineFromArchives } = vues(sandbox);
+  const { openBobine, bobineFromArchives } = vues(Object.assign(sandbox, { blocs: blocsDEssai() }));
   openBobine('b1');
   assert.deepEqual(done.splice(0), [['wanted', 'b1'], ['shown']]);
   // Des prises de deux projets à la fois : au bout de la bobine ouverte.
   bobineFromArchives([{ projectId: 'p1' }, { projectId: 'p3' }]);
   assert.deepEqual([done, state.projectId], [[['bring', 2], ['shown']], 'p2']);
+});
+
+test('sans le Studio, une bobine se regarde : son film déjà exporté, sinon exporté une fois', async () => {
+  const faits = [],
+    films = { b1: { id: 'deja' } },
+    page = vues({
+      state: { projectId: 'p2', view: 'library' },
+      $: () => ({}),
+      requestSettingsClose() {},
+      closeChat() {},
+      notice: () => {},
+      ensureConversation: async () => 'c1',
+      api: async (route, demande) => (faits.push([route, demande]), { json: async () => ({ id: 'neuf' }) }),
+      libraryUI: { filmDe: id => films[id], refresh: () => faits.push(['relues']) },
+      assetsUI: { viewOutput: film => faits.push(['vu', film.id]) },
+      blocs: blocsDEssai(ABSENT),
+    });
+  page.openBobine('b1');
+  await new Promise(suite => setTimeout(suite));
+  assert.deepEqual(faits.splice(0), [['vu', 'deja']]);
+  page.openBobine('b2');
+  page.openBobine('b2');
+  await new Promise(suite => setTimeout(suite));
+  assert.deepEqual(faits, [['montages/export', { project: 'p2', id: 'b2', conversation: 'c1' }], ['relues'], ['vu', 'neuf']]);
 });
 
 // ------------------------------------------------------------------ asking Axolithe (0.6.162)
@@ -4954,10 +4979,10 @@ test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, the loop an
   assert.deepEqual(
     find(transport, 'montage-step').map(step => [step.title, step.disabled, step.children.map(child => child.className)]),
     [
-      ['Au début (Origine)', false, ['icon-first']],
-      ['Prise précédente', false, ['icon-previous']],
-      ['Prise suivante', false, ['icon-forward']],
-      ['À la fin (Fin)', false, ['icon-end']],
+      ['Au début (Origine)', false, ['icon-debut']],
+      ['Prise précédente', false, ['icon-recule']],
+      ['Prise suivante', false, ['icon-avance']],
+      ['À la fin (Fin)', false, ['icon-fin']],
     ],
   );
   assert.deepEqual([f.get('montage-play')[0].title, signe(f.get('montage-play')[0].children[0])], ['Lecture (Espace)', 'k-play']);
@@ -5006,11 +5031,11 @@ test('(0.6.457, Bobine Pro, B02) read, the button is a pause; the loop reads the
   // The sound cut: the clip is silent at once; nothing of the bobine changed, nothing kept.
   const saves = f.saves().length;
   mute.onclick();
-  assert.deepEqual([mute.attributes['aria-pressed'], mute.attributes['aria-label'], mute.children[0].className, video.muted, video.volume], ['true', 'Remettre le son', 'icon-volume-off', true, 0]);
+  assert.deepEqual([mute.attributes['aria-pressed'], mute.attributes['aria-label'], mute.children[0].className, video.muted, video.volume], ['true', 'Remettre le son', 'icon-muet', true, 0]);
   await f.later({ ms: 500 });
   assert.deepEqual([video.muted, video.volume, f.ui.state().montage.plans[0].volume, f.saves().length], [true, 0, 1, saves]);
   mute.onclick();
-  assert.deepEqual([mute.attributes['aria-pressed'], mute.attributes['aria-label'], mute.children[0].className, video.muted, video.volume], ['false', 'Couper le son', 'icon-volume', false, 1]);
+  assert.deepEqual([mute.attributes['aria-pressed'], mute.attributes['aria-label'], mute.children[0].className, video.muted, video.volume], ['false', 'Couper le son', 'icon-vol', false, 1]);
   // The loop let go: the film stops at its end.
   loop.onclick();
   assert.equal(loop.attributes['aria-pressed'], 'false');
@@ -5067,13 +5092,13 @@ test('(0.6.457, Bobine Pro, B01) « Plein écran » puts the screen and its row 
     full.onclick();
     shown.fullscreenElement = section;
     section.onfullscreenchange();
-    assert.deepEqual([asked, full.attributes['aria-label'], full.children[0].className], [['in'], 'Quitter le plein écran (Échap)', 'icon-fullscreen-exit']);
+    assert.deepEqual([asked, full.attributes['aria-label'], full.children[0].className], [['in'], 'Quitter le plein écran (Échap)', 'icon-reduire']);
     full.onclick();
     assert.deepEqual(asked, ['in', 'out']);
     // (Échap: the browser leaves it, the button says so.)
     shown.fullscreenElement = null;
     section.onfullscreenchange();
-    assert.deepEqual([full.attributes['aria-label'], full.children[0].className], ['Plein écran', 'icon-fullscreen']);
+    assert.deepEqual([full.attributes['aria-label'], full.children[0].className], ['Plein écran', 'icon-plein']);
   } finally {
     delete shown.fullscreenElement;
     delete shown.exitFullscreen;

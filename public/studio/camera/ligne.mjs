@@ -154,7 +154,7 @@ export function ligneDeCamera(studio) {
           if (toggle.matches?.(':focus-visible')) etat.refocusTo = '.studio-go, .studio-inputs button';
           render();
         },
-        'close',
+        'x',
       );
       toggle.setAttribute('aria-label', 'Retirer');
       toggle.title = 'Retirer';

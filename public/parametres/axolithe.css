@@ -93,17 +93,9 @@
   background: var(--survol);
   color: var(--ivoire);
 }
-#settings .reg-ai .llm-list .llm-settings svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
 /* « Modifier » et « Retirer » d'un autre service (remote-llm-ui.mjs, otherRow). */
 #settings .reg-ai .llm-list :is(.llm-edit:not(.llm-settings), .llm-remove) svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 #settings .reg-ai .llm-list .llm-row:is(:hover, :focus-within) .llm-settings {
   opacity: 1;
@@ -174,11 +166,7 @@
   display: none;
 }
 #settings .reg-ai .llm-search svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
+  --petite: 1;
 }
 #settings .reg-ai .llm-search input {
   flex: 1;
@@ -463,13 +451,6 @@
 #settings .reg-ai .dictation-try .llm-settings:hover {
   background: var(--survol);
   color: var(--ivoire);
-}
-#settings .reg-ai .dictation-try .llm-settings svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
 }
 #settings .reg-ai .dictation-row {
   min-height: 58px;
@@ -851,17 +832,10 @@
 }
 #settings .llm-way-icon,
 #settings .llm-way-end {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
   color: var(--gris-2);
 }
 #settings .llm-way-end {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 #settings .llm-way-text {
   display: flex;
@@ -893,13 +867,6 @@
 #settings .llm-way-side:hover:not([aria-disabled='true']) {
   color: var(--ivoire);
 }
-#settings .llm-way-side svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
 #settings .llm-way-side[aria-disabled='true'] {
   opacity: 0.45;
 }
@@ -922,10 +889,6 @@
   height: 40px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
-}
-#settings .llm-advice-logo svg {
-  width: 18px;
-  height: 18px;
 }
 #settings .llm-advice-text {
   flex: 1;
@@ -959,8 +922,7 @@
   padding: 0 12px;
 }
 #settings .llm-advice-go svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 #settings .llm-advice-done {
   color: var(--text-2);
@@ -992,9 +954,7 @@
   font: 400 13px/1.4 var(--sans);
 }
 #settings .llm-advice-warn svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
+  --petite: 1;
   color: var(--ivoire);
 }
 #settings .llm-advice-error {

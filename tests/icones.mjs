@@ -1,112 +1,102 @@
-/** Les icônes d'index.html : nettes sur un écran ordinaire (100 %), et toutes celles que la page demande y sont. */
+/** Les icônes d'index.html : une seule règle de dessin, nettes à chaque taille et sur chaque écran, et chacune sert. */
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { caler, lire } from '../public/icones/caler.mjs';
+import { calerLaPlanche } from '../public/icones/planche.mjs';
 import { DESSINS } from '../public/prises/dessins.mjs';
 
-// La taille (px) où chaque icône sert le plus, quand ce n'est pas celle de sa famille (« k- » : 18 ; « i- » : 16).
-const TAILLES = {
-  10: 'k-min k-max k-rest k-ferme',
-  12: 'k-monte k-descend',
-  13: 'i-undo',
-  14: 'k-signet k-copie k-moins i-copy i-plus i-minus i-info i-chip i-lock i-boxes',
-  15: 'i-warn i-trash i-stop i-reel i-like i-dislike',
-  16: 'k-tourne k-recentre',
-  17: 'k-regl k-cam i-sliders i-spin i-play i-forward i-previous i-first i-start i-end i-loop i-volume i-volume-off i-fullscreen i-fullscreen-exit i-pause i-mic i-recenter i-act-compare',
-  18: 'i-cloud i-file i-folder i-globe i-place',
-  20: 'i-dice',
-};
-const PROPRES = new Map(Object.entries(TAILLES).flatMap(([px, noms]) => noms.split(' ').map(nom => [nom, Number(px)])));
-const NOMBRES = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
-
-/**
- * Les bords horizontaux et verticaux d'un dessin : sa place sur l'axe qui le traverse, et s'il borde un aplat.
- * (Courbes et obliques n'ont pas de place nette ; un bout d'une unité ou moins ne se voit pas.)
- */
-function bordsDroits(dessin) {
-  const bords = [];
-  const trait = (x1, y1, x2, y2, aplat) => {
-    if (Math.abs(x1 - x2) < 1e-6 && Math.abs(y1 - y2) > 1) bords.push({ ou: 'x', place: x1, aplat });
-    else if (Math.abs(y1 - y2) < 1e-6 && Math.abs(x1 - x2) > 1) bords.push({ ou: 'y', place: y1, aplat });
-  };
-  for (const [, balise, traits] of dessin.matchAll(/<(path|rect)\b([^>]*?)\/?>/g)) {
-    const lire = nom => traits.match(new RegExp(`(?:^|\\s)${nom}="([^"]*)"`))?.[1],
-      aplat = lire('stroke') === 'none';
-    // Une teinte transparente posée sous des traits : ce sont eux qu'on voit.
-    if (lire('fill-opacity')) continue;
-    if (balise === 'rect') {
-      const [x, y, large, haut, rond] = ['x', 'y', 'width', 'height', 'rx'].map(nom => Number(lire(nom) ?? 0));
-      trait(x + rond, y, x + large - rond, y, aplat);
-      trait(x + rond, y + haut, x + large - rond, y + haut, aplat);
-      trait(x, y + rond, x, y + haut - rond, aplat);
-      trait(x + large, y + rond, x + large, y + haut - rond, aplat);
-      continue;
-    }
-    const mots = lire('d').match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+)/g);
-    let rang = 0, ordre = '', x = 0, y = 0, departX = 0, departY = 0;
-    while (rang < mots.length) {
-      if (/[a-zA-Z]/.test(mots[rang])) ordre = mots[rang++];
-      const sorte = ordre.toLowerCase(), relatif = ordre === sorte, combien = NOMBRES[sorte];
-      const valeurs = mots.slice(rang, (rang += combien)).map(Number);
-      if (sorte === 'z') {
-        trait(x, y, departX, departY, aplat);
-        [x, y] = [departX, departY];
-        continue;
-      }
-      let versX = x, versY = y;
-      if (sorte === 'h') versX = (relatif ? x : 0) + valeurs[0];
-      else if (sorte === 'v') versY = (relatif ? y : 0) + valeurs[0];
-      else [versX, versY] = [(relatif ? x : 0) + valeurs[combien - 2], (relatif ? y : 0) + valeurs[combien - 1]];
-      if (sorte === 'm') [departX, departY, ordre] = [versX, versY, relatif ? 'l' : 'L'];
-      else if ('lhv'.includes(sorte)) trait(x, y, versX, versY, aplat);
-      [x, y] = [versX, versY];
-    }
-  }
-  return bords;
+/** Les symboles de la page : `[nom, grille, formes]`, chaque forme comme `caler` la prend. */
+async function symboles() {
+  const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  return [...page.matchAll(/<symbol id="([^"]+)" viewBox="0 0 (\d+) \d+">([\s\S]*?)<\/symbol>/g)].map(([, nom, grille, dessin]) => {
+    const formes = [...dessin.matchAll(/<([a-z]+)\b([^>]*?)\/?>/g)].map(([, balise, traits]) => {
+      const lus = Object.fromEntries([...traits.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, cle, valeur]) => [cle, valeur]));
+      const forme = { balise, aplat: lus.stroke === 'none', attributs: Object.keys(lus) };
+      for (const [cle, valeur] of Object.entries(lus)) forme[cle] = cle === 'd' ? valeur : Number(valeur);
+      return forme;
+    });
+    return [nom, Number(grille), formes];
+  });
 }
 
-test('à 100 %, aucun trait droit d’une icône ne tombe entre deux pixels, à la taille où elle sert le plus', async () => {
-  const page = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const icones = [...page.matchAll(/<symbol id="([^"]+)" viewBox="0 0 ([\d.]+) [\d.]+">([\s\S]*?)<\/symbol>/g)];
-  assert.equal(icones.length, page.split('<symbol ').length - 1, 'chaque symbole est lu');
-  const floues = [];
-  for (const [, nom, boite, dessin] of icones) {
-    assert.doesNotMatch(dessin, /<(line|polyline|polygon)\b/, `${nom} : écrivez-la en « path », cet essai ne lit que lui et « rect »`);
-    const taille = PROPRES.get(nom) ?? (nom.startsWith('k-') ? 18 : 16);
-    const mauvais = bordsDroits(dessin).filter(({ place, aplat }) => {
-      // Le milieu d'un trait tombe au milieu d'un pixel ; le bord d'un aplat, entre deux.
-      const pixel = (place * taille) / Number(boite),
-        reste = pixel - Math.floor(pixel);
-      return (aplat ? Math.min(reste, 1 - reste) : Math.abs(reste - 0.5)) > 0.06;
-    });
-    if (mauvais.length) floues.push(`${nom} (${taille} px) : ${mauvais.map(({ ou, place }) => `${ou}=${+place.toFixed(2)}`).join(' ')}`);
+/** Les bords droits de formes : `[axe, place, aplat]`. Un bout de moins de deux unités, une courbe ou une oblique ne comptent pas. */
+function bords(formes) {
+  const trouves = [];
+  for (const { balise, aplat, ...forme } of formes) {
+    if (balise === 'rect') trouves.push(['x', forme.x, aplat], ['x', forme.x + forme.width, aplat], ['y', forme.y, aplat], ['y', forme.y + forme.height, aplat]);
+    if (balise !== 'path') continue;
+    let ici = null, debut = null;
+    for (const [ordre, ...n] of lire(forme.d)) {
+      const la = ordre === 'Z' ? debut : n.slice(-2);
+      if (ordre === 'M') debut = la;
+      else if (ordre !== 'A' && ordre !== 'C')
+        for (const axe of [0, 1])
+          if (Math.abs(la[axe] - ici[axe]) < 0.005 && Math.abs(la[1 - axe] - ici[1 - axe]) >= 2) trouves.push(['xy'[axe], ici[axe], aplat]);
+      ici = la;
+    }
   }
-  assert.deepEqual(floues, []);
-  const noms = new Set(icones.map(([, nom]) => nom));
-  assert.deepEqual([...PROPRES.keys()].filter(nom => !noms.has(nom)), [], 'une taille dite pour une icône qui n’existe plus');
+  return trouves;
+}
+/** L'écart d'une place à la plus proche de celles qui sont nettes : au milieu d'un point pour un trait impair, entre deux sinon. */
+const flou = (place, trait, aplat) => Math.abs((((place - (aplat || trait % 2 === 0 ? 0 : 0.5) + 0.5) % 1) + 1) % 1 - 0.5);
+
+test('chaque dessin suit la règle écrite au-dessus de la planche', async () => {
+  const fautes = [];
+  for (const [nom, grille, formes] of await symboles()) {
+    if (grille !== (/^k-(min|max|rest|ferme)$/.test(nom) ? 10 : 18)) fautes.push(`${nom} : grille de ${grille}`);
+    for (const { balise, attributs } of formes) {
+      if (!['path', 'rect', 'circle'].includes(balise)) fautes.push(`${nom} : <${balise}>`);
+      for (const attribut of attributs) if (/^(stroke-|class|style|transform)/.test(attribut)) fautes.push(`${nom} : ${attribut}`);
+    }
+    for (const [axe, place, aplat] of bords(formes)) if (flou(place, 1, aplat) > 0.001) fautes.push(`${nom} : ${axe}=${place}`);
+  }
+  assert.deepEqual(fautes, []);
 });
-// Un nom d'icône s'écrit de plusieurs façons. `icone('x')` et `icone: 'x'` demandent « k-x » ; `icon` demande « i-x »,
-// sauf là où la page lui donne une autre fonction : `dessin` (prises/dessins.mjs, qui traduit) ou `icone`.
-const ICON_TRADUIT = /^(take-tile\.mjs|prises\/)/;
-const ICON_DE_LA_MAQUETTE = /^(model-choice|output-actions)\.mjs$/;
-const maquette = nom => 'k-' + nom,
-  ancienne = nom => 'i-' + nom,
-  traduite = nom => 'k-' + (DESSINS[nom] ?? nom);
-/** Les fonctions qui reçoivent un nom d'icône : à quel rang, ce qu'il vise, et dans quels fichiers (tous sans rien). */
+
+test('un trait droit reste sur les points de l’écran, à chaque taille : 100, 125, 150, 175 et 200 %', async () => {
+  const fautes = [];
+  for (const [nom, boite, formes] of await symboles())
+    for (const finesse of [1, 1.25, 1.5, 1.75, 2])
+      for (const taille of boite === 18 ? [18, 14] : []) {
+        const points = Math.round(taille * finesse),
+          trait = Math.max(1, Math.round(points / boite)),
+          calees = caler(formes, { boite, points, trait });
+        for (const [axe, place, aplat] of bords(calees)) if (flou(place, trait, aplat) > 0.01) fautes.push(`${nom} à ${points} : ${axe}=${place}`);
+        // Rien ne sort de la boîte.
+        for (const [, place] of bords(calees)) if (place < 0 || place > points) fautes.push(`${nom} à ${points} : ${place} dépasse`);
+      }
+  assert.deepEqual(fautes, []);
+});
+
+test('caler garde un dessin tel quel à 18 points, et le garde symétrique ailleurs', async () => {
+  const plus = [{ balise: 'path', d: 'M9.5 3.5v12M3.5 9.5h12' }];
+  assert.equal(caler(plus, { boite: 18, points: 18, trait: 1 })[0].d, 'M9.5 3.5L9.5 15.5M3.5 9.5L15.5 9.5');
+  for (const [points, trait] of [[14, 1], [21, 1], [23, 1], [27, 2]]) {
+    const [, haut, , bas] = caler(plus, { boite: 18, points, trait })[0].d.match(/[\d.]+/g).map(Number),
+      milieu = Number(caler(plus, { boite: 18, points, trait })[0].d.match(/[\d.]+/)[0]);
+    assert.equal(Math.round((milieu - haut) * 100), Math.round((bas - milieu) * 100), `à ${points} points`);
+  }
+  // Un point (« v.01 ») et le trait au-dessus de lui restent sur la même colonne.
+  const info = lire(caler([{ balise: 'path', d: 'M9.5 8.5v4M9.5 6.5v.01' }], { boite: 18, points: 14, trait: 1 })[0].d);
+  assert.equal(info[0][1], info[2][1]);
+});
+
+// Un nom d'icône s'écrit de plusieurs façons : `#k-x`, `icone('x')`, `icon('x')`, `icone: 'x'`… ; les prises traduisent encore les leurs.
+const symbole = nom => 'k-' + (DESSINS[nom] ?? nom);
+/** Les fonctions qui reçoivent un nom d'icône : à quel rang, et dans quels fichiers (tous sans rien). */
 const APPELS = {
-  icone: [0, maquette],
-  icon: [0, null],
-  dessin: [0, traduite],
-  symbol: [0, ancienne, /^take-player\.mjs$/],
-  button: [3, ancienne],
-  press: [3, ancienne],
-  withIcon: [1, ancienne],
-  title: [1, ancienne, /^distribution\.mjs$/],
-  trackName: [1, maquette],
-  vitesse: [0, maquette],
+  icone: [0],
+  icon: [0],
+  dessin: [0],
+  symbol: [0, /^take-player\.mjs$/],
+  button: [3],
+  press: [3],
+  withIcon: [1],
+  title: [1, /^distribution\.mjs$/],
+  trackName: [1],
+  vitesse: [0],
 };
-// Les tables de noms : celles de ces deux-là visent « i- », les autres « k- ».
-const TABLES_EN_I = /^(USAGE_ICONS|glyph)$/;
 
 /** Les arguments d'un appel dont la parenthèse ouvre à `debut`, coupés aux virgules qui sont les siennes. */
 function argumentsDe(texte, debut) {
@@ -139,35 +129,34 @@ function nomsEcrits(valeur) {
 /** Les symboles que demande un fichier de la page : `[symbole, place dans le texte]`. */
 function demandes(fichier, texte) {
   const trouvees = [];
-  const demander = (symbole, place) => trouvees.push([symbole, place]);
-  const icon = ICON_TRADUIT.test(fichier) ? traduite : ICON_DE_LA_MAQUETTE.test(fichier) ? maquette : ancienne;
-  for (const trouve of texte.matchAll(/#([ik]-[a-z0-9-]*[a-z0-9])(?![-a-z0-9])/g)) demander(trouve[1], trouve.index);
+  const demander = (nom, place) => trouvees.push([symbole(nom), place]);
+  for (const trouve of texte.matchAll(/#k-([a-z0-9-]*[a-z0-9])(?![-a-z0-9])/g)) demander(trouve[1], trouve.index);
   for (const trouve of texte.matchAll(new RegExp(`\\b(${Object.keys(APPELS).join('|')})\\(`, 'g'))) {
-    const [rang, vise, ou] = APPELS[trouve[1]];
+    const [rang, ou] = APPELS[trouve[1]];
     if (ou && !ou.test(fichier)) continue;
     const donnes = argumentsDe(texte, trouve.index + trouve[0].length - 1);
     // (Un `dessin` à deux arguments n'est pas celui des icônes.)
     if (trouve[1] === 'dessin' && donnes.length > 1) continue;
-    for (const nom of nomsEcrits(donnes[rang] ?? '')) demander((vise ?? icon)(nom), trouve.index);
+    for (const nom of nomsEcrits(donnes[rang] ?? '')) demander(nom, trouve.index);
   }
-  for (const trouve of texte.matchAll(/\b(icone|icon): *([^,}\n]*)/g))
-    for (const nom of nomsEcrits(trouve[2])) demander((trouve[1] === 'icone' ? maquette : icon)(nom), trouve.index);
+  for (const trouve of texte.matchAll(/\b(?:icone|icon|picto): *([^,}\n]*)/g))
+    for (const nom of nomsEcrits(trouve[1])) demander(nom, trouve.index);
   // Les tables, et le nom qu'on y lit : le premier de chaque ligne ; dans celle des gestes d'un choix, le second.
   const apresDeuxPoints = /: *\[? *'([a-z0-9-]+)'/g;
-  const tables = [[/\bconst (\w*ICON\w*|DRAWINGS|glyph)\b[^{;]*\{([^}]*)\}/g, apresDeuxPoints]];
+  const tables = [[/\bconst (\w*ICON\w*|DRAWINGS|PICTO|glyph)\b[^{;]*\{([^}]*)\}/g, apresDeuxPoints]];
   if (fichier === 'chat/trace/etapes.mjs') tables.push([/\bconst (GENRES) = \{([\s\S]*?)\n\};/g, apresDeuxPoints]);
   if (fichier === 'take-choice.mjs') tables.push([/\bconst (CHOICE_ACTS) = \[([\s\S]*?)\n\];/g, /\['[a-z]+', *'([a-z0-9-]+)'/g]);
   for (const [forme, noms] of tables)
     for (const trouve of texte.matchAll(forme))
       for (const [, nom] of trouve[2].matchAll(noms))
-        demander((trouve[1] === 'CHOICE_ACTS' || TABLES_EN_I.test(trouve[1]) ? ancienne : maquette)(nom), trouve.index);
+        demander(nom, trouve.index);
   return trouvees;
 }
 
-test('toute icône demandée par un nom écrit en toutes lettres existe dans index.html', async () => {
+test('toute icône demandée par un nom écrit en toutes lettres existe dans index.html, et chacune sert', async () => {
   const racine = new URL('../public/', import.meta.url);
-  const page = await readFile(new URL('index.html', racine), 'utf8');
-  const symboles = new Set([...page.matchAll(/<symbol id="([^"]+)"/g)].map(([, nom]) => nom));
+  const noms = new Set((await symboles()).map(([nom]) => nom)),
+    jamais = new Set(noms);
   const fichiers = (await readdir(racine, { recursive: true }))
     .map(nom => nom.replaceAll('\\', '/'))
     .filter(nom => /\.(mjs|js|html)$/.test(nom) && !/^(vendor|fonts)\//.test(nom))
@@ -175,15 +164,60 @@ test('toute icône demandée par un nom écrit en toutes lettres existe dans ind
   let lues = 0;
   // La table qui traduit les anciens noms (prises/dessins.mjs).
   const absentes = Object.values(DESSINS)
-    .filter(nom => !symboles.has(maquette(nom)))
-    .map(nom => `prises/dessins.mjs : ${maquette(nom)}`);
+    .filter(nom => !noms.has('k-' + nom))
+    .map(nom => `prises/dessins.mjs : k-${nom}`);
   for (const fichier of fichiers) {
     const texte = await readFile(new URL(fichier, racine), 'utf8');
     for (const [symbole, place] of demandes(fichier, texte)) {
       lues++;
-      if (!symboles.has(symbole)) absentes.push(`${fichier}, ligne ${texte.slice(0, place).split('\n').length} : ${symbole}`);
+      jamais.delete(symbole);
+      if (!noms.has(symbole)) absentes.push(`${fichier}, ligne ${texte.slice(0, place).split('\n').length} : ${symbole}`);
     }
   }
   assert.ok(lues > 200, `seulement ${lues} demandes lues : les formes cherchées ne sont plus celles de la page`);
   assert.deepEqual(absentes, []);
+  assert.deepEqual([...jamais], [], 'plus personne ne les demande : enlevez-les');
+});
+
+test('la planche porte chaque dessin en deux tailles, et se recale quand l’écran change', () => {
+  const element = (localName, attributs = {}) => ({
+    localName,
+    children: [],
+    get attributes() {
+      return Object.entries(attributs).map(([name, value]) => ({ name, value }));
+    },
+    getAttribute: nom => attributs[nom] ?? null,
+    setAttribute: (nom, valeur) => void (attributs[nom] = valeur),
+    cloneNode: () => element(localName, { ...attributs }),
+    append(enfant) {
+      this.children.push(enfant);
+    },
+    replaceChildren(...enfants) {
+      this.children = enfants;
+    },
+  });
+  const plus = element('symbol'), mesures = {}, demandes = [];
+  plus.append(element('path', { d: 'M9.5 3.5v12M3.5 9.5h12' }));
+  const page = {
+    querySelectorAll: () => [plus],
+    createElementNS: (_, nom) => element(nom),
+    documentElement: { style: { setProperty: (nom, valeur) => void (mesures[nom] = valeur) } },
+  };
+  let redimensionner = null;
+  const vue = { devicePixelRatio: 1, addEventListener: (_, suite) => (redimensionner = suite), matchMedia: demande => ({ addEventListener: (_, suite) => demandes.push([demande, suite]) }) };
+  const vus = () => plus.children.map(taille => [taille.getAttribute('class'), taille.children[0].getAttribute('d')]);
+  calerLaPlanche(page, vue);
+  assert.deepEqual(vus(), [['icone-normale', 'M9.5 3.5L9.5 15.5M3.5 9.5L15.5 9.5'], ['icone-petite', 'M7.5 2.5L7.5 12.5M2.5 7.5L12.5 7.5']]);
+  assert.deepEqual(mesures, { '--icone': '18px', '--icone-petite': '14px' });
+  vue.devicePixelRatio = 1.25;
+  demandes[0][1]();
+  assert.equal(demandes[1][0], '(resolution: 1.25dppx)');
+  assert.deepEqual([plus.children.length, mesures['--icone'], plus.children[0].getAttribute('transform')], [2, '18.4px', `scale(${18 / 23})`]);
+  // La fenêtre change de taille sur le même écran : rien n'est refait. Sur un autre : elle se recale aussi.
+  const avant = plus.children[0];
+  redimensionner();
+  assert.equal(plus.children[0], avant);
+  vue.devicePixelRatio = 2;
+  redimensionner();
+  assert.equal(plus.children[0].getAttribute('transform'), 'scale(0.5)');
 });

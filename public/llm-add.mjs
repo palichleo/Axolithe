@@ -59,7 +59,7 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
       text = node('div', 'llm-advice-text'),
       title = node('div', 'llm-advice-name'),
       sub = node('div', 'llm-advice-sub');
-    logo.append(icon('star'));
+    logo.append(icon('etoile'));
     title.append(advice.name, node('span', 'llm-badge', 'LOCAL'), node('span', 'llm-badge is-accent', 'CONSEILLÉ'));
     sub.append(line.lead, node('span', 'llm-advice-mono', line.mono));
     text.append(title, sub);
@@ -75,11 +75,11 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
       head.append(progress, button('Annuler', 'settings-head-button', () => void cancel()));
     } else if (advice.needsLlama || updating) {
       const update = button(updating ? 'Mise à jour…' : 'Mettre à jour llama.cpp', 'primary llm-advice-go', () =>
-        void updateLlama(), 'update');
+        void updateLlama(), 'refaire');
       update.disabled = updating;
       head.append(update);
     } else {
-      const go = button('Télécharger', 'primary llm-advice-go', () => void download(), 'download');
+      const go = button('Télécharger', 'primary llm-advice-go', () => void download(), 'tele');
       go.title = advice.folder ?? '';
       head.append(go);
     }

@@ -76,6 +76,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "recall",
     "skill",
     "ask_user",
+    "add_to_axolithe",
     "use_extension",
 ];
 

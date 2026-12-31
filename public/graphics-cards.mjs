@@ -336,7 +336,8 @@ export function blockModel(context, choices = gpuChoices()) {
     place = given.llm?.place ?? 'local',
     allName = given.cards.length > 2 ? 'Toutes' : 'Les deux',
     several = given.cards.length > 1;
-  return ROWS.map(row => {
+  // (`creates` : quelque chose crée ici ; sinon sa ligne n'a rien à régler.)
+  return ROWS.filter(row => row !== 'generation' || given.creates !== false).map(row => {
     const value = kept[row],
       // « all » kept, one card or none: no segment says it, Automatique is the one chosen.
       chosen = value === ALL && !several ? AUTO : value,

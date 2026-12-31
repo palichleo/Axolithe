@@ -464,7 +464,7 @@ async fn aucun_fichier_n_est_oublie_et_le_modele_finit_sa_reponse() {
         .join("1.csv");
     for (conversation, permis) in [(UNE, true), ("aaaaaaaa-0000-4000-8000-000000000002", false)] {
         let boite = axolithe_outils::outils_d_agent(axolithe_outils::Options {
-            creation: false,
+            creation: axolithe_outils::consignes::Creation::Eteinte,
             workspace: axolithe_outils::Workspace::dossier(banc.travail.path()).unwrap(),
             limites: axolithe_outils::Limites {
                 octets: 16 * 1024,

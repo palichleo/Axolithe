@@ -17,6 +17,7 @@
 @import url('base.css') layer(base);
 @import url('calme.css') layer(calme);
 
+@import url('../composants/icone.css') layer(composants);
 @import url('../composants/bouton.css') layer(composants);
 @import url('../composants/champ.css') layer(composants);
 @import url('../composants/interrupteur.css') layer(composants);
@@ -55,6 +56,7 @@
 @import url('../prises/maquette.css') layer(lieux);
 @import url('../prises/feuille.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
+@import url('../blocs/blocs.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../conversations/bobines-touchees.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
@@ -102,6 +104,7 @@
 @import url('../studio/duree.css') layer(lieux);
 @import url('../studio/bords.css') layer(lieux);
 @import url('../studio/colonne.css') layer(lieux);
+@import url('../studio/avant.css') layer(lieux);
 @import url('../studio/camera.css') layer(lieux);
 @import url('../studio/reglages.css') layer(lieux);
 @import url('../studio/scene.css') layer(lieux);

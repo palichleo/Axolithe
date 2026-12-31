@@ -147,6 +147,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "runner": moteur,
             // Les fiches des modèles de création : la page y lit ce qu'elle décide pour chacun.
             "families": crate::routes::catalogue::fiches(&etat),
+            "blocs": etat.blocs.vue(),
             "platform": plateforme(),
             "warning": avertissement,
             "version": axolithe_core::VERSION,

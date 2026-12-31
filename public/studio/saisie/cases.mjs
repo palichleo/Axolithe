@@ -218,7 +218,7 @@ export function cases(studio) {
       preview.draggable = false;
       // (0.6.722) A sound has no picture: its picto.
       if (value.preview && media !== 'audio') pick.append(preview);
-      else pick.append(icon(media === 'audio' ? 'wave' : 'image'));
+      else pick.append(icon(media === 'audio' ? 'son' : 'cree'));
       // What the image is, small, at the bottom left of it.
       const mark = node('span', 'studio-slot-badge' + (badge ? ' is-text' : ''), badge);
       mark.setAttribute('aria-hidden', 'true');
@@ -297,7 +297,7 @@ export function cases(studio) {
       render();
     };
     if (value) {
-      const remove = button('studio-slot-remove', '', takeBack, 'close');
+      const remove = button('studio-slot-remove', '', takeBack, 'x');
       remove.setAttribute('aria-label', 'Retirer ' + label);
       remove.title = 'Retirer';
       tile.append(remove);

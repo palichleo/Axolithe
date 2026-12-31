@@ -201,6 +201,7 @@ pub fn choix_de(installation: &Installation) -> Choix {
         bureau: installation.integration.bureau.is_some(),
         creation_possible: false,
         dictee: false,
+        blocs: Vec::new(),
         moteurs: false,
         ancien: None,
         canal: installation.canal.clone(),

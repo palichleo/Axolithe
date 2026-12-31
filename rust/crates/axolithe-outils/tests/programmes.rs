@@ -261,7 +261,7 @@ impl Banc {
 
     fn sans(&self) -> Boite {
         outils_d_agent(Options {
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             workspace: Workspace::dossier(&self.travail()).unwrap(),
             limites: Limites {
                 octets: 16 * 1024,

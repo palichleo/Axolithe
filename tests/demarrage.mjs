@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { blocsDEssai } from './fixtures/blocs.mjs';
 import { demarrage } from '../public/page/demarrage.mjs';
 
 test('(23/12) rien ne se déclare après le démarrage : le fil relu au rechargement trouve tout ce qu’il appelle', async () => {
@@ -36,6 +37,7 @@ test('la page se dit prête une fois ses polices et les images du Studio là, ch
     $: () => ({ querySelectorAll: () => images }),
     state: {},
     studioUI: { prefetch: async () => {}, render: () => dessine++ },
+    blocs: blocsDEssai(),
   });
   let finie = false;
   void screensDone.then(() => (finie = true));

@@ -99,7 +99,7 @@ export function panneauDeLaBobine(studio) {
       free = button('studio-reel-link-free', '', () => {
         etat.slotFor = null;
         render();
-      }, 'close');
+      }, 'x');
     go.title = 'La bobine sur l’écran, à cette prise';
     free.setAttribute('aria-label', 'Détacher : créer une image libre');
     free.title = 'Détacher : créer une image libre';
@@ -201,7 +201,7 @@ export function panneauDeLaBobine(studio) {
     if (!etat.bound) return null;
     const box = node('span', 'studio-reel-link'),
       go = button('studio-reel-link-go', etat.bound.element.words, () => lookAtBobine()),
-      free = button('studio-reel-link-free', '', () => freeElement(), 'close');
+      free = button('studio-reel-link-free', '', () => freeElement(), 'x');
     go.title = 'La bobine sur l’écran, à cette prise';
     free.setAttribute('aria-label', 'Détacher : créer une prise libre');
     free.title = 'Détacher : créer une prise libre';

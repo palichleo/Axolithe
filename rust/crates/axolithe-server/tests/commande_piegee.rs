@@ -257,7 +257,7 @@ impl Accord for ToutAutoriser {
 fn boite(dossier: &Path) -> Boite {
     let toile = || axolithe_outils::web::Toile::pour_essais(&[], &[]).unwrap();
     outils_d_agent(axolithe_outils::Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(dossier).unwrap(),
         limites: Limites {
             octets: 64 * 1024,

@@ -30,6 +30,8 @@ import { refilmer } from './studio/camera/refilmer.mjs';
 import { prolonger } from './studio/suite/prolonger.mjs';
 import { versions } from './studio/creation/versions.mjs';
 import { agrandir } from './studio/suite/agrandir.mjs';
+import { avant } from './studio/suite/avant.mjs';
+import { bordDuCadre } from './studio/ecran/bord.mjs';
 import { rangees } from './studio/saisie/rangees.mjs';
 import { corriger } from './studio/axolithe/corriger.mjs';
 import { actionsDesPrises } from './studio/prises/actions.mjs';
@@ -341,7 +343,7 @@ export function setupStudio({
   for (const partie of [
     tenue, lumiere, champs, dessiner, brouillons, priseDeLaBobine, modeleEnMain, forme, ligneDeCamera, taille, loras,
     garder, formatEtTaille, lignes, ligneDuModele, cases, retirees, pieces, lire, reprendreUnePrise, regarder, refilmer,
-    prolonger, versions, agrandir, rangees, corriger, actionsDesPrises, retirer, laBobine, avancement, mediaDeLEcran,
+    prolonger, versions, agrandir, avant, bordDuCadre, rangees, corriger, actionsDesPrises, retirer, laBobine, avancement, mediaDeLEcran,
     enrichir, menuDesPrises, moteur, boutonCreer, demande, temps, repondre, barreDeLEcran, scene, panneauDeLaBobine,
     piedDuPrompt, longueur, formulaire, touches, proposer, suivreLeChat, suivreLaFile, creer,
   ])

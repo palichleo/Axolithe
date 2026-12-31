@@ -98,6 +98,12 @@ pub struct Etudie {
     pub dossier: Option<EnDossier>,
 }
 
+/// Les cartes d'ici savent étudier et écrire un modèle de chat elles-mêmes, Python là ou non.
+pub async fn les_cartes_le_pourraient(etat: &Etat) -> bool {
+    let cartes = &etat.moteurs.cartes;
+    !cartes.memoires().await.is_empty() && cartes.savent_fabriquer().await
+}
+
 /// Pourquoi les cartes d'ici ne peuvent rien faire d'elles-mêmes d'un modèle de chat, quel qu'il soit ; rien : elles le peuvent.
 pub async fn des_cartes_d_ici(etat: &Etat, atelier: &Atelier) -> Option<Code> {
     let (cartes, python) = (&etat.moteurs.cartes, &etat.moteur_python);
@@ -108,7 +114,7 @@ pub async fn des_cartes_d_ici(etat: &Etat, atelier: &Atelier) -> Option<Code> {
         return Some(Code::LabOutilCarteAncienne);
     }
     if !python.a_un_python() {
-        return Some(Code::LabOutilSansCreation);
+        return Some(Code::LabOutilSansPython);
     }
     let refus = etat.lab_chat.carnet().refus_du_moteur(&atelier.marque())?;
     Some(match refus {

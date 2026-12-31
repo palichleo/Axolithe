@@ -59,9 +59,6 @@ impl Createur {
             None => Vec::new(),
         };
         let reglages = self.reglages().await;
-        if !reglages.enabled {
-            return Err(Probleme::new(Code::GenerationLocaleDesactivee));
-        }
         if !est_uuid(&contexte.conversation) || !est_uuid(&contexte.tour) {
             return Err(Probleme::new(Code::IdentifiantConversationInvalide));
         }

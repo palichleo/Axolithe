@@ -242,8 +242,7 @@
   color: var(--ivoire);
 }
 :is(.studio-lora-drop, .studio-lora-lock) > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 
 /* ---------- les LoRA : trois au plus */
@@ -474,8 +473,7 @@
   color: var(--ivoire);
 }
 .studio-boxes-remove > svg {
-  width: 13px;
-  height: 13px;
+  --petite: 1;
 }
 .studio-box-kinds {
   display: flex;

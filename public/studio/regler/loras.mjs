@@ -104,7 +104,7 @@ export function loras(studio) {
     name.append(node('span', 'studio-lora-label', lora.name));
     name.title = lora.description ? lora.name + ' · ' + lora.description : lora.name;
     if (!free) value.title = 'Force fixée dans Paramètres › Création';
-    lock.append(icon('lock'));
+    lock.append(icon('cadenas'));
     lock.setAttribute('role', 'img');
     lock.setAttribute('aria-label', 'LoRA du modèle');
     lock.title = 'LoRA du modèle : réglé dans Paramètres › Création';

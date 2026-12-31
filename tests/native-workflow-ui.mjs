@@ -338,14 +338,15 @@ test('every static control used during settings initialization exists in the shi
   const page = html.slice(html.indexOf('id="settings-panel-workflows"'), html.indexOf('id="settings-panel-interface"'));
   // (0.6.650) Its own page without a word of help; « Localiser mes modèles », a sub-page of it, has the folders.
   assert.doesNotMatch(page.slice(0, page.indexOf('data-settings-page="localiser"')), /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
-  assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Localiser<\/button>/);
+  // Le dossier des modèles sert à tous, ceux du chat compris : il est dans Application.
+  assert.match(html.slice(html.indexOf('id="settings-panel-application"')), /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Localiser<\/button>/);
   // (0.6.784, retour du 05/12) No block « Hugging Face » in this tab any more, nor « Ajouter un modèle »: the token is
   // asked for by the download that needs it (Paramètres › Cloud), and the button of the head is « Modèles cloud ».
   const tab = page.slice(0, page.indexOf('id="settings-panel-cloud"'));
   assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller une clé|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
   assert.match(page, /<button type="button" id="models-cloud-open" class="bouton creux settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles en ligne<\/button>/);
   assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles en ligne<\/h2>/s);
-  assert.match(html, /<symbol id="i-sliders"/);
+  assert.match(html, /<symbol id="k-regl"/);
   assert.doesNotMatch(
     html,
     /Importer un JSON natif|Convertir Krea avec sauvegarde|Format d’origine|Seuls ces deux formats/,

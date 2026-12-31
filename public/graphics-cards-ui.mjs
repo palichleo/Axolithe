@@ -111,7 +111,7 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
       if (row.note) {
         sign.dataset.tip = row.note.tip;
         sign.setAttribute('aria-label', row.note.tip);
-        const glyph = { shared: 'shared', cloud: 'cloud', address: 'globe' }[row.note.kind] ?? 'shared';
+        const glyph = { shared: 'partage', cloud: 'nuage', address: 'web' }[row.note.kind] ?? 'partage';
         if (sign.dataset.icon !== glyph) {
           sign.replaceChildren(icon(glyph));
           sign.dataset.icon = glyph;

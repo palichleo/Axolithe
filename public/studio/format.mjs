@@ -71,9 +71,10 @@ export function formatTourne(modele) {
  * Le bouton et son panneau : `element` se pose dans une barre, `update(modele)` à chaque dessin de l'hôte.
  * `modele` : { formats: [{ id, ratio, off }], format, size, sizeText, sizes(id), held, tip, label, image }.
  * `onPick(format, taille, { live })` : une taille choisie (`live` pendant qu'on tire ; la même revient à la fin sans).
- * `onFormat(format)` : un format seul, l'hôte garde la surface. `onVise(rapport | null)` : un format sous la souris.
+ * `onFormat(format)` : un format seul, l'hôte garde la surface. `onVise(rapport | null)` : un format sous la souris, et à
+ * l'ouverture comme à la fermeture. `align` : le côté du bouton où le panneau s'aligne.
  */
-export function cadreDuFormat({ onPick, onFormat, onVise, view = globalThis }) {
+export function cadreDuFormat({ onPick, onFormat, onVise, align = 'end', view = globalThis }) {
   const marque = noeud('i', { classe: 'format-marque', 'aria-hidden': 'true' }),
     rapport = noeud('span'),
     mesure = noeud('span', { classe: 'format-mesure' }),
@@ -281,7 +282,7 @@ export function cadreDuFormat({ onPick, onFormat, onVise, view = globalThis }) {
 
   // ------------------------------------------------------------------ ouvrir et fermer
   function placer() {
-    openPopup(faire().panneau, face, { prefer: 'above', align: 'end', gap: 8, view });
+    openPopup(faire().panneau, face, { prefer: 'above', align, gap: 8, view });
   }
   function ouvrir() {
     if (!modele || modele.held) return;

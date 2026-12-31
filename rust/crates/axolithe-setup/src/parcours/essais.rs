@@ -325,6 +325,52 @@ async fn annulee_elle_ne_retire_du_coffre_que_ce_qu_elle_y_a_pose() {
     assert!(!choix.emplacements.donnees.exists());
 }
 
+/// Aucun bloc d'office : Python ne se télécharge que pour celui qu'on choisit et qui le demande, et une installation coupée par une
+/// version qui ne les connaissait pas garde ce qu'elle faisait.
+#[test]
+fn python_ne_s_installe_que_pour_un_bloc_choisi() {
+    let ici = crate::essais_communs::tempdir().unwrap();
+    let paquet = faux_paquet(ici.path(), "0.7.0");
+    let mut choix = choix(&ici.path().join("racine"));
+    (choix.moteurs, choix.creation_possible) = (true, true);
+    let demande_python = |choix: &Choix| {
+        let source = Provenance::Locale(SourcePaquet::Fichier(paquet.clone()));
+        let vue = Parcours::avec_coffre(choix.clone(), source, Box::new(|| {}), ChoixCoffre::Memoire).vue();
+        vue.elements.iter().any(|l| l.element == Travail::Python)
+    };
+    let sans = place(&choix, 0, 0).iter().map(|disque| disque.1).sum::<u64>();
+    assert!(!demande_python(&choix));
+    choix.blocs = vec!["studio".into()];
+    assert!(demande_python(&choix));
+    assert!(place(&choix, 0, 0).iter().map(|disque| disque.1).sum::<u64>() > sans);
+    // Sa carte ne le prend pas : le bloc s'ajoute quand même, sans lui.
+    choix.creation_possible = false;
+    assert!(!demande_python(&choix));
+    let mut d_avant = serde_json::to_value(&choix).unwrap();
+    d_avant.as_object_mut().unwrap().remove("blocs");
+    assert_eq!(serde_json::from_value::<Choix>(d_avant).unwrap().blocs, ["studio"]);
+}
+
+/// Choisi à l'installation, le bloc est là dès la première ouverture ; sinon, il s'ajoutera.
+#[tokio::test]
+async fn un_bloc_choisi_est_la_des_l_ouverture() {
+    for blocs in [vec!["studio".to_string()], Vec::new()] {
+        let ici = crate::essais_communs::tempdir().unwrap();
+        let mut choix = choix(&ici.path().join("racine"));
+        choix.blocs = blocs.clone();
+        let source = Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.0")));
+        let parcours = Parcours::avec_coffre(choix, source, Box::new(|| {}), ChoixCoffre::Memoire);
+        parcours.lancer();
+        assert!(jusqu_a_la_fin(&parcours).await.programme);
+        let base = parcours.axolithe().await.unwrap().base.clone();
+        let la = base
+            .faire(|connexion| axolithe_store::blocs::presents(connexion))
+            .await
+            .unwrap();
+        assert_eq!(la.into_iter().collect::<Vec<_>>(), blocs);
+    }
+}
+
 #[test]
 fn la_place_s_additionne_par_disque() {
     let ici = crate::essais_communs::tempdir().unwrap();

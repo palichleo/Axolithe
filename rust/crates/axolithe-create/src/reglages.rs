@@ -49,10 +49,10 @@ pub struct Niveaux {
 /// La clé des niveaux dans les réglages gardés.
 pub const NIVEAUX: &str = "niveauxCreation";
 
-/// Vérifie les réglages de la génération (`generationConfig`) et les rend comme ils se gardent : la génération allumée,
-/// 100 créations par message, un chemin absent vide. Ce qui n'est plus un réglage (l'enrichissement et la préparation du
-/// moteur, toujours faits ; le regard sur chaque création, retiré le 22/12) est laissé de côté, quoi qu'un vieux fichier
-/// en dise.
+/// Vérifie les réglages de la génération (`generationConfig`) et les rend comme ils se gardent : 100 créations par message, un
+/// chemin absent vide. Ce qui n'est plus un réglage (la génération allumée ou non : c'est au bloc qui l'apporte d'être là ;
+/// l'enrichissement et la préparation du moteur, toujours faits ; le regard sur chaque création, retiré le 22/12) est laissé de
+/// côté, quoi qu'un vieux fichier en dise.
 ///
 /// Sans niveau gardé : « Demander », quoi que disent les deux clés d'avant (`autoAllow`, `autoAllowVideos`). Leur « Tout
 /// autoriser » demandait encore pour une vidéo nouvelle, un son et un objet 3D ; celui d'aujourd'hui ne demande plus rien,
@@ -66,7 +66,7 @@ pub fn verifier(valeur: &Value) -> Result<Map<String, Value>, Probleme> {
     let iterations = objet
         .get("maxIterations")
         .is_none_or(|n| axolithe_core::json::entier(Some(n)).is_some_and(|n| (1..=10_000).contains(&n)));
-    if !objet.get("enabled").is_none_or(Value::is_boolean) || !iterations {
+    if !iterations {
         return Err(invalide());
     }
     let local = objet
@@ -77,7 +77,6 @@ pub fn verifier(valeur: &Value) -> Result<Map<String, Value>, Probleme> {
         .unwrap_or_default();
     let lance_seul = local == Niveau::ToutAutoriser;
     let mut garde = Map::new();
-    garde.insert("enabled".into(), json!(true));
     garde.insert("autoAllow".into(), json!(lance_seul));
     garde.insert("maxIterations".into(), json!(CREATIONS_PAR_MESSAGE));
     garde.insert("autoAllowVideos".into(), json!(lance_seul));
@@ -113,7 +112,6 @@ pub const CREATIONS_PAR_MESSAGE: u32 = 100;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReglagesGeneration {
-    pub enabled: bool,
     pub max_iterations: u32,
     #[serde(default)]
     pub niveaux_creation: Niveaux,
@@ -131,7 +129,6 @@ pub struct ReglagesGeneration {
 impl Default for ReglagesGeneration {
     fn default() -> Self {
         ReglagesGeneration {
-            enabled: true,
             max_iterations: CREATIONS_PAR_MESSAGE,
             niveaux_creation: Niveaux::default(),
             python_path: String::new(),
@@ -156,7 +153,7 @@ mod essais {
         assert_eq!(
             serde_json::to_string(&ReglagesGeneration::default()).unwrap(),
             concat!(
-                r#"{"enabled":true,"maxIterations":100,"niveauxCreation":{"local":"demander"},"#,
+                r#"{"maxIterations":100,"niveauxCreation":{"local":"demander"},"#,
                 r#""pythonPath":"","modelsDir":"","modelRoot":"","vaeRoot":"","loraRoot":"","textEncoderRoot":"","#,
                 r#""tokenizerRoot":"","upscaleRoot":"","latentUpscaleRoot":""}"#
             )
@@ -178,16 +175,11 @@ mod essais_verifier {
         };
         let garde = verifier(&json!({ "pythonPath": format!(" \"{python}\" "), "maxIterations": 3, "enabled": false }))
             .unwrap();
-        assert_eq!(garde["enabled"], true);
         assert_eq!(garde["maxIterations"], 100);
         assert_eq!(garde["pythonPath"], python);
         assert_eq!(garde["modelsDir"], "");
-        assert_eq!(garde.keys().next().map(String::as_str), Some("enabled"));
+        assert!(!garde.contains_key("enabled"));
         for (valeur, phrase) in [
-            (
-                json!({ "enabled": "oui", "pythonPath": "" }),
-                "Paramètres de génération invalides.",
-            ),
             (json!({}), "Chemin de génération invalide."),
             (
                 json!({ "pythonPath": "", "modelsDir": "relatif" }),

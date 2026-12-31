@@ -72,8 +72,7 @@
   object-fit: contain;
 }
 #original-dialog .media-fil-take > svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 #original-dialog .media-fil-line {
   position: absolute;

@@ -1,6 +1,6 @@
 /**
  * Le dossier des modèles introuvable (son disque débranché), tel que le serveur le dit (`modelsFolderMissing`) : la
- * même phrase en avis en haut à droite, sous le champ de Paramètres › Création › Localiser mes modèles et au Studio.
+ * même phrase en avis en haut à droite, sous le champ de Paramètres › Application et au Studio.
  */
 export const dossierIntrouvable = chemin => `Dossier des modèles introuvable : ${chemin}. Son disque est-il branché ?`;
 

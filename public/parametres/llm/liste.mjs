@@ -60,7 +60,7 @@ export function listeDesLLM(axolithe) {
       pick.disabled = off;
       // Chosen while a remote model answers: the chat comes back to this one at once.
       pick.onclick = () => (state.status?.remote ? void backToLocal(item) : chooseLLM(item.id));
-      settings.append(icon('sliders'));
+      settings.append(icon('regl'));
       settings.title = 'Réglages de ' + name;
       settings.setAttribute('aria-label', 'Réglages de ' + name);
       settings.onclick = () => openLLMPage(item.id);

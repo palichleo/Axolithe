@@ -7,7 +7,7 @@ La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul
 - `style/style.css` : l'ordre des couches et tous les fichiers. `ancien` < `valeurs` < `base` < `composants` < `lieux` <
   `calme`. Une couche gagne toujours sur celles d'avant, quelle que soit la précision du sélecteur : jamais de `!important`.
 - `style/valeurs.css` : couleurs, deux polices, sept tailles, arrondis, durées. Aucune valeur en dur ailleurs.
-- `style/base.css` : ce que `.neuf` et `.ancien` font ; `.icone`, `.mono`, `.coupe`, `.defile`.
+- `style/base.css` : ce que `.neuf` et `.ancien` font ; `.mono`, `.coupe`, `.defile`.
 - `composants/` : un composant, un `.css` et un `.mjs`. `vivant/` : ce qui bouge, et le fond.
 - `axolithe.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
   `ancien`. On n'y ajoute rien : la règle d'un lieu va dans la feuille de ce lieu.
@@ -117,9 +117,8 @@ dans `etat` ; ce qu'une seule change reste chez elle. Ses mots sont dans `studio
 
 ## Retirer ce qui ne sert plus
 
-Dans le même enregistrement que ce qui le remplace : ses règles, son code, ses essais, ses icônes d'`index.html` (`k-…`, et
-`i-…` pour celles d'avant). Avant d'enlever une classe ou une icône, cherchez-la dans tout `public/` et `scripts/check-ui.mjs`,
-et les noms que le code compose (`'is-' + x`). Un essai qui décrit l'ancienne forme prend la nouvelle, avec la même exigence.
+Dans le même enregistrement que ce qui le remplace : ses règles, son code, ses essais, ses icônes d'`index.html` (`k-…`). Avant d'enlever
+une classe ou une icône, cherchez-la dans tout `public/` et `scripts/check-ui.mjs`, et les noms que le code compose (`'is-' + x`). Un essai qui décrit l'ancienne forme prend la nouvelle, avec la même exigence.
 
 ## Vérifier
 

@@ -280,6 +280,7 @@ fn remplir(base: &Base, ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) 
         distribution::reprendre(&transaction, &data, cible, rapport)?;
         vignettes::reprendre(&transaction, &data, cible, rapport)?;
         cloud::reprendre(&transaction, ancien, cible, rapport)?;
+        crate::blocs::mettre_ceux_d_avant(&transaction)?;
         transaction
             .execute(
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",

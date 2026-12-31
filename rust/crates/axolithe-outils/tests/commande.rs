@@ -44,7 +44,7 @@ impl Dossier {
 
     fn boite_dans(&self, workspace: Workspace, octets: usize) -> Boite {
         outils_d_agent(Options {
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             workspace,
             limites: Limites {
                 octets,
@@ -571,7 +571,7 @@ async fn une_ligne_sans_espace_est_lancee_telle_que_montree() {
 async fn sans_git_powershell_garde_ses_accents_son_code_et_son_delai() {
     let d = Dossier::new();
     let b = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(&d.travail()).unwrap(),
         limites: Limites {
             octets: 8192,

@@ -414,7 +414,7 @@ test('the block on the page: two lines, a choice kept at once with the preferenc
   assert.equal(button('llm', 'GPU-3090').attributes['aria-checked'], 'true');
   const sign = line('llm').children[0].children[1];
   assert.deepEqual([sign.hidden, sign.dataset.kind, sign.attributes.role], [false, 'shared', 'img']);
-  assert.equal(sign.children[0].className, 'icon-shared');
+  assert.equal(sign.children[0].className, 'icon-partage');
   await ui.save();
   assert.deepEqual(sent, [
     ['preferences', { gpus: { generation: 'auto', llm: 'GPU-3090', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24576 * MIB } } } }],
@@ -426,11 +426,11 @@ test('the block on the page: two lines, a choice kept at once with the preferenc
   assert.equal(box.children[0], before, 'the same segments: only their states change');
   assert.equal(button('llm', 'GPU-3090').attributes['aria-disabled'], 'true');
   assert.equal(button('llm', 'GPU-3090').attributes['aria-checked'], 'true');
-  assert.deepEqual([sign.dataset.kind, sign.children[0].className], ['cloud', 'icon-cloud']);
+  assert.deepEqual([sign.dataset.kind, sign.children[0].className], ['cloud', 'icon-nuage']);
   // (Léo, 11/12) The line is « LLM » whatever it runs on: the cloud for a service only, a globe for a server at an address.
   assert.equal(line('llm').children[0].children[0].textContent, 'LLM');
   ui.show({ llm: { place: 'address' } });
-  assert.deepEqual([sign.dataset.kind, sign.children[0].className], ['address', 'icon-globe']);
+  assert.deepEqual([sign.dataset.kind, sign.children[0].className], ['address', 'icon-web']);
   ui.show({ llm: local() });
   assert.equal(button('llm', 'GPU-3090').attributes['aria-disabled'], undefined);
   // A save refused: what is kept shown again.

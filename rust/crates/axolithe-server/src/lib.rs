@@ -6,6 +6,7 @@
 //! Dépend de toutes les parties.
 
 mod ailleurs;
+pub mod blocs;
 mod client;
 mod controle;
 mod corps;
@@ -21,9 +22,10 @@ pub use axolithe_outils::pdf::{SOUS_COMMANDE as LIRE_PDF, lire_a_part as lire_un
 
 pub use controle::{DemandeDeRelance, ReglesControle, Relanceur};
 pub use etat::Etat;
-pub use serveur::{
-    ChoixCoffre, Lance, Options, identite, installation, installation_posee, lancer, lancer_sans_creation,
-};
+/// Pour les essais de la création : l'instance a déjà le bloc qui l'apporte, comme une installation d'avant.
+#[cfg(debug_assertions)]
+pub use serveur::lancer_avec_les_blocs;
+pub use serveur::{ChoixCoffre, Lance, Options, identite, installation, installation_posee, lancer};
 
 /// La vitrine des maquettes d'une conversation, donnée aux essais : l'outil `preview` y montre et y fait vérifier les siennes.
 pub use routes::apercus::POLITIQUE as POLITIQUE_D_UNE_MAQUETTE;

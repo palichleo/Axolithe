@@ -60,6 +60,8 @@ pub enum Cle {
     Extensions,
     /// Les sortes de fichiers où un contrôle n'a rien trouvé à lancer, plusieurs fois de suite (`axolithe-boucle`, `controle/sortes`).
     Sortes,
+    /// Les blocs ajoutés (`blocs`).
+    Blocs,
 }
 
 impl Cle {
@@ -88,6 +90,7 @@ impl Cle {
             Cle::Skills => "skills",
             Cle::Extensions => "extensions",
             Cle::Sortes => "sortes-de-fichiers",
+            Cle::Blocs => "blocs",
         }
     }
 }

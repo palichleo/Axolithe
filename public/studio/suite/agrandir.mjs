@@ -26,7 +26,7 @@ export function agrandir(studio) {
       preview = node('img'),
       mark = node('span', 'studio-slot-badge'),
       word = node('span', 'studio-piece-word', FINISH[verb].word),
-      leave = button('studio-slot-remove', '', () => leaveFinish(), 'close');
+      leave = button('studio-slot-remove', '', () => leaveFinish(), 'x');
     tile.dataset.slot = 'source-0';
     pick.title = said;
     pick.setAttribute('aria-label', said);
@@ -39,7 +39,7 @@ export function agrandir(studio) {
     preview.draggable = false;
     mark.setAttribute('aria-hidden', 'true');
     mark.append(icon(FINISH[verb].glyph));
-    pick.append(seen ? preview : icon(mediaOf(record) === 'video' ? 'video' : 'image'), mark);
+    pick.append(seen ? preview : icon(mediaOf(record) === 'video' ? 'anime' : 'cree'), mark);
     leave.setAttribute('aria-label', verb === 'upscale' ? 'Ne plus upscaler cette prise' : 'Ne plus interpoler cette prise');
     leave.title = 'Retirer';
     leave.disabled = locked();
@@ -120,7 +120,7 @@ export function agrandir(studio) {
   }
   /**
    * (0.6.256, captures A04 and B08) The page Agrandir (or Interpoler) of a take: in the page of its kind, the take on
-   * the screen and in its case « À agrandir », the prompt greyed (it needs none), at the right the model and its
+   * the screen and in its case « À agrandir », what it will give in place of the prompt (avant.mjs), the model and its
    * factor, « ▶ Agrandir » under the screen. Pressed again on its page, or its × pressed: left, as Prolonger is.
    */
   function finishTake(record, verb) {
@@ -191,20 +191,21 @@ export function agrandir(studio) {
     return `× ${value} donnerait ${made.width} × ${made.height} : c’est trop pour la mémoire de la carte graphique de cet ordinateur.`;
   }
   /**
-   * Ce que la page donnera, sous son bouton : « 640 × 366 → 1280 × 732 », ou les images par seconde « 24 → 48 » ; son
-   * facteur seul quand la taille de la prise n'est pas connue, '' sans facteur ni quand la carte ne le peut pas.
+   * Ce que la page donnera (avant.mjs le montre) : `dit`, « 640 × 366 → 1280 × 732 », ou « 24 → 48 images/s » ; le facteur seul quand
+   * la taille ou la cadence de la prise n'est pas connue, '' sans facteur ni quand la carte ne le peut pas. Avec, quand ils se savent :
+   * `de` et `vers`, ses tailles ; `facteur` et `cadence`, ses images.
    */
-  function finishSaid(workflow, finish) {
+  function finishWill(workflow, finish) {
     const spec = workflow?.finish ?? {},
-      factor = spec.key ? finishFactor(workflow) : spec.factor;
-    if (!factor || finishHeld(workflow)) return '';
+      facteur = spec.key ? finishFactor(workflow) : spec.factor,
+      de = sizeOfRecord(finish.record);
+    if (!facteur || finishHeld(workflow)) return { dit: '' };
     if (finish.verb === 'upscale') {
-      const source = sizeOfRecord(finish.record),
-        made = finishSize(spec, finish.record, factor);
-      return made ? `${source.width} × ${source.height} → ${made.width} × ${made.height}` : `× ${factor}`;
+      const vers = finishSize(spec, finish.record, facteur);
+      return vers ? { dit: `${de.width} × ${de.height} → ${vers.width} × ${vers.height}`, de, vers } : { dit: `× ${facteur}` };
     }
-    const fps = Number(finish.record.parameters?.fps) || null;
-    return fps ? `${Math.round(fps)} → ${Math.round(fps * factor)} images/s` : `× ${factor}`;
+    const cadence = Number(finish.record.parameters?.fps) || null;
+    return cadence ? { dit: `${Math.round(cadence)} → ${Math.round(cadence * facteur)} images/s`, de, facteur, cadence } : { dit: `× ${facteur}` };
   }
   /** (0.6.450) Why the page Agrandir makes nothing here: the factor it would send is beyond the card. */
   function finishHeld(workflow) {
@@ -212,5 +213,5 @@ export function agrandir(studio) {
       spec = workflow?.finish;
     return finish && spec ? finishRefusal(workflow, finish.record, spec.key ? finishFactor(workflow) : spec.factor) : '';
   }
-  return { finishPiece, finishBlock, finishTake, finishFactor, finishSaid, finishHeld };
+  return { finishPiece, finishBlock, finishTake, finishFactor, finishWill, finishHeld };
 }

@@ -10,7 +10,7 @@ import { mediaOf } from '../valeurs.mjs';
 export function barreDeLEcran(studio) {
   const {
     etat, $, node, icon, gpuBlocked, onLooked, onScreen, montage, render, kept, button, toggleTake, toScreen,
-    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu, shapeModel, shapePicker, aiTarget, finishOn,
+    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu, poserAuBord,
   } = studio;
   // (0.6.602) What the user looks at: the last take clicked, or the take of the bobine set in the panel (looking()).
   let regarded = null;
@@ -38,6 +38,7 @@ export function barreDeLEcran(studio) {
   function sayScreen() {
     const page = $('atelier');
     if (page) page.dataset.screen = etat.screenOn;
+    poserAuBord();
     montage.sceneShows?.(etat.screenOn === 'media' && etat.info ? (studio.onStage()?.id ?? null) : null);
     onScreen();
   }
@@ -96,18 +97,18 @@ export function barreDeLEcran(studio) {
       clock = node('span', 'player-clock'),
       whole = node('span', 'player-clock-total'),
       play = button('studio-play', '', () => toggleTake(), 'play'),
-      first = button('studio-step', '', () => to(0), 'first'),
-      back = button('studio-step', '', () => to((player?.currentTime || 0) - STEP_SECONDS), 'previous'),
-      ahead = button('studio-step', '', () => to((player?.currentTime || 0) + STEP_SECONDS), 'forward'),
-      end = button('studio-step', '', () => to(lengthOf()), 'end'),
+      first = button('studio-step', '', () => to(0), 'debut'),
+      back = button('studio-step', '', () => to((player?.currentTime || 0) - STEP_SECONDS), 'recule'),
+      ahead = button('studio-step', '', () => to((player?.currentTime || 0) + STEP_SECONDS), 'avance'),
+      end = button('studio-step', '', () => to(lengthOf()), 'fin'),
       loop = button('studio-tool studio-loop', '', () => {
         if (player) player.loop = !player.loop;
         say();
-      }, 'loop'),
+      }, 'boucle'),
       quiet = button('studio-tool studio-quiet', '', () => {
         if (player) player.muted = !player.muted;
         say();
-      }, 'volume'),
+      }, 'vol'),
       progress = playerLine({
         node,
         seek: to,
@@ -128,7 +129,7 @@ export function barreDeLEcran(studio) {
       play.dataset.playing = String(playing);
       tip(play, playing ? 'Pause (Espace)' : 'Lecture (Espace)');
       const muted = Boolean(player?.muted);
-      if (quiet.dataset.quiet !== String(muted)) quiet.replaceChildren(icon(muted ? 'volume-off' : 'volume'));
+      if (quiet.dataset.quiet !== String(muted)) quiet.replaceChildren(icon(muted ? 'muet' : 'vol'));
       quiet.dataset.quiet = String(muted);
       quiet.setAttribute('aria-pressed', String(muted));
       tip(quiet, muted ? 'Remettre le son' : 'Couper le son');
@@ -166,12 +167,12 @@ export function barreDeLEcran(studio) {
       viewer = element?.viewer?.();
     if (!element?.viewer || etat.working) return null;
     const row = node('div', 'output-actions studio-object-tools'),
-      home = button('output-action', '', () => element.viewer()?.home?.(), 'recenter'),
+      home = button('output-action', '', () => element.viewer()?.home?.(), 'recentre'),
       turn = button('output-action', '', () => {
         const on = element.viewer()?.spin?.(!element.viewer()?.spin?.());
         turn.setAttribute('aria-pressed', String(Boolean(on)));
         turn.classList.toggle('is-on', Boolean(on));
-      }, 'spin');
+      }, 'tourne');
     home.setAttribute('aria-label', 'Recentrer la vue');
     home.title = 'Recentrer la vue';
     turn.setAttribute('aria-label', 'Tourner tout seul');
@@ -186,13 +187,12 @@ export function barreDeLEcran(studio) {
     return row;
   }
   /**
-   * (0.6.600, EcranBarres) At the right of the bar: the true size of the take shown, then the full screen. (28/12) The
-   * format and the size of what will be made are no longer there, where they were read as those of the picture: their
-   * button goes in the column, by « Créer » (`picker`, null where they mean nothing: a sound, an object).
+   * (0.6.600, EcranBarres) At the right of the bar: the true size of the take shown, then the full screen. The
+   * format and the size of what will be made are on the edge of the frame (bord.mjs).
    */
   function screenTools(workflow, shown = null) {
     const box = node('div', 'studio-tools'),
-      full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
+      full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'plein'));
     full.setAttribute('aria-label', 'Plein écran');
     full.title = 'Plein écran';
     // (0.6.600, his choice 7) A take of the bobine set in the panel: those of the bobine.
@@ -202,31 +202,13 @@ export function barreDeLEcran(studio) {
     for (const list of lists) list.hidden = true;
     // (Unseen, they wear no light of Axolithe: the button does, below.)
     etat.aimed = etat.aimed.filter(([element]) => !lists.includes(element));
-    // Upscale, Interpoler : rien n'est à choisir, leur place dit ce qui sera fait (« 1:1 · Auto » ne disait rien).
-    const finish = finishOn(),
-      model = finish || etat.vue ? null : shapeModel(workflow);
-    let picker = null;
-    if (finish) {
-      shapePicker.close();
-      const said = studio.finishSaid(workflow, finish);
-      if (said) {
-        picker = node('div', 'studio-next');
-        picker.append(node('span', 'studio-next-size', said));
-      }
-    } else if (model) {
-      shapePicker.update(model);
-      aiTarget(shapePicker.face, 'ratio');
-      etat.aimed.push([shapePicker.face, 'size']);
-      picker = node('div', 'studio-next');
-      picker.append(shapePicker.element);
-    } else shapePicker.close();
     const seen = shown && ['image', 'video'].includes(mediaOf(shown)) ? shown : null,
       size = seen ? studio.sizeOfRecord(seen) : null,
       vraie = node('span', 'studio-true-size', size ? sizeLabel(size) : '');
     vraie.title = 'La taille de ce qui est montré';
     vraie.hidden = !size;
     box.append(...lists, vraie, full);
-    return { box, picker };
+    return box;
   }
   return { lookAt, lookOf, sayScreen, hushScreen, leaveBobine, mediaTransport, objectTools, screenTools };
 }

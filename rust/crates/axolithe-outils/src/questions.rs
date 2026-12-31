@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::accord::Contexte;
 use crate::outil::{Echec, Outil, Rendu, Spec};
+use crate::posees::Posee;
 
 /// Son nom.
 pub const NOM: &str = "ask_user";
@@ -265,7 +266,7 @@ impl Outil for Demander {
 
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move {
-            let questions = Questions::lire(arguments)?;
+            let questions = Posee::Questions(Questions::lire(arguments)?);
             // Un arrêt pendant l'attente : l'appel est ensuite dit arrêté (`appel`).
             let dites = tokio::select! {
                 biased;

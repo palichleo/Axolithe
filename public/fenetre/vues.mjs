@@ -13,11 +13,13 @@ const VIEW_OUT = 120,
 
 export function vues(axolithe) {
   const {
-    $, state, notice, requestSettingsClose, updateControls, dejaGardee, workIn, persistConversation, sayInput, mayLead,
+    $, state, api, notice, requestSettingsClose, updateControls, dejaGardee, workIn, persistConversation, sayInput, mayLead,
     newConversation, loadConversation, screensDone, scrollToBottom,
   } = axolithe;
   /** Axolithe se met à jour, s'arrête, ou lit une conversation : on ne change pas de lieu. */
-  const occupee = () => state.updating || state.closingApp || state.loadingHistory;
+  const occupee = () => state.updating || state.closingApp || state.loadingHistory,
+    /** Rien ne crée ici : le Studio n'est pas un lieu. */
+    sansStudio = () => !axolithe.blocs.apporte('creation');
   /**
    * The library (the Pellicule since 0.6.0), a page of its own outside a conversation: every creation,
    * those of one project (`project`) or of every one, with no other filter; without `project`, as they were left.
@@ -93,7 +95,7 @@ export function vues(axolithe) {
    * its takes). (0.6.600) No page of its own any more: under the Studio, its bobine on the screen of the Studio.
    */
   function showBobine() {
-    if (occupee()) return;
+    if (sansStudio() || occupee()) return;
     state.studioAsked = null;
     axolithe.studioUI.lookAtBobine();
     showStudio();
@@ -101,15 +103,32 @@ export function vues(axolithe) {
   /** (0.6.154) A bobine of the Archives opened again in the Bobine (the Studio since 0.6.600); the page stays in its project. */
   function openBobine(id) {
     if (occupee()) return;
+    if (sansStudio()) return void filmDeLaBobine(id);
     axolithe.studioUI.bobine().wanted(id);
     showBobine();
+  }
+  /** Sans le Studio, une bobine se regarde : son film, exporté la première fois, s'ouvre comme une prise. */
+  async function filmDeLaBobine(id) {
+    if (state.exportee) return;
+    state.exportee = true;
+    try {
+      const fait = axolithe.libraryUI.filmDe(id);
+      if (!fait) notice('Le film de cette bobine se prépare…');
+      const film = fait ?? (await (await api('montages/export', { project: state.projectId || 'inbox', id, conversation: await axolithe.ensureConversation() })).json());
+      if (!fait && state.view === 'library') void axolithe.libraryUI.refresh();
+      axolithe.assetsUI.viewOutput(film, 0);
+    } catch (error) {
+      notice(error.message);
+    } finally {
+      state.exportee = false;
+    }
   }
   /**
    * (0.6.623) « Mettre dans une bobine », in the bar of the choice of the Archives: the takes chosen, of any project, at the
    * end of the bobine of the Studio, the Studio shown on it.
    */
   function bobineFromArchives(records) {
-    if (!records.length || occupee()) return;
+    if (!records.length || sansStudio() || occupee()) return;
     axolithe.studioUI.bobine().bring(records);
     showBobine();
   }
@@ -123,7 +142,7 @@ export function vues(axolithe) {
   }
   /** The face of the conversation: the one on screen; in the Archives, the one left for them (`state.face`, showLibrary). */
   function faceLeft() {
-    return (state.view === 'library' ? state.face : state.view) === 'studio' ? 'studio' : 'chat';
+    return !sansStudio() && (state.view === 'library' ? state.face : state.view) === 'studio' ? 'studio' : 'chat';
   }
   /** From the Archives, back to the face left for them, on the open tab. */
   function backFromLibrary() {
@@ -211,6 +230,7 @@ export function vues(axolithe) {
    * Resolves once it is on screen.
    */
   function revealStudio() {
+    if (sansStudio()) return Promise.resolve();
     const coming = state.view !== 'studio';
     return switchView('studio', () => {
       state.view = 'studio';
@@ -225,7 +245,7 @@ export function vues(axolithe) {
     });
   }
   function showStudio() {
-    if (occupee()) return;
+    if (sansStudio() || occupee()) return;
     state.studioAsked = null;
     requestSettingsClose(() => revealStudio());
   }

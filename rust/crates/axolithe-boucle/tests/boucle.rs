@@ -254,7 +254,7 @@ impl Modeles for FauxModeles {
             Ok(CatalogueDuChat {
                 workflows: self.1.clone(),
                 familles: self.2.clone(),
-                offertes: true,
+                creation: axolithe_core::blocs::Creation::Offerte,
                 sans_accord: false,
                 tours_max: 10,
                 table: None,

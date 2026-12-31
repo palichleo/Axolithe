@@ -430,7 +430,7 @@ export function setupProjectNavigation({
   function resumePicture(item) {
     const bubble = () => {
       const box = node('span', 'resume-thumb is-words');
-      box.append(icon('bubble'));
+      box.append(icon('bulle'));
       return box;
     };
     if (!item.previewUrl) return bubble();

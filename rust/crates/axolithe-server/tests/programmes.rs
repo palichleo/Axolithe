@@ -120,7 +120,7 @@ impl Banc {
     /// Ce que le modèle de `conversation` aurait, les programmes offerts.
     fn boite(&self, conversation: &str) -> Boite {
         outils_d_agent(axolithe_outils::Options {
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             workspace: Workspace::dossier(self.travail.path()).unwrap(),
             limites: Limites {
                 octets: 16 * 1024,

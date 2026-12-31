@@ -102,8 +102,7 @@
   font-size: var(--t-petit);
 }
 .prises-studio .montage-cast-orphan > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 .montage-none {
   padding: 8px 4px;

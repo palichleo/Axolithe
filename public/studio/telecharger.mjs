@@ -261,7 +261,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       // Greyed, it still answers (greyable): why, in its bubble (pressGo), and nothing is downloaded.
       press = () =>
         go.disabled ? pressGo(go) : compte ? onAccount(missingWhy(workflow)) : void fetchModel(workflow, { accepted: confirm }),
-      go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running || compte ? '' : 'download')), 'generate'),
+      go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running || compte ? '' : 'tele')), 'generate'),
       words = running ? '' : compte ? 'Ouvrir mon compte' : confirm ? 'J’ai lu, ' + quoi[1] : quoi[0],
       label = node('span', 'studio-go-label', words),
       fill = node('span', 'studio-go-bar');
@@ -294,7 +294,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       go.setAttribute('aria-valuemax', '100');
       go.setAttribute('aria-label', 'Téléchargement de ' + name);
       const cancel = () => void api('downloads/cancel', {}).catch(error => notice(error.message)),
-        halt = button('studio-stop', '', cancel, 'stop');
+        halt = button('studio-stop', '', cancel, 'carre');
       halt.setAttribute('aria-label', 'Arrêter le téléchargement');
       halt.title = 'Arrêter le téléchargement';
       glass.append(go, halt);

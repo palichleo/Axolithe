@@ -3,6 +3,7 @@ import { CHOICE_NAMES, SETTING_HELP, SETTING_NAMES, isSetting } from './setting-
 import { dossierIntrouvable } from './dossier-modeles.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { nomsDesModeles } from './fiches.mjs';
+import { icone } from './composants/noeud.mjs';
 
 // Interface wording for parameters; component, role and family labels come from the family manifests.
 // (0.6.94) In their own module: the server names a setting it refuses the way this editor does.
@@ -162,12 +163,7 @@ export function setupNativeWorkflows(options) {
   const icon = name => {
     // A page without SVG (the tests): a plain mark in its place.
     if (typeof document.createElementNS !== 'function') return node('span', 'icon-' + name);
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
-      use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    svg.setAttribute('aria-hidden', 'true');
-    use.setAttribute('href', '#i-' + name);
-    svg.append(use);
-    return svg;
+    return icone(name);
   };
   const button = (text, action, className = 'secondary') => {
     const value = node('button', className, text);
@@ -982,7 +978,7 @@ export function setupNativeWorkflows(options) {
       },
       'set-base',
     );
-    back.append(icon('undo'), node('span', '', 'Valeur de base : ' + shownValue(base ?? '')));
+    back.append(icon('annule'), node('span', '', 'Valeur de base : ' + shownValue(base ?? '')));
     back.title = 'Reprendre la valeur d’Axolithe';
     // Before the value: what it is (« Intensité »), then why it is not the user's to change (the only
     // one the model takes) or, changed, the value of Axolithe to take again.
@@ -1153,7 +1149,7 @@ export function setupNativeWorkflows(options) {
           back.hidden = !differs();
         };
         back.append(
-          icon('undo'),
+          icon('annule'),
           node('span', '', `Valeur de base : ${of(base, stage, 'width')} × ${of(base, stage, 'height')}`),
         );
         back.title = 'Reprendre la valeur d’Axolithe';
@@ -1358,7 +1354,7 @@ export function setupNativeWorkflows(options) {
     description.placeholder = 'Ce qu’il apporte (style, effet) : Axolithe s’en sert pour savoir quand l’activer';
     description.maxLength = 1000;
     description.setAttribute('aria-label', 'Ce que le LoRA apporte');
-    remove.append(icon('close'));
+    remove.append(icon('x'));
     remove.setAttribute('aria-label', 'Retirer ce LoRA');
     remove.title = 'Retirer ce LoRA';
     line.append(picker.field, picker.browse, strength.side, enabled, remove, picker.control, picker.list);
@@ -1593,7 +1589,7 @@ export function setupNativeWorkflows(options) {
     template.spellcheck = false;
     template.setAttribute('aria-label', 'Consigne d’enrichissement du prompt');
     const summary = node('summary', '', 'Consigne d’enrichissement');
-    summary.append(icon('chevron'));
+    summary.append(icon('droite'));
     instruction.append(
       summary,
       template,
@@ -1979,22 +1975,21 @@ export function setupNativeWorkflows(options) {
     // Measured once the line is in sight (its tab opened, the window resized).
     if (typeof ResizeObserver === 'function' && $(id).nodeType === 1) new ResizeObserver(() => showFolder(key)).observe($(id));
   }
-  // The line over the folder of the models (Localiser mes modèles): while that folder is not found, it says so.
+  // The line over the folder of the models (Paramètres › Application): while that folder is not found, it says so.
   const folderLine = $('generation-models-dir-said'),
     folderSaid = folderLine?.textContent;
   if (folderLine) wholeWhenCut(folderLine);
   function modelsFolderMissing(path) {
     if (folderLine) folderLine.textContent = path ? dossierIntrouvable(path) : folderSaid;
   }
-  // (0.6.683) « Ouvrir » the folder of the models in the explorer of the system (Localiser mes modèles): the one the
+  // (0.6.683) « Ouvrir » the folder of the models in the explorer of the system (Paramètres › Application): the one the
   // settings keep; one typed and not saved yet is said so by the server.
   if ($('generation-models-dir-open'))
     $('generation-models-dir-open').onclick = async () => {
       try {
-        importStatus('');
         await (await api('files/open', { path: $('generation-models-dir').value.trim() || folders.models })).json();
       } catch (failure) {
-        importStatus(failure.message, true);
+        notice(failure.message);
       }
     };
   // « Rétablir » (« Remettre les valeurs de base » until 0.6.783): every line takes the value of Axolithe again, saved

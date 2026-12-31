@@ -20,6 +20,7 @@ use axolithe_media::image_fixe::{ImageFixe, Laquelle};
 use axolithe_models::familles::Familles;
 use axolithe_models::workflows::Workflow;
 use axolithe_models::workflows::travail::Options;
+use axolithe_store::file_creations::{self, EtatDeLigne};
 use axolithe_store::reglages::{self, Cle};
 use axum::Router;
 use axum::body::Body;
@@ -46,15 +47,20 @@ pub fn routes() -> Router<Etat> {
         .route("/api/tools/actions", route_get(actions))
         .route("/api/tools/sent/{requete}/{rang}", route_get(envoyees::image_a_envoyer))
         .route("/api/tools/job", route_get(creation_en_cours))
-        .route("/api/tools/action", route_post(action))
-        .route("/api/tools/execute", route_post(executer))
-        .route("/api/tools/cancel", route_post(arreter))
-        .route("/api/tools/revise", route_post(reviser))
-        .route("/api/tools/again", route_post(relancer))
-        .route("/api/tools/remake", route_post(refaire))
+        .route("/api/tools/cancel", route_post(annuler))
         .route("/api/tools/recover", route_post(reprendre_la_carte))
         .route("/api/tools/leave", route_post(partir))
         .route("/api/auto-launch", route_post(regler_le_niveau))
+}
+
+/// Celles qui créent : refusées sans le bloc qui apporte la création (`blocs::exiger_la_creation`).
+pub fn routes_qui_creent() -> Router<Etat> {
+    Router::new()
+        .route("/api/tools/action", route_post(action))
+        .route("/api/tools/execute", route_post(executer))
+        .route("/api/tools/revise", route_post(reviser))
+        .route("/api/tools/again", route_post(relancer))
+        .route("/api/tools/remake", route_post(refaire))
 }
 
 /// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
@@ -521,44 +527,71 @@ pub fn construire(
 
 /// La création en cours dite sur le fil (`etat`, son `toolJob`) à chaque changement de son étape, de son avancée ou
 /// de la carte tenue : la page la suit sans demander l'état chaque seconde.
-fn suivre_la_creation(etat: &Etat) {
-    let faible = etat.faible();
-    tokio::spawn(async move {
-        let mut avant = Value::Null;
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            let Some(etat) = Etat::depuis(&faible) else { return };
-            let maintenant = crate::routes::systeme::statut(&etat)
-                .get("toolJob")
-                .map(|t| {
-                    json!([
-                        t.get("id"),
-                        t.get("state"),
-                        t.get("progress"),
-                        t.get("fraction"),
-                        t.get("blocked"),
-                        t.get("preview")
-                    ])
-                })
-                .unwrap_or(Value::Null);
-            if maintenant != avant {
-                avant = maintenant;
-                crate::routes::systeme::dire_statut(&etat);
-            }
+async fn suivre_la_creation(faible: Weak<Interieur>) {
+    let mut avant = Value::Null;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let Some(etat) = Etat::depuis(&faible) else { return };
+        let maintenant = crate::routes::systeme::statut(&etat)
+            .get("toolJob")
+            .map(|t| {
+                json!([
+                    t.get("id"),
+                    t.get("state"),
+                    t.get("progress"),
+                    t.get("fraction"),
+                    t.get("blocked"),
+                    t.get("preview")
+                ])
+            })
+            .unwrap_or(Value::Null);
+        if maintenant != avant {
+            avant = maintenant;
+            crate::routes::systeme::dire_statut(&etat);
         }
-    });
+    }
 }
 
-/// Au lancement : les sources des créations cloud, puis la file et les traces (les prises que le dernier lancement n'a
-/// pas rangées l'ont été avant, `donnees::au_lancement`).
-pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
-    suivre_la_creation(etat);
+/// Le serveur assemblé : la création peut le lire, et les créations cloud ont leurs sources.
+pub fn lier(etat: &Etat, monde: &MondeServeur) {
     monde.lier(etat);
     etat.distant
         .donner_les_sources(std::sync::Arc::new(SourcesDuCreateur(etat.createur.clone())));
+}
+
+/// Le bloc qui apporte la création est là, au lancement ou parce qu'on vient de l'ajouter : la file et les traces (les prises que le
+/// dernier lancement n'a pas rangées l'ont été avant, `donnees::au_lancement`), et le moteur si son environnement est prêt.
+pub async fn demarrer(etat: &Etat) {
+    let suivi = tokio::spawn(suivre_la_creation(etat.faible()));
+    etat.a_creer.dire_la_creation(suivi);
     // La file d'abord : une création coupée repart, sa trace d'avant n'a rien à dire.
     super::file::pompe::au_lancement(etat).await;
     super::traces::au_lancement(etat).await;
+}
+
+/// Il s'en va, rien ne se crée (`occupee`) : ce qui tournait pour elle s'arrête.
+pub async fn arreter(etat: &Etat) {
+    etat.a_creer.arreter();
+    etat.moteur_python.servir_la_creation(false).await;
+    crate::routes::systeme::dire_statut(etat);
+}
+
+/// Une création se fait, ou la file en a une à faire.
+pub async fn occupee(etat: &Etat) -> Result<bool, Probleme> {
+    if etat.createur.active() || etat.distant.cree_maintenant() {
+        return Ok(true);
+    }
+    etat.base
+        .faire(|connexion| {
+            let en_pause = file_creations::en_pause(connexion)?;
+            let lignes = file_creations::toutes(connexion)?;
+            Ok(lignes.iter().any(|ligne| match ligne.etat {
+                EtatDeLigne::EnCours => true,
+                EtatDeLigne::Attend => !en_pause,
+                EtatDeLigne::Echec => false,
+            }))
+        })
+        .await
 }
 
 /// L'onglet de la page qui parle (`X-Axolithe-Tab`) : celui qui a lancé la création est là (`seen`).
@@ -637,11 +670,6 @@ async fn actions(State(etat): State<Etat>) -> Resultat {
 async fn studio(State(etat): State<Etat>) -> Resultat {
     // Lu avant les modèles : prêt entre les deux, la page croirait qu'aucun ne l'est et ne les relirait pas.
     let moteur = etat.moteur_python.etat();
-    let generation = reglages::lire(&etat.base, Cle::Generation).await?;
-    let active = generation
-        .as_ref()
-        .and_then(|g| axolithe_create::reglages::verifier(g).ok())
-        .is_none_or(|g| g.get("enabled") != Some(&Value::Bool(false)));
     let workflows = super::catalogue::liste_actuelle(&etat).await?;
     let (outils, cloud) = outils_du_studio(&etat, &workflows).await?;
     let styles = etat.createur.styles_des_dossiers().await;
@@ -650,7 +678,6 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         axolithe_create::prereglages::tous(reglages::lire(&etat.base, Cle::PrereglagesStudio).await?.as_ref());
     let video = super::catalogue::modeles_video(&etat).await;
     let mut vue = Map::new();
-    vue.insert("enabled".into(), json!(active));
     vue.insert("tools".into(), Value::Object(outils));
     if cloud
         .as_ref()
@@ -1015,7 +1042,7 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
 }
 
 /// `POST /api/tools/cancel` : une proposition refusée, ou la création arrêtée.
-async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+async fn annuler(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let lu = |cle: &str| demande.get(cle);
     let invalide = |v: Option<&Value>| v.is_some_and(|v| !v.as_str().is_some_and(est_uuid));

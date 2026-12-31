@@ -87,9 +87,6 @@
   padding: 14px 18px 10px;
 }
 .vue-passage > svg {
-  flex: none;
-  width: 20px;
-  height: 20px;
   color: var(--gris-2);
 }
 .vue-passage > :is(img, video, canvas) {
@@ -152,11 +149,6 @@
   padding: 0 8px 0 14px;
   font-size: var(--t-bouton);
 }
-.camera-block-open > svg {
-  flex: none;
-  width: 17px;
-  height: 17px;
-}
 .camera-block-title {
   font-weight: 500;
 }
@@ -188,6 +180,5 @@
   color: var(--ivoire);
 }
 .camera-block-remove > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }

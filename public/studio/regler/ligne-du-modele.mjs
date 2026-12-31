@@ -120,7 +120,7 @@ export function ligneDuModele(studio) {
     // A creation is on the screen to be looked at (inspect): back to the Studio as it was before. Not while Axolithe
     // proposes or has a character checked: the settings of before would come under what it proposes (lookBack).
     if (etat.looked && !etat.proposal && !etat.checking && !etat.ai) {
-      const back = button('studio-look-back', '', studio.lookBack, 'undo');
+      const back = button('studio-look-back', '', studio.lookBack, 'annule');
       back.title = 'Revenir : remettre vos réglages d’avant';
       back.setAttribute('aria-label', 'Revenir à mes réglages : retirer ce média de l’écran');
       back.disabled = locked();

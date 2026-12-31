@@ -443,8 +443,6 @@ const STUDIO_LAYOUT = `(async () => {
       }
       // Scrolled out of sight in its block: reached by scrolling it, not here.
       if (right - left < 2 || lower - upper < 2) continue;
-      // Le prompt d'une finition reste grisé avec son explication.
-      if (control.closest('.studio-prompt-field.is-needless')) continue;
       const hit = document.elementFromPoint((left + right) / 2, (upper + lower) / 2);
       // (A bubble of help passes over the page: no part of its layout.)
       if (hit?.closest('.help-bubble')) continue;
@@ -2776,7 +2774,7 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
   const kindWrong = (tile, icon, left = 8) => {
     if (tile.kind !== icon || tile.type || tile.words) return ['ce que dit la tuile : ' + JSON.stringify(tile)];
     const wrong = [];
-    if (tile.size.join() !== '13,13') wrong.push('sa taille : ' + tile.size.join(' × '));
+    if (tile.size.join() !== '14,14') wrong.push('sa taille : ' + tile.size.join(' × '));
     if (Math.abs(tile.left - left) > 0.5) wrong.push('à ' + tile.left + ' px du bord gauche de la tuile (' + left + ')');
     if (Math.abs(tile.off) > 1) wrong.push('décalé du numéro de ' + tile.off + ' px');
     if (Math.abs(tile.gap - 6) > 0.5) wrong.push('à ' + tile.gap + ' px du numéro (6)');
@@ -10371,6 +10369,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               Object.assign(box.style, { all: 'initial', position: 'fixed', inset: 'auto', left: '${clip.x}px', top: '${clip.y}px', width: '24px', height: '24px',
                 margin: '0', padding: '0', border: '0', overflow: 'hidden', background: 'rgb(' + [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).join() + ')' });
               for (const name of ['stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'fill', 'color', 'shapeRendering']) copy.style[name] = as[name];
+              // (Laquelle des deux tailles de son dessin.)
+              copy.style.setProperty('--petite', as.getPropertyValue('--petite'));
               Object.assign(copy.style, { position: 'absolute', transition: 'none', left: whole(${spot.x}) - ${clip.x} + 'px', top: whole(${spot.y}) - ${clip.y} + 'px',
                 width: '${spot.w}px', height: '${spot.h}px' });
               box.append(copy); document.body.append(box); box.showPopover();
@@ -10422,6 +10422,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           ];
         for (const scale of [1, 1.25, 1.5]) {
           await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: scale, mobile: false });
+          // (Le navigateur sans fenêtre ne dit pas toujours qu'on a changé d'écran.)
+          await js(`dispatchEvent(new Event('resize'))`);
           const seen = [],
             take = async list => {
               for (const [row, name, selector] of list) {
@@ -10459,12 +10461,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               continue;
             }
             const { w, h, view, ink, far } = icon,
-              drawn = size === 10 ? 10 : 24;
+              drawn = size === 10 ? 10 : 18,
+              // Celles de la fenêtre gardent 10 ; les autres prennent le point entier de l'écran le plus proche (icones/planche.mjs).
+              wanted = size === 10 ? 10 : Math.round(size * scale) / scale;
             if (process.env.AXOLITHE_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, `${Math.round(far * 100)} % loin du dessin net`);
             if (far > 0.1) wrong.push(`${name}, ${at} : floue ou décalée, ${Math.round(far * 100)} % loin du même dessin net`);
             if (Math.abs(w - h) > 0.02 || view[2] !== drawn || view[3] !== drawn) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
-            if (Math.abs(w - size) > 0.02) wrong.push(`${name}, ${at} : ${w} px au lieu de ${size}`);
-            if (Math.abs(w * scale - Math.round(w * scale)) > 0.03 && scale !== 1.25) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
+            if (Math.abs(w - wanted) > 0.02) wrong.push(`${name}, ${at} : ${w} px au lieu de ${wanted}`);
+            if (Math.abs(w * scale - Math.round(w * scale)) > 0.03 && (size !== 10 || scale !== 1.25)) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
             if (ink.w > Math.ceil(size * scale) + 1 || ink.h > Math.ceil(size * scale) + 1 || Math.max(ink.w, ink.h) < size * scale * 0.45) wrong.push(`${name}, ${at} : ${ink.w} × ${ink.h} pixels d’encre`);
           }
         }
@@ -12983,7 +12987,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   /**
    * (0.6.650) The frame of the settings (parametres-refonte-maquette.md, 05/12): six tabs, « 0,00 $ » at the right of
    * « Cloud » without any account, the update of Axolithe alone at the bottom left with its round button; « localiser »
-   * finds the four places where a file or a folder is chosen, and « Ouvrir » leads to one, in its sub-page, whose
+   * finds the places where a file or a folder is chosen, and « Ouvrir » leads to one, in its sub-page, whose
    * « ‹ onglet » brings the focus back. The pages drawn anew show whole, without scrolling, at the sizes of Léo's
    * screen (1912 × 1020, 1295 × 733) and of the window of Axolithe (1270 × 675, 1158 × 675). Leaves the settings open.
    */
@@ -13022,7 +13026,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await run(`Paramètres : « ${word} » trouve les quatre endroits`, () => search(word), () =>
         js(`(() => {
           const rows = ${found}, names = rows.map(row => row.querySelector('.settings-found-name').textContent);
-          return rows.length === 4 && names.sort().join('|') === ['Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Un fichier .gguf', 'Version de llama.cpp'].join('|') &&
+          return rows.length === 4 && names.sort().join('|') === ['Dossier des modèles', 'Localiser les fichiers d’un modèle', 'Un fichier .gguf', 'Version de llama.cpp'].join('|') &&
             document.getElementById('settings-results').textContent === '4 réglages pour « ${word} »' &&
             rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
@@ -13210,8 +13214,35 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }
     await settingsInterface();
     await settingsApplication();
+    await settingsBlocs();
     await settingsGeneration();
     await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
+   * (31/12) Le Studio se retire et revient (public/blocs/) sans que la page se recharge : sans lui, ni son bouton, ni l'onglet
+   * Création, et le « + » le propose ; de retour, tout est à sa place. Rien ne se télécharge : une fausse pièce tient lieu de Python.
+   */
+  async function settingsBlocs() {
+    const vus = `[...document.querySelectorAll('#studio-open, #blocs-open, #settings-tab-workflows, #settings-tab-lab')].filter(un => un.checkVisibility()).map(un => un.id).join(' ')`,
+      retirer = `document.querySelector('#blocs-lignes button')`;
+    await js(`document.getElementById('settings-tab-application').click()`);
+    const place = await js(`JSON.stringify(document.getElementById('studio-open').getBoundingClientRect())`);
+    await run('Blocs : le Studio retiré, ses lieux s’en vont, le Lab reste et le « + » le propose', async () => {
+      await js(`${retirer}.click()`);
+      if (!(await js(`document.querySelector('#blocs-lignes small').textContent.includes('restent') && ${retirer}.textContent === 'Retirer'`))) return false;
+      await js(`${retirer}.click()`);
+    }, () => js(`${vus} === 'blocs-open settings-tab-lab' && ${retirer}.textContent === 'Ajouter'`), { within: 3000 });
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
+    await fetch(app.url + '/api/essai/piece', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nom: 'python', octets: 2e9, secondes: 1 }),
+    });
+    await run('Blocs : le « + » ouvre sa carte, dans la fenêtre', () => click('#blocs-open'), () =>
+      js(`(() => { const carte = document.querySelector('.blocs-panneau:popover-open .bloc-carte')?.getBoundingClientRect(); return Boolean(carte) && carte.right <= innerWidth && carte.bottom <= innerHeight; })()`), { within: 2000 });
+    await run('Blocs : ajouté, le Studio est là, à sa place ; le « + » et sa carte s’en vont', () => click('.bloc-carte .bouton.oui'), () =>
+      js(`${vus} === 'studio-open settings-tab-workflows settings-tab-lab' && !document.querySelector('.bloc-carte') &&
+        JSON.stringify(document.getElementById('studio-open').getBoundingClientRect()) === ${JSON.stringify(place)}`), { within: 6000 });
   }
   /**
    * (0.6.685) Paramètres › Cloud, les comptes (public/cloud-settings.mjs). Sans compte : « 0,00 $ », la planche
@@ -13775,7 +13806,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           restart = document.getElementById('restart-app'), close = document.getElementById('shutdown-app'),
           a = close.getBoundingClientRect(), b = restart.getBoundingClientRect(),
           actions = restart.parentElement, body = document.getElementById('settings-body');
-        return titles.join('|') === 'Votre ordinateur|Où tourne chaque moteur|Versions|Conversations' &&
+        return titles.join('|') === 'Votre ordinateur|Où tourne chaque moteur|Versions|Blocs|Dossier des modèles|Conversations' &&
           page.querySelectorAll('.reg-jauge').length === 3 && Boolean(page.querySelector('h3 + #memory-free.bloc-bout')) &&
           actions === close.parentElement && actions.classList.contains('settings-head-actions') && actions.children.length === 2 &&
           restart.textContent.trim() === 'Redémarrer' && close.textContent.trim() === 'Fermer' &&
@@ -16185,7 +16216,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     if (!(await click('#settings-tab-workflows'))) return false;
     return click('#settings-panel-workflows [data-settings-open="localiser"]');
   }, () =>
-    js(`(() => { const page = ${localiser}, rows = [...page.querySelectorAll('.set-folder')], body = document.getElementById('settings-body'); return !page.hidden && rows.length === 7 && rows.every(row => { const a = row.getBoundingClientRect(), b = body.getBoundingClientRect(); return a.width > 200 && a.left >= b.left && a.right <= b.right + 1; }) && Boolean((page.querySelector('#generation-folders-detect')?.dataset.tip || page.querySelector('#generation-folders-detect')?.title)) && rows.every(row => row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help && row.querySelector('button.set-act').textContent === 'Localiser') && !page.querySelector('details') && Boolean(page.querySelector('#generation-models-dir')) && body.scrollWidth <= body.clientWidth + 1 && document.activeElement?.matches('[data-settings-back]'); })()`), { within: 2500 });
+    js(`(() => { const page = ${localiser}, rows = [...page.querySelectorAll('.set-folder')], body = document.getElementById('settings-body'); return !page.hidden && rows.length === 7 && rows.every(row => { const a = row.getBoundingClientRect(), b = body.getBoundingClientRect(); return a.width > 200 && a.left >= b.left && a.right <= b.right + 1; }) && Boolean((page.querySelector('#generation-folders-detect')?.dataset.tip || page.querySelector('#generation-folders-detect')?.title)) && rows.every(row => row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help && row.querySelector('button.set-act').textContent === 'Localiser') && !page.querySelector('details') && body.scrollWidth <= body.clientWidth + 1 && document.activeElement?.matches('[data-settings-back]'); })()`), { within: 2500 });
   // (31/12, maquette « page des modèles ») Paramètres › Création : une carte par famille, sa scène au-dessus. Cette copie n'a aucun fichier : tout
   // est gris et à télécharger. Sans compte : pas un mot du cloud dans la liste.
   const modelPage = `document.getElementById('model-page')`,

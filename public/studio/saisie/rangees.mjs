@@ -35,7 +35,7 @@ export function rangees(studio) {
       const member = castOfInput(item),
         piece = slot(workflow, 'reference', place, {
           label: member ? member.name : name(place),
-          ...(member ? { word: member.name, picto: member.kind === 'place' ? 'place' : 'person' } : { badge: '@' + (place + 1) }),
+          ...(member ? { word: member.name, picto: member.kind === 'place' ? 'lieu' : 'perso' } : { badge: '@' + (place + 1) }),
           onRemove: () => {
             draft.inputs.reference.splice(place, 1);
             render();
@@ -75,7 +75,7 @@ export function rangees(studio) {
             word: said,
             add: 'Ajouter la réplique',
             tip: `${said} : un son que la vidéo dit, et dont elle prend la durée · glisser ou cliquer`,
-            picto: PICTO[role] ?? 'wave',
+            picto: PICTO[role] ?? 'son',
             media: 'audio',
             // (0.6.742, relecture) Une prise de la bobine ne garde pas de réplique (montage.mjs ne l'envoie pas) :
             // grisée avec sa raison. Un son déposé là était accepté, puis perdu sans un mot.
@@ -101,7 +101,7 @@ export function rangees(studio) {
             tip = index
               ? 'Une autre vue du même objet : de côté, de dos · glisser, coller ou cliquer'
               : 'L’image de l’objet · glisser, coller ou cliquer',
-            picto = given[index] ? 'cube' : 'image';
+            picto = given[index] ? 'objet' : 'cree';
           const add = index ? 'Ajouter une autre vue de l’objet' : 'Ajouter l’image de l’objet';
           labels[labels.length - 1] = view;
           row.append(slot(workflow, role, index, { label: view, word: view, add, tip, picto }));
@@ -113,7 +113,7 @@ export function rangees(studio) {
             word: (video ? WORDS.follow : (WORDS[role] ?? 'Image')) + (spec.count > 1 ? ' ' + (index + 1) : ''),
             add: video ? 'Ajouter la vidéo à suivre' : spec.count === 1 && ADD[role] ? ADD[role] : 'Ajouter : ' + label,
             tip: label + (video ? ' · glisser ou cliquer' : ' · glisser, coller ou cliquer'),
-            picto: video ? 'video' : (PICTO[role] ?? 'image'),
+            picto: video ? 'anime' : (PICTO[role] ?? 'cree'),
             media: video ? 'video' : 'image',
           }),
         );

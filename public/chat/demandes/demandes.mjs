@@ -9,6 +9,7 @@ import { blocDeDemande } from './bloc.mjs';
 import { blocDuBlocage } from './blocage.mjs';
 import { fileDesDemandes } from './file.mjs';
 import { blocDesRemarques, blocDuChoix } from './prises.mjs';
+import { demandeDUnBloc } from '../../blocs/demande.mjs';
 import { blocDesQuestions, bulleDeReponses } from './questions.mjs';
 import { rappelDeDemande } from './rappel.mjs';
 import { saisieDesQuestions } from './saisie.mjs';
@@ -46,6 +47,7 @@ export function demandesDuChat({
   montree = () => true,
   repondre,
   repondreAuxQuestions,
+  blocs = null,
   choisirUnDossier = null,
   tout = null,
   quandPerdu = () => {},
@@ -66,7 +68,26 @@ export function demandesDuChat({
     }),
     accords = demandesDAccord({ file, repondre, choisirUnDossier, tout, quandPerdu, notice }),
     cleBloquee = talkId => `bloquee-${talkId}`,
-    cleDesQuestions = tourId => `questions-${tourId}`;
+    cleDesQuestions = tourId => `questions-${tourId}`,
+    cleDuBloc = tourId => `bloc-${tourId}`,
+    /** Les cartes des blocs à ajouter, par tour : de quoi cesser de les suivre. */
+    proposees = new Map();
+
+  /** Un bloc à ajouter pour ce que vous demandez (blocs/demande.mjs) ; redite, la carte ne change pas. */
+  function proposer({ tourId, talkId, demande }) {
+    const cle = cleDuBloc(tourId);
+    if (file.de(cle)?.demande.id === demande.id || !blocs?.de(demande.bloc)) return;
+    const { bloc, finir } = demandeDUnBloc(demande.bloc, blocs, {
+      change: neuf => file.changer(cle, neuf),
+      plusTard: () => void Promise.resolve(repondreAuxQuestions(tourId, demande.id, 'plus-tard')).catch(erreur => notice(erreur?.message ?? String(erreur))),
+    });
+    proposees.set(tourId, finir);
+    file.poser(cle, { talkId, demande, bloc });
+  }
+  function retirerLaProposition(tourId) {
+    proposees.get(tourId)?.();
+    if (proposees.delete(tourId)) file.retirer(cleDuBloc(tourId));
+  }
 
   /** Les questions du modèle ; redites, seul change `placer(bulle)` : où vont vos réponses dans la réponse en cours, redessinée peut-être. */
   function interroger({ tourId, talkId, demande, placer }) {
@@ -98,7 +119,11 @@ export function demandesDuChat({
     /** Le tour `tourId` attend l'accord `demande`, ou vos réponses ; sans elle, il n'attend plus rien. */
     accord({ tourId, talkId, demande, placer = null }) {
       if (demande?.kind !== 'questions' && file.de(cleDesQuestions(tourId))) file.retirer(cleDesQuestions(tourId));
-      if (demande?.kind === 'questions') {
+      if (demande?.kind !== 'bloc') retirerLaProposition(tourId);
+      if (demande?.kind === 'bloc') {
+        accords.retirer(tourId);
+        proposer({ tourId, talkId, demande });
+      } else if (demande?.kind === 'questions') {
         accords.retirer(tourId);
         interroger({ tourId, talkId, demande, placer });
       } else if (demande) accords.montrer({ tourId, talkId, demande });

@@ -5,6 +5,7 @@
  * model received are drawn over the picture in thin lines, their numbers outside them so that nothing the model drew
  * is hidden; released, the picture alone. It shows, the user judges: nothing here says whether a box was followed.
  */
+import { icone } from './composants/noeud.mjs';
 import { LAYOUT_NAMES, layoutWords, readLayoutPrompt } from './layout-boxes.mjs';
 
 // Pressed or released, the same in the Studio and on the page of a take, for as long as the page is open.
@@ -70,14 +71,7 @@ export function placeChips(chips, { picture, marks = [], order = ['is-outside', 
 
 /** An icon of the sprite of the page (public/index.html); a plain mark on a page without SVG (the tests). */
 function spriteIcon(node, name) {
-  const page = globalThis.document;
-  if (typeof page?.createElementNS !== 'function') return node('span', 'icon-' + name);
-  const svg = page.createElementNS('http://www.w3.org/2000/svg', 'svg'),
-    use = page.createElementNS('http://www.w3.org/2000/svg', 'use');
-  svg.setAttribute('aria-hidden', 'true');
-  use.setAttribute('href', '#i-' + name);
-  svg.append(use);
-  return svg;
+  return typeof globalThis.document?.createElementNS === 'function' ? icone(name) : node('span', 'icon-' + name);
 }
 
 /**
@@ -105,7 +99,7 @@ export function takeEye({ node, icon = name => spriteIcon(node, name), boxes }) 
       return line;
     });
   eye.type = 'button';
-  eye.append(icon('eye'));
+  eye.append(icon('oeil'));
   eye.setAttribute('aria-label', 'Ce que le modèle a reçu');
   const say = () => {
     eye.setAttribute('aria-pressed', String(pressed));

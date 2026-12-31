@@ -23,7 +23,7 @@ impl Conduite {
 
     /// La capacité Agent est allumée : le tour a d'autres outils que `recall`.
     pub(super) fn agent_allume(&self) -> bool {
-        self.agent.as_ref().is_some_and(|boite| !anciennes::lui_seul(boite))
+        self.agent.as_ref().is_some_and(|boite| !crate::agent::eteint(boite))
     }
 
     /// Cherche l'indice du message qui attend sa réponse, s'il n'en a pas encore, et le garde avec lui.

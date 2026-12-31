@@ -9,6 +9,7 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
+use axolithe_core::blocs::{CREATION, Creation};
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_outils::apercu::Montrer;
 use axolithe_outils::chaque_fichier::ChaqueFichier;
@@ -36,6 +37,15 @@ pub(crate) fn allumee(reglage: Option<&Value>) -> bool {
 /// La capacité Création est allumée : sauf `{"creation": false}` dans le réglage `agent` (allumée par défaut).
 pub(crate) fn creation_allumee(reglage: Option<&Value>) -> bool {
     reglage.and_then(|reglage| reglage.get("creation")) != Some(&Value::Bool(false))
+}
+
+/// La création telle que le modèle la voit : le bloc qui l'apporte, puis la permission de l'utilisateur.
+pub(crate) fn creation_vue(etat: &Etat, reglage: Option<&Value>) -> Creation {
+    match (etat.blocs.apporte(CREATION), creation_allumee(reglage)) {
+        (false, _) => Creation::Absente,
+        (true, false) => Creation::Eteinte,
+        (true, true) => Creation::Offerte,
+    }
 }
 
 /// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
@@ -128,7 +138,7 @@ async fn boite_avec(
             .avec_empreintes(etat.empreintes.de(conversation))
             .avec_secrets(&etat.dossiers.secrets())
             .avec_axolithe(&lances, &etat.dossiers.gardees()),
-        creation: creation_allumee(reglage.as_ref()),
+        creation: creation_vue(etat, reglage.as_ref()),
         limites: limites.clone(),
         images: images.clone(),
         interprete: Some(Interprete::detecter()),
@@ -181,6 +191,28 @@ async fn boite_avec(
         Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
         None => boite,
     }))
+}
+
+/// Le bloc à proposer tant qu'il en manque un, et de quoi savoir qu'il est arrivé.
+pub(crate) fn bloc_absent(etat: &Etat) -> Option<Box<dyn axolithe_outils::Outil>> {
+    let arrivee = Arc::new(BlocsDuServeur { etat: etat.faible() });
+    let outil = axolithe_outils::bloc::Proposer::new(etat.blocs.absents(), arrivee)?;
+    Some(Box::new(outil))
+}
+
+struct BlocsDuServeur {
+    etat: Weak<Interieur>,
+}
+
+impl axolithe_outils::bloc::Arrivee for BlocsDuServeur {
+    fn attendre<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            match Etat::depuis(&self.etat) {
+                Some(etat) => etat.blocs.attendre(id).await,
+                None => std::future::pending().await,
+            }
+        })
+    }
 }
 
 /// Les skills de l'utilisateur et ceux du projet de `racine`, relus à chaque message : en poser un dans son dossier suffit.

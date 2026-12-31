@@ -3,7 +3,7 @@
  */
 import { icone } from '../../composants/noeud.mjs';
 import { ICONES as ICONES_DES_PRISES } from '../file.mjs';
-import { FINISH, promptless } from '../mots.mjs';
+import { promptless } from '../mots.mjs';
 import { canonical, imageFile, videoFile } from '../valeurs.mjs';
 
 export function formulaire(studio) {
@@ -14,7 +14,7 @@ export function formulaire(studio) {
     aiTarget, distribution, castMembers, enrichRow, placeImage, placeVideo, lyricsOf, shownModel, finishPiece,
     soundLine, inputs, unavailableNote, finishBlock, colonneDeLaVue, shapeBlock, loraBlock, rareLines, boxesLine,
     rareBlock, modelLine, kindsBar, screenKeys, stage, elseHeld, pageHeld, litShown, screenMode, railTake, takeActions,
-    loupe, objectTools, mediaTransport, screenTools,
+    loupe, objectTools, mediaTransport, screenTools, tailleAuBord, avantDeFinir,
   } = studio;
   /**
    * The four blocks: Entrée, the preview with « Générer », Réglages, Sortie. Their places
@@ -25,7 +25,6 @@ export function formulaire(studio) {
     telechargement.dessine();
     const list = offered(),
       workflow = current();
-    if (!etat.info.enabled) return message('La génération locale est désactivée.');
     // (0.6.480) The generation engine starts: no model is ready until it is (« Aucun modèle prêt » for ten seconds on a
     // computer that has them all, 27/11). Said, the Studio as it will be; drawn whole once it is ready.
     // (0.6.479) Not while a download prepares it (a new installation) and the model in hand shows it: its button says
@@ -57,8 +56,6 @@ export function formulaire(studio) {
       { preview, screen, bar, transport } = seen,
       made = goControl(workflow, finish, seen),
       absent = goGroup(workflow, foot, screen, { ...seen, ...made });
-    // Le format et la taille de la prochaine création, sous « Créer » (colonne.css) ; la durée suit, avec les pièces.
-    if (seen.picker) foot.append(seen.picker);
     preview.append(sayUnder(promptField, absent, seen.heldGpu), transport.line, bar);
     showTable({ preview, ecran: screen, barre: bar }, workflow);
 
@@ -108,25 +105,23 @@ export function formulaire(studio) {
         if (tip) line.dataset.tip = tip;
         write.append(line);
       }
-    // (0.6.256) Agrandir, Interpoler: their prompt greyed, empty, why under the pointer; the one of the page kept.
-    const finish = finishOn();
+    // Agrandir, Interpoler : pas de prompt (celui de la page est gardé) ; à sa place, ce que cela donnera (suite/avant.mjs).
+    const finish = finishOn(),
+      sera = avantDeFinir(workflow, finish);
     const object = promptless(etat.mode);
     const promptField = node('div', 'studio-field studio-prompt-field is-wide');
-    const foot = node('div', 'studio-prompt-foot');
-    if (object) {
-      promptField.className += ' is-object';
-    } else {
+    const foot = node('div', 'studio-prompt-foot' + (object || etat.mode === 'audio' ? '' : ' est-haut'));
+    if (object) promptField.className += ' is-object';
+    else if (finish) promptField.append(sera);
+    else {
       const named = node('label', 'sr-only', 'Prompt');
       named.htmlFor = 'studio-prompt';
       write.append(named);
-      const needless = finish ? FINISH[finish.verb].needless : '';
       const prompt = textarea(
-        needless ? '' : draft.prompt,
+        draft.prompt,
         8,
-        needless
-          ? ''
-          : etat.extending
-            ? 'Ce qui se passe ensuite…'
+        etat.extending
+          ? 'Ce qui se passe ensuite…'
           : etat.mode === 'image'
             ? 'Décrivez votre image…'
             : etat.mode === 'video'
@@ -148,19 +143,13 @@ export function formulaire(studio) {
         },
       );
       prompt.id = 'studio-prompt';
-      if (needless) prompt.disabled = true;
       prompt.maxLength = 4000;
       aiTarget(prompt, 'prompt');
       promptField.append(prompt);
       if (etat.bound && !etat.bound.sound && etat.mode === 'video')
         distribution.underline(prompt, castMembers()?.filter(member => etat.bound.element.cast?.some(item => item.id === member.id)) ?? []);
-      if (needless) {
-        promptField.className += ' is-needless';
-        promptField.title = prompt.title = needless;
-      } else {
-        promptField.className += ' has-enrich';
-        foot.append(enrichRow());
-      }
+      promptField.className += ' has-enrich';
+      foot.append(enrichRow());
     }
     if (etat.enriching) promptField.classList.add('is-improving');
     write.append(promptField);
@@ -205,7 +194,7 @@ export function formulaire(studio) {
     // (0.6.600, Studio et Bobine réunis, 04/12) What was the column of the Réglages: the model at the right of a line
     // over the prompt, the rest in a small window over the panel of creation, opened by the icon of that line
     // (modelLine); the
-    // format and the resolution under the screen (screenTools). Nothing grows when it opens.
+    // format and the size on the edge of the frame (bord.mjs). Nothing grows when it opens.
     const lacking = etat.extending ? null : unavailableNote(workflow),
       // (0.6.256) Agrandir, Interpoler: the model, then its factor and what it makes; nothing else (its settings are in
       // its page of Paramètres › Modèles).
@@ -321,9 +310,9 @@ export function formulaire(studio) {
     }
     const transport = mediaTransport();
     staged.over.append(acts);
-    const tools = screenTools(workflow, staged.record);
-    bar.append(transport, tools.box);
-    return { preview, screen, bar, transport, heldGpu, busyElsewhere, chatBusy, picker: tools.picker };
+    bar.append(transport, screenTools(workflow, staged.record));
+    tailleAuBord(workflow, staged, Boolean(finish || etat.vue));
+    return { preview, screen, bar, transport, heldGpu, busyElsewhere, chatBusy };
   }
   return { form };
 }

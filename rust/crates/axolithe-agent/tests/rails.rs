@@ -145,7 +145,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
             workflows: &workflows,
             familles: &familles,
         },
-        creations_offertes: true,
+        creation: axolithe_core::blocs::Creation::Offerte,
         sans_accord: false,
         tours: 0,
         tours_max: 5,

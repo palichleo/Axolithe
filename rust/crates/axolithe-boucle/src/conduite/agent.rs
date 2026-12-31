@@ -37,7 +37,7 @@ use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EnCours, EtatTour};
 use axolithe_core::{Code, Probleme};
 use axolithe_outils::changements::Temoin;
-use axolithe_outils::questions::Questions;
+use axolithe_outils::posees::Posee;
 use axolithe_outils::sous_agent::Fin;
 use axolithe_outils::{
     Accord, Boite, Contexte, Demande, Ecoute, FinDeCommande, Genre as Demandee, Rendu, Sortie, Suivant, plan,
@@ -286,7 +286,7 @@ impl Accord for ParLaConduite {
         })
     }
 
-    fn interroger<'a>(&'a self, questions: &'a Questions) -> BoxFuture<'a, Option<Value>> {
+    fn interroger<'a>(&'a self, questions: &'a Posee) -> BoxFuture<'a, Option<Value>> {
         Box::pin(async move {
             let (demande, recu) = Interrogation::de_l_outil(questions);
             self.envoi.send(DemandeALaConduite::Questions(demande)).ok()?;
@@ -460,6 +460,14 @@ impl Conduite {
         let fait = self.faire_les_appels(appels, ecrits, &mut partis).await;
         self.en_cours = None;
         self.deja.reponse = None;
+        // Un bloc vient peut-être d'arriver : les outils, et ce que l'agent dit de la création, ne sont plus les mêmes.
+        if appels
+            .iter()
+            .any(|appel| nom_de_l_appel(appel) == axolithe_outils::bloc::NOM)
+        {
+            self.agent = None;
+            self.lire_l_agent().await;
+        }
         if let Err(arret) = &fait {
             let fin = match arret {
                 Arret::Arrete => Fin::Arrete,
@@ -1351,9 +1359,24 @@ impl Conduite {
                     Some(famille) => super::sous_agents::boite_du_genre(boite, famille.genre),
                     None => axolithe_outils::avec_les_sous_agents(boite),
                 });
-                self.agent = self.avec_les_anciennes(boite).await.map(std::sync::Arc::new)
+                let boite = self.avec_les_anciennes(boite).await;
+                self.agent = self.avec_un_bloc_absent(boite).map(std::sync::Arc::new)
             }
             Err(probleme) => tracing::warn!("Outils d'agent non donnés : {probleme}"),
         }
+    }
+
+    /// Avec l'outil qui propose un bloc, tant qu'il en manque un (jamais à un sous-agent) : seul dans sa boîte, l'Agent éteint.
+    fn avec_un_bloc_absent(&self, boite: Option<Boite>) -> Option<Boite> {
+        // (Personne ne verrait la carte d'une conversation cachée.)
+        let visible = self.famille.is_none() && !self.vivant.cachee();
+        let Some(outil) = self.services.modeles.bloc_absent().filter(|_| visible) else {
+            return boite;
+        };
+        let vide = || {
+            let ailleurs = axolithe_outils::Workspace::aucun(&self.services.donnees);
+            ailleurs.ok().map(|ailleurs| Boite::new(Arc::new(ailleurs), Vec::new()))
+        };
+        boite.or_else(vide).map(|boite| boite.avec(outil))
     }
 }

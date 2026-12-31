@@ -11,10 +11,6 @@
   color: var(--text-4);
   background: rgba(238, 232, 222, 0.03);
 }
-.cast-blank svg {
-  width: 18px;
-  height: 18px;
-}
 /* La fiche. Contre sa tuile, une fenêtre ; dans la fenêtre d’une prise, le panneau (personnage.css l’habille). */
 .cast-sheet {
   box-sizing: border-box;
@@ -74,8 +70,7 @@
   background: rgba(238, 232, 222, 0.06);
 }
 .cast-sheet-tool svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 .cast-sheet-remove.is-asking {
   padding: 0 9px;
@@ -94,9 +89,7 @@
   text-transform: uppercase;
 }
 .cast-sheet-title svg {
-  flex: none;
-  width: 11px;
-  height: 11px;
+  --petite: 1;
 }
 .cast-sheet-rule {
   flex: 1;
@@ -168,8 +161,7 @@ letter-spacing: -0.028em;
   background: rgba(238, 232, 222, 0.07);
 }
 .cast-sheet-pencil svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 /* Ses champs, ses noms en puces, ce qu'Axolithe ajoute toujours. */
 .cast-field-name {
@@ -233,8 +225,7 @@ letter-spacing: -0.028em;
   color: var(--ivoire);
 }
 .cast-name-remove svg {
-  width: 12px;
-  height: 12px;
+  --petite: 1;
 }
 .cast-name-add {
   display: flex;
@@ -254,8 +245,7 @@ letter-spacing: -0.028em;
   color: var(--ivoire);
 }
 .cast-name-add svg {
-  width: 13px;
-  height: 13px;
+  --petite: 1;
 }
 .cast-field-input.cast-name-field {
   width: 160px;
@@ -361,8 +351,7 @@ letter-spacing: -0.028em;
   display: grid;
 }
 .cast-sheet-thumb-remove svg {
-  width: 10px;
-  height: 10px;
+  --petite: 1;
 }
 .cast-sheet-more {
   border: 1px dashed rgba(238, 232, 222, 0.24);
@@ -371,8 +360,7 @@ letter-spacing: -0.028em;
   color: #a9a6a0;
 }
 .cast-sheet-more svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 .cast-sheet-plate {
   display: flex;
@@ -396,11 +384,6 @@ letter-spacing: -0.028em;
 .cast-sheet-plate.is-off {
   color: #5f5d58;
   cursor: default;
-}
-.cast-sheet-plate svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
 }
 .cast-sheet-plate-words {
   display: grid;
@@ -518,9 +501,8 @@ letter-spacing: -0.028em;
   cursor: pointer;
 }
 .cast-voice-button svg {
+  --petite: 1;
   order: -1;
-  width: 15px;
-  height: 15px;
 }
 .cast-voice-pick:disabled,
 .cast-voice-button:disabled {
@@ -550,8 +532,7 @@ letter-spacing: -0.028em;
   cursor: default;
 }
 .cast-voice-download svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 .cast-voice-consent {
   display: flex;
@@ -601,9 +582,7 @@ letter-spacing: -0.028em;
   outline: none;
 }
 .cast-way svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
+  --petite: 1;
 }
 .cast-ways.is-making {
   place-items: center;
@@ -674,8 +653,7 @@ letter-spacing: -0.028em;
   cursor: default;
 }
 .cast-sheet-action svg {
-  width: 12px;
-  height: 12px;
+  --petite: 1;
 }
 .cast-sheet-actions {
   display: flex;
@@ -707,8 +685,7 @@ letter-spacing: -0.028em;
   color: #f2dcd8;
 }
 .cast-sheet-leave svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 /* « Ses prises » : les plans de la bobine où il figure, un clic le montre. */
 div.cast-sheet-uses {
@@ -750,8 +727,7 @@ div.cast-sheet-uses {
   gap: 6px;
 }
 .cast-chooser-blank svg {
-  width: 12px;
-  height: 12px;
+  --petite: 1;
 }
 .cast-sheet-thumb-mark {
   position: absolute;

@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use axolithe_core::{Annulation, Code, Probleme};
+use axolithe_core::{Annulation, Code, Probleme, blocs};
 use axolithe_models::arbre::DEVINEURS;
 use serde::{Deserialize, Serialize};
 
@@ -64,14 +64,38 @@ pub trait Suivi: Send + Sync {
 pub struct Choix {
     pub emplacements: Emplacements,
     pub bureau: bool,
-    /// La création locale est possible ici : Python et ses bibliothèques s'installent (sinon, jamais).
+    /// Python et ses bibliothèques servent sur cet ordinateur (sa carte, son système).
     pub creation_possible: bool,
     /// La dictée (Qwen3-ASR), cochée par défaut.
     pub dictee: bool,
+    /// Les blocs à ajouter tout de suite (`axolithe_core::blocs`), par leur nom : aucun d'office. Une installation coupée d'avant eux avait
+    /// tout.
+    #[serde(default = "blocs_d_avant")]
+    pub blocs: Vec<String>,
     /// Installer les moteurs et ce qui se télécharge (les essais s'en passent).
     pub moteurs: bool,
     pub ancien: Option<PathBuf>,
     pub canal: String,
+}
+
+fn blocs_d_avant() -> Vec<String> {
+    let siens = blocs::fiches().iter().filter(|fiche| fiche.davant);
+    siens.map(|fiche| fiche.id.clone()).collect()
+}
+
+impl Choix {
+    /// Les fiches des blocs choisis.
+    pub fn fiches(&self) -> impl Iterator<Item = &'static blocs::Fiche> {
+        self.blocs.iter().filter_map(|id| blocs::fiche(id))
+    }
+
+    /// Python s'installe : un bloc choisi le demande, et il sert ici.
+    pub fn python(&self) -> bool {
+        self.creation_possible
+            && self
+                .fiches()
+                .any(|fiche| fiche.demande.iter().any(|piece| piece == blocs::PYTHON))
+    }
 }
 
 /// D'où vient le paquet.

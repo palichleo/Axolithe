@@ -270,7 +270,7 @@ test('(B20) « Boîtes » put on the plateau from « Ajouter », its window open
     [tile.className, tile.dataset.slot, word.textContent],
     ['studio-slot is-filled', 'boxes-0', 'Boîtes'],
   );
-  assert.deepEqual([pick.children[0].className, pick.find('studio-boxes-count')[0].textContent], ['icon-boxes', '0']);
+  assert.deepEqual([pick.children[0].className, pick.find('studio-boxes-count')[0].textContent], ['icon-boites', '0']);
   assert.deepEqual(
     [pick.title, pick.attributes['aria-label'], pick.attributes['aria-haspopup'], pick.attributes['aria-expanded']],
     ['Boîtes · 0', 'Boîtes · 0', 'dialog', 'true'],
@@ -696,7 +696,7 @@ test('the eye shows the boxes the model received in thin lines, their numbers ou
     ],
   );
   // Without the icons of the Studio, those of the page (a plain mark in a page without SVG).
-  assert.equal(eye.eye.children[0].className, 'icon-eye');
+  assert.equal(eye.eye.children[0].className, 'icon-oeil');
   const state = () => [eye.eye.attributes['aria-pressed'], eye.eye.title, lines.map(line => line.hidden)];
   assert.deepEqual(state(), ['true', eyeTip(3, true), [false, false, false]]);
   assert.equal(eyeTip(3, true), 'Ce que le modèle a reçu : les 3 boîtes. Cliquez pour voir l’image seule.');

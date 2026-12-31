@@ -4,6 +4,7 @@
 mod a_reprendre;
 mod agent;
 pub mod apercus;
+pub mod blocs;
 mod bobines;
 pub mod capacites;
 pub mod cartes;
@@ -61,6 +62,9 @@ use crate::etat::Etat;
 use crate::securite::garde;
 
 pub fn routeur(etat: Etat) -> Router {
+    let qui_creent = creation::routes_qui_creent()
+        .merge(file::routes_qui_creent())
+        .route_layer(middleware::from_fn_with_state(etat.clone(), blocs::exiger_la_creation));
     let routes = Router::new()
         .merge(systeme::routes())
         .merge(donnees::routes())
@@ -78,7 +82,9 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(catalogue::routes())
         .merge(conversion::routes())
         .merge(lab::routes())
+        .merge(blocs::routes())
         .merge(creation::routes())
+        .merge(qui_creent)
         .merge(file::routes())
         .merge(film::vue::routes())
         .merge(maquette::routes())

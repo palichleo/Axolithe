@@ -417,7 +417,7 @@ impl Modeles for ModelesAgent {
             Ok(CatalogueDuChat {
                 workflows: self.workflows.clone(),
                 familles: self.familles.clone(),
-                offertes: true,
+                creation: axolithe_core::blocs::Creation::Offerte,
                 sans_accord: false,
                 tours_max: 10,
                 table: None,
@@ -452,7 +452,7 @@ impl Modeles for ModelesAgent {
                     Some(_) => Workspace::par_travail(&self.workspace)?,
                     None => Workspace::dossier(choisi.as_deref().unwrap_or(&self.workspace))?,
                 },
-                creation: true,
+                creation: axolithe_outils::consignes::Creation::Offerte,
                 limites: Limites {
                     octets: 8 * 1024,
                     dossier: None,

@@ -1,7 +1,7 @@
-//! Les questions du modèle (`ask_user`, `axolithe_outils::questions`) posées à l'utilisateur : le tour attend, comme pour un accord
-//! (`Attente::Accord`, `kind: questions`), et ce qu'il répond est le résultat de l'appel. Celles d'un sous-agent que sa réponse
-//! attend passent par la conversation principale, avec son nom. Axolithe arrêté pendant l'attente, elles reviennent au
-//! lancement suivant (`reprise`).
+//! Ce que le modèle fait demander à l'utilisateur (`axolithe_outils::posees` : ses questions, un bloc à ajouter) : le tour attend, comme
+//! pour un accord (`Attente::Accord`, `kind: questions` ou `bloc`), et ce qu'il répond est le résultat de l'appel. Les questions d'un
+//! sous-agent que sa réponse attend passent par la conversation principale, avec son nom. Axolithe arrêté pendant l'attente, elles
+//! reviennent au lancement suivant (`reprise`).
 
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
@@ -9,7 +9,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::agent::{DemandeALaConduite, Demandeur, Pose, Retour};
 use super::{Arret, Conduite, Reponse};
 use crate::tour::{Attente, Effet, EtatTour};
-use axolithe_outils::questions::Questions;
+use axolithe_outils::posees::Posee;
 use axolithe_store::etapes::Genre;
 
 /// Ce que le modèle lira ; rien : arrêté avant la réponse.
@@ -17,7 +17,7 @@ type Dites = Option<Value>;
 
 /// Des questions en route vers la conduite qui les pose.
 pub(super) struct Interrogation {
-    questions: Questions,
+    questions: Posee,
     /// Le sous-agent qui les pose ; rien : la conversation elle-même.
     qui: Option<Demandeur>,
     pose: Pose,
@@ -26,7 +26,7 @@ pub(super) struct Interrogation {
 
 impl Interrogation {
     /// Celles d'un outil de cette conduite, et où viendra la réponse.
-    pub(super) fn de_l_outil(questions: &Questions) -> (Interrogation, oneshot::Receiver<Dites>) {
+    pub(super) fn de_l_outil(questions: &Posee) -> (Interrogation, oneshot::Receiver<Dites>) {
         let (retour, recu) = Retour::neuf(None);
         let demande = Interrogation {
             questions: questions.clone(),
@@ -69,7 +69,7 @@ impl Conduite {
         &mut self,
         effet: &Effet,
         principale: &mpsc::UnboundedSender<DemandeALaConduite>,
-        questions: &Questions,
+        questions: &Posee,
         demandeur: Demandeur,
         pose: &Pose,
     ) -> Result<Option<Dites>, Arret> {
@@ -96,7 +96,7 @@ impl Conduite {
     async fn poser_les_questions(
         &mut self,
         effet: &Effet,
-        questions: &Questions,
+        questions: &Posee,
         qui: Option<&Demandeur>,
         pose: Pose,
         demandeur: &mut Retour<Dites>,
@@ -114,7 +114,7 @@ impl Conduite {
             }
             None => {
                 self.vivant.etape_commence(Genre::Attend, "");
-                self.a_reprendre_aux_questions(effet.appel())
+                self.a_reprendre_aux_questions(effet.appel(), questions)
             }
         };
         self.changer(|d| {

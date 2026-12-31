@@ -4,7 +4,7 @@
  * one list (settings-search.mjs) and each tab says how many it holds, the others faded; a tab chosen then leaves the
  * search (`onLeaveSearch`) for that tab.
  */
-export function setupSettingsTabs({ list, onShow = () => {}, onLeaveSearch = () => {} }) {
+export function setupSettingsTabs({ list, onShow = () => {}, onLeaveSearch = () => {}, absent = () => false }) {
   const tabs = [...list.querySelectorAll('[role="tab"]')];
   const panelOf = tab => list.ownerDocument.getElementById(tab.getAttribute('aria-controls'));
   let current = tabs.find(tab => tab.getAttribute('aria-selected') === 'true') || tabs[0],
@@ -57,16 +57,18 @@ export function setupSettingsTabs({ list, onShow = () => {}, onLeaveSearch = () 
 
   for (const tab of tabs) tab.addEventListener('click', () => select(tab.dataset.settingsTab));
   list.addEventListener('keydown', event => {
-    const index = tabs.indexOf(event.target);
+    // (Un onglet d'un bloc absent n'est pas là.)
+    const shown = tabs.filter(tab => !absent(tab)),
+      index = shown.indexOf(event.target);
     if (index < 0) return;
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     const target =
       event.key === 'Home'
-        ? tabs[0]
+        ? shown[0]
         : event.key === 'End'
-          ? tabs.at(-1)
+          ? shown.at(-1)
           : step
-            ? tabs[(index + step + tabs.length) % tabs.length]
+            ? shown[(index + step + shown.length) % shown.length]
             : null;
     if (!target) return;
     event.preventDefault();

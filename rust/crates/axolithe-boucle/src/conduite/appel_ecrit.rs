@@ -216,7 +216,7 @@ mod essais {
         let dossier = tempfile::tempdir().expect("dossier");
         Arc::new(outils_d_agent(Options {
             workspace: Workspace::dossier(dossier.path()).expect("workspace"),
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             limites: Limites {
                 octets: 8 * 1024,
                 dossier: None,

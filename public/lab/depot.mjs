@@ -2,8 +2,8 @@
 import { bouton } from '../composants/bouton.mjs';
 import { noeud } from '../composants/noeud.mjs';
 
-/** `choisir(ancre)` ouvre la liste des modèles. */
-export function leDepot(etat, choisir) {
+/** `choisir(ancre)` ouvre la liste des modèles. `python` : ce qu'il faut au Lab pour la première fois (preparation.mjs). */
+export function leDepot(etat, choisir, python) {
   const titre = noeud('h3'),
     dit = noeud('p', { role: 'status' }),
     prendre = bouton({ mot: 'Choisir un modèle', action: () => choisir(prendre) }),
@@ -14,13 +14,19 @@ export function leDepot(etat, choisir) {
       noeud('i', { classe: 'lab-tombe' }),
       ...Array.from({ length: 15 }, (_, i) => noeud('i', { classe: i === 2 ? 'lab-trou' : '' })),
     ),
-    element = noeud('div', { classe: 'lab-depot' }, boite, titre, dit, prendre);
+    element = noeud('div', { classe: 'lab-depot' }, boite, titre, dit, prendre, python.gestes);
   let ouverte = null;
   return {
     element,
     montrer() {
-      const { lecture, choix, refus, modele } = etat;
+      const { lecture, choix, refus, modele, aPreparer } = etat;
       element.hidden = Boolean(modele);
+      prendre.hidden = Boolean(aPreparer);
+      const dits = python.dire(Boolean(aPreparer));
+      if (aPreparer) {
+        [titre.textContent, dit.textContent] = dits;
+        return;
+      }
       element.classList.toggle('refus', Boolean(refus));
       titre.textContent = lecture ? `Axolithe étudie ${lecture}` : choix ? `Ce dossier contient ${choix.length} modèles` : (refus?.title ?? 'Déposez un modèle');
       dit.textContent = lecture ? 'La première fois prend quelques secondes.' : choix ? 'Choisissez celui à convertir.' : (refus?.said ?? 'Axolithe en fera la meilleure version pour votre carte.');

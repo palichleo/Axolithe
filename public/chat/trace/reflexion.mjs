@@ -58,7 +58,7 @@ export function ligneDeReflexion({ ouvrir, anime = animer }) {
       return { chiffres, nombre, element: noeud('span', { data: { tip: dit }, hidden: true }, icone(dessin), nombre) };
     },
     lus = vitesse('descend', 'Tokens d’entrée par seconde', 5),
-    ecrits = vitesse('monte', 'Tokens de sortie par seconde', 2),
+    ecrits = vitesse('haut', 'Tokens de sortie par seconde', 2),
     vitesses = noeud('span', { classe: 'reflexion-vitesses', hidden: true }, lus.element, ecrits.element, noeud('em', { texte: 'tok/s' })),
     element = noeud(
       'button',

@@ -47,13 +47,6 @@
   background: var(--survol);
   color: var(--ivoire);
 }
-#settings .cloud-icon-button svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
 /* Grisé avec sa raison dans sa bulle (aria-disabled : il garde le pointeur et le focus). */
 #settings .cloud-page [aria-disabled='true'] {
   opacity: 0.45;
@@ -87,13 +80,6 @@
   flex: none;
   place-items: center;
   color: var(--gris-1);
-}
-#settings .cloud-mark svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
 }
 #settings .cloud-empty-text {
   display: flex;
@@ -167,8 +153,7 @@
   font: 400 13px/1 var(--sans);
 }
 #settings .cloud-lock svg {
-  width: 13px;
-  height: 13px;
+  --petite: 1;
 }
 /* La page d'un compte : la jauge des dépenses. */
 #settings .cloud-gauge > [data-settings-keywords] {
@@ -328,9 +313,7 @@
   font: 400 13.5px/1.45 var(--sans);
 }
 #settings .cloud-points svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
+  --petite: 1;
   margin-top: 2px;
   color: var(--text-3);
 }
@@ -400,8 +383,7 @@
 }
 /* Le « + » d'« Ajouter un compte » ; les pages de « Vos comptes » : un chevron, retourné pour la précédente. */
 #settings .cloud-head .settings-head-button > svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 #settings .cloud-pages {
   display: flex;
@@ -412,8 +394,7 @@
   color: var(--gris-1);
 }
 #settings .llm-page-turn > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
   transform: scaleX(-1);
 }
 #settings .llm-page-turn.is-next > svg {

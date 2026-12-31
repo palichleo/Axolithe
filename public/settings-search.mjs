@@ -5,7 +5,7 @@ const normalized = value =>
     .toLowerCase();
 /**
  * (0.6.652) The neighbour words (planche « La recherche » du 05/12): a word typed that belongs to a group finds the
- * places marked with its first word in their key words, not every text that holds it. « localiser » finds the four
+ * places marked with its first word in their key words, not every text that holds it. « localiser » finds the
  * places where a file or a folder is chosen; so do emplacement, dossier, chemin, fichier, où. Compared with their
  * accents and as whole words: « ou » (« ou bien ») is not « où ».
  */
@@ -103,6 +103,8 @@ export function setupSettingsSearch({
   tabName = () => '',
   onOpen = () => {},
   onRefresh = () => {},
+  /** Ce réglage est d'un bloc qui n'est pas là. */
+  absent = () => false,
 }) {
   let entries = [];
   /** The word found, marked in a name (accents left as they are). */
@@ -151,7 +153,7 @@ export function setupSettingsSearch({
       plain = terms.map(normalized);
     for (const item of dialog.querySelectorAll('[data-settings-item]')) {
       const panel = item.closest?.('[data-settings-panel]');
-      if (hiddenByPage(item, panel)) continue;
+      if (absent(item) || hiddenByPage(item, panel)) continue;
       const keywords = wordsOf(item.dataset?.settingsKeywords),
         section = item.closest?.('[data-settings-section]')?.dataset.settingsSection || '',
         whole = Boolean(item.dataset?.settingsName),

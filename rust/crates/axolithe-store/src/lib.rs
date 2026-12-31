@@ -37,6 +37,7 @@ pub mod apercus;
 pub mod arrivees;
 mod base;
 pub mod bilan;
+pub mod blocs;
 pub mod changements;
 pub mod cles;
 pub mod colle;

@@ -50,17 +50,6 @@
   height: 30px;
   color: var(--ivoire);
 }
-#original-dialog.media-window .take-player :is(svg, svg *) {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-#original-dialog.media-window .take-player svg {
-  width: 18px;
-  height: 18px;
-}
 /* Son coupé : le haut-parleur barré. */
 #original-dialog.media-window .take-player-sound.is-muted::after {
   position: absolute;

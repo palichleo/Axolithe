@@ -9,6 +9,8 @@ import { lire } from './modele/modele.mjs';
 const LONGUE = 400,
   /** Le moteur manque, ou il est trop vieux : c'est là qu'il s'installe. */
   SANS_MOTEUR = ['lab-chat-sans-moteur', 'lab-chat-illisible', 'lab-etude-sans-moteur'],
+  /** Il ne lui manque que Python (blocs/etat.mjs, `piece`). */
+  A_PREPARER = 'lab-a-preparer',
   AILLEURS = 'Déposez-en un autre.',
   sansPoint = phrase => phrase.replace(/\.$/, '');
 
@@ -51,12 +53,12 @@ export function leServeur(etat, { api, choisir, change }) {
   }
 
   // ------------------------------------------------------------------------------------------------ choisir un modèle
-  const refuser = refus => ({ modele: null, choix: null, refus });
+  const refuser = refus => ({ modele: null, choix: null, refus, aPreparer: null });
   /** Ce que la réponse du serveur dit de ce fichier : un modèle, plusieurs, ou pourquoi il ne se réduit pas. */
   function comprendre(lu) {
-    if (lu.choices) return { modele: null, refus: null, choix: lu.choices };
+    if (lu.choices) return { ...refuser(null), choix: lu.choices };
     const modele = lire(lu, etat.memoire);
-    if (modele) return { modele, refus: null, choix: null };
+    if (modele) return { ...refuser(null), modele };
     return refuser(lu.file.why ?? { title: sansPoint(lu.contexts?.find(un => un.why)?.why ?? ''), said: AILLEURS });
   }
   /**
@@ -72,7 +74,8 @@ export function leServeur(etat, { api, choisir, change }) {
     try {
       compris = comprendre(await demander('lab/preview', { path: chemin, guess: devine }));
     } catch (erreur) {
-      compris = refuser({ title: sansPoint(erreur.message), said: SANS_MOTEUR.includes(erreur.code) ? 'Paramètres › Application, à la ligne llama.cpp.' : AILLEURS });
+      if (erreur.code === A_PREPARER) compris = { ...refuser(null), aPreparer: { chemin } };
+      else compris = refuser({ title: sansPoint(erreur.message), said: SANS_MOTEUR.includes(erreur.code) ? 'Paramètres › Application, à la ligne llama.cpp.' : AILLEURS });
     } finally {
       clearTimeout(longue);
     }
@@ -96,6 +99,16 @@ export function leServeur(etat, { api, choisir, change }) {
     });
     if (aEtudier) await etudierLeModele(modele.file.path, avant);
   }
+  /** Python est là, ou l'utilisateur s'en passe : le modèle qui l'attendait est repris. */
+  async function reprendre({ sansPython = false } = {}) {
+    const voulu = etat.aPreparer;
+    if (!voulu) return;
+    etat.changer({ aPreparer: null, sansPython });
+    await prendre(voulu.chemin);
+    if (voulu.reduire && etat.chemin === voulu.chemin && etat.phase === 'pret') await reduire();
+  }
+  /** Ce que l'on demande au serveur, avec ou sans Python. */
+  const avecOuSans = demande => (etat.sansPython ? { ...demande, without: true } : demande);
   async function unAutreFichier() {
     await tenter(async () => {
       const chemin = await choisir();
@@ -110,8 +123,9 @@ export function leServeur(etat, { api, choisir, change }) {
       if (enRoute(avant)) await arreterCelleDuServeur();
       if (etat.chemin !== chemin || etat.arretee) return;
       try {
-        await demander('lab/analysis', { path: chemin });
+        await demander('lab/analysis', avecOuSans({ path: chemin }));
       } catch (erreur) {
+        if (erreur.code === A_PREPARER) return void (etat.chemin === chemin && etat.changer({ ...refuser(null), etude: null, arrive: false, aPreparer: { chemin } }));
         if (etat.chemin === chemin) etat.changer({ etude: null, arrive: false });
         throw erreur;
       }
@@ -153,8 +167,14 @@ export function leServeur(etat, { api, choisir, change }) {
   const reduire = () =>
       tenter(async () => {
         const { modele, taille, contexte, devine } = etat,
-          voulu = { path: etat.chemin, ...(modele.chat && { go: taille, context: contexte, guess: devine }) },
-          travail = await demander('lab/convert', voulu);
+          voulu = { path: etat.chemin, ...(modele.chat && { go: taille, context: contexte, guess: devine }) };
+        let travail;
+        try {
+          travail = await demander('lab/convert', avecOuSans(voulu));
+        } catch (erreur) {
+          if (erreur.code !== A_PREPARER) throw erreur;
+          return void etat.changer({ ...refuser(null), aPreparer: { chemin: voulu.path, reduire: true } });
+        }
         etat.changer({ ...(!etat.reduit && { travail: { ...travail, parts: travail.parts ?? [] } }), choisie: -1, libre: false });
       }),
     arreterLaReduction = () => tenter(() => demander('generation/conversion/cancel', {})),
@@ -248,6 +268,7 @@ export function leServeur(etat, { api, choisir, change }) {
   return {
     listeLue: () => liste,
     prendre,
+    reprendre,
     deviner,
     unAutreFichier,
     arreterLEtude,

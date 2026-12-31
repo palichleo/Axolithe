@@ -109,8 +109,6 @@
   text-align: center;
 }
 .scene .studio-blank > svg {
-  width: 40px;
-  height: 40px;
   opacity: 0.5;
 }
 /* Le nom de la prise, dans le cadre. */
@@ -140,8 +138,7 @@
   font-weight: 400;
 }
 .scene .player-tag > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 /* Un son : ses barres. */
 .scene .studio-bars {
@@ -214,13 +211,7 @@
   white-space: nowrap;
 }
 .scene .output-action > svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
   opacity: 0.85;
-}
-.scene .output-action > svg:not(.icone) {
-  stroke-width: 1.9;
 }
 .scene .output-action:hover:not(:disabled) > svg {
   opacity: 1;
@@ -443,10 +434,6 @@
   color: var(--gris-2);
   transition: color var(--d-couleur);
 }
-.scene :is(.studio-step, .studio-tool, .studio-play) > svg {
-  width: 17px;
-  height: 17px;
-}
 .scene .studio-play {
   width: 44px;
   height: 38px;
@@ -516,6 +503,28 @@
   display: none;
 }
 
+/* Le format et la taille de ce qui sera créé, au milieu du bord bas du cadre (ecran/bord.mjs). « --cadre » : sa hauteur. */
+.scene .studio-next {
+  position: relative;
+  top: calc(var(--cadre, 100%) / 2);
+  z-index: 6;
+  border-radius: var(--r-petit);
+  background: var(--panneau);
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.12);
+  visibility: visible;
+  transition: top var(--d-moyen) var(--arrive);
+}
+.scene .montage-stage > .studio-next {
+  grid-area: 1 / 1;
+  --cadre: min(100cqh - 40px, (100cqw - 36px) / var(--ratio, 1.7778));
+}
+.scene .studio-next .format-bouton {
+  height: 28px;
+}
+.scene:fullscreen .studio-next {
+  display: none;
+}
+
 /* ---------- la bobine sur la scène */
 .scene .montage-stage {
   position: relative;
@@ -530,6 +539,7 @@
   box-shadow: inset 0 0 0 1.5px var(--ivoire);
 }
 .scene .montage-frame {
+  grid-area: 1 / 1;
   position: relative;
   width: min(100cqw - 36px, (100cqh - 40px) * var(--ratio, 1.7778));
   overflow: hidden;
@@ -650,10 +660,6 @@
   height: 30px;
   color: var(--gris-2);
   transition: color var(--d-couleur);
-}
-.scene :is(.montage-step, .montage-tool, .montage-play) > svg {
-  width: 17px;
-  height: 17px;
 }
 .scene .montage-play {
   width: 44px;

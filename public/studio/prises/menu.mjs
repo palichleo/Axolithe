@@ -51,9 +51,9 @@ export function menuDesPrises(studio) {
    * faire un lieu » of an image, the actions of the Studio, « Ouvrir », « Supprimer ». (0.6.928, Léo le 14/12 : « il
    * faut que ce soit homogène ») The same menu from the Archives (app.js): `act(run)` runs an action of the Studio where
    * it belongs (the Studio of the conversation of the take, brought on screen first); `gone(record)` is told once
-   * « Supprimer » took it away; `lay()`: « Mettre dans la bobine ».
+   * « Supprimer » took it away; `lay()`: « Mettre dans la bobine ». `creates` à faux (rien ne crée ici) : la voir et la garder.
    */
-  function takeMenu(record, anchor, focus = anchor, { act = run => run(), gone = () => {}, lay = () => act(() => void montage.lay(record)) } = {}) {
+  function takeMenu(record, anchor, focus = anchor, { act = run => run(), gone = () => {}, lay = () => act(() => void montage.lay(record)), creates = true } = {}) {
     const output = record.outputs?.[record.outputIndex ?? 0] ?? {},
       take = output.take,
       projet = montage.projetDe(record),
@@ -108,13 +108,14 @@ export function menuDesPrises(studio) {
       });
     if (output.originalUrl) entries.push({ id: 'download', label: 'Télécharger', title: '', run: () => saveFile(output) });
     // (Maquette, « menu d'une prise ») Toujours le même ordre : la voir, la changer, la distribution, la garder.
-    const lines = [];
-    for (const group of [
-      ['details', 'reel'],
-      ['extend', 'edit', 'refilm', 'reangle', 'upscale', 'interpolate', 'animate', 'object'],
-      ['character', 'place'],
-      ['remake', 'copy', 'download', 'delete'],
-    ]) {
+    const lines = [],
+      groups = [
+        ['details', 'reel'],
+        ['extend', 'edit', 'refilm', 'reangle', 'upscale', 'interpolate', 'animate', 'object'],
+        ['character', 'place'],
+        ['remake', 'copy', 'download', 'delete'],
+      ];
+    for (const group of creates ? groups : [['details'], ['copy', 'download', 'delete']]) {
       const shown = group.flatMap(id => entries.filter(entry => entry.id === id));
       if (shown.length) lines.push(...(lines.length ? [null] : []), ...shown);
     }

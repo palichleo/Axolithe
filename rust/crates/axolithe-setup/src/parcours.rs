@@ -186,7 +186,7 @@ impl Parcours {
             if choix.dictee {
                 suivants.push(Travail::Dictee);
             }
-            if choix.creation_possible {
+            if choix.python() {
                 suivants.push(Travail::Python);
             }
         }
@@ -408,7 +408,28 @@ impl Parcours {
             }
             self.executer(element).await;
         }
+        self.ajouter_les_blocs().await;
         self.finir_la_boucle().await;
+    }
+
+    /// Les blocs choisis sont là dès l'ouverture d'Axolithe, une fois leur Python prêt ; sinon, ils s'y ajouteront.
+    async fn ajouter_les_blocs(&self) {
+        let choisis: Vec<String> = self.choix.fiches().map(|fiche| fiche.id.clone()).collect();
+        let attend = |ligne: &Ligne| ligne.element == Travail::Python && ligne.etat != Etat::Pret;
+        if choisis.is_empty() || self.annulation.est_annulee() || self.interne().elements.iter().any(attend) {
+            return;
+        }
+        let ajoutes = async {
+            let base = self.axolithe().await?.base.clone();
+            let ajouter = move |connexion: &mut _| {
+                let mut choisis = choisis.iter();
+                choisis.try_for_each(|id| axolithe_store::blocs::mettre(connexion, id, true))
+            };
+            base.faire(ajouter).await
+        };
+        if let Err(probleme) = ajoutes.await {
+            tracing::warn!("blocs non ajoutés : {probleme}");
+        }
     }
 
     /// La fin de la boucle : le modèle choisi entre-temps se prend, puis un modèle choisi plus tard se prendra seul.
@@ -861,7 +882,7 @@ impl Suivi for SuiviDuProgramme {
 /// La place qu'Axolithe prendra, disque par disque : `(disque, besoin, libre, total)`.
 pub fn place(choix: &Choix, programme: u64, reprise: u64) -> Vec<(String, u64, u64, u64)> {
     let e = &choix.emplacements;
-    let python = if choix.creation_possible {
+    let python = if choix.python() {
         axolithe_engines::python::environnement::place_prise(
             axolithe_engines::python::environnement::Systeme::courant().os,
         )

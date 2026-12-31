@@ -37,7 +37,7 @@ pub const GARDER_A_COTE: u64 = 2 * 1024 * 1024 * 1024;
 /// Les réglages de la génération qui touchent au moteur (`generation.json`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReglagesMoteur {
-    /// La génération locale est allumée.
+    /// La création est là : le moteur démarre avec Axolithe. Sinon son environnement ne sert qu'aux commandes à part (le Lab).
     pub active: bool,
     /// Le Python de l'utilisateur (Paramètres › Génération) ; rien : l'environnement privé.
     pub python: Option<PathBuf>,
@@ -212,12 +212,19 @@ impl MoteurPython {
         self.reglages().clone()
     }
 
-    /// Les réglages ont changé (étape 5 : `generation.save`). Un autre Python ou la génération coupée arrêtent ce
-    /// qui tourne.
+    /// Les réglages ont changé (étape 5 : `generation.save`) : un autre Python arrête ce qui tourne.
     pub async fn regler(&self, reglages: ReglagesMoteur) {
         let ancien = std::mem::replace(&mut *self.reglages(), reglages.clone());
-        if ancien.python != reglages.python || (ancien.active && !reglages.active) {
+        if ancien.python != reglages.python {
             self.0.environnement.annuler().await;
+            self.0.moteur.fermer().await;
+        }
+    }
+
+    /// La création arrive, ou s'en va : le moteur s'arrête alors. Une préparation continue, le Lab l'a peut-être demandée.
+    pub async fn servir_la_creation(&self, active: bool) {
+        let avant = std::mem::replace(&mut self.reglages().active, active);
+        if avant && !active {
             self.0.moteur.fermer().await;
         }
     }

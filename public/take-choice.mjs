@@ -13,12 +13,12 @@ import { glowMask } from './media-light.mjs';
 
 /** Its acts, in their order: their name for the page, their drawing, their words. */
 export const CHOICE_ACTS = [
-  ['download', 'download', 'Télécharger'],
-  ['bobine', 'reel', 'Mettre dans une bobine'],
-  ['favorite', 'star', 'Favoris'],
-  ['like', 'like', 'J’aime'],
-  ['dislike', 'dislike', 'Je n’aime pas'],
-  ['remove', 'trash', 'Supprimer'],
+  ['download', 'tele', 'Télécharger'],
+  ['bobine', 'film', 'Mettre dans une bobine'],
+  ['favorite', 'etoile', 'Favoris'],
+  ['like', 'pouce', 'J’aime'],
+  ['dislike', 'pouceb', 'Je n’aime pas'],
+  ['remove', 'corb', 'Supprimer'],
 ];
 
 /**
@@ -59,6 +59,7 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
     const button = (acts[id] = node('button', 'library-act'));
     button.type = 'button';
     button.dataset.act = id;
+    if (id === 'bobine') button.dataset.avec = 'creation';
     button.append(icon(glyph), node('span', '', words));
     button.onclick = () => {
       if (button.getAttribute('aria-disabled') === 'true') return void notice(button.dataset.tip || words);
@@ -67,7 +68,7 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
   }
   const close = node('button', 'library-act is-close');
   close.type = 'button';
-  close.append(icon('close'));
+  close.append(icon('x'));
   close.setAttribute('aria-label', 'Tout désélectionner');
   close.dataset.tip = 'Tout désélectionner (Échap)';
   close.onclick = () => letGo();

@@ -46,7 +46,7 @@ export function retirees(studio) {
     const piece = slot(workflow, role, index, {
       label,
       word: member ? member.name : video ? WORDS.follow : sound ? ROLES[role] : (WORDS[role] ?? 'Image'),
-      picto: member ? (member.kind === 'place' ? 'place' : 'person') : video ? 'video' : (PICTO[role] ?? (subject ? null : 'image')),
+      picto: member ? (member.kind === 'place' ? 'lieu' : 'perso') : video ? 'anime' : (PICTO[role] ?? (subject ? null : 'cree')),
       badge: member ? '' : subject ? '@' + (index + 1) : '',
       // (0.6.722) The reply, kept for LTX 2.5 under a model that takes none.
       media: video ? 'video' : sound ? 'audio' : 'image',

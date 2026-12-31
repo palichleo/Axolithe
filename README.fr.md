@@ -131,7 +131,7 @@ Mesurés le 27 décembre 2026, sauf mention, sur une **RTX 3090** (24 Go, limit�
 **Windows**
 
 1. Téléchargez `Installer-Axolithe-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 57 Mo.
-2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur (plusieurs Go avec une carte NVIDIA). Coupé, il reprend où il en était.
+2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur. Coupé, il reprend où il en était. Le Studio (images, vidéos, sons, 3D : 2,1 Go de plus) s'ajoute ici, ou plus tard dans Axolithe avec le « + », en haut à droite.
 3. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas signé par un certificat Windows. Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
 **Linux** (x86_64, WebKitGTK 4.1) : téléchargez `Installer-Axolithe-<version>-linux-x86_64.tar.gz`, extrayez-le, puis lancez `Installer Axolithe.sh` (clic droit, « Exécuter comme un programme », ou dans un terminal). S’il manque WebKitGTK, il dit quoi installer.

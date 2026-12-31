@@ -86,8 +86,8 @@ export function deleteQuestion({
     no = node('button', 'studio-confirm-no'),
     yes = node('button', 'studio-confirm-yes');
   no.type = yes.type = 'button';
-  no.append(icon('close'));
-  yes.append(icon('trash'));
+  no.append(icon('x'));
+  yes.append(icon('corb'));
   no.onclick = () => onKeep();
   yes.onclick = () => onDelete();
   ask.setAttribute('role', 'alertdialog');

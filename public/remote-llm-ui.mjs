@@ -681,14 +681,14 @@ export function setupRemoteModels({
     pick.append(head, node('span', 'llm-path', `${host(item.baseUrl)} · ${item.model}`));
     pick.disabled = edit.disabled = removing.disabled = busy || off;
     pick.onclick = () => void select(item.id);
-    edit.append(icon('edit'));
+    edit.append(icon('ecrit'));
     edit.title = 'Modifier';
     edit.setAttribute('aria-label', 'Modifier ' + item.name);
     edit.onclick = () => {
       settle();
       open(item);
     };
-    removing.append(icon('trash'));
+    removing.append(icon('corb'));
     removing.title = 'Retirer de la liste';
     removing.setAttribute('aria-label', 'Retirer ' + item.name + ' de la liste');
     removing.onclick = () => void remove(item.id);
@@ -710,7 +710,7 @@ export function setupRemoteModels({
   function settingsButton(name, onclick, busy) {
     const button = node('button', 'llm-edit llm-settings');
     button.type = 'button';
-    button.append(icon('sliders'));
+    button.append(icon('regl'));
     button.title = 'Réglages de ' + name;
     button.setAttribute('aria-label', 'Réglages de ' + name);
     button.disabled = busy || off;

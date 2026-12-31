@@ -151,8 +151,7 @@ export function setupModele(a) {
             ? 'Aucune bobine ici.'
             : a.runs.length || a.bobines.length
               ? 'Aucune prise avec ces filtres.'
-              : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat ' +
-                'arrivent ici.',
+              : 'Aucune création pour l’instant. Vos images, vos vidéos et vos sons arrivent ici.',
       ),
     );
   }

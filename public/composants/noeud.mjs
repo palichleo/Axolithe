@@ -21,7 +21,7 @@ export function noeud(balise, traits = {}, ...enfants) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
-/** Une icône de la maquette (index.html, `k-…`) : `icone('roue')`. `taille` : '', 'petite' (14) ou 'grande' (22). */
+/** Une icône (index.html, `k-…`) : `icone('roue')`. `taille` : '' (18), 'petite' (14) ou 'grande' (36). */
 export function icone(nom, taille = '') {
   const svg = document.createElementNS(SVG, 'svg'),
     dessin = document.createElementNS(SVG, 'use');

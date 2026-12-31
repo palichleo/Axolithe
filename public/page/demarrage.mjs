@@ -167,6 +167,8 @@ export function demarrage(axolithe) {
       await Promise.race([
         (async () => {
           const fonts = [...(document.fonts ?? [])].map(face => face.load().catch(() => {}));
+          // Sans rien qui crée, il n'y a pas de Studio à préparer.
+          if (!axolithe.blocs.apporte('creation')) return void (await Promise.all(fonts));
           const read = axolithe.studioUI.prefetch();
           // (0.6.601) In the window of Axolithe, the Studio drawn out of sight once the logo of its start has left:
           // its last images are not held by the page at work (sceneStill).

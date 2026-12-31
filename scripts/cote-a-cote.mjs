@@ -16,9 +16,10 @@
  *   attendre(code, ms)     attend que `code` soit vrai
  *   poster(chemin, corps)  une demande au serveur d'essai, avec la clé de la page ('/api/…')
  *   dire(tour, conversation, evenement)   un événement de la boucle, sur le fil (`/api/essai/fil`)
- *   remplacer(motif, reponse)   la page reçoit `reponse` pour toute adresse qui contient `motif` ; null : la vraie
+ *   remplacer(motif, reponse, statut)   la page reçoit `reponse` (statut 200) pour toute adresse qui contient `motif` ; null : la vraie
  *   pause(ms)
- * Une situation que la maquette n'a pas porte `seule: true` (Object.assign) : l'image ne montre que l'application.
+ * Une situation que la maquette n'a pas porte `seule: true` (Object.assign) : l'image ne montre que l'application. `sansBlocs: true` :
+ * aucun bloc n'est ajouté (le Studio), et il manque Python.
  *
  * Un serveur d'essai neuf (données jetées à la fin), un navigateur sans fenêtre, rien sur la carte graphique.
  *   --sans-webgl       comme sur une machine sans carte utilisable : les images fixes
@@ -127,6 +128,7 @@ try {
     try {
       await application.aller(adresse);
       await application.attendre(`document.body.dataset.view && document.documentElement.dataset.fond`, 15_000);
+      await poserLesBlocs(application.outils(adresse), scenes[nom].sansBlocs);
       await pause(800);
       await scenes[nom]({ ...application.outils(adresse), donnees });
       await pause(900);
@@ -153,6 +155,14 @@ try {
   await rm(travail, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 }).catch(() => {});
 }
 process.exit(echecs ? 1 : 0);
+
+/** Les données sont neuves, donc sans aucun bloc : ils sont ajoutés, sauf pour une situation `sansBlocs`, où il manque aussi Python. */
+async function poserLesBlocs({ poster, attendre }, sans) {
+  const piece = sans ? { octets: 2_300_000_000, secondes: 12 } : { octets: 0, secondes: 0 };
+  const { blocs } = await poster('/api/essai/piece', { nom: 'python', ...piece });
+  for (const { id } of blocs) await poster(`/api/blocs/${sans ? 'retirer' : 'ajouter'}`, { id });
+  await attendre(`getComputedStyle(document.getElementById('settings-tab-workflows')).display ${sans ? '===' : '!=='} 'none'`);
+}
 
 async function jusque(lire, delai, dire) {
   for (const fin = Date.now() + delai; Date.now() < fin; await pause(120)) {
@@ -190,14 +200,14 @@ async function ouvrirOnglet(cible) {
     else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') erreurs.push(params.args.map(un => un.value ?? un.description).join(' ').slice(0, 200));
     else if (method === 'Log.entryAdded' && params.entry.level === 'error') erreurs.push(`${params.entry.text} ${params.entry.url ?? ''}`);
     else if (method === 'Fetch.requestPaused') {
-      const [, corps] = [...remplacees].find(([motif]) => params.request.url.includes(motif)) ?? [];
-      void (corps === undefined
+      const [, reponse] = [...remplacees].find(([motif]) => params.request.url.includes(motif)) ?? [];
+      void (!reponse
         ? envoyer('Fetch.continueRequest', { requestId: params.requestId })
         : envoyer('Fetch.fulfillRequest', {
             requestId: params.requestId,
-            responseCode: 200,
+            responseCode: reponse.statut,
             responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
-            body: Buffer.from(JSON.stringify(corps)).toString('base64'),
+            body: Buffer.from(JSON.stringify(reponse.corps)).toString('base64'),
           })
       ).catch(() => {});
     }
@@ -289,9 +299,9 @@ async function ouvrirOnglet(cible) {
             await envoyer('Input.dispatchKeyEvent', { type: type === 'keyDown' && !texte ? 'rawKeyDown' : type, key: touche, code: touche, windowsVirtualKeyCode: code, ...(type === 'keyDown' && texte ? { text: texte } : {}) });
           await pause(60);
         },
-        remplacer: async (motif, reponse) => {
-          if (reponse === null) remplacees.delete(motif);
-          else remplacees.set(motif, reponse);
+        remplacer: async (motif, corps, statut = 200) => {
+          if (corps === null) remplacees.delete(motif);
+          else remplacees.set(motif, { corps, statut });
           await envoyer('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
         },
       };

@@ -111,6 +111,8 @@ export function restauration(axolithe) {
    */
   async function reprendreLEndroit(page) {
     if (!page) return;
+    // (Le bloc du Studio a pu partir entre-temps : son lieu n'est plus là.)
+    if (['studio', 'bobine'].includes(page.vue) && !axolithe.blocs.apporte('creation')) page = { ...page, vue: 'chat' };
     const vueLa = async vue => {
       for (const fin = Date.now() + 4000; state.view !== vue && Date.now() < fin; ) await new Promise(suite => setTimeout(suite, 40));
     };

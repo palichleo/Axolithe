@@ -337,11 +337,11 @@ export function setupLecture(b) {
     loop.setAttribute('aria-pressed', String(looping));
     tip(loop, looping ? 'Boucle : la bobine reprend au début' : 'Boucle');
     mute.setAttribute('aria-pressed', String(quiet));
-    if (mute.dataset.quiet !== String(quiet)) mute.replaceChildren(b.icon(quiet ? 'volume-off' : 'volume'));
+    if (mute.dataset.quiet !== String(quiet)) mute.replaceChildren(b.icon(quiet ? 'muet' : 'vol'));
     mute.dataset.quiet = String(quiet);
     tip(mute, quiet ? 'Remettre le son' : 'Couper le son');
     const whole = fullOf() === section;
-    if (full.dataset.full !== String(whole)) full.replaceChildren(b.icon(whole ? 'fullscreen-exit' : 'fullscreen'));
+    if (full.dataset.full !== String(whole)) full.replaceChildren(b.icon(whole ? 'reduire' : 'plein'));
     full.dataset.full = String(whole);
     tip(full, whole ? 'Quitter le plein écran (Échap)' : 'Plein écran');
   }

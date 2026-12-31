@@ -55,10 +55,10 @@ export function prolonger(studio) {
     preview.alt = '';
     preview.draggable = false;
     mark.setAttribute('aria-hidden', 'true');
-    mark.append(icon('forward'));
-    pick.append(seen ? preview : icon('video'), mark);
+    mark.append(icon('avance'));
+    pick.append(seen ? preview : icon('anime'), mark);
     tile.append(pick);
-    const remove = button('studio-slot-remove', '', leaveProlong, 'close');
+    const remove = button('studio-slot-remove', '', leaveProlong, 'x');
     remove.setAttribute('aria-label', 'Retirer la vidéo à prolonger');
     remove.title = 'Retirer';
     tile.append(remove);

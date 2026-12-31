@@ -306,8 +306,11 @@ export function setupAutorisations({ racine, node, donnees, reglerAgent, reglerC
 
   /** Le bloc redessiné d'après ce que la page sait maintenant (un compte connecté, un niveau changé…). */
   function peindre() {
-    const { vue, remote, cloud, creationLocale } = donnees();
+    const { vue, remote, cloud, creationLocale, creer = true } = donnees();
     const actives = { creation: vue?.creation !== false, agent: vue?.agent === true };
+    // Rien ne crée ici : l'agent seul, sans rien à choisir.
+    if (!creer) mode = 'agent';
+    onglets.hidden = !creer;
     for (const [capacite, element] of Object.entries(cartes)) {
       const choisie = mode === capacite;
       element.setAttribute('aria-selected', String(choisie));

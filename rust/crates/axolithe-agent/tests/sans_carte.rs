@@ -9,6 +9,7 @@ use axolithe_agent::catalogue::Catalogue;
 use axolithe_agent::corps::{self, Contexte};
 use axolithe_agent::directeur;
 use axolithe_agent::formulation::Formulation;
+use axolithe_core::blocs::Creation;
 use serde_json::{Map, Value, json};
 
 const RAISON: &str = "Aucune carte graphique NVIDIA n’a été trouvée sur cet ordinateur.";
@@ -16,7 +17,7 @@ const RAISON: &str = "Aucune carte graphique NVIDIA n’a été trouvée sur cet
 /// Les noms des outils et les consignes d'une demande, les workflows livrés étant tous absents pour cette raison.
 fn demande_avec(
     genre: &str,
-    creations_offertes: bool,
+    creation: Creation,
     formulation: Formulation,
     table: Option<&directeur::Etat>,
 ) -> (Vec<String>, String) {
@@ -54,7 +55,7 @@ fn demande_avec(
             workflows: &workflows,
             familles: &familles,
         },
-        creations_offertes,
+        creation,
         sans_accord: false,
         tours: 0,
         tours_max: 5,
@@ -77,23 +78,23 @@ fn cree(noms: &[String]) -> bool {
 
 #[test]
 fn sans_carte_aucun_outil_de_creation_et_la_raison_dans_les_consignes() {
-    let (noms, consignes) = demande_avec("hardware", true, Formulation::Rails, None);
+    let (noms, consignes) = demande_avec("hardware", Creation::Offerte, Formulation::Rails, None);
     assert!(!cree(&noms), "{noms:?}");
     assert!(
         consignes.starts_with("Tu es un assistant.\n\n") && consignes.contains(RAISON),
         "{consignes}"
     );
-    let (noms, consignes) = demande_avec("hardware", true, Formulation::Capable, None);
+    let (noms, consignes) = demande_avec("hardware", Creation::Offerte, Formulation::Capable, None);
     assert!(!cree(&noms), "{noms:?}");
     assert!(consignes.contains(RAISON), "{consignes}");
     // La Création éteinte par l'utilisateur : rien à expliquer.
-    let (_, consignes) = demande_avec("hardware", false, Formulation::Rails, None);
+    let (_, consignes) = demande_avec("hardware", Creation::Eteinte, Formulation::Rails, None);
     assert!(!consignes.contains(RAISON), "{consignes}");
 }
 
 #[test]
 fn un_modele_a_telecharger_reste_offert() {
-    let (noms, consignes) = demande_avec("files", true, Formulation::Rails, None);
+    let (noms, consignes) = demande_avec("files", Creation::Offerte, Formulation::Rails, None);
     assert!(noms.iter().any(|nom| nom == "create_image"), "{noms:?}");
     assert!(!consignes.contains(RAISON), "{consignes}");
 }
@@ -108,10 +109,15 @@ fn sans_carte_un_compte_en_ligne_cree_toujours() {
         defauts: Map::new(),
         ..directeur::Etat::default()
     };
-    let (noms, consignes) = demande_avec("hardware", true, Formulation::Rails, Some(&en_ligne(true)));
+    let (noms, consignes) = demande_avec("hardware", Creation::Offerte, Formulation::Rails, Some(&en_ligne(true)));
     assert!(cree(&noms), "{noms:?}");
     assert!(!consignes.contains(RAISON), "{consignes}");
-    let (noms, consignes) = demande_avec("hardware", true, Formulation::Rails, Some(&en_ligne(false)));
+    let (noms, consignes) = demande_avec(
+        "hardware",
+        Creation::Offerte,
+        Formulation::Rails,
+        Some(&en_ligne(false)),
+    );
     assert!(!cree(&noms), "{noms:?}");
     assert!(consignes.contains(RAISON), "{consignes}");
 }

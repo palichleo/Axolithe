@@ -46,6 +46,9 @@ pub struct Options {
     /// Sans la dictée (Qwen3-ASR).
     #[arg(long = "sans-dictee")]
     pub sans_dictee: bool,
+    /// Un bloc à ajouter tout de suite, par son nom (`studio`) ; sinon, il s'ajoute plus tard dans Axolithe.
+    #[arg(long = "bloc")]
+    pub blocs: Vec<String>,
     /// Rien à télécharger : ni moteurs, ni dictée, ni Python (les essais).
     #[arg(long = "sans-moteurs")]
     pub sans_moteurs: bool,
@@ -177,6 +180,7 @@ impl Options {
             bureau: self.bureau,
             creation_possible,
             dictee: !self.sans_dictee,
+            blocs: self.blocs.clone(),
             moteurs: !self.sans_moteurs,
             ancien: self.ancien.as_deref().map(absolu),
             canal: self.canal.clone(),

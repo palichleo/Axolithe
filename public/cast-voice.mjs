@@ -103,7 +103,7 @@ export function voiceLine({
   heading.append(node('span', '', 'Sa voix'), node('span', 'cast-sheet-rule'));
   box.append(heading);
   // (Its sign before its word: prises/fiche.css puts it there.)
-  listen.append(icon('volume'));
+  listen.append(icon('vol'));
   pick.setAttribute('aria-label', 'Voix de ' + member.name);
   for (const control of [listen, record, tell]) control.type = 'button';
   agreed.type = 'checkbox';
@@ -238,7 +238,7 @@ export function voiceLine({
   // download followed until it is there (runner/downloads.json).
   const download = node('button', 'cast-voice-download');
   download.type = 'button';
-  download.append(icon('download'));
+  download.append(icon('tele'));
   function offer() {
     const left = state?.model?.left ?? 0;
     if (state?.installed || !left || state?.job?.state === 'running') return download.remove?.();

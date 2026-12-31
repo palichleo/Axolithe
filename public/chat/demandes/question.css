@@ -277,8 +277,7 @@ body .composer[data-question] {
     border-color var(--d-couleur);
 }
 .interroge-case > .icone {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 [aria-pressed='true'] > .interroge-case {
   border-color: var(--ivoire);

@@ -25,7 +25,7 @@
   color: #ddd8cf;
   font-size: var(--t-bouton);
 }
-.menu-dossier .rang > :is(.icone, .signe) {
+.menu-dossier .rang > .signe {
   flex: none;
 }
 .menu-dossier .rang > .icone {
@@ -94,9 +94,6 @@
   color: var(--gris-1);
   font-weight: 400;
   cursor: text;
-}
-.model-menu > .model-menu-search > .icone {
-  flex: none;
 }
 .model-menu-filter {
   flex: 1;

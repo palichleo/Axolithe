@@ -48,6 +48,8 @@ pub enum Genre {
     Memoire,
     /// Les copies des conversations : le disque choisi est débranché (`absent`), dit une fois.
     Copies,
+    /// Un bloc s'ajoute, est là ou s'en va, ou une pièce commune avance : ce que `GET /api/blocs` répond.
+    Blocs,
 }
 
 impl Genre {
@@ -71,6 +73,7 @@ impl Genre {
             Genre::Lecture => "lecture",
             Genre::Memoire => "memoire",
             Genre::Copies => "copies",
+            Genre::Blocs => "blocs",
         }
     }
 }

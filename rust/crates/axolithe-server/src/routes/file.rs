@@ -25,12 +25,18 @@ use crate::routes::{a_reprendre, traces};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/file", route_get(lire).post(ajouter))
-        .route("/api/file/film", route_post(film))
+        .route("/api/file", route_get(lire))
         .route("/api/file/pause", route_post(pause))
         .route("/api/file/retirer", route_post(retirer))
-        .route("/api/file/relancer", route_post(relancer))
         .route("/api/file/vider", route_post(vider))
+}
+
+/// Celles qui font créer : refusées sans le bloc qui apporte la création.
+pub fn routes_qui_creent() -> Router<Etat> {
+    Router::new()
+        .route("/api/file", route_post(ajouter))
+        .route("/api/file/film", route_post(film))
+        .route("/api/file/relancer", route_post(relancer))
 }
 
 /// La file telle que la page la lit : celles du Studio et des bobines, et celles du Chat à leur place.

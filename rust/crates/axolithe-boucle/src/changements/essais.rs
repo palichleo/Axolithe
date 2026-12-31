@@ -41,7 +41,7 @@ impl Monde {
             fs::write(fichier, contenu).unwrap();
         }
         let boite = outils_d_agent(Options {
-            creation: false,
+            creation: axolithe_outils::consignes::Creation::Eteinte,
             workspace: Workspace::dossier(&racine).unwrap(),
             limites: Limites {
                 octets: 50 * 1024,

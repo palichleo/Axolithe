@@ -274,11 +274,11 @@ test('(0.6.913) the number of a take on its card: (0.6.926) the pictogram of its
     }),
     png = () => new Blob(['x'], { type: 'image/png' });
   await ui.viewOutput(take('hero', 3), 0, png());
-  assert.equal(numberOf($), 'pl-perso 3');
+  assert.equal(numberOf($), 'perso 3');
   await ui.viewOutput(take('town', 4), 0, png());
-  assert.equal(numberOf($), 'pl-lieu 4');
+  assert.equal(numberOf($), 'lieu 4');
   await ui.viewOutput(take('plain', 5), 0, png());
-  assert.equal(numberOf($), 'pl-image 5');
+  assert.equal(numberOf($), 'cree 5');
   await ui.viewOutput(take('draft'), 0, png());
   assert.equal(numberOf($), '');
   $('original-dialog').close();
@@ -467,7 +467,7 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   assert.equal($('original-dialog').open, true);
   // « 12 » at the top left of its card; (0.6.915) where it was made, « Space / Est-ce que tu es là ? », first of « Plus
   // de détails » (a click opens the conversation).
-  assert.equal(numberOf($), 'pl-image 12');
+  assert.equal(numberOf($), 'cree 12');
   const where = $('media-more-list').children[1].children[0];
   assert.deepEqual(
     [$('media-more-list').children[0].textContent, where.textContent, where.attributes['aria-label']],
@@ -849,7 +849,7 @@ test('(0.6.611) « Vient de »: a small picture each with its number and its rol
   // A click opens the take of the piece: the subject of the other conversation, its own window.
   chips[3].onclick();
   await tick();
-  assert.equal(numberOf($), 'pl-image 4');
+  assert.equal(numberOf($), 'cree 4');
   $('original-dialog').close();
 });
 
@@ -1217,7 +1217,7 @@ test('(0.6.611) an object in 3D: its lines, « Vient de » its image, its tools,
     };
   await ui.viewOutput(object, 0, undefined, { list: () => [object, image], at: () => 0 });
   await tick();
-  assert.equal(numberOf($), 'pl-3d 4');
+  assert.equal(numberOf($), 'objet 4');
   const rows = linesOf($('media-metadata'));
   assert.deepEqual(Object.keys(rows), ['Modèle', 'Finesse', 'Date']);
   assert.deepEqual([rows['Modèle'], rows['Finesse']], ['TRELLIS', 'Normale']);

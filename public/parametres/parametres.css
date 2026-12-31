@@ -682,11 +682,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--gris-2);
 }
 #settings .reg-application .gpu-note svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
+  --petite: 1;
 }
 #settings .reg-application .gpu-choices {
   display: grid;
@@ -779,8 +775,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   gap: 8px;
 }
 #settings .souvenirs h3 > .icone {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 #settings .souvenirs .souvenirs-note {
   margin: 0;

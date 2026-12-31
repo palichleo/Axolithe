@@ -767,7 +767,7 @@ mod essais {
         let autre = du_modele(&json!({ "workflowName": "MOSS Image" }), "Krea 2").unwrap_err();
         assert!(autre.texte().starts_with("Krea 2 n’est plus le modèle"), "{autre}");
     }
-    use crate::serveur::{ChoixCoffre, Options, lancer};
+    use crate::serveur::{ChoixCoffre, Options, lancer_avec_les_blocs as lancer};
     use axolithe_boucle::creations::{Accord, Confiee, PlaceEnFile};
     use axolithe_core::chemins::Dossiers;
     use axolithe_store::traces::Lieu;

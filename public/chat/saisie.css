@@ -437,9 +437,6 @@ body[data-chat='open'] .composer-tools .model-choice {
   /* (Assez pour quelques lettres et le niveau de réflexion.) */
   min-width: 5.5em;
 }
-.composer-tools :is(.workspace-choice, .model-choice) > .icone {
-  flex: none;
-}
 /* Le petit chat : sans dossier, l'icône suffit (sa bulle le dit) ; « Dossier » coupé en « D… » ne disait plus rien. */
 @container conv (width < 430px) {
   .composer-tools .workspace-choice.is-none .workspace-choice-text {

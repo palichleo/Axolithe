@@ -1,0 +1,34 @@
+/*
+ * Une icône (index.html, « k-… » ; noeud.mjs, « icone »). La règle du dessin est écrite au-dessus de la planche, dans index.html.
+ * Trois tailles, pas une de plus : 18 ; 14 dans un texte ou un petit bouton (« .petite », ou « --petite: 1 » dans la règle de l'endroit) ;
+ * 36, seule (« .grande »). La planche porte chaque dessin deux fois, calé pour 18 et pour 14 (icones/planche.mjs) : on voit celui de sa
+ * taille. Elle règle aussi « --icone » et « --icone-petite », au point entier de l'écran le plus proche.
+ */
+.icone {
+  --petite: 0;
+  display: block;
+  flex: none;
+  width: calc(var(--icone, 18px) * (1 - var(--petite)) + var(--icone-petite, 14px) * var(--petite));
+  height: calc(var(--icone, 18px) * (1 - var(--petite)) + var(--icone-petite, 14px) * var(--petite));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.icone.petite {
+  --petite: 1;
+}
+.icone.grande {
+  width: calc(2 * var(--icone, 18px));
+  height: calc(2 * var(--icone, 18px));
+}
+.icone-normale {
+  fill-opacity: calc(1 - var(--petite, 0));
+  stroke-opacity: calc(1 - var(--petite, 0));
+}
+.icone-petite {
+  fill-opacity: var(--petite, 0);
+  stroke-opacity: var(--petite, 0);
+}

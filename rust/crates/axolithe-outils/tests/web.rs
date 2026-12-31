@@ -102,7 +102,7 @@ impl Essai {
         let travail = self.temp.path().join("travail");
         std::fs::create_dir_all(&travail).unwrap();
         outils_d_agent(Options {
-            creation: true,
+            creation: axolithe_outils::consignes::Creation::Offerte,
             workspace: Workspace::dossier(&travail).unwrap(),
             limites: Limites {
                 octets,
@@ -390,7 +390,7 @@ async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
     );
     // Sans client du web, pas d'outil.
     let sans = outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(essai.temp.path()).unwrap(),
         limites: Limites {
             octets: 8 * 1024,
@@ -508,7 +508,7 @@ async fn faux_exa(statut: u16, genre: &'static str, corps: String) -> axolithe_o
 
 fn boite_de_recherche(essai: &Essai, exa: axolithe_outils::web::Exa) -> Boite {
     outils_d_agent(Options {
-        creation: true,
+        creation: axolithe_outils::consignes::Creation::Offerte,
         workspace: Workspace::dossier(essai.temp.path()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,

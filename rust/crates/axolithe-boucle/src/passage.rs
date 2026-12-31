@@ -681,7 +681,7 @@ fn appels_d_agent(
         .iter()
         .map_while(|appel| {
             let outil = vise(appel).filter(|_| !interroge)?;
-            interroge = outil == axolithe_outils::questions::NOM;
+            interroge = [axolithe_outils::questions::NOM, axolithe_outils::bloc::NOM].contains(&outil.as_str());
             let lisibles = axolithe_core::json::lire(appel.arguments.as_bytes()).is_ok()
                 && axolithe_store::js::longueur(&appel.arguments) <= messages::ARGUMENTS_MAX;
             let id = if axolithe_store::texte::motifs::appel_id().is_match(&appel.id) && pris.insert(appel.id.clone()) {

@@ -43,7 +43,7 @@ impl Accord for Oui {
 fn boite(dossier: &Path) -> Boite {
     axolithe_outils::pdf::definir_lecteur(std::env::current_exe().unwrap(), ROLE.map(Into::into).to_vec());
     outils_d_agent(Options {
-        creation: false,
+        creation: axolithe_outils::consignes::Creation::Eteinte,
         workspace: Workspace::dossier(dossier).unwrap(),
         limites: Limites {
             octets: 50 * 1024,

@@ -223,6 +223,7 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
             "runner",
             // Les fiches des modèles de création, où la page lit ce qu'elle décide pour chacun.
             "families",
+            "blocs",
             "platform",
             "warning",
             "version",

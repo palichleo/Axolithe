@@ -186,6 +186,7 @@ export function ouvertureDesParametres(axolithe) {
         enough: active && llmServerId(active) === state.llmActiveId ? state.llmCards : null,
       },
       generation: { place: generationPlace(axolithe.workflowsUI.capabilities?.()) },
+      creates: axolithe.blocs.apporte('creation'),
     });
   }
   /**

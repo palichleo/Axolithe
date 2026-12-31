@@ -1,0 +1,13 @@
+{
+  "id": "studio",
+  "nom": "Studio",
+  "leNom": "le Studio",
+  "phrase": "Des images, des vidéos, du son et de la 3D.",
+  "scenes": ["image", "animate", "music", "object"],
+  "apporte": ["creation"],
+  "demande": ["python"],
+  "sansPiece": "Sur cet ordinateur, il crée en ligne.",
+  "reste": "Vos créations, vos modèles et vos réglages restent.",
+  "davant": true,
+  "modele": "makes images, videos, music, sound effects and 3D objects, and edits, animates or upscales them"
+}

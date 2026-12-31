@@ -11,6 +11,7 @@ import { shortDate } from '../public/project-navigation.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import { etatDuLLM } from '../public/parametres/logos.mjs';
 import { poserLeMonde } from './fixtures/axolithe.mjs';
+import { blocsDEssai } from './fixtures/blocs.mjs';
 
 /**
  * Les parties de la page (ses modules qui prennent `axolithe`, et ce qui se partage sans la page), telles quelles : app.js les pose ici
@@ -153,6 +154,8 @@ async function settingsUI({
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
     seraitPerdu,
     // La file des créations du serveur (studio/file.mjs, studio/lancer.mjs) : rien n'y attend ici.
+    lesBlocs: () => blocsDEssai(),
+    blocsDeLaPage() {},
     fileDesCreations: () => ({ ecouter: () => () => {}, suivre: async () => {}, elements: () => [], attendent: () => [], enCours: () => null }),
     parLaFile: () => ({ run: async () => ({ record: null }), inconnue: () => null }),
     blocDeLaFile: () => ({}),
@@ -272,6 +275,7 @@ async function settingsUI({
       observe() {}
     },
     setupFond: () => null,
+    calerLaPlanche: () => {},
     refreshLight: async () => undefined,
     setupReferencePicker() {},
     setupReferencePeek() {},

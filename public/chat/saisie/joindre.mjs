@@ -30,7 +30,7 @@ export function piecesJointes(axolithe) {
     const bouton = node('button');
     bouton.type = 'button';
     bouton.setAttribute('aria-label', `Retirer ${nom}`);
-    bouton.append(icon('close'));
+    bouton.append(icon('x'));
     bouton.onclick = () => {
       state[liste].splice(index, 1);
       if (reference) unwriteReference(reference);

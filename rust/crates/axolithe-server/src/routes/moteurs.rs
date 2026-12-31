@@ -1201,8 +1201,7 @@ pub(crate) async fn regler(etat: &Etat, demande: &Map<String, Value>) -> Result<
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .map(PathBuf::from);
-        let eteinte = generation.get("enabled") == Some(&Value::Bool(false));
-        if python != reglages_moteur.python || (reglages_moteur.active && eteinte) {
+        if python != reglages_moteur.python {
             return Err(Probleme::new(Code::BobineExporte));
         }
     }

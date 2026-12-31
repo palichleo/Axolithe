@@ -428,7 +428,7 @@ impl Modeles for ModelesAuHasard {
             Ok(CatalogueDuChat {
                 workflows: Vec::new(),
                 familles: Arc::default(),
-                offertes: true,
+                creation: axolithe_core::blocs::Creation::Offerte,
                 sans_accord: false,
                 tours_max: 10,
                 table: None,
@@ -453,7 +453,7 @@ impl Modeles for ModelesAuHasard {
         async move {
             Ok(Some(outils_d_agent(Options {
                 workspace: Workspace::dossier(&self.workspace)?,
-                creation: true,
+                creation: axolithe_outils::consignes::Creation::Offerte,
                 limites: Limites {
                     octets: 8 * 1024,
                     dossier: None,

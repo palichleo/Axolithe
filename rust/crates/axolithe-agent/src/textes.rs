@@ -21,6 +21,8 @@ pub struct Consignes {
     pub ligne_locale: String,
     /// La consigne d'un grand modèle, à la place de cette ligne (CAPABLE_SYSTEM).
     pub consigne_capable: String,
+    /// La même quand rien ne crée ici : ses phrases sur les prises et les réponses, mot pour mot, sans rien de la création.
+    pub consigne_capable_sans_creation: String,
     /// Ajoutée pour un modèle qui ne voit pas les images (BLIND).
     /// Pourquoi cet ordinateur ne crée rien (`{raison}`), quand le modèle n'a donc aucun outil pour créer.
     pub rien_ici: String,
@@ -90,6 +92,13 @@ mod essais {
     #[test]
     fn les_textes_se_lisent() {
         assert!(consignes().consigne_capable.starts_with("You are Axolithe"));
+        // Sans la création : chaque point est l'un des siens, tel quel, et aucun ne parle de créer.
+        let sans = &consignes().consigne_capable_sans_creation;
+        let points = sans.lines().filter(|ligne| ligne.starts_with("- "));
+        for point in points {
+            assert!(consignes().consigne_capable.contains(point), "{point}");
+        }
+        assert!(!sans.contains("generation") && !sans.contains("proposal") && !sans.contains("create"));
         assert!(taches().contains_key("create_image"));
         assert!(taches_capables().contains_key("create_video"));
     }

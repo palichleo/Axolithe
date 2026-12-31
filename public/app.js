@@ -39,6 +39,7 @@ import { setupDictation } from './dictation.mjs';
 import { petitChat } from './chat/petit.mjs';
 import { demander } from './composants/question.mjs';
 import { icone } from './composants/noeud.mjs';
+import { calerLaPlanche } from './icones/planche.mjs';
 import { animer, avancer, vif } from './vivant/vif.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
@@ -65,7 +66,9 @@ import { setupWorkspace } from './workspace.mjs';
 import { idNeuf, montree, reserver } from './conversations/neuve.mjs';
 import { fournisseursAgent, setupAutorisations } from './autorisations.mjs';
 import { ligneDuPermis } from './chat/permis.mjs';
-import { setupPromptExamples } from './prompt-examples.mjs';
+import { lesBlocs } from './blocs/etat.mjs';
+import { blocsDeLaPage } from './blocs/page.mjs';
+import { exemplesPour, setupPromptExamples } from './prompt-examples.mjs';
 import { setupProposition } from './chat/saisie/proposition.mjs';
 import { partir } from './chat/passage.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
@@ -133,6 +136,7 @@ import { arret } from './fenetre/arret.mjs';
 import { creationsALaMain } from './studio/creer.mjs';
 import { gestesDuStudio, indexed } from './studio/gestes.mjs';
 
+calerLaPlanche();
 const $ = id => document.getElementById(id);
 /** La fenêtre d'une prise. */
 const mediaDialog = $('original-dialog');
@@ -239,6 +243,7 @@ const {
 
 // Chaque création de la page passe par la file du serveur, qui la fait à son tour, page fermée ou non, et l'écrit dans sa
 // conversation. Une création payante part tout de suite, à son prix.
+const blocs = (axolithe.blocs = lesBlocs({ api, rater: error => notice(error.message) }));
 state.file = fileDesCreations({ api });
 const parFile = parLaFile({ api, file: state.file }),
   fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message), reprise: () => state.studio?.reprise });
@@ -275,6 +280,7 @@ setupChemins({
 let workflowsReady = false;
 const settingsTabs = (axolithe.settingsTabs = setupSettingsTabs({
   list: $('settings-tabs'),
+  absent: tab => blocs.cache(tab),
   onShow: name => {
     // (0.6.650) A tab chosen shows its own page, never a sub-page left open in it.
     settingsPages.open(name);
@@ -346,6 +352,7 @@ const settingsSearch = (axolithe.settingsSearch = setupSettingsSearch({
     $('settings-tab-' + panel?.dataset?.settingsPanel)?.querySelector('.settings-tab-label')?.textContent || '',
   onOpen: entry => openFound(entry),
   onRefresh: searching => settingsTabs.matches(searching),
+  absent: item => blocs.cache(item),
 }));
 /**
  * (0.6.800) The settings save themselves (settings-autosave.mjs; their parts are given further down, once what they
@@ -567,7 +574,7 @@ const libraryUI = (axolithe.libraryUI = setupLibrary({
   openBobine: ({ id }) => openBobine(id),
   // (0.6.928, Léo le 14/12) A right click on a take: the menu of the Studio, its actions in the Studio of its
   // conversation (inStudioOf).
-  takeMenu: (record, anchor, focus, hooks) => studioUI.takeMenu(record, anchor, focus, { ...hooks, act: run => inStudioOf(record, run), lay: () => bobineFromArchives([record]) }),
+  takeMenu: (record, anchor, focus, hooks) => studioUI.takeMenu(record, anchor, focus, { ...hooks, creates: blocs.apporte('creation'), act: run => inStudioOf(record, run), lay: () => bobineFromArchives([record]) }),
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine open.
   toBobine: records => bobineFromArchives(records),
   castOf: record => castOfTake(record),
@@ -577,7 +584,7 @@ const poserLaPrise = prisesDuFil({
   api,
   ouvrir: (record, index) => assetsUI.viewOutput(record, index),
   menu: (record, index, anchor) =>
-    state.studio?.takeMenu?.(indexed(record, index), anchor, anchor, { act: run => inStudioOf(record, run), gone: () => rerender(state.conversationId) }),
+    state.studio?.takeMenu?.(indexed(record, index), anchor, anchor, { creates: blocs.apporte('creation'), act: run => inStudioOf(record, run), gone: () => rerender(state.conversationId) }),
   poserLesGestes: gestesDesPrises({
     api,
     agir: gesteDuFil,
@@ -887,6 +894,7 @@ state.cloudUI = setupCloudSettings({
   node,
   icon,
   remoteUI: state.remoteUI,
+  creates: () => blocs.apporte('creation'),
   // (0.6.802) Its pages lead their own way back (« ‹ Cloud », cloud-settings.mjs): no way kept for them by the frame.
   show: name => settingsPages.open('cloud', name, { way: false }),
   onAmount: (label, summary) => {
@@ -929,6 +937,7 @@ state.lab = setupLab({
   change: genre => void (genre === 'llm' ? relireLesLLM() : workflowsUI.refresh({ settings: false })).catch(() => {}),
   vues: state.dejaVu,
   bulles: helpTips,
+  blocs,
 });
 /** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
 state.llmAdd = setupLlmAdd({
@@ -1201,6 +1210,7 @@ state.demandes = demandesDuChat({
   saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
   repondreAuxQuestions: (tourId, id, reponses) => api(`tours/${tourId}/reponse`, { questions: { id, reponses } }),
+  blocs,
   choisirUnDossier: () => state.workspace.choisir(),
   tout: {
     nom: cle => (cle === 'local' ? '' : (fournisseursAgent({ remote: state.remoteUI?.view?.() ?? null, cloud: state.cloudSummary ?? null }).find(un => un.cle === cle)?.nom ?? 'Ce modèle')),
@@ -1390,6 +1400,7 @@ state.autorisations = setupAutorisations({
     remote: state.remoteUI?.view?.() ?? null,
     cloud: state.cloudSummary ?? null,
     creationLocale: creationLocaleSeule() ? 'tout-autoriser' : 'toujours-demander',
+    creer: blocs.apporte('creation'),
   }),
   reglerAgent: (fournisseur, niveau) => void changeAgent({ fournisseur, niveau }),
   reglerCreation: niveau => void setCreationLocale(niveau),
@@ -1509,6 +1520,7 @@ const promptExamples = setupPromptExamples({
   layer: $('prompt-example'),
   words: $('prompt-example-text'),
   icon: $('prompt-icon'),
+  examples: () => exemplesPour(blocs),
   // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
   shown: () => state.demarree && !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
   // (0.6.601) In the window of Axolithe, the scene of its start lets the example come 0.5 s after the message box
@@ -1598,6 +1610,9 @@ try {
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
   const initial = await response.json();
+  // Ce qui est là, avant que la barre et l'accueil se montrent.
+  blocs.recevoir(initial.blocs);
+  blocsDeLaPage(axolithe);
   // Les fiches des modèles de création, et leurs noms parmi les mots qui trouvent leurs réglages.
   poserLesFiches(initial.families);
   const trouves = document.querySelector?.('[data-settings-section="Modèles"] [data-settings-keywords]');
@@ -1634,6 +1649,8 @@ try {
     },
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
+  state.fil.ecouter('blocs', vue => blocs.recevoir(vue));
+  state.fil.ecouter('trou', () => void blocs.relire());
   void state.file.suivre(state.fil);
   state.fil.ecouter('copies', lesCopies.dites);
   state.fil.ecouter('conversion', etat => void state.lab.suivre(etat));

@@ -192,13 +192,13 @@ export function setupMenu(b) {
         b.button('bobine-menu-tool', '', () => {
           sideMenu.editing = item.id;
           paintMenu();
-        }, 'edit', 'Renommer'),
+        }, 'ecrit', 'Renommer'),
       );
     tools.append(
       b.button('bobine-menu-tool', '', () => {
         sideMenu.asking = item.id;
         paintMenu();
-      }, 'trash', 'Supprimer'),
+      }, 'corb', 'Supprimer'),
     );
     row.append(pick, tools);
     return row;

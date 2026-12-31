@@ -62,6 +62,10 @@ pub trait Modeles: Send + Sync {
     fn agent<'a>(&'a self, _projet: &'a str, _conversation: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         Box::pin(async { Ok(None) })
     }
+    /// L'outil qui propose un bloc d'Axolithe (`axolithe_outils::bloc`), tant qu'il en manque un ; Agent allumé ou non.
+    fn bloc_absent(&self) -> Option<Box<dyn axolithe_outils::Outil>> {
+        None
+    }
     /// Les réponses du modèle dans un tour, au plus (`PASSAGES_MAX`). Le fusible des modèles payants (« Continuer ? »
     /// au lieu de s'arrêter) se branchera ici, d'après le modèle choisi.
     fn passages_max(&self) -> u32 {
@@ -173,8 +177,8 @@ pub enum Reponse {
     Personnage { verdict: Verdict, prompt: String },
     /// La réponse à une demande d'accord (`id` : celle de la demande montrée).
     Accord { id: String, choix: crate::accords::Choix },
-    /// Les réponses aux questions du modèle (`id` : celle de la demande montrée), telles que la page les dit
-    /// (`axolithe_outils::questions::reponses`), puis telles que le modèle les lira.
+    /// La réponse à ce que le modèle a fait demander (`id` : celle de la demande montrée), telle que la page la dit, puis telle que
+    /// l'outil la lit (`axolithe_outils::posees::reponses`).
     Questions { id: String, reponses: Value },
 }
 

@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use axolithe_core::Probleme;
-use axolithe_outils::anciennes::{Anciennes, NOM, Rappeler, Trouve};
+use axolithe_outils::anciennes::{Anciennes, Rappeler, Trouve};
 use axolithe_outils::taille::taille_pour;
 use axolithe_outils::{Boite, Echec, Limites, Workspace};
 use axolithe_store::accords::{self as retenus, Retenu};
@@ -106,11 +106,6 @@ async fn lire(
 /// `recall` se fait sans rien demander.
 fn libre(niveau: Niveau, fournisseur: &Fournisseur, retenus: &[Retenu]) -> bool {
     fournisseur.proche || niveau != Niveau::ToujoursDemander || retenus.contains(&Retenu::Conversations)
-}
-
-/// La boîte n'a que `recall` : la capacité Agent est éteinte.
-pub fn lui_seul(boite: &Boite) -> bool {
-    boite.outils().iter().all(|outil| outil.spec().nom == NOM)
 }
 
 /// Les messages tels que le modèle les lit, chaque indice à la fin de son message ; les mêmes, sans indice.

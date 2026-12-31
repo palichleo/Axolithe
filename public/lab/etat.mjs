@@ -14,6 +14,10 @@ export class Etat {
   refus = null;
   /** Les modèles du dossier choisi, quand il en tient plusieurs. */
   choix = null;
+  /** Il manque Python pour travailler ce modèle : `{ chemin, reduire }`, tant que l'utilisateur n'a pas choisi. */
+  aPreparer = null;
+  /** Il a préféré s'en passer : les modèles de chat passent par l'outil du moteur. */
+  sansPython = false;
   /** Le nom de celui que le serveur ouvre. */
   lecture = '';
   /** Les fichiers que le serveur connaît, et la mémoire de la première carte, en octets. */

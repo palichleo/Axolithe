@@ -44,11 +44,7 @@ export const ECRANS = {
       place: 'grande',
       titre,
       ...garde,
-      phrase: non
-        ? explique(...non)
-        : etat.creation && !etat.creation.oui
-          ? explique(T.sansCreation, T.sansCreationBulle(etat.creation.detail))
-          : d.gardees && T.toujoursLa,
+      phrase: non ? explique(...non) : d.gardees && T.toujoursLa,
       gestes: [
         oui(d.interrompue ? T.reprendre : T.installer, actions.installer, { eteint: non ? seule(non) : '', bulle: d.interrompue ? T.reprendreBulle : '' }),
       ],
@@ -71,6 +67,16 @@ export const ECRANS = {
     };
     const reglage = (nom, cle, dessous = '', change = () => {}) =>
       rang({ nom, dessous }, interrupteur({ nom, mis: etat[cle], change: mis => ((etat[cle] = mis), change(mis)) }));
+    const laPlace = () => envoyer({ type: 'place', dictee: etat.dictee, blocs: etat.blocs });
+    /** Un bloc d'Axolithe à ajouter tout de suite : éteint, il s'ajoutera plus tard. */
+    const ligneDuBloc = bloc => {
+      const change = mis => {
+        etat.blocs = [...etat.blocs.filter(id => id !== bloc.id), ...(mis ? [bloc.id] : [])];
+        laPlace();
+      };
+      const dessous = bloc.note && etat.creation ? explique(bloc.note, T.sansCreationBulle(etat.creation.detail)) : [bloc.taille, T.ajouterPlusTard].filter(Boolean).join(' · ');
+      return rang({ nom: bloc.nom, dessous }, interrupteur({ nom: bloc.nom, mis: etat.blocs.includes(bloc.id), change }));
+    };
     const chercherLAncien = () => {
       etat.ancien = { lecture: true };
       aller('dossiers');
@@ -91,10 +97,10 @@ export const ECRANS = {
           dossier(T.programme, 'programme'),
           dossier(T.donnees, 'donnees'),
           dossier(T.modeles, 'modeles'),
-          reglage(T.dictee, 'dictee', l.dictee, dictee => envoyer({ type: 'place', dictee })),
+          reglage(T.dictee, 'dictee', l.dictee, laPlace),
+          ...(l.blocs ?? []).map(ligneDuBloc),
           etat.depart?.bureau && reglage(T.raccourci, 'bureau'),
           ancien,
-          etat.creation && !etat.creation.oui && rang({ nom: T.creation, dessous: etat.creation.detail, classe: 'pale' }),
         ),
         d &&
           noeud(

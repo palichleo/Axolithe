@@ -191,18 +191,20 @@ fn passer_les_donnees(dossiers: &Dossiers) {
     axolithe_store::passage::passer(dossiers);
 }
 
+/// `lancer`, avec tous les blocs déjà ajoutés, sans rien télécharger : les essais de la création.
+#[cfg(debug_assertions)]
+pub async fn lancer_avec_les_blocs(options: Options) -> Result<Lance, Probleme> {
+    fs::create_dir_all(&options.dossiers.donnees).map_err(Probleme::interne)?;
+    let base = Base::ouvrir(&options.dossiers.base())?;
+    for bloc in axolithe_core::blocs::fiches() {
+        axolithe_store::blocs::mettre(&base.tenir(), &bloc.id, true)?;
+    }
+    drop(base);
+    lancer(options).await
+}
+
 /// Lance le serveur et rend la main une fois qu'il écoute.
 pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
-    ouvrir(options, true).await
-}
-
-/// Comme `lancer`, sans la création : la boucle reçoit `SansCreations`, rien d'elle ne part au lancement, et tout ce qui
-/// existe déjà reste à lire, ranger et effacer.
-pub async fn lancer_sans_creation(options: Options) -> Result<Lance, Probleme> {
-    ouvrir(options, false).await
-}
-
-async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme> {
     let dossiers = options.dossiers;
     fs::create_dir_all(&dossiers.donnees).map_err(donnees_inaccessibles(&dossiers))?;
     let verrou = prendre_verrou_a_temps(&dossiers, VERROU_RENDU_EN).await?;
@@ -279,7 +281,15 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
         },
     );
     let cartes = routes::cartes::Affectation::new();
-    let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone(), cartes.clone()).await;
+    let presents = base
+        .faire(|connexion| axolithe_store::blocs::presents(connexion))
+        .await?;
+    let creation = crate::blocs::apportent(&presents, axolithe_core::blocs::CREATION);
+    let moteur_python =
+        routes::moteur_python::construire(&dossiers, &base, file.clone(), cartes.clone(), creation).await;
+    let python: Arc<dyn crate::blocs::pieces::Piece> = Arc::new(crate::blocs::pieces::Python(moteur_python.clone()));
+    let pieces = [(axolithe_core::blocs::PYTHON.to_string(), python)];
+    let blocs = crate::blocs::Blocs::new(presents, pieces.into());
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
     let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
         &catalogue,
@@ -363,7 +373,7 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
         extensions: axolithe_extensions::Extensions::new(dossiers.donnees.join("extensions")),
         lectures_en_fond: routes::lectures::Suivies::default(),
         a_retenir: routes::memoire::Reveil::default(),
-        avec_creation,
+        blocs,
         arrives: std::sync::Arc::default(),
         dossiers,
         base,
@@ -383,8 +393,9 @@ async fn ouvrir(options: Options, avec_creation: bool) -> Result<Lance, Probleme
         let _ = cartes.plan().await;
     });
     routes::moteurs::au_lancement(&etat).await;
-    if avec_creation {
-        routes::creation::au_lancement(&etat, &monde).await;
+    routes::creation::lier(&etat, &monde);
+    if creation {
+        routes::creation::demarrer(&etat).await;
     }
     routes::tours::au_lancement(&etat).await;
     routes::memoire::au_lancement(&etat);

@@ -31,10 +31,10 @@ const aRedessiner = dessinee => performance.now() - dessinee > (globalThis.docum
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
 
 /**
- * Un accord, « Continuer ? » quand le message a fait un bloc de réponses du modèle, un dossier introuvable, ou les questions du modèle
- * (chat/demandes/).
+ * Un accord, « Continuer ? » quand le message a fait un bloc de réponses du modèle, un dossier introuvable, les questions du modèle, ou
+ * un bloc à ajouter (chat/demandes/).
  */
-const vousAttend = demande => estUnAccord(demande) || demande?.kind === 'questions';
+const vousAttend = demande => estUnAccord(demande) || ['questions', 'bloc'].includes(demande?.kind);
 const attendVotreAccord = tour => tour?.etat === 'attente' && vousAttend(tour?.attente);
 
 /** Ce que fait le modèle pendant qu'un film s'écrit : aucune étape ne le dit. */

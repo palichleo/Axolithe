@@ -1783,8 +1783,8 @@ async fn une_version_sans_la_recette_dit_pourquoi() {
     let mut reglages = python.reglages_actuels();
     reglages.python = None;
     python.regler(reglages).await;
-    let sans_creation = dit("la recette a besoin de ce qu’installe la création d’images.");
-    assert_eq!(pourquoi_sans_recette(&essai, &demande).await, sans_creation);
+    let sans_python = dit("la recette a besoin de Python, qui n’est pas sur cet ordinateur.");
+    assert_eq!(pourquoi_sans_recette(&essai, &demande).await, sans_python);
     essai.avec_python().await;
     assert_eq!(pourquoi_sans_recette(&essai, &demande).await, None);
 }

@@ -13,6 +13,14 @@
  */
 import { PAS, attenteDe } from './vivant/cadence.mjs';
 
+/** Ce qu'on demande quand rien ne crée ici : le travail de l'agent. */
+const DE_LA_BASE = Object.freeze([
+  { kind: 'page', text: 'La page d’accueil d’un fleuriste, avec ses bouquets et ses horaires, que je puisse cliquer partout' },
+  { kind: 'table', text: 'Un tableau de mes dépenses du mois, qui se recalcule quand je change un chiffre' },
+  { kind: 'files', text: 'Range les photos de ce dossier par mois, sans rien effacer' },
+  { kind: 'page', text: 'Un petit jeu de mémoire avec des cartes, dans une page que je peux envoyer à mes amis' },
+  { kind: 'table', text: 'Compare ces trois devis et dis-moi ce que chacun oublie' },
+]);
 export const EXAMPLES = Object.freeze([
   {
     kind: 'video',
@@ -31,6 +39,8 @@ export const EXAMPLES = Object.freeze([
   },
   { kind: 'object', text: 'Un objet 3D de la théière de cette photo, en céramique craquelée' },
 ]);
+/** Ceux de l'accueil, selon ce qui est là. */
+export const exemplesPour = blocs => (blocs.apporte('creation') ? EXAMPLES : DE_LA_BASE);
 // The pace of the maquette: a letter every 42 ms, the whole held 1.9 s, erased two letters at a time.
 export const PACE = Object.freeze({ first: 400, letter: 42, hold: 1900, erase: 14, erased: 2, next: 350 });
 // The words of the box when no example is shown (a conversation, the Studio, the examples stopped).
@@ -92,6 +102,8 @@ function drawIcon(kind, page) {
     return picture;
   }
   if (kind === 'sound') return spans(element('div', 'pi-bars'), 6);
+  // (Un cadre et ses lignes : une page, un tableau, des dossiers.)
+  if (['page', 'table', 'files'].includes(kind)) return spans(element('div', 'pi-' + kind), kind === 'table' ? 9 : 4);
   const circle = (cx, cy, r) => ['circle', { cx, cy, r }];
   return svg(
     '0 0 24 24',
@@ -107,7 +119,7 @@ function drawIcon(kind, page) {
  * scene of the start of the window of Axolithe holds them (desktop/dist/scene.js): the box stays empty, without example
  * nor icon, and once let go, the first example begins at once, its icon with it.
  */
-export function setupPromptExamples({ prompt, layer, words, icon, shown, held = () => false, view = globalThis }) {
+export function setupPromptExamples({ prompt, layer, words, icon, shown, held = () => false, examples = () => EXAMPLES, view = globalThis }) {
   const page = prompt.ownerDocument;
   const still = () => Boolean(view.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   let at = { index: 0, shown: 0, phase: 'type' },
@@ -123,7 +135,7 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
     drawnKind = '';
 
   function draw() {
-    const example = EXAMPLES[at.index],
+    const example = examples()[at.index],
       text = still() ? example.text : example.text.slice(0, at.shown);
     // (The same piece of text, its letters changed: a new one at each letter had every style of the page read again.)
     if (words.firstChild) words.firstChild.data = text;
@@ -146,7 +158,7 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
     if (now !== undefined) due = Math.max(due, now - PAS);
     let next;
     do {
-      next = nextStep(at);
+      next = nextStep(at, examples());
       at = next.at;
       due += next.wait;
     } while (due <= now);

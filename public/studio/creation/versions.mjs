@@ -54,7 +54,7 @@ export function versions(studio) {
       count = held ? 1 : etat.tries,
       box = node('div', 'studio-tries'),
       shown = node('span', 'studio-tries-count', String(count)),
-      less = greyable(button('studio-tries-step', '', () => step(-1), 'minus')),
+      less = greyable(button('studio-tries-step', '', () => step(-1), 'moins')),
       more = greyable(button('studio-tries-step', '', () => step(1), 'plus'));
     function step(by) {
       if (held) return queueMicrotask(() => sayTip(box));

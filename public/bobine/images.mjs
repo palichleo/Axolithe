@@ -71,7 +71,7 @@ export function setupImages(b) {
         if (picture) pin.style.backgroundImage = `url("${picture}")`;
         if (side === 'start') pin.style.left = b.percent(starts[index]);
         else pin.style.right = `calc(${100 - (100 * (starts[index] + plan.to - plan.from)) / whole}% + ${GAP}px)`;
-        if (empty) pin.append(b.icon('image'));
+        if (empty) pin.append(b.icon('cree'));
         pin.append(b.node('span', 'montage-photo-side', side === 'start' ? 'Début' : 'Fin'));
         if (todo) into(pin, dropped => (off ? { reason: off } : withPhotoIn(b.montage, dropped, plan.id, side)));
         // (Lit with its take and its line.)
@@ -91,7 +91,7 @@ export function setupImages(b) {
         slot.title = words;
         if (side === 'start') slot.style.left = b.percent(0);
         else slot.style.right = `calc(${100 - (100 * TODO_LIMITS.usual) / whole}% + ${GAP}px)`;
-        slot.append(b.icon('image'), b.node('span', 'montage-photo-side', side === 'start' ? 'Début' : 'Fin'));
+        slot.append(b.icon('cree'), b.node('span', 'montage-photo-side', side === 'start' ? 'Début' : 'Fin'));
         into(slot, dropped => {
           const laid = withTodoDrawn(b.montage, { id: b.newId(), at: 0, seconds: TODO_LIMITS.usual });
           return laid.reason ? laid : withPhotoIn(laid.montage, dropped, laid.chosen, side);
@@ -102,7 +102,7 @@ export function setupImages(b) {
       const fresh = b.button('montage-photo is-start is-slot is-new', '', null);
       fresh.setAttribute('aria-label', 'Une nouvelle prise, qui part de cette image, à la fin de la bobine');
       fresh.style.left = `calc(${b.percent(b.total())} + ${GAP}px)`;
-      fresh.append(b.icon('image'), b.node('span', 'montage-photo-side', 'Début'));
+      fresh.append(b.icon('cree'), b.node('span', 'montage-photo-side', 'Début'));
       into(fresh, dropped => {
         const laid = withTodoDrawn(b.montage, { id: b.newId(), at: b.total(), seconds: TODO_LIMITS.usual });
         return laid.reason ? laid : withPhotoIn(laid.montage, dropped, laid.chosen, 'start');

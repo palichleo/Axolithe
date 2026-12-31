@@ -114,7 +114,7 @@ export function loupeDuStudio({ node, button, agrandie, prises, reference }) {
       comparing = !comparing;
       sayCompare(control);
       if (!comparing) loupeShown?.hide();
-    }, 'act-compare');
+    }, 'compare');
     sayCompare(control);
     return control;
   }

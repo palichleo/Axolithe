@@ -24,12 +24,11 @@ use axolithe_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, R
 use axolithe_boucle::conduite::creation::Decision;
 use axolithe_boucle::conduite::{Boucle, ModeleActuel, Modeles, Modifier, Nouveau, Reponse, Services, Verdict};
 use axolithe_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
-use axolithe_boucle::creations::{
-    Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages, SansCreations,
-};
+use axolithe_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages};
 use axolithe_boucle::local::ModeleLocal;
 use axolithe_boucle::passage::{self, Relais};
 use axolithe_boucle::tour::DemandeDuTour;
+use axolithe_core::blocs::CREATION;
 use axolithe_core::file::{Acces, Case, Demande as DemandeDePlace, Genre, Lieu, Politique, Rang, Refus};
 use axolithe_core::{Annulation, Code, Probleme};
 use axolithe_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
@@ -67,11 +66,7 @@ pub fn routes() -> Router<Etat> {
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
 pub fn boucle(etat: &Etat) -> Boucle {
     let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur::new(etat));
-    let creations: Arc<dyn Creations> = if etat.avec_creation {
-        Arc::new(CreationsDuServeur { etat: etat.faible() })
-    } else {
-        Arc::new(SansCreations)
-    };
+    let creations = Arc::new(CreationsDuServeur { etat: etat.faible() });
     let prises = Arc::new(PrisesDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
         base: etat.base.clone(),
@@ -95,12 +90,18 @@ impl CreationsDuServeur {
     fn etat(&self) -> Result<Etat, Probleme> {
         Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
     }
+
+    /// Pour créer : le bloc qui l'apporte est là. (Une proposition a pu attendre pendant qu'on le retirait.)
+    fn pour_creer(&self) -> Result<Etat, Probleme> {
+        let etat = self.etat()?;
+        etat.blocs.exiger(CREATION).map(|()| etat)
+    }
 }
 
 impl Creations for CreationsDuServeur {
     fn proposer(&self, appel: Value, contexte: ContexteDeCreation) -> BoxFuture<'_, Result<Value, Probleme>> {
         async move {
-            let etat = self.etat()?;
+            let etat = self.pour_creer()?;
             etat.createur
                 .proposer(
                     &[appel],
@@ -120,7 +121,7 @@ impl Creations for CreationsDuServeur {
 
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
         async move {
-            let etat = self.etat()?;
+            let etat = self.pour_creer()?;
             if etat.distant.proposition(&accord.proposition).is_some() {
                 return etat
                     .createur
@@ -205,7 +206,7 @@ impl Creations for CreationsDuServeur {
     }
 
     fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
-        async move { self.etat()?.createur.suivante(serie).await }.boxed()
+        async move { self.pour_creer()?.createur.suivante(serie).await }.boxed()
     }
 
     fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()> {
@@ -322,7 +323,7 @@ impl Creations for CreationsDuServeur {
         projet: &'a str,
     ) -> BoxFuture<'a, Result<Value, Probleme>> {
         async move {
-            let etat = self.etat()?;
+            let etat = self.pour_creer()?;
             // Comme une action du Studio (`/api/tools/action`) : la conversation dans son projet, la main de
             // l'utilisateur (un workflow qu'il n'offre pas à Axolithe reste le sien).
             if !axolithe_agent::passages::studio::STUDIO_VERBES.contains(&nom) || !arguments.is_object() {
@@ -649,6 +650,10 @@ impl Modeles for ModelesDuServeur {
     ) -> BoxFuture<'a, Result<Option<axolithe_outils::Boite>, Probleme>> {
         async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers).await }.boxed()
     }
+
+    fn bloc_absent(&self) -> Option<Box<dyn axolithe_outils::Outil>> {
+        outils_d_agent::bloc_absent(&self.etat().ok()?)
+    }
 }
 
 /// Ce que toute demande au modèle de chat prend dans la file : une de ses cases. Un modèle distant en a autant que sa cadence
@@ -666,8 +671,7 @@ pub(crate) fn cases_du_chat(etat: &Etat) -> Vec<(Lieu, Acces)> {
 pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
     let generation = crate::routes::catalogue::reglages_de_la_generation(etat).await?;
     // La capacité Création éteinte (Paramètres) : aucun outil de création n'est offert au modèle du chat.
-    let creation = outils_d_agent::creation_allumee(reglages::lire(&etat.base, Cle::Agent).await?.as_ref());
-    let offertes = creation && generation.get("enabled") != Some(&Value::Bool(false));
+    let creation = outils_d_agent::creation_vue(etat, reglages::lire(&etat.base, Cle::Agent).await?.as_ref());
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
     // Rien de choisi et aucun compte cloud qui crée (`#idle`) : les outils restent ceux d'avant. Sinon la table telle
     // que les catalogues la gardent, sans attendre le réseau (`state({ wait: false })`).
@@ -684,7 +688,7 @@ pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Pr
         workflows,
         familles: etat.modeles.familles.clone(),
         sans_accord: axolithe_create::execution::part_seule(&etat.createur.reglages().await),
-        offertes,
+        creation,
         tours_max: generation.get("maxIterations").and_then(Value::as_i64).unwrap_or(10),
         table,
     })

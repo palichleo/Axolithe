@@ -21,7 +21,7 @@ export function touches(studio) {
       event.preventDefault();
       // (0.6.253) « Générer » greyed: its keys say why and light what lacks, as a press on it does.
       void pressGo();
-    } else if (String(event.key).toLowerCase() === 'e' && !event.shiftKey && !promptless(etat.mode) && etat.info?.enabled) {
+    } else if (String(event.key).toLowerCase() === 'e' && !event.shiftKey && !promptless(etat.mode) && etat.info) {
       // « Enrichir le prompt » (axolithe-design.md 17): Ctrl+E, ⌘+E on a Mac.
       event.preventDefault();
       void enrich();

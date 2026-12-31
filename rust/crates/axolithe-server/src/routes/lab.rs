@@ -306,6 +306,35 @@ fn octets_de(demande: &Map<String, Value>, cle: &str) -> Option<u64> {
     (go > 0.0 && go < 100_000.0).then_some((go * GO) as u64)
 }
 
+/// Python manque à ce travail : à préparer d'abord, ce que la page propose, ou impossible sur cet ordinateur.
+fn sans_python(etat: &Etat) -> Probleme {
+    let piece = etat.blocs.piece(axolithe_core::blocs::PYTHON);
+    match piece.filter(|piece| piece.possible() && !piece.la()) {
+        Some(piece) => Probleme::new(Code::LabAPreparer).avec(
+            "taille",
+            axolithe_models::telechargements::octets_lisibles(piece.octets()),
+        ),
+        None => Probleme::new(Code::ConversionSansMoteur),
+    }
+}
+
+/// Avant d'étudier ou de réduire un modèle de chat : les cartes d'ici le feraient elles-mêmes, il ne leur manque que Python.
+/// `without` dans la demande : l'utilisateur s'en passe, l'outil du moteur le fera, moins fidèlement.
+async fn exiger_python(etat: &Etat, demande: &Map<String, Value>) -> Result<(), Probleme> {
+    if demande.get("without") == Some(&Value::Bool(true))
+        || etat.moteur_python.a_un_python()
+        || !lab_chat::les_cartes_le_pourraient(etat).await
+    {
+        return Ok(());
+    }
+    let manque = sans_python(etat);
+    if manque.code == Code::LabAPreparer {
+        Err(manque)
+    } else {
+        Ok(())
+    }
+}
+
 /// `POST /api/lab/preview` `{path, go?, libre?}` (en Go) : `{ file, forecast, layers }`. `go` : une taille
 /// choisie ; sinon sa première carte. `forecast.sizes` dit chaque taille d'un coup : la glissière ne redemande rien. `path` peut
 /// être un dossier : `{ choices }` quand il tient plusieurs modèles, à redemander avec le `path` de l'un d'eux.
@@ -326,7 +355,15 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     let nomme = nommer(&etat, &modeles, &chemin).await?;
     if nomme.fiche.method == Some(Methode::Gguf) {
         let chemin = PathBuf::from(&nomme.fiche.path);
-        let mut prevue = lab_chat::prevision(&etat, &chemin, &demande).await?;
+        // (Livré en dossier, il ne se lit même pas sans Python.)
+        let prevue = lab_chat::prevision(&etat, &chemin, &demande).await;
+        let mut prevue = prevue.map_err(|probleme| {
+            if probleme.code == Code::ConversionSansMoteur {
+                sans_python(&etat)
+            } else {
+                probleme
+            }
+        })?;
         let mut prendre = |cle: &str| prevue.as_object_mut().and_then(|prevue| prevue.remove(cle));
         let dits = ["contextMax", "vision", "analysis", "kept"].map(|cle| (cle, prendre(cle)));
         prevue["file"] = dite(&nomme.fiche, None, lab_chat::en_usage(&etat, &chemin).await?)?;
@@ -364,7 +401,7 @@ async fn prevision(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     ))
 }
 
-/// `POST /api/lab/convert` `{path}` (la cible de la prévision en plus, pour les méthodes qui la liront) : commence, à côté de
+/// `POST /api/lab/convert` `{path, without?}` (la cible de la prévision en plus, pour les méthodes qui la liront) : commence, à côté de
 /// l'original. Suivie et arrêtée par `/api/generation/conversion`.
 async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let (chemin, demande) = demande(&entetes, corps).await?;
@@ -374,6 +411,7 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     let modeles = modeles(&etat).await?;
     let nomme = nommer(&etat, &modeles, &chemin).await?;
     if nomme.fiche.method == Some(Methode::Gguf) {
+        exiger_python(&etat, &demande).await?;
         let commencee = lab_chat::convertir(&etat, Path::new(&nomme.fiche.path), &demande).await?;
         return Ok(json(StatusCode::ACCEPTED, &commencee));
     }
@@ -410,7 +448,7 @@ async fn convertir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         }
     };
     if !pieces.is_empty() && !etat.moteur_python.a_un_python() {
-        return Err(Probleme::new(Code::ConversionSansMoteur).into());
+        return Err(sans_python(&etat).into());
     }
     let reserve = pieces
         .first()
@@ -424,9 +462,9 @@ async fn etude(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &etat.etudes.vue()))
 }
 
-/// `POST /api/lab/analysis` `{path}` : étudie ce modèle de chat, en fond. Suivie sur le fil (`analyse`).
+/// `POST /api/lab/analysis` `{path, without?}` : étudie ce modèle de chat, en fond. Suivie sur le fil (`analyse`).
 async fn etudier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let (chemin, _) = demande(&entetes, corps).await?;
+    let (chemin, demande) = demande(&entetes, corps).await?;
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
@@ -435,6 +473,7 @@ async fn etudier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     if nomme.fiche.method != Some(Methode::Gguf) {
         return Err(nomme.fiche.refus().into());
     }
+    exiger_python(&etat, &demande).await?;
     let commencee = lab_etude::commencer(&etat, Path::new(&nomme.fiche.path)).await?;
     Ok(json(StatusCode::ACCEPTED, &commencee))
 }

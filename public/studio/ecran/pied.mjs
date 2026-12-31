@@ -45,7 +45,7 @@ export function piedDuPrompt(studio) {
       label.textContent = 'OK';
       go.title = `Garder ce personnage : le remplacement se lance (${MODIFIER}+Entrée)`;
       go.disabled = false;
-      const again = button('secondary studio-again', 'Autre image', () => etat.checking.resolve('again'), 'dice');
+      const again = button('secondary studio-again', 'Autre image', () => etat.checking.resolve('again'), 'de');
       again.title = 'Faire une autre image du personnage, avec le prompt ci-contre';
       const stop = button('secondary studio-decline', 'Annuler', () => etat.checking.resolve('cancel'));
       stop.title = 'Arrêter le remplacement';
@@ -71,7 +71,7 @@ export function piedDuPrompt(studio) {
           render();
           setTimeout(() => render(), 4100);
         },
-        'chip',
+        'puce',
       );
       free.append(node('span', 'studio-go-label', 'Libérer le GPU'));
       free.title = 'La carte graphique est restée prise par la dernière génération : la libérer';

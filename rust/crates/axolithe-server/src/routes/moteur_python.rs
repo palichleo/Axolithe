@@ -21,28 +21,33 @@ fn racine(page: &Path) -> PathBuf {
 }
 
 /// Les réglages de la génération qui touchent au moteur, lus dans la base (`generation.json` repris).
-fn reglages_du_moteur(generation: Option<&Value>) -> ReglagesMoteur {
-    let defaut = ReglagesMoteur::default();
+/// `creation` : le bloc qui l'apporte est là.
+fn reglages_du_moteur(generation: Option<&Value>, creation: bool) -> ReglagesMoteur {
+    let defaut = ReglagesMoteur {
+        active: creation,
+        ..ReglagesMoteur::default()
+    };
     let Some(generation) = generation else { return defaut };
     ReglagesMoteur {
-        active: generation
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(defaut.active),
         python: generation
             .get("pythonPath")
             .and_then(Value::as_str)
             .filter(|chemin| !chemin.is_empty())
             .map(PathBuf::from),
-        // Toujours : ce n'est plus un réglage (22/12), un ancien « non » n'y change rien.
-        prechauffage: true,
+        ..defaut
     }
 }
 
 /// Le moteur Python de cette instance : ses réglages, et l'environnement d'une ancienne version reprise s'il est le
 /// bon (le dossier repris est dans la table `reprises`).
 /// `cartes` : la carte que le moteur reçoit à chaque démarrage (le bloc des cartes graphiques).
-pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>, cartes: Arc<Affectation>) -> MoteurPython {
+pub async fn construire(
+    dossiers: &Dossiers,
+    base: &Base,
+    file: Arc<File>,
+    cartes: Arc<Affectation>,
+    creation: bool,
+) -> MoteurPython {
     let generation = reglages::lire(base, Cle::Generation).await.ok().flatten();
     let ancien: Option<String> = base
         .avec(|connexion| {
@@ -62,7 +67,7 @@ pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>, carte
         dossiers.donnees.clone(),
         dossiers.sorties.clone(),
     );
-    options.reglages = reglages_du_moteur(generation.as_ref());
+    options.reglages = reglages_du_moteur(generation.as_ref(), creation);
     options.anciens = ancien
         .map(|ancien| PathBuf::from(ancien).join("data").join("runtime"))
         .into_iter()
@@ -88,9 +93,14 @@ pub fn suivre(etat: &Etat) {
     let (moteur, suivi) = (etat.moteur_python.clone(), etat.clone());
     tokio::spawn(async move {
         let avant = statut(&suivi);
+        let blocs = suivi.blocs.vue();
         moteur.materiel().await;
         if statut(&suivi) != avant {
             dire_statut(&suivi);
+        }
+        // (Cet ordinateur ne peut pas avoir la pièce d'un bloc : sa carte le dit.)
+        if suivi.blocs.vue() != blocs {
+            crate::routes::blocs::dire(&suivi);
         }
         moteur.au_lancement().await;
     });
@@ -103,19 +113,25 @@ mod essais {
 
     #[test]
     fn les_reglages_du_moteur_se_lisent_comme_avant() {
-        assert_eq!(reglages_du_moteur(None), ReglagesMoteur::default());
-        let lus = reglages_du_moteur(Some(
-            &json!({ "enabled": false, "pythonPath": "C:/Python/python.exe", "warmEngine": false }),
-        ));
+        assert_eq!(reglages_du_moteur(None, true), ReglagesMoteur::default());
+        assert!(!reglages_du_moteur(None, false).active);
+        let lus = reglages_du_moteur(
+            Some(&json!({ "enabled": false, "pythonPath": "C:/Python/python.exe", "warmEngine": false })),
+            true,
+        );
+        // La création et le préchauffage ne sont pas des réglages : ce qu'un ancien fichier en dit n'y change rien.
         assert_eq!(
             lus,
             ReglagesMoteur {
-                active: false,
                 python: Some(PathBuf::from("C:/Python/python.exe")),
-                prechauffage: true,
+                ..ReglagesMoteur::default()
             }
         );
-        assert!(reglages_du_moteur(Some(&json!({ "pythonPath": "" }))).python.is_none());
+        assert!(
+            reglages_du_moteur(Some(&json!({ "pythonPath": "" })), true)
+                .python
+                .is_none()
+        );
     }
 
     #[test]

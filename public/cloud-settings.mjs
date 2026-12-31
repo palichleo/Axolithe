@@ -54,7 +54,7 @@ const restOf = creator =>
  * 'create' (un compte qui ne fait que créer), 'download' (Hugging Face), 'search' (Exa : `exa`, une clé d'Exa est
  * gardée ; facultative, la recherche web d'Axolithe marche sans).
  */
-export function accountsOf({ cloud = null, remote = null, hf = false, exa = false } = {}) {
+export function accountsOf({ cloud = null, remote = null, hf = false, exa = false, creates = true } = {}) {
   const creators = new Map((cloud?.accounts ?? []).map(account => [account.id, account])),
     connections = remote?.connections ?? [],
     ofPreset = id => connections.find(item => item.preset === id),
@@ -88,7 +88,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
         : connected
           ? `Compte · connecté${rest}`
           : 'Compte · aucun';
-      offer = 'Axolithe et créations, payant à l’usage';
+      offer = creates ? 'Axolithe et créations, payant à l’usage' : 'Axolithe, payant à l’usage';
     }
     list.push({
       id: line.id,
@@ -138,6 +138,8 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
   // Les comptes qui ne font que créer (Runware), dans l'ordre du serveur.
   for (const account of creators.values()) {
     if (PROVIDER_LINES.some(line => line.id === account.id)) continue;
+    // (Rien ne crée ici : il n'a rien à apporter ; déjà connecté, il se retrouve et se déconnecte.)
+    if (!creates && !account.connected) continue;
     list.push({
       id: account.id,
       name: account.name,
@@ -244,7 +246,10 @@ export function setupCloudSettings({
   onToken = () => {},
   demander = poser,
   visible = () => true,
+  /** Quelque chose crée ici : sans cela, un compte n'apporte que son modèle de chat. */
+  creates = () => true,
 }) {
+  const comptes = () => accountsOf({ cloud, remote, hf, exa, creates: creates() });
   let cloud = null,
     remote = null,
     hf = false,
@@ -386,6 +391,11 @@ export function setupCloudSettings({
     return reason ? greyed(element, reason) : element;
   }
   /** Un groupe (parametres/bloc.css) : son titre, son « ? », puis sa carte. */
+  /** Ces éléments ne parlent que des créations : ils ne sont là qu'avec ce qui crée (blocs/etat.mjs). */
+  const ofCreation = (...elements) => {
+    for (const element of elements) element.dataset.avec = 'creation';
+    return elements;
+  };
   function section(title, help = '') {
     const block = node('section', 'settings-block cloud-block');
     block.append(node('h3', '', title));
@@ -443,7 +453,7 @@ export function setupCloudSettings({
     if (back) {
       const leave = button('Cloud', () => go(''), 'settings-back', { label: 'Revenir à Cloud' });
       leave.dataset.settingsBack = '';
-      leave.prepend(icon('chevron'));
+      leave.prepend(icon('droite'));
       top.append(leave);
     }
     top.append(node('h2', 'settings-panel-title', title));
@@ -500,7 +510,7 @@ export function setupCloudSettings({
     render();
   }
   function offersCard() {
-    const { offers } = accountsOf({ cloud, remote, hf, exa });
+    const { offers } = comptes();
     const rows = offers.map(offerRow);
     // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Axolithe, ouvert sur le premier nommé.
     const address = button('Ajouter', () => {
@@ -573,7 +583,7 @@ export function setupCloudSettings({
       onAmount(amountOf(cloud), cloud);
     });
   function renderHome() {
-    const { mine, offers } = accountsOf({ cloud, remote, hf, exa }),
+    const { mine, offers } = comptes(),
       box = pages.home;
     const parts = [
       head('Cloud', {
@@ -606,7 +616,7 @@ export function setupCloudSettings({
           'Les modèles locaux n’en demandent aucun. Un compte ajoute des modèles en ligne, ou débloque un téléchargement.',
         ),
       );
-      empty.append(cloudMark(), text, node('span', 'cloud-empty-month', `${amountOf(cloud)} ce mois-ci`));
+      empty.append(cloudMark(), text, ...ofCreation(node('span', 'cloud-empty-month', `${amountOf(cloud)} ce mois-ci`)));
       parts.push(empty, section('Ce qu’un compte apporte'), offersCard());
     } else {
       // (0.6.731) More accounts than the room holds: in pages (« 1 / 2 », two arrows), as « Vos LLM »; never scrolled.
@@ -644,8 +654,7 @@ export function setupCloudSettings({
         );
         top.append(node('span', 'cloud-mono bloc-bout', amountOf(cloud)));
         parts.push(
-          top,
-          card(
+          ...ofCreation(top, card(
             'dépenses du mois argent dollars plafond reste total',
             ...spending.map(line => {
               const item = node('div', 'cloud-spend'),
@@ -662,17 +671,19 @@ export function setupCloudSettings({
               );
               return item;
             }),
-          ),
+          )),
         );
       }
       if ((cloud?.accounts ?? []).some(account => account.connected)) {
         const always = node('span', 'cloud-lock');
-        always.append(icon('lock'), node('span', '', 'Toujours'));
+        always.append(icon('cadenas'), node('span', '', 'Toujours'));
         parts.push(
-          section('Ce qui ne change jamais'),
-          card(
-            'accord prix création cloud toujours confirmer',
-            row('Avant chaque création en ligne : son prix, puis votre accord', '', always),
+          ...ofCreation(
+            section('Ce qui ne change jamais'),
+            card(
+              'accord prix création cloud toujours confirmer',
+              row('Avant chaque création en ligne : son prix, puis votre accord', '', always),
+            ),
           ),
         );
       }
@@ -725,7 +736,7 @@ export function setupCloudSettings({
   // ------------------------------------------------------------------ la page d'un compte
   function cloudMark() {
     const mark = node('span', 'cloud-mark');
-    mark.append(icon('cloud'));
+    mark.append(icon('nuage'));
     return mark;
   }
   function spendingCard(account) {
@@ -842,6 +853,7 @@ export function setupCloudSettings({
         { reason: creator.connected ? '' : `Connectez d’abord ${creator.name}.` },
       ),
     );
+    line.dataset.avec = 'creation';
     if (help) line.title = help;
     return line;
   }
@@ -866,7 +878,7 @@ export function setupCloudSettings({
     const points = node('ul', 'cloud-points');
     for (const point of accordPoints(cloud?.accord, creator)) {
       const item = node('li', point.warm ? 'is-warm' : '');
-      item.append(icon(point.warm ? 'warn' : 'check'), node('span', '', point.text));
+      item.append(icon(point.warm ? 'attention' : 'coche'), node('span', '', point.text));
       points.append(item);
     }
     const checks = node('div', 'cloud-checks');
@@ -1037,7 +1049,7 @@ export function setupCloudSettings({
     void post('cloud/key', { account: account.id, key: '' }).then(done => done && go(''));
   }
   function renderAccount() {
-    const account = [...Object.values(accountsOf({ cloud, remote, hf, exa })).flat()].find(item => item.id === current);
+    const account = [...Object.values(comptes()).flat()].find(item => item.id === current);
     if (!account) return void go('');
     // Un compte connecté, déconnecté depuis sa page (ses boutons, ceux de sa fiche) : retour à la liste, comme Runware.
     openedConnected ??= account.connected;
@@ -1156,7 +1168,7 @@ export function setupCloudSettings({
           homeTurned = true;
           render();
         }, 'llm-page-turn' + (step > 0 ? ' is-next' : ''), { label, title: label });
-        go.append(icon('chevron'));
+        go.append(icon('droite'));
         go.disabled = working || shown + step < 0 || shown + step >= count;
         return go;
       };
@@ -1180,7 +1192,7 @@ export function setupCloudSettings({
       footHeight = foot ? foot.offsetHeight : 0,
       line = rows[0].offsetHeight,
       room = rows.reduce((sum, item) => sum + item.offsetHeight, 0) + footHeight + inner - pages.home.offsetHeight,
-      total = accountsOf({ cloud, remote, hf, exa }).mine.length,
+      total = comptes().mine.length,
       per = linesThatHold(total, room, line, footHeight || 36);
     if (per !== homePer && !(per >= total && homePer >= total)) {
       homePer = per >= total ? Infinity : per;
@@ -1282,7 +1294,7 @@ export function setupCloudSettings({
      */
     async reveal(kind) {
       if (!cloud) await load().catch(() => null);
-      const { mine } = accountsOf({ cloud, remote, hf, exa }),
+      const { mine } = comptes(),
         first = test => mine.find(account => account.cloud && test(account.cloud));
       const account =
         kind === 'token'
@@ -1309,7 +1321,7 @@ export function setupCloudSettings({
       lit = { id, why };
       go('');
       // Un compte sans clé qui se colle : son champ déjà ouvert, le « bon champ » sans un clic de plus.
-      const offre = accountsOf({ cloud, remote, hf, exa }).offers.find(account => account.id === id);
+      const offre = comptes().offers.find(account => account.id === id);
       if (offre && !offre.fiche) openKey(id);
     },
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */

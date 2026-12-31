@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { vues } from '../public/fenetre/vues.mjs';
 import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
+import { blocsDEssai } from './fixtures/blocs.mjs';
 
 // The top bar of « Salle obscure » (0.6.0), which takes the place of the sidebar (sidebar-rows.mjs
 // before): what those tests checked of the places, the library and the model, now on the top bar.
@@ -33,7 +34,7 @@ test('a page of its own: the conversation kept first, then the library on screen
     projectUI: { render: () => rendered++ },
   };
   const { body } = poserLaPage(t, { body: { dataset: { chat: 'open' } } });
-  const { showLibrary } = vues(context);
+  const { showLibrary } = vues(Object.assign(context, { blocs: blocsDEssai() }));
   await showLibrary();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(state.view, 'library');
@@ -94,6 +95,7 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
       delete document.body.dataset.chat;
     },
     projectUI: { render: () => views.push(state.view), held: () => Boolean(state.loadingHistory) },
+    blocs: blocsDEssai(),
   };
   poserLaPage(t);
   assembler(context, vues);
@@ -162,7 +164,7 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
     },
   };
   poserLaPage(t);
-  const { openInFace, backFromLibrary } = vues(context);
+  const { openInFace, backFromLibrary } = vues(Object.assign(context, { blocs: blocsDEssai() }));
   const archives = async () => {
     $('library-open').onclick();
     await tick();
@@ -215,7 +217,7 @@ test('the accueil is a new conversation in the project in hand, from any view (1
       newConversation: async into => done.push(['new', into]),
     };
     const { body } = poserLaPage(t, { body: { dataset: { chat: 'open' } } }),
-      { goHome } = vues(context);
+      { goHome } = vues(Object.assign(context, { blocs: blocsDEssai() }));
     goHome();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(done, [['view', 'chat'], ['new', project]], view);
@@ -230,5 +232,5 @@ test('the accueil is a new conversation in the project in hand, from any view (1
   }
   // Nothing while the application updates or closes.
   const busy = { state: { view: 'studio', updating: true }, $: () => ({}), requestSettingsClose: () => assert.fail('not while it updates') };
-  vues(busy).goHome();
+  vues(Object.assign(busy, { blocs: blocsDEssai() })).goHome();
 });

@@ -133,16 +133,6 @@
   color: var(--gris-2);
   transition: color var(--d-couleur);
 }
-.colonne :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step) > svg {
-  width: 17px;
-  height: 17px;
-}
-.colonne .dictation-mic.in-studio > svg {
-  stroke-width: 2;
-}
-.colonne .dictation-mic.in-ask > svg {
-  stroke-width: 1.8;
-}
 .colonne
   :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step):hover:not(
     :disabled,
@@ -199,6 +189,10 @@
   min-height: 58px;
   padding: 8px 14px 12px 10px;
 }
+/* De l'air sous « Créer », pour une image ou une vidéo. */
+.colonne .studio-prompt-foot.est-haut {
+  padding-bottom: 52px;
+}
 .colonne .studio-enrich {
   display: flex;
   align-items: center;
@@ -223,23 +217,6 @@
   display: flex;
   align-items: center;
 }
-/* Le format et la taille de la prochaine création : leur ligne sous « Créer », contre son bord. */
-.colonne .studio-prompt-foot > .studio-next {
-  order: 3;
-  display: flex;
-  justify-content: flex-end;
-  width: 100%;
-  margin-right: -2px;
-}
-/* Upscale, Interpoler : ce qui sera fait, à la même place que le format. */
-.colonne .studio-next-size {
-  padding: 0 9px;
-  color: var(--gris-1);
-  font-size: var(--t-petit);
-  font-variant-numeric: tabular-nums;
-  line-height: 34px;
-  white-space: nowrap;
-}
 /* Une proposition d'Axolithe : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
 .colonne .is-proposal > .studio-tries {
   display: none;
@@ -248,8 +225,7 @@
   width: 26px;
 }
 .colonne .studio-tries-step > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 .colonne .studio-tries-count {
   width: 18px;
@@ -287,8 +263,7 @@
   box-shadow: none;
 }
 .colonne .studio-go > svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
   margin-right: 8px;
 }
 .colonne .studio-decline {
@@ -462,8 +437,7 @@
   width: 14px;
 }
 .colonne .mot-entree .studio-slot-pick > svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
   color: var(--gris-2);
 }
 /* (Le mot se presse aussi : le bouton couvre tout.) */
@@ -498,8 +472,7 @@
   transition: opacity 0.15s;
 }
 .colonne .studio-slot-remove > svg {
-  width: 13px;
-  height: 13px;
+  --petite: 1;
 }
 .colonne .studio-piece:is(:hover, :focus-within) .studio-slot-remove {
   opacity: 1;
@@ -640,8 +613,7 @@
   color: var(--ivoire);
 }
 .colonne .studio-stop > svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 .colonne .studio-check-question {
   flex: 1 0 100%;
@@ -672,8 +644,7 @@
   color: var(--gris-1);
 }
 .colonne .studio-ask-mark > svg {
-  width: 15px;
-  height: 15px;
+  --petite: 1;
 }
 .colonne .studio-ask-field {
   display: flex;
@@ -705,8 +676,7 @@
   opacity: 0.4;
 }
 .colonne .studio-ask-send > svg {
-  width: 16px;
-  height: 16px;
+  --petite: 1;
 }
 .colonne .studio-error {
   flex: none;
@@ -743,8 +713,7 @@
   height: 30px;
 }
 .colonne .studio-reel-link-free > svg {
-  width: 12px;
-  height: 12px;
+  --petite: 1;
 }
 .colonne .studio-reel-choice > .studio-tries-step {
   font: 400 13px/1 var(--mono);
@@ -764,9 +733,8 @@
   line-height: 1.45;
 }
 .colonne .studio-plateau-note > svg {
-  flex: none;
-  width: 14px;
-  height: 19px;
+  --petite: 1;
+  margin-top: 2px;
   color: var(--gris-2);
 }
 .colonne .studio-plateau-note > span {

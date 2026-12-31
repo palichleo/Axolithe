@@ -1,4 +1,4 @@
-//! La base seule (`lancer_sans_creation`), sur ce qu'une vie avec le Studio a laissé : les anciennes prises s'ouvrent, se
+//! La base seule, sans aucun bloc, sur ce qu'une vie avec le Studio a laissé : les anciennes prises s'ouvrent, se
 //! citent dans une réponse, se jettent et s'effacent, une bobine se lit et s'exporte ; et la création qu'un arrêt a coupée
 //! est rangée ou effacée, sans qu'un mot de son prompt reste après la suppression.
 
@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use axolithe_core::chemins::Dossiers;
 use axolithe_essais::{AU_PLUS, attendre_que};
 use axolithe_media::ffmpeg::{self, Ffmpeg};
-use axolithe_server::{ChoixCoffre, Lance, Options, lancer_sans_creation};
+use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
 use axolithe_store::en_cours::{self, EnCours};
 use axolithe_store::{Base, prises};
 use serde_json::{Value, json};
@@ -268,7 +268,7 @@ async fn sans_la_creation_tout_ce_qui_existe_se_lit_se_cite_et_s_efface() {
     assert!(!portent_le_mot(donnees).is_empty());
     let public = axolithe_essais::dossier().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
-    let lance = lancer_sans_creation(Options {
+    let lance = lancer(Options {
         port: 0,
         dossiers: Dossiers::depuis(donnees.to_path_buf(), None, public.path().to_path_buf()),
         coffre: ChoixCoffre::Memoire,

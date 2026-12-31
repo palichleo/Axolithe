@@ -24,7 +24,7 @@ fn exec(chemin: &Path) -> String {
 
 fn entree(a_poser: &APoser<'_>, icone: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Axolithe\nComment=Des images, des vidéos et des sons, créés sur votre ordinateur\n\
+        "[Desktop Entry]\nType=Application\nName=Axolithe\nComment=Vos modèles d’IA, sur votre ordinateur\n\
          Exec={}\nIcon={icone}\nTerminal=false\nCategories=Graphics;AudioVideo;\nStartupWMClass=axolithe\n",
         exec(&a_poser.disposition.lanceur())
     )

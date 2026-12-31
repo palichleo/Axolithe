@@ -1,0 +1,71 @@
+/* ---------- le « + » des blocs, à droite des lieux de la barre ; un filet sous lui pendant qu'un bloc s'ajoute */
+.barre-blocs {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  margin: 0 8px 0 -4px;
+}
+.barre-ou:is([aria-current='page'], [data-left='true']) ~ .barre-blocs {
+  margin-left: 0;
+}
+.barre-blocs[data-avance]::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px 3px;
+  height: 2px;
+  background: linear-gradient(var(--ivoire) 0 0) 0 0 / calc(var(--part) * 100%) 100% no-repeat, var(--fil);
+}
+
+/* ---------- la carte d'un bloc qui manque : ses gestes en carrés, ses mots, puis « Ajouter » ou son avancée, à la même hauteur */
+.blocs-panneau {
+  width: 324px;
+}
+.blocs-cartes {
+  display: grid;
+  gap: 6px;
+}
+.bloc-carte > .scene {
+  width: 100%;
+  height: 158px;
+  border-radius: calc(var(--r-bloc) - 6px);
+}
+.bloc-mots {
+  padding: 12px 10px 8px;
+}
+.bloc-tete {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bloc-titre {
+  font: 600 16px / 22px var(--sans);
+  letter-spacing: -0.01em;
+}
+.bloc-taille,
+.bloc-part {
+  color: var(--gris-2);
+  font-size: var(--t-mono);
+}
+.bloc-phrase {
+  min-height: 40px;
+  margin-top: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 20px;
+}
+.bloc-phrase.erreur {
+  color: var(--ivoire);
+}
+.bloc-gestes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  margin-top: 10px;
+}
+.bloc-gestes > .bouton:only-child,
+.bloc-gestes > .bouton.oui {
+  margin-left: auto;
+}

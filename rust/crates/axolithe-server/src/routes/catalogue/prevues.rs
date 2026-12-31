@@ -11,13 +11,15 @@ use crate::etat::Etat;
 
 /// Les mêmes, pour qui va créer : un moteur préparé, qu'on vérifie, arrêté ou qui démarre, démarre avec la création. Ce qu'il fera se
 /// dit donc comme s'il était prêt ; sinon la liste des outils du chat change quand il l'est, et le modèle relit toute la conversation.
-pub(super) fn capacites_pour_creer(etat: &Etat, active: bool) -> Capacites {
-    prevues_du_moteur(&etat.moteur_python, active, &etat.catalogue.familles).unwrap_or_else(|| capacites(etat, active))
+pub(super) fn capacites_pour_creer(etat: &Etat) -> Capacites {
+    let prevues = etat.blocs.apporte(axolithe_core::blocs::CREATION);
+    let prevues = prevues.then(|| prevues_du_moteur(&etat.moteur_python, &etat.catalogue.familles));
+    prevues.flatten().unwrap_or_else(|| capacites(etat))
 }
 
 /// Ce que le chat tient pour acquis de ce moteur ; rien : ce que le moteur dit lui-même.
-fn prevues_du_moteur(moteur: &MoteurPython, active: bool, familles: &Familles) -> Option<Capacites> {
-    let peut = active && moteur.impossible().is_none() && !moteur.pas_encore_prepare();
+fn prevues_du_moteur(moteur: &MoteurPython, familles: &Familles) -> Option<Capacites> {
+    let peut = moteur.impossible().is_none() && !moteur.pas_encore_prepare();
     let actuel = moteur.etat();
     peut.then(|| prevues(actuel.state, actuel.capabilities, familles))
         .flatten()
@@ -106,11 +108,9 @@ mod essais {
         })
         .await;
         assert_eq!(moteur.etat().state, EtatMoteur::Installing);
-        let dites = prevues_du_moteur(&moteur, true, &familles);
+        let dites = prevues_du_moteur(&moteur, &familles);
         assert_eq!(dites, prevues(EtatMoteur::Stopped, Map::new(), &familles));
         assert_eq!(dites.unwrap()["krea2"]["ready"], json!(true));
-        // La génération coupée : ce que le moteur dit lui-même.
-        assert!(prevues_du_moteur(&moteur, false, &familles).is_none());
         lache.notify_one();
         preparation.await.unwrap().unwrap();
     }

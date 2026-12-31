@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use axolithe_core::chemins::Dossiers;
 use axolithe_essais::{AU_PLUS, attendre_que};
-use axolithe_server::{ChoixCoffre, Lance, Options, lancer};
+use axolithe_server::{ChoixCoffre, Lance, Options, lancer_avec_les_blocs as lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

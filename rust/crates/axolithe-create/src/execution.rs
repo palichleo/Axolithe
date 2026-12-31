@@ -108,9 +108,6 @@ impl Createur {
             .cloned()
             .ok_or_else(|| Probleme::new(Code::AppelExpire))?;
         let reglages = self.reglages().await;
-        if !reglages.enabled {
-            return Err(Probleme::new(Code::GenerationLocaleDesactivee));
-        }
         let permission = acceptation.permission.as_deref();
         let seule = permission == Some("auto") || (permission.is_none() && proposition.media == Media::Image);
         let cliquee = permission == Some("once") || (permission == Some("always") && proposition.media == Media::Image);

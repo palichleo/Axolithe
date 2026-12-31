@@ -39,10 +39,6 @@
 #settings #workflow-editor .icon-button:hover {
   color: var(--ivoire);
 }
-#settings #workflow-editor .icon-button svg {
-  width: 17px;
-  height: 17px;
-}
 #settings #workflow-editor > .settings-body {
   flex: 1;
   min-width: 0;

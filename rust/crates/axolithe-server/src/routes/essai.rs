@@ -22,6 +22,9 @@
 //! `POST /api/essai/lecture` `{conversationId, dossier, appel}` : une vraie lecture des fichiers de ce dossier, comme quand un
 //! modèle appelle `ask_each_file` avec ces arguments ; rend le texte qu'il lirait.
 //!
+//! `POST /api/essai/piece` `{nom, octets, secondes, rate?}` : la pièce commune `nom` (Python) manque, et se prépare en autant de
+//! secondes sans rien télécharger ; `rate` : elle échoue avec ces mots.
+//!
 //! `POST /api/essai/statut` : le serveur redit son état sur le fil (`etat`, ce que `/api/status` répond), quand une étape
 //! cesse d'imiter un modèle prêt : la page servie par Rust ne relit pas `/api/status` d'elle-même, elle suit le fil.
 
@@ -50,6 +53,7 @@ use axum::routing::post as route_post;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
+use crate::blocs::pieces::Fausse;
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
@@ -61,6 +65,7 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/essai/studio", route_post(studio))
         .route("/api/essai/reprendre", route_post(reprendre))
+        .route("/api/essai/piece", route_post(fausse_piece))
         .route("/api/essai/fil", route_post(dire))
         .route("/api/essai/apercu", route_post(montrer))
         .route("/api/essai/feuille", route_post(calculer))
@@ -202,6 +207,21 @@ async fn calculer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
 /// L'accord que la page a déjà donné en demandant ce programme.
 struct Donne;
 
+async fn fausse_piece(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let nom = demande.get("nom").and_then(Value::as_str).unwrap_or_default();
+    let secondes = demande.get("secondes").and_then(Value::as_f64).unwrap_or(0.0);
+    let piece = Fausse::new(
+        demande.get("octets").and_then(Value::as_u64).unwrap_or(0),
+        std::time::Duration::try_from_secs_f64(secondes).unwrap_or_default(),
+        demande.get("rate").and_then(Value::as_str).map(str::to_string),
+    );
+    etat.blocs.poser_une_piece(nom, Arc::new(piece));
+    etat.fil
+        .publier(axolithe_core::evenements::Genre::Blocs, etat.blocs.vue());
+    Ok(json(StatusCode::OK, &etat.blocs.vue()))
+}
+
 impl Accord for Donne {
     fn demander<'a>(&'a self, _: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async { true })
@@ -214,7 +234,7 @@ async fn laisser_tourner(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
     let texte = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
     let boite = outils_d_agent(Options {
         workspace: Workspace::dossier(Path::new(texte("dossier")))?,
-        creation: false,
+        creation: axolithe_outils::consignes::Creation::Absente,
         limites: Limites {
             octets: MAX_OCTETS,
             dossier: None,

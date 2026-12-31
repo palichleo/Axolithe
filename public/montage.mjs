@@ -391,6 +391,7 @@ export function setupMontage({
       width = stage?.clientWidth ?? 0,
       height = stage?.clientHeight ?? 0;
     if (!stage?.dataset || !(width > 40 && height > 40) || !(size?.width > 0 && size?.height > 0)) return;
+    stage.style?.setProperty?.('--ratio', String(size.width / size.height));
     const top = String(playerRoom({ width, height }, size.width / size.height).top);
     if (stage.dataset.top !== top) stage.dataset.top = top;
   }
@@ -1475,7 +1476,7 @@ export function setupMontage({
     const place = member.kind === 'place',
       tile = button('montage-cast-orphan', member.name, () =>
         castPanel.sheetOf() === member.id ? castPanel.closeSheet() : castPanel.openSheet(member.id, { anchor: tile }),
-      place ? 'place' : 'person');
+      place ? 'lieu' : 'perso');
     tile.dataset.cast = member.kind;
     tile.title = `${member.name} : ${place ? 'un lieu' : 'un personnage'} sans image dans ce projet. Sa fiche lui en donne une.`;
     tile.setAttribute('aria-haspopup', 'dialog');
@@ -2146,14 +2147,14 @@ export function setupMontage({
       tools = node('span', 'montage-tools'),
       playButton = button('montage-play', '', play, 'play'),
       steps = [
-        button('montage-step', '', () => seek(0), 'first', 'Au début (Origine)'),
-        button('montage-step', '', () => toCut(-1), 'previous', 'Prise précédente'),
-        button('montage-step', '', () => toCut(1), 'forward', 'Prise suivante'),
-        button('montage-step', '', () => seek(total()), 'end', 'À la fin (Fin)'),
+        button('montage-step', '', () => seek(0), 'debut', 'Au début (Origine)'),
+        button('montage-step', '', () => toCut(-1), 'recule', 'Prise précédente'),
+        button('montage-step', '', () => toCut(1), 'avance', 'Prise suivante'),
+        button('montage-step', '', () => seek(total()), 'fin', 'À la fin (Fin)'),
       ],
-      loop = button('montage-tool montage-loop', '', toggleLoop, 'loop'),
-      mute = button('montage-tool montage-mute', '', toggleQuiet, 'volume'),
-      full = button('montage-tool montage-full', '', () => toggleFull(section), 'fullscreen'),
+      loop = button('montage-tool montage-loop', '', toggleLoop, 'boucle'),
+      mute = button('montage-tool montage-mute', '', toggleQuiet, 'vol'),
+      full = button('montage-tool montage-full', '', () => toggleFull(section), 'plein'),
       time = node('span', 'montage-clock'),
       whole = node('span', 'montage-clock-total', ' / ' + mono(total())),
       format = node('select', 'montage-format');
@@ -2930,8 +2931,8 @@ export function setupMontage({
       outils.append(volume, figure, part());
     } else if (isTodo(item)) {
       // (0.6.190) « Retirer l’image de début », no longer « la photo »: « image » in every word of the Bobine.
-      if (item.photos?.start) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'start')), 'start', 'Retirer l’image de début'));
-      if (item.photos?.end) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'end')), 'end', 'Retirer l’image de fin'));
+      if (item.photos?.start) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'start')), 'depart', 'Retirer l’image de début'));
+      if (item.photos?.end) outils.append(button('montage-pop-button', '', () => change(withoutPhoto(montage, item.id, 'end')), 'fin', 'Retirer l’image de fin'));
       if (item.photos?.start || item.photos?.end) outils.append(part());
     } else {
       // (0.6.459, Bobine Pro, B03) Son, Cadre, Ouvrir, Retirer: four buttons, nothing between them. Its sound by the
@@ -2940,13 +2941,13 @@ export function setupMontage({
       // are, in their titles; to the eye, in their icons, as on B03.)
       if (item.kind === 'video') {
         const heard = item.volume > 0,
-          sound = button('montage-pop-button', '', () => set({ volume: heard ? 0 : 1 }), heard ? 'volume' : 'volume-off', 'Son de la prise');
+          sound = button('montage-pop-button', '', () => set({ volume: heard ? 0 : 1 }), heard ? 'vol' : 'muet', 'Son de la prise');
         sound.setAttribute('aria-pressed', String(heard));
         sound.title = heard ? 'Son : entendu dans la lecture (cliquez pour le couper)' : 'Son : coupé (cliquez pour le remettre)';
         outils.append(sound);
       }
       const filled = item.frame === 'fill',
-        frame = button('montage-pop-button', '', () => set({ frame: filled ? 'fit' : 'fill' }), filled ? 'fill' : 'fit', 'Remplir le cadre');
+        frame = button('montage-pop-button', '', () => set({ frame: filled ? 'fit' : 'fill' }), filled ? 'remplir' : 'contenir', 'Remplir le cadre');
       frame.setAttribute('aria-pressed', String(filled));
       frame.title = filled ? 'Cadre : plein cadre, ce qui dépasse est coupé (cliquez pour ajuster)' : 'Cadre : la prise entière, avec des bandes si son format diffère (cliquez pour remplir)';
       outils.append(frame);
@@ -2954,12 +2955,12 @@ export function setupMontage({
     // (0.6.517) A sound brought from the computer is no take: nothing to open, greyed with why.
     if (record?.imported) {
       const why = 'Son venu de l’ordinateur : ce n’est pas une prise, il n’y a rien à ouvrir.',
-        open = button('montage-pop-button', '', () => notice(why), 'open', why);
+        open = button('montage-pop-button', '', () => notice(why), 'ouvrir', why);
       open.setAttribute('aria-disabled', 'true');
       outils.append(open);
     } else if (record && !isTodo(item))
-      outils.append(button('montage-pop-button', '', () => showTake(record), 'open', 'Ouvrir la prise'));
-    outils.append(button('montage-pop-button', '', out, 'trash', item.replaces ? 'Retirer, et rendre sa fin à la vidéo' : 'Retirer de la bobine (Suppr)'));
+      outils.append(button('montage-pop-button', '', () => showTake(record), 'ouvrir', 'Ouvrir la prise'));
+    outils.append(button('montage-pop-button', '', out, 'corb', item.replaces ? 'Retirer, et rendre sa fin à la vidéo' : 'Retirer de la bobine (Suppr)'));
     bar.onpointerdown = event => event.stopPropagation?.();
     return bar;
   }

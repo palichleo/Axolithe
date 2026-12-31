@@ -19,7 +19,7 @@ use crate::ecrit::Ecrit;
 use crate::empreintes::seul_a_ecrire;
 use crate::extensions::Action;
 use crate::outil::Echec;
-use crate::questions::Questions;
+use crate::posees::Posee;
 use crate::workspace::{Chemin, Lieu, Workspace};
 
 /// Ce qu'un outil demande la permission de faire.
@@ -139,8 +139,8 @@ pub struct Suivant {
 /// À qui un outil demande son accord. Vrai : accordé.
 pub trait Accord: Send + Sync {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool>;
-    /// Pose les questions du modèle et attend ce que l'utilisateur répond (`questions::reponses`) ; rien : personne ne le peut ici.
-    fn interroger<'a>(&'a self, _: &'a Questions) -> BoxFuture<'a, Option<serde_json::Value>> {
+    /// Pose ce que le modèle demande et attend ce que l'utilisateur répond (`posees::reponses`) ; rien : personne ne le peut ici.
+    fn interroger<'a>(&'a self, _: &'a Posee) -> BoxFuture<'a, Option<serde_json::Value>> {
         Box::pin(async { None })
     }
     /// Ceux qui suivent, dans l'ordre : ce qu'une demande peut montrer aussi (`Demande::avec`).

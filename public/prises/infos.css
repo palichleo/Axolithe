@@ -79,17 +79,8 @@
   background: var(--ivoire);
   content: '';
 }
-#original-dialog.media-window .media-panel :is(svg, svg *) {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 #original-dialog.media-window .media-panel svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
+  --petite: 1;
 }
 #original-dialog.media-window .media-panel-close {
   display: grid;
@@ -100,8 +91,7 @@
   color: var(--gris-2);
 }
 #original-dialog.media-window .media-panel-close svg {
-  width: 18px;
-  height: 18px;
+  --petite: 0;
 }
 #original-dialog.media-window .media-panel-close:hover {
   color: var(--ivoire);
@@ -304,8 +294,7 @@
   color: var(--ivoire);
 }
 #original-dialog.media-window .media-line-copy svg {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 #original-dialog.media-window .media-rows > dd.media-lines {
   display: flex;

@@ -281,7 +281,7 @@ export function repondre(studio) {
     words.setAttribute('aria-label', 'Votre réponse à Axolithe');
     words.value = current.answer ?? '';
     const said = () => !dictation?.busy?.('ask') && Boolean(words.value.trim()),
-      send = button('studio-ask-send', '', () => sendAnswer(), 'arrow'),
+      send = button('studio-ask-send', '', () => sendAnswer(), 'haut'),
       paint = () => {
         send.disabled = !said();
         send.title = send.disabled ? 'Écrivez ou dites votre réponse' : 'Envoyer la réponse';

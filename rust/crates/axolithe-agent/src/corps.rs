@@ -20,6 +20,7 @@ use crate::references::{ids_et_numeros, outil_references, texte_du_catalogue};
 use crate::reflexion::Reflexion;
 use crate::sorties::{outil_sortie, outil_sortie_capable};
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, possede, role_est, texte, vaut, vrai};
+use axolithe_core::blocs::Creation;
 use axolithe_core::{Code, Probleme};
 use axolithe_store::allege::RESUME_MAX;
 
@@ -342,8 +343,7 @@ pub struct Contexte<'a> {
     /// Les autres projets qui ont des prises de ces avis (`markedElsewhere`).
     pub ailleurs: &'a dyn Fn(&[Avis]) -> Ailleurs,
     pub catalogue: Catalogue<'a>,
-    /// Les créations offertes au modèle (`generation.config.enabled`).
-    pub creations_offertes: bool,
+    pub creation: Creation,
     /// Elles partent sans rien demander (« Tout autoriser »).
     pub sans_accord: bool,
     /// Les outils déjà donnés dans ce tour, et le plus permis (`runtime.turns`, `maxIterations`).
@@ -425,7 +425,7 @@ fn dire_que_rien_ne_se_cree(messages: &mut [Value], contexte: &Contexte<'_>) {
     let en_ligne = contexte
         .table
         .is_some_and(|etat| crate::directeur::cree_en_ligne(&etat.entrees));
-    if contexte.creations_offertes
+    if contexte.creation == Creation::Offerte
         && !en_ligne
         && let Some(raison) = contexte.catalogue.impossible_ici()
         && let Some(systeme) = messages.first_mut().filter(|m| m["role"] == "system")
@@ -474,7 +474,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let mut dites = contexte.dites.clone();
     dites.garder(&messages, &ecrits, contexte.vision);
     messages = if capable {
-        messages_capables(&messages, contexte.vision)
+        messages_capables(&messages, contexte.vision, contexte.creation)
     } else {
         resultats_locaux(&messages, dites.debut())
     };
@@ -625,7 +625,7 @@ fn offerts(contexte: &Contexte<'_>, messages_page: &[Value], tout: bool, dites: 
     let demande = contexte.demande;
     let mut definitions: Vec<Value> = Vec::new();
     let outils_permis = champ(Some(demande), "tools") != Some(&Value::Bool(false));
-    if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
+    if contexte.creation == Creation::Offerte && outils_permis && contexte.tours < contexte.tours_max {
         let disponibles = json!({
             "tout": tout,
             "images": images_jointes(messages_page),

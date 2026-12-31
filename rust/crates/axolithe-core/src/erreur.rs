@@ -899,7 +899,8 @@ codes! {
     LabOutil => "lab-outil", 409;
     LabOutilSansCarte => "lab-outil-sans-carte", 409;
     LabOutilCarteAncienne => "lab-outil-carte-ancienne", 409;
-    LabOutilSansCreation => "lab-outil-sans-creation", 409;
+    LabOutilSansPython => "lab-outil-sans-python", 409;
+    LabAPreparer => "lab-a-preparer", 409;
     LabOutilMoteur => "lab-outil-moteur", 409;
     LabOutilSansCuda => "lab-outil-sans-cuda", 409;
     LabOutilTropGros => "lab-outil-trop-gros", 409;
@@ -942,7 +943,9 @@ codes! {
     ConfigurationGenerationIllisible => "configuration-generation-illisible", 500;
     WorkflowsLivresNonVerifies => "workflows-livres-non-verifies", 500;
     MoteurPythonIndisponible => "moteur-python-indisponible", 503;
-    GenerationLocaleCoupee => "generation-locale-coupee", 409;
+    BlocAbsent => "bloc-absent", 409;
+    BlocInconnu => "bloc-inconnu", 404;
+    BlocOccupe => "bloc-occupe", 409;
     MoteurGenerationInstalle => "moteur-generation-installe", 409;
     MoteurGenerationDemarre => "moteur-generation-demarre", 409;
     MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
@@ -1104,7 +1107,6 @@ codes! {
     EntreeNePeutPasPrendreCeRole => "entree-ne-peut-pas-prendre-ce-role", 400;
     EntreesPasEnsemble => "entrees-pas-ensemble", 400;
     FichierSourceInvalide => "fichier-source-invalide", 400;
-    GenerationLocaleDesactivee => "generation-locale-desactivee", 400;
     IcLoraPasUnStyle => "ic-lora-pas-un-style", 409;
     IdentifiantConversationInvalide => "identifiant-conversation-invalide", 400;
     IdentifiantSortieInvalide => "identifiant-sortie-invalide", 400;

@@ -100,7 +100,7 @@ fn les_textes_ne_nomment_que_des_outils_qui_existent() {
     let toile = || crate::web::Toile::pour_essais(&[], &[]).expect("toile");
     let boite = crate::avec_les_sous_agents(crate::outils_d_agent(crate::Options {
         workspace: crate::Workspace::dossier(dossier.path()).expect("workspace"),
-        creation: true,
+        creation: crate::consignes::Creation::Offerte,
         limites: crate::Limites {
             octets: 8 * 1024,
             dossier: None,

@@ -105,8 +105,8 @@ pub struct Interieur {
     pub a_retenir: crate::routes::memoire::Reveil,
     /// Les résultats de créations que leur conversation attend de recevoir, une réponse s'y faisant.
     pub(crate) arrives: Arc<crate::routes::traces::arrives::Arrives>,
-    /// La création est là (`lancer`) : sinon la boucle reçoit `SansCreations`.
-    pub(crate) avec_creation: bool,
+    /// Les blocs ajoutés : tout le reste demande ici si l'un d'eux est là.
+    pub blocs: crate::blocs::Blocs,
 }
 
 impl Etat {

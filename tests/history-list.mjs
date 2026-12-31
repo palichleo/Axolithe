@@ -10,6 +10,7 @@ import { demarrage } from '../public/page/demarrage.mjs';
 import { versLeServeur } from '../public/page/serveur.mjs';
 import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+import { blocsDEssai } from './fixtures/blocs.mjs';
 
 function fixture(t, patch = {}) {
   const { $, corps, passer } = poserPage(t);
@@ -546,7 +547,7 @@ test('the Pellicule keeps the current messages and draft', async t => {
   let shows = 0,
     said = 0;
   poserLeMonde({ document }, t);
-  vues(context).showLibrary();
+  vues(Object.assign(context, { blocs: blocsDEssai() })).showLibrary();
   await pending;
   assert.equal(state.view, 'library');
   assert.equal(shows, 1);
@@ -616,7 +617,7 @@ test('the library locks navigation while pending descriptions and saves complete
     };
   poserLeMonde({ document }, t);
   try {
-    vues(context).showLibrary();
+    vues(Object.assign(context, { blocs: blocsDEssai() })).showLibrary();
     assert.equal(state.loadingHistory, true);
   } finally {
     release(true);
@@ -685,7 +686,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       },
     };
   poserLeMonde({ document }, t);
-  const { showStudio, showChat } = vues(context);
+  const { showStudio, showChat } = vues(Object.assign(context, { blocs: blocsDEssai() }));
   try {
     // An answer is being written: the Studio still opens, nothing is locked.
     showStudio();
@@ -742,7 +743,7 @@ test('a deferred library action opens the Pellicule though an answer began meanw
       // (0.6.841) The words of the small window for the page that comes.
       sayInput() {},
     };
-    vues(context).showLibrary();
+    vues(Object.assign(context, { blocs: blocsDEssai() })).showLibrary();
     state[began] = true;
     await deferred();
     assert.equal(state.view, opens ? 'library' : 'chat', began);
@@ -784,7 +785,7 @@ test('failed library preparation keeps the chat visible and releases navigation 
       projectUI: { render: () => renders++ },
       libraryUI: { show: () => assert.fail('nothing shown when the conversation could not be kept') },
     };
-    vues(context).showLibrary();
+    vues(Object.assign(context, { blocs: blocsDEssai() })).showLibrary();
     await pending;
     assert.equal(state.view, 'chat');
     assert.equal(state.loadingHistory, false);

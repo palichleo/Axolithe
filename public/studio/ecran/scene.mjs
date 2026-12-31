@@ -172,7 +172,7 @@ export function scene(studio) {
       // (0.6.477, B20) The boxes waiting for their first one: what to do, above the format and the size.
       blank.append(...boxes.blank(current()));
       // (0.6.555, capture 1a) Objet 3D: the cube, in retreat, without a word.
-      if (promptless(mode)) blank.append(icon('cube'));
+      if (promptless(mode)) blank.append(icon('objet', 'grande'));
       blank.append(etat.blankLines.size);
       sayBlank();
       frame.append(blank);

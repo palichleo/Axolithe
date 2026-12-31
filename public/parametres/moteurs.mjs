@@ -152,6 +152,8 @@ export function moteurs(axolithe) {
       ].filter(Boolean),
       environment = ($('generation-status')?.textContent || '').trim(),
       answer = /^Environnement de génération : ([^·]+?)(?: ·|$)/.exec(environment)?.[1] || '';
+    // (Sans la création, il ne sert qu'au Lab.)
+    $('python-name').textContent = axolithe.blocs.apporte('creation') ? 'Génération' : 'Lab';
     $('python-versions').textContent = rows.python?.version ? 'Python ' + rows.python.version : '';
     engineSaid('python-said', [
       [libraries.join(' · '), 'mono'],

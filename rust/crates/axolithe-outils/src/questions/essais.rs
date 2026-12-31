@@ -22,7 +22,7 @@ impl Accord for Repond {
     fn demander<'a>(&'a self, _: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async { false })
     }
-    fn interroger<'a>(&'a self, questions: &'a Questions) -> BoxFuture<'a, Option<Value>> {
+    fn interroger<'a>(&'a self, questions: &'a crate::posees::Posee) -> BoxFuture<'a, Option<Value>> {
         let montree = questions.json("q1", None);
         let lues = reponses(&montree, &self.dites);
         self.montrees.lock().unwrap().push(montree);

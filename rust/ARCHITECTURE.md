@@ -1580,8 +1580,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `axolithe serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`AXOLITHE_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
-- Les icônes de la page (`<symbol>` d'index.html) : à 100 %, à la taille où chacune sert le plus, un trait droit tombe au milieu d'un
-  pixel (`tests/icones.mjs` la nomme sinon). À 125, 150 et 175 %, un seul dessin ne peut pas tomber juste partout.
+- Les icônes de la page (`<symbol>` d'index.html) : une famille, `k-`, dessinée pour 18 points ; la règle du dessin est au-dessus de la
+  planche. Deux tailles à l'écran, 18 et 14 (`--petite: 1`), plus 36 seule. `icones/planche.mjs` recale chaque dessin sur les points de l'écran
+  pour les deux, et de nouveau à 125, 150 ou 175 % (`tests/icones.mjs` nomme un trait qui tomberait à côté, et une icône que rien ne demande).
   Une icône demandée par un nom écrit doit y exister (même essai) : une nouvelle fonction qui en reçoit un s'ajoute à sa liste `APPELS`.
 
 ## 11. La création (étape 5, `axolithe-create`)
@@ -1684,8 +1685,29 @@ routes et les phrases ne changent pas.
   workflows), que le serveur implémente et que les essais remplacent.
 - **La boucle sans la création** (30/12) : ce qui crée passe par le trait `Creations` (vide : `SansCreations`) ; les prises
   et les images jointes qu'elle lit, par `PrisesLues`, que le serveur sert toujours (`routes/prises_lues.rs`).
-  `lancer_sans_creation` lance le serveur ainsi (`tests/base_seule.rs`) ; les outils de création offerts au modèle et
-  les routes de la création, eux, sont encore là.
+  La base vit seule dans `tests/base_seule.rs`.
+
+### Les blocs (31/12/2026)
+
+Le Studio s'ajoute et se retire, sans redémarrer. Son code reste dans le programme ; il dort tant que le bloc n'est pas là.
+
+- **Une fiche par bloc**, `axolithe-core/blocs/<nom>.json`, prise à la compilation (`build.rs`) dans le programme et l'installeur : son nom,
+  ses mots, ses scènes, ce qu'il apporte (`creation`), les pièces qu'il demande (`python`). En poser une suffit pour le suivant.
+- **Une seule réponse à « est-il là ? »** : le réglage `blocs` de la base (`axolithe_store::blocs`). Une base neuve n'en a aucun ; une base
+  d'avant, ou un ancien dossier repris, reçoit à sa première ouverture ceux que leur fiche dit `davant`. En marche, `etat.blocs`
+  (`server/src/blocs.rs`) : `apporte(CREATION)`, `exiger`, `attendre`. `generation.enabled` n'existe plus ; `agent.creation` reste la
+  permission de l'utilisateur (les deux ensemble : `core::blocs::Creation`).
+- **Une pièce commune** (`blocs/pieces.rs`) : Python et ses bibliothèques, au Studio et au Lab. Préparée à la première demande, une seule
+  fois ; qui la demande pendant ce temps attend la même, et plus personne ne l'attendant, elle s'arrête. L'installeur ne la prépare que
+  pour un bloc choisi. Le Lab refuse avec `lab-a-preparer` au moment d'étudier ou de réduire, et reprend seul ; `without` : un modèle de
+  chat passe par l'outil de llama.cpp.
+- **Les routes** : `GET /api/blocs`, `ajouter`, `arreter`, `retirer`, `pieces/preparer`, `pieces/arreter` ; l'événement `blocs` dit la même vue.
+  Celles qui créent (`routes_qui_creent`) refusent sans le bloc (`bloc-absent`). Retirer se refuse pendant une création (`occupee`).
+- **Le chat** : sans le bloc, le modèle ne lit rien de la création. L'outil `add_to_axolithe` (`axolithe-outils/bloc.rs`, ses mots viennent des
+  fiches) montre une carte et attend, comme `ask_user` (`posees.rs`) ; le bloc arrivé, d'où que ce soit, l'appel rend la main et ses outils
+  se relisent. Axolithe fermé pendant l'attente, l'appel se refait au lancement et montre de nouveau la carte.
+- **La page** : `public/blocs/`. Un élément marqué `data-avec="creation"` n'est à l'écran qu'avec un bloc qui l'apporte (une feuille de style
+  posée par `etat.mjs`), même dessiné plus tard.
 
 ## 12. Compiler et essayer
 

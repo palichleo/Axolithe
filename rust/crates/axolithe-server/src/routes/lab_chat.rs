@@ -27,7 +27,7 @@ pub use self::ecriture::convertir;
 pub use self::lecon::faire_apprendre;
 pub use self::original::LabChat;
 use self::original::cle;
-pub(super) use self::original::{Etudie, des_cartes_d_ici, etudier};
+pub(super) use self::original::{Etudie, des_cartes_d_ici, etudier, les_cartes_le_pourraient};
 use super::catalogue::hors_du_fil;
 use super::lab_etude::{sans_les_cartes, sur_le_disque_de_la_version};
 use crate::etat::Etat;

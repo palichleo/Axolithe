@@ -7,7 +7,8 @@ const GO = 2 ** 30,
   MO = 2 ** 20;
 const MOI = 'C:\\Users\\moi\\AppData\\Local\\',
   GGUF = 'Qwen3.5-9B-Q4_K_M.gguf';
-const LIEUX = { type: 'emplacements', programme: MOI + 'Programs\\Axolithe', donnees: MOI + 'Axolithe', modeles: MOI + 'Axolithe\\models', besoin: '9,1 Go', dictee: '2,6 Go', refuse: null, disque: { nom: 'C:', libre: '214 Go', total: '495 Go', pris: 0.57, axolithe: 0.03, manque: null } };
+const LIEUX = { type: 'emplacements', programme: MOI + 'Programs\\Axolithe', donnees: MOI + 'Axolithe', modeles: MOI + 'Axolithe\\models', besoin: '9,1 Go', dictee: '2,6 Go', blocs: [{ id: 'studio', nom: 'Studio', taille: '2,1 Go', note: null }], refuse: null, disque: { nom: 'C:', libre: '214 Go', total: '495 Go', pris: 0.57, axolithe: 0.03, manque: null } };
+const SANS_PYTHON = { ...LIEUX, blocs: [{ id: 'studio', nom: 'Studio', taille: null, note: 'Sur cet ordinateur, il crée en ligne.' }] };
 const PLEIN = { ...LIEUX, disque: { ...LIEUX.disque, libre: '2,4 Go', pris: 0.995, manque: '6,7 Go' } };
 const REFUSE = { ...LIEUX, programme: 'C:\\Program Files\\Axolithe', refuse: 'C:\\Program Files\\Axolithe' };
 const PROFOND = { ...LIEUX, programme: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Axolithe', donnees: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Axolithe\\Conversations', modeles: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Axolithe\\Modeles', profond: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Axolithe', tropProfond: 'Ce dossier est trop profond pour Windows : choisissez-en un au chemin plus court.' };
@@ -59,7 +60,7 @@ export const ETATS = {
   '01f-ouverture-sans-carte-nvidia': avec([DEPART, LIEUX, SANS_CARTE]),
   '01g-ouverture-pilote-trop-ancien': avec([DEPART, LIEUX, PILOTE]),
   '02-dossiers-les-dossiers': avec(NEUVE, "aller('dossiers');"),
-  '02b-dossiers-ancienne-version-sans-carte': avec([DEPART, LIEUX, SANS_CARTE, APERCU], "aller('dossiers');"),
+  '02b-dossiers-ancienne-version-sans-carte': avec([DEPART, SANS_PYTHON, SANS_CARTE, APERCU], "aller('dossiers');"),
   '02c-dossiers-dossier-refuse': avec([DEPART, REFUSE, MACHINE], "aller('dossiers');"),
   '02f-accueil-dossier-trop-profond': avec([DEPART, PROFOND, MACHINE]),
   '02g-dossiers-dossier-trop-profond': avec([DEPART, PROFOND, MACHINE], "aller('dossiers');"),

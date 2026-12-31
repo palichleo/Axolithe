@@ -97,7 +97,7 @@ async fn une_reponse(lance: &Lance, travail: &Path) {
         fs::write(travail.join(nom), "avant").unwrap();
     }
     let boite = outils_d_agent(axolithe_outils::Options {
-        creation: false,
+        creation: axolithe_outils::consignes::Creation::Eteinte,
         workspace: Workspace::dossier(travail).unwrap(),
         limites: Limites {
             octets: 50 * 1024,

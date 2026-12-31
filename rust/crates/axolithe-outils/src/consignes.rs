@@ -6,11 +6,13 @@
 use crate::commande::Interprete;
 use crate::workspace::Workspace;
 
+pub use axolithe_core::blocs::Creation;
+
 /// À qui les consignes parlent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pour {
-    /// La conversation principale ; `creation` : les outils de création d'Axolithe lui sont offerts aussi.
-    Principale { creation: bool },
+    /// La conversation principale.
+    Principale { creation: Creation },
     /// Un sous-agent : il ne crée rien, et ne reçoit pas les consignes d'Axolithe. Sa réponse se lit dans sa vue.
     SousAgent,
 }
@@ -26,21 +28,31 @@ pub fn systeme(
     aujourd_hui: jiff::civil::Date,
 ) -> String {
     let role = match pour {
-        Pour::Principale { creation: true } => {
+        Pour::Principale {
+            creation: Creation::Offerte,
+        } => {
             "You have two roles in Axolithe: you make things with its creation tools, and you work as an agent on this computer with the tools described below. A mockup is the agent's work: an HTML page, shown with preview."
         }
-        Pour::Principale { creation: false } => {
+        Pour::Principale {
+            creation: Creation::Eteinte,
+        } => {
             "The creation tools of Axolithe are turned off: you work as an agent on this computer with the tools described below."
         }
+        Pour::Principale {
+            creation: Creation::Absente,
+        } => "You work as an agent on this computer with the tools described below.",
         Pour::SousAgent => "Answer in the user's language; in French, address them as « vous ».",
     };
     let ensemble = match pour {
-        Pour::Principale { creation: true } => {
+        Pour::Principale {
+            creation: Creation::Offerte,
+        } => {
             "- A creation call goes alone in its response. The tools of the agent can be grouped: you may call several independent ones in one response."
         }
-        Pour::Principale { creation: false } | Pour::SousAgent => {
-            "- You may call several independent tools in one response."
+        Pour::Principale {
+            creation: Creation::Eteinte | Creation::Absente,
         }
+        | Pour::SousAgent => "- You may call several independent tools in one response.",
     };
     let os = if cfg!(windows) {
         "Windows"
@@ -101,7 +113,9 @@ mod essais {
         let workspace = Workspace::dossier(dossier.path()).expect("workspace");
         let bash = Interprete::new(std::path::Path::new("bash"));
         let jour = jiff::civil::date(2026, 12, 21);
-        let toute = Pour::Principale { creation: true };
+        let toute = Pour::Principale {
+            creation: Creation::Offerte,
+        };
         let avec = systeme(&workspace, Some(&bash), false, toute, jour);
         assert!(avec.contains("\n\n# Environment\n- Working directory: "));
         // Le jour, jamais l'heure : le début de la demande reste le même toute la journée.
@@ -125,7 +139,8 @@ mod essais {
         let workspace = Workspace::dossier(dossier.path()).expect("workspace");
         let de = |pour| systeme(&workspace, None, true, pour, jiff::civil::date(2026, 12, 21));
         // Avec la création, dont les consignes disent « One call per message » : les deux règles, sans se contredire.
-        let deux = de(Pour::Principale { creation: true });
+        let avec = |creation| de(Pour::Principale { creation });
+        let deux = avec(Creation::Offerte);
         assert!(deux.starts_with("You have two roles in Axolithe: "));
         assert!(
             deux.contains("\n- A creation call goes alone in its response. The tools of the agent can be grouped: ")
@@ -134,8 +149,12 @@ mod essais {
         // Une maquette se dit du travail d'agent : à côté des outils d'images, un petit modèle en faisait une photo (mesuré le 27/12).
         assert!(deux.contains(" A mockup is the agent's work: an HTML page, shown with preview.\n\n# Environment\n"));
         // La Création éteinte : elle n'est pas offerte, les outils se groupent.
-        let eteinte = de(Pour::Principale { creation: false });
+        let eteinte = avec(Creation::Eteinte);
         assert!(eteinte.starts_with("The creation tools of Axolithe are turned off: "));
+        // Le bloc absent : pas un mot de la création.
+        let absente = avec(Creation::Absente);
+        assert!(absente.starts_with("You work as an agent on this computer ") && !absente.contains("creation"));
+        assert_eq!(absente.split_once('\n').unwrap().1, eteinte.split_once('\n').unwrap().1);
         assert!(!eteinte.contains("mockup"));
         assert!(eteinte.contains("\n- You may call several independent tools in one response.\n"));
         assert!([&deux, &eteinte].iter().all(|dit| dit.contains("call ask_each_file: ")));

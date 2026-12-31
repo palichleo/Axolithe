@@ -123,6 +123,7 @@ pub fn choix(racine: &Path) -> Choix {
         emplacements: crate::emplacements::Emplacements::rediriger(racine),
         bureau: true,
         creation_possible: false,
+        blocs: Vec::new(),
         dictee: false,
         moteurs: false,
         ancien: None,

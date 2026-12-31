@@ -100,18 +100,11 @@
   transition: color var(--d-couleur);
 }
 #original-dialog.media-window :is(.media-action, .media-edge) .media-glyph {
+  --petite: 1;
   display: block;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 #original-dialog.media-window .media-edge .media-glyph {
-  width: 18px;
-  height: 18px;
+  --petite: 0;
 }
 #original-dialog.media-window :is(.media-action, .media-edge):is(:hover, :focus-visible, [aria-pressed='true']):not(.is-off, :disabled),
 #original-dialog.media-window :is(.media-action, .media-edge):is(:hover, :focus-visible, [aria-pressed='true']):not(.is-off, :disabled) .media-action-mark {
@@ -224,15 +217,6 @@
 }
 #original-dialog.media-window .media-mark:is(:hover, [aria-pressed='true']) {
   color: var(--ivoire);
-}
-#original-dialog.media-window .media-mark svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 #original-dialog.media-window .media-mark[aria-pressed='true'] svg {
   fill: currentColor;

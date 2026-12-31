@@ -186,6 +186,11 @@ export function setupLibrary({
       if (signal) a.signalProject(project);
     },
     refresh,
+    /** Le film déjà exporté de cette bobine, tel qu'elle est encore ; undefined : à exporter. */
+    filmDe(id) {
+      const depuis = a.bobines.find(bobine => bobine.id === id)?.archived?.at ?? '';
+      return a.runs.find(run => run.parameters?.montage === id && (run.createdAt ?? '') >= depuis);
+    },
     render: () => a.render(),
     /** (0.6.625) The filters as they are: each section null (« Tout ») or what is chosen in it; the words searched. */
     filter: () => ({

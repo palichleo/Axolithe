@@ -5,6 +5,7 @@
 import { setupLab } from '../../public/lab/lab.mjs';
 import { CHAT, GO, REPOS } from './lab-serveur.mjs';
 import { attendre, poserPage } from './page.mjs';
+import { blocsDEssai } from './blocs.mjs';
 
 const [LARGE, HAUT] = [1032, 680];
 /** Une espace insécable se lit comme une autre. */
@@ -36,7 +37,7 @@ function doublure() {
  * `reponses` : par route, la réponse, ou une fonction de la demande ; `f.refus[route]` : `{ message, code }`. `mouvement` : l'utilisateur en
  * veut. `sansCarte` : pas de WebGL2. `vues` : ce qu'il a déjà vu. Rend de quoi lire la page et y faire des gestes.
  */
-export async function monter(t, reponses, { mouvement = false, sansCarte = false, vues = ['lab-analyse', 'lab-resultat'], choisi = '' } = {}) {
+export async function monter(t, reponses, { mouvement = false, sansCarte = false, vues = ['lab-analyse', 'lab-resultat'], choisi = '', blocs = {} } = {}) {
   const { passer } = poserPage(t),
     avant = Object.fromEntries(['ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'devicePixelRatio'].map(nom => [nom, globalThis[nom]])),
     images = [],
@@ -90,6 +91,7 @@ export async function monter(t, reponses, { mouvement = false, sansCarte = false
     },
     choisir: async () => f.choisi,
     change: genre => f.changes.push(genre),
+    blocs: (f.blocs = blocsDEssai(blocs, { appels: f.appels })),
     vues: { vue: nom => vus.has(nom), voir: nom => vus.add(nom) },
     bulles: { show: element => (f.bulle = element.dataset.tip.replaceAll('\u00a0', ' ')), hide: () => (f.bulle = '') },
   });

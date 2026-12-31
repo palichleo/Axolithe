@@ -55,10 +55,12 @@ enum DeLaPage {
     /// La place, refaite avec ces choix.
     Place {
         dictee: bool,
+        blocs: Vec<String>,
     },
     Installer {
         bureau: bool,
         dictee: bool,
+        blocs: Vec<String>,
     },
     /// Un fichier à choisir : le modèle, son projecteur, un llama-server.
     Fichier {
@@ -176,6 +178,7 @@ struct Etat {
     attend: AtomicBool,
     ecrit: AtomicBool,
     dictee: AtomicBool,
+    blocs: Mutex<Vec<String>>,
     parcours: Mutex<Option<Arc<Parcours>>>,
     proxy: EventLoopProxy<Message>,
     execution: tokio::runtime::Runtime,
@@ -359,6 +362,7 @@ fn ouvrir(options: Options) -> Result<(), String> {
         choisis: Mutex::new(Choisis::default()),
         bilan: Mutex::new(None),
         dictee: AtomicBool::new(true),
+        blocs: Mutex::default(),
         parcours: Mutex::new(None),
         proxy,
         execution,
@@ -472,11 +476,12 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
         DeLaPage::Reduire => fenetre.set_minimized(true),
         DeLaPage::Fermer => fermer(etat, controle),
         DeLaPage::Dossier { quoi } => choisir_dossier(etat, quoi),
-        DeLaPage::Place { dictee } => {
+        DeLaPage::Place { dictee, blocs } => {
             etat.dictee.store(dictee, Ordering::Relaxed);
+            *garde(&etat.blocs) = blocs;
             envoyer_emplacements(etat);
         }
-        DeLaPage::Installer { bureau, dictee } => installer(etat, bureau, dictee),
+        DeLaPage::Installer { bureau, dictee, blocs } => installer(etat, bureau, dictee, blocs),
         DeLaPage::Fichier { quoi } => choisir_fichier(etat, quoi),
         DeLaPage::Modele { modele } => choisir_modele(etat, modele),
         DeLaPage::EnLigne => avec_axolithe(etat, |_, _| Box::pin(async { Ok(()) })),
@@ -796,6 +801,7 @@ fn envoyer_emplacements(etat: &Etat) {
     let ancien = garde(&etat.ancien).clone();
     let mut choix = etat.options.choix(e.clone(), creation);
     choix.dictee = etat.dictee.load(Ordering::Relaxed);
+    choix.blocs = garde(&etat.blocs).clone();
     let manifeste = crate::source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
         .and_then(|s| crate::source::manifeste(&s).ok());
     // Une première installation au chemin trop long : dit tout de suite, avant « Installer ».
@@ -824,6 +830,7 @@ fn envoyer_emplacements(etat: &Etat) {
         "modeles": e.modeles,
         "besoin": taille_en_mots(besoin),
         "dictee": taille_en_mots(crate::parcours::POIDS_DICTEE),
+        "blocs": axolithe_core::blocs::fiches().iter().map(|bloc| ligne_du_bloc(bloc, creation)).collect::<Vec<_>>(),
         "refuse": refuse,
         "profond": profond,
         "tropProfond": profond.as_ref().map(|_| Probleme::new(axolithe_core::Code::InstallationCheminTropLong).texte()),
@@ -836,6 +843,15 @@ fn envoyer_emplacements(etat: &Etat) {
             "manque": (besoin_ici > libre).then(|| taille_en_mots(besoin_ici - libre)),
         })),
     }));
+}
+
+/// La ligne d'un bloc à ajouter tout de suite : ce qu'il télécharge, ou ce qu'il fait sans Python, qui ne sert pas ici.
+fn ligne_du_bloc(bloc: &axolithe_core::blocs::Fiche, python_sert: bool) -> Value {
+    use axolithe_engines::python::environnement::{Systeme, octets_a_telecharger};
+    let demande = bloc.demande.iter().any(|piece| piece == axolithe_core::blocs::PYTHON);
+    let taille = (demande && python_sert).then(|| taille_en_mots(octets_a_telecharger(Systeme::courant().os)));
+    let note = (demande && !python_sert).then_some(&bloc.sans_piece);
+    json!({ "id": bloc.id, "nom": bloc.nom, "taille": taille, "note": note })
 }
 
 fn choisir_dossier(etat: &Arc<Etat>, quoi: Dossier) {
@@ -939,7 +955,7 @@ async fn apercu(etat: &Arc<Etat>, ancien: PathBuf) {
     }
 }
 
-fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
+fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool, blocs: Vec<String>) {
     if etat.parcours().is_some() {
         return;
     }
@@ -963,6 +979,7 @@ fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
             choix.ancien = choix.ancien.or(journal.choix.ancien);
         }
         choix.dictee = dictee && !options.sans_moteurs;
+        choix.blocs = blocs;
         let provenance = match assistant::provenance(&options).await {
             Ok(provenance) => provenance,
             Err(probleme) => return pour.erreur("installer", &probleme),

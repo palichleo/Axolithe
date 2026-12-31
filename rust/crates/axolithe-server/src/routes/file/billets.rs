@@ -95,6 +95,8 @@ pub struct ACreer {
     pub(super) depart: tokio::sync::Mutex<()>,
     /// La tâche qui la fait avancer (`pompe`).
     pompe: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Celle qui dit à la page où en est la création.
+    suivi: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Une création que sa réponse vient de lui laisser, déjà partie : sa ligne et son travail, que la `pompe` va suivre.
     partie: Mutex<Option<(Ligne, String)>>,
     /// L'utilisateur a demandé quelque chose à la file depuis ce lancement.
@@ -135,6 +137,19 @@ impl ACreer {
 
     pub(super) fn suivre(&self, pompe: tokio::task::JoinHandle<()>) {
         *self.pompe.lock().unwrap_or_else(PoisonError::into_inner) = Some(pompe);
+    }
+
+    pub fn dire_la_creation(&self, suivi: tokio::task::JoinHandle<()>) {
+        *self.suivi.lock().unwrap_or_else(PoisonError::into_inner) = Some(suivi);
+    }
+
+    /// Le bloc de la création s'en va, rien ne se crée : ce qui attend, en pause, reste écrit.
+    pub fn arreter(&self) {
+        for tache in [&self.pompe, &self.suivi] {
+            if let Some(tache) = tache.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                tache.abort();
+            }
+        }
     }
 
     /// Axolithe se ferme, la création en cours arrêtée : elle est remise en attente avant la fermeture de la base.

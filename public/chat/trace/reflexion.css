@@ -133,8 +133,7 @@
   }
 }
 .reflexion-signet > .icone {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 
 /* S'il a essayé ce qu'il a changé, d'après ses étapes : discret ; un dernier essai raté se voit un peu plus. */
@@ -145,8 +144,7 @@
   margin-left: 4px;
 }
 .reflexion-essai > .icone {
-  width: 14px;
-  height: 14px;
+  --petite: 1;
 }
 .reflexion-essai[data-etat='rate'] {
   color: var(--ivoire);
@@ -177,9 +175,7 @@
   color: var(--ivoire);
 }
 .reflexion-vitesses .icone {
-  width: 12px;
-  height: 12px;
-  stroke-width: 1.7;
+  --petite: 1;
 }
 .reflexion-vitesses b {
   font-weight: 400;

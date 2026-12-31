@@ -247,7 +247,7 @@ pub(crate) fn config(generation: Option<&Value>) -> Map<String, Value> {
 }
 
 /// Ce que le moteur dit de chaque famille, et pourquoi pas tant qu'il n'est pas prêt (`syncCapabilities`).
-fn capacites(etat: &Etat, active: bool) -> Capacites {
+fn capacites(etat: &Etat) -> Capacites {
     let moteur = etat.moteur_python.etat();
     let pas_prepare = etat.moteur_python.pas_encore_prepare();
     let mut capacites = moteur.capabilities.clone();
@@ -263,8 +263,8 @@ fn capacites(etat: &Etat, active: bool) -> Capacites {
             capacite.insert("reason".into(), json!(raison));
         }
     }
-    let attente = if !active {
-        Probleme::new(Code::GenerationLocaleCoupee).texte()
+    let attente = if let Err(absent) = etat.blocs.exiger(axolithe_core::blocs::CREATION) {
+        absent.texte()
     } else if moteur.state == EtatMoteur::Installing {
         Probleme::new(Code::MoteurGenerationInstalle).texte()
     } else if moteur.state == EtatMoteur::Starting {
@@ -276,8 +276,7 @@ fn capacites(etat: &Etat, active: bool) -> Capacites {
     } else {
         Probleme::new(Code::MoteurGenerationArrete).texte()
     };
-    let absent = active
-        && moteur.error.is_empty()
+    let absent = moteur.error.is_empty()
         && pas_prepare
         && !matches!(moteur.state, EtatMoteur::Installing | EtatMoteur::Starting);
     for (nom, manifeste) in &etat.catalogue.familles.manifestes {
@@ -377,8 +376,7 @@ pub fn apres_un_telechargement(moteur: &axolithe_engines::python::MoteurPython) 
 pub async fn instantane(etat: &Etat) -> Result<Value, Probleme> {
     let generation = rafraichir(etat).await?;
     let config = config(generation.as_ref());
-    let active = config.get("enabled") != Some(&Value::Bool(false));
-    let capacites = capacites(etat, active);
+    let capacites = capacites(etat);
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
     let a_un_jeton = {
         let etat = etat.clone();
@@ -524,9 +522,8 @@ pub async fn version_a_telecharger(etat: &Etat, id: &str) -> Result<Option<Workf
 
 /// Les workflows tels que le catalogue les liste maintenant (`catalog.list()`).
 pub async fn liste_actuelle(etat: &Etat) -> Result<Vec<Value>, Probleme> {
-    let generation = rafraichir(etat).await?;
-    let active = config(generation.as_ref()).get("enabled") != Some(&Value::Bool(false));
-    let capacites = prevues::capacites_pour_creer(etat, active);
+    rafraichir(etat).await?;
+    let capacites = prevues::capacites_pour_creer(etat);
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
     let suivi = etat.clone();
     d_un_seul_regard(move || {
@@ -887,26 +884,24 @@ pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(
         .and_then(Value::as_str)
         .filter(|c| !c.is_empty())
         .map(PathBuf::from);
-    let active = suivant.get("enabled") != Some(&Value::Bool(false));
-    let reglages_moteur = axolithe_engines::python::ReglagesMoteur {
-        active,
-        python: python.clone(),
-        prechauffage: true,
-    };
     let change = python != avant.python;
-    let allume = !avant.active && active;
+    let reglages_moteur = axolithe_engines::python::ReglagesMoteur {
+        python: python.clone(),
+        ..avant
+    };
+    let active = reglages_moteur.active;
     etat.moteur_python.regler(reglages_moteur).await;
     // La dictée et la voix lisent leurs fichiers dans le dossier des modèles tel qu'il est maintenant.
     crate::routes::moteurs::relire_le_dossier_des_modeles(etat).await;
     rafraichir(etat).await?;
     etat.dossier_modeles.revoir();
-    // Démarré quand la génération vient d'être allumée ou son Python a changé, ou de nouveau une fois son
-    // environnement là : enregistrer d'autres réglages ne télécharge jamais rien.
+    // Démarré quand son Python a changé, ou de nouveau une fois son environnement là : enregistrer d'autres réglages ne télécharge
+    // jamais rien.
     let environnement = etat.moteur_python.environnement().existe().unwrap_or(false);
     let pas_pret = etat.moteur_python.etat().state != EtatMoteur::Ready;
     // Enregistrer d'autres réglages ne fait rien demander à Windows.
     let de_nouveau = pas_pret && (python.is_some() || environnement) && !etat.moteur_python.demanderait_windows();
-    if active && (change || allume || de_nouveau) {
+    if active && (change || de_nouveau) {
         demarrer(etat);
     }
     Ok(())
@@ -928,7 +923,12 @@ async fn essayer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     if demande.get("pythonPath").is_some() {
         garder_les_reglages(&etat, &avec_ce_qui_est_garde(&etat, &demande).await?).await?;
     }
-    demarrer(&etat);
+    if etat.moteur_python.reglages_actuels().active {
+        demarrer(&etat);
+    } else {
+        // Rien ne crée ici : ses bibliothèques seules, pour le Lab.
+        super::blocs::commencer_une_piece(&etat, axolithe_core::blocs::PYTHON);
+    }
     Ok(json(StatusCode::OK, &instantane(&etat).await?))
 }
 

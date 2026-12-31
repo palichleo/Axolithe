@@ -51,10 +51,10 @@
   .library-number[hidden] { display: none; }
   .library-number-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .library-kind { display: grid; flex: none; }
-  .library-kind .icone { grid-area: 1 / 1; width: 13px; height: 13px; }
+  .library-kind .icone { --petite: 1; grid-area: 1 / 1; }
   .library-kind .icone:first-child:not(:only-child) { display: none; }
   .library-box { display: none; flex: none; place-items: center; width: 14px; height: 14px; border-radius: var(--r-petit); box-shadow: inset 0 0 0 1.5px var(--gris-1); }
-  .library-box .icone { display: none; width: 11px; height: 11px; }
+  .library-box .icone { --petite: 1; display: none; }
   .library-tile:hover .library-box, .library-number:focus-visible .library-box, .library-sheet.is-choosing .library-box { display: grid; }
   .library-tile.is-chosen .library-box { background: var(--ivoire); box-shadow: none; color: var(--encre); }
   .library-tile.is-chosen .library-box .icone:last-child { display: block; }
@@ -73,14 +73,14 @@
   .library-foot > * { pointer-events: auto; }
   .library-marks { display: flex; gap: 2px; margin-left: auto; }
   .library-marks button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-petit); background: rgba(9, 9, 8, 0.7); opacity: 0; }
-  .library-marks .icone { width: 14px; height: 14px; }
+  .library-marks .icone { --petite: 1; }
   .library-tile:hover .library-marks button, .library-marks button:focus-visible, .library-marks button[aria-pressed='true'] { opacity: 1; }
   .library-marks button[aria-pressed='true'] .icone { fill: currentColor; }
   .library-tile.is-column .library-marks { flex-direction: column; }
   .library-tile.is-slim .library-foot, .library-tile.is-slim .library-sound { display: none; }
   .library-pile, .library-type { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: var(--r-petit); background: rgba(9, 9, 8, 0.7); font: 400 var(--t-mono) var(--mono); min-width: 0; }
   .library-pile[hidden], .library-edge[hidden] { display: none; }
-  .library-pile .icone, .library-type .icone { width: 13px; height: 13px; }
+  .library-pile .icone, .library-type .icone { --petite: 1; }
   .library-type.is-reel {
     position: absolute;
     left: 6px;

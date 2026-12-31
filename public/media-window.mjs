@@ -43,6 +43,7 @@ import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
 import { avisDansLaVue } from './prises/avis.mjs';
+import { icone } from './composants/noeud.mjs';
 import { DESSINS } from './prises/dessins.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
 import { celleDuFichier, versionASuivre } from './prises/maquette-suite.mjs';
@@ -563,10 +564,8 @@ export function setupMediaWindow({
     parts.number.hidden = !Number.isInteger(take);
     if (parts.number.hidden) return void parts.number.replaceChildren();
     const drawing = screenKind(mediaOf(entry.record), kind);
-    const sign = drawing ? icon(drawing) : null;
-    // Le même dessin que sur sa tuile des Archives (maquette), pas le pictogramme plein de la salle.
-    sign?.querySelector?.('use')?.setAttribute('href', `#k-${DESSINS[drawing]}`);
-    parts.number.replaceChildren(...(sign ? [sign] : []), node('span', '', String(take)));
+    // Le même dessin que sur sa tuile des Archives.
+    parts.number.replaceChildren(...(drawing ? [icon(DESSINS[drawing] ?? drawing)] : []), node('span', '', String(take)));
   }
   /** (Sound, object) A little white behind it: the glow of the maquette, a picture made once (no gradient of CSS). */
   function glowOf(parts, media) {
@@ -820,7 +819,7 @@ export function setupMediaWindow({
     element.type = 'button';
     element.dataset.key = entry.key;
     if (entry.making) element.classList?.add('is-making');
-    else if (mediaOf(entry.record) === 'audio') element.append(icon('wave'));
+    else if (mediaOf(entry.record) === 'audio') element.append(icon('son'));
     // (Une version sans image : son rang.)
     else if (versionDe(entry) && !stillOf(entry)) element.append(node('span', 'media-fil-version', `v${versionDe(entry).version}`));
     else {
@@ -1124,7 +1123,7 @@ export function setupMediaWindow({
       copy.type = 'button';
       copy.setAttribute('aria-label', 'Copier la ' + item.label.toLowerCase());
       copy.title = 'Copier la ' + item.label.toLowerCase();
-      copy.append(icon('copy'));
+      copy.append(icon('copie'));
       copy.onclick = () =>
         void navigator.clipboard?.writeText(item.value).then(() => notice(item.label + ' copiée.'), () => {});
       const words = node('span', 'media-value is-mono', item.value);
@@ -1224,14 +1223,14 @@ export function setupMediaWindow({
   function chainArrow() {
     const arrow = node('span', 'media-chain-arrow');
     arrow.setAttribute('aria-hidden', 'true');
-    arrow.append(icon('chevron'));
+    arrow.append(icon('droite'));
     return arrow;
   }
   /** Nothing it comes from: a grey bubble, « D'un prompt seul ». */
   function promptOnly() {
     const item = node('span', 'media-chain-item is-alone'),
       box = node('span', 'media-chain-box');
-    box.append(icon('bubble'));
+    box.append(icon('bulle'));
     item.append(box, node('span', 'media-chain-role', 'D’un prompt seul'));
     return item;
   }
@@ -1241,7 +1240,7 @@ export function setupMediaWindow({
       take = record.outputs?.[index]?.take;
     if (media === 'audio') {
       const box = node('span', 'media-chain-box');
-      box.append(icon('wave'));
+      box.append(icon('son'));
       item.append(box);
     } else {
       const picture = node('img', 'media-chain-picture' + (media === 'object' ? ' is-object' : '')),
@@ -1308,7 +1307,7 @@ export function setupMediaWindow({
     chip.setAttribute('aria-label', here ? `${chip.title} (${role})` : `${name} introuvable`);
     if (mediaOf(made) === 'audio') {
       const box = node('span', 'media-chain-box');
-      box.append(icon('wave'));
+      box.append(icon('son'));
       picture.hidden = true;
       chip.prepend(box);
     } else {
@@ -2051,14 +2050,9 @@ export function setupMediaWindow({
   };
   /** The drawing of a button; an empty mark in a page that draws none. */
   function glyph(name) {
-    const svgNS = 'http://www.w3.org/2000/svg';
     if (!document.createElementNS) return node('span', 'media-glyph');
-    const svg = document.createElementNS(svgNS, 'svg'),
-      use = document.createElementNS(svgNS, 'use');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('class', 'media-glyph');
-    use.setAttribute('href', '#k-' + DRAWINGS[name]);
-    svg.append(use);
+    const svg = icone(DRAWINGS[name]);
+    svg.setAttribute('class', 'icone media-glyph');
     return svg;
   }
 
@@ -2311,6 +2305,8 @@ export function setupMediaWindow({
       name = node('span', 'media-action-name media-word', action.name);
     button.type = 'button';
     button.dataset.action = id;
+    // (Ce qui fait une prise de plus demande la création ; un objet se tourne et se télécharge sans elle.)
+    if (!action.object) button.dataset.avec = 'creation';
     mark.append(glyph(action.glyph));
     if (edge) {
       const word = node('span', 'media-edge-word');

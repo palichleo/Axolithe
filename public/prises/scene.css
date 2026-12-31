@@ -264,15 +264,6 @@
   color: var(--ivoire);
   background: var(--choisi);
 }
-.take-card-infos .take-card-glyph {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 .take-card.is-here .take-card-infos {
   opacity: 1;
   pointer-events: auto;
@@ -306,14 +297,7 @@
   display: none;
 }
 .take-card-number svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  --petite: 1;
 }
 /* L'autre image d'un personnage, en petit dans le coin de sa carte (sa planche sur sa photo, sa photo sur sa planche) ;
    cachée le temps qu'une carte passe d'un coin à l'autre (.is-zooming). */

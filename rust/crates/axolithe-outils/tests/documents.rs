@@ -40,7 +40,7 @@ impl Essai {
             fs::write(temp.path().join(nom), contenu).unwrap();
         }
         let boite = outils_d_agent(Options {
-            creation: false,
+            creation: axolithe_outils::consignes::Creation::Eteinte,
             workspace: Workspace::dossier(temp.path()).unwrap(),
             limites: Limites {
                 octets: 50 * 1024,

@@ -11,6 +11,7 @@ use axolithe_agent::corps::{self, Contexte};
 use axolithe_agent::formulation::Formulation;
 use axolithe_agent::json::ecrire;
 use axolithe_agent::valeur::{champ, entier, texte};
+use axolithe_core::blocs::Creation;
 use serde_json::{Value, json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -87,7 +88,11 @@ fn corps_entier(cas: &Value, familles: &axolithe_models::familles::Familles) -> 
             workflows: &workflows,
             familles,
         },
-        creations_offertes: cas["enabled"] == true,
+        creation: if cas["enabled"] == true {
+            Creation::Offerte
+        } else {
+            Creation::Eteinte
+        },
         sans_accord: cas["allowed"] == true,
         tours: entier(champ(Some(cas), "turns")).unwrap_or(0),
         tours_max: entier(champ(Some(cas), "maxIterations")).unwrap_or(0),

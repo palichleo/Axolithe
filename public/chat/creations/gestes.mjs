@@ -76,10 +76,9 @@ export function gestesDesPrises({ api, agir, versStudio, empeche = () => '' }) {
       dire = () => {
         for (const [geste, element] of faits) eteindre(element, raisonDe(geste, media, dites) || empeche(geste.id, record));
       };
-    gestes.replaceChildren(
-      noeud('div', { classe: 'creation-actes' }, ...faits.map(([, element]) => element)),
-      boutonDeGeste({ mot: 'Ouvrir dans le Studio', icone: 'studio' }, () => versStudio(record, index), 'studio'),
-    );
+    const versLui = boutonDeGeste({ mot: 'Ouvrir dans le Studio', icone: 'studio' }, () => versStudio(record, index), 'studio');
+    versLui.dataset.avec = 'creation';
+    gestes.replaceChildren(noeud('div', { classe: 'creation-actes', data: { avec: 'creation' } }, ...faits.map(([, element]) => element)), versLui);
     gestes.hidden = false;
     dire();
     if (!faits.length) return;

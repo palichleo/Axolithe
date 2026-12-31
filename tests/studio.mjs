@@ -2989,7 +2989,7 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
     const [get] = body.find('studio-get');
     assert.deepEqual(
       [labelOf(get), get.title, get.disabled, get.children[0].glyph],
-      ['Télécharger · 17,7 Go', 'Licence : Apache-2.0. En téléchargeant, vous l’acceptez.', false, 'download'],
+      ['Télécharger · 17,7 Go', 'Licence : Apache-2.0. En téléchargeant, vous l’acceptez.', false, 'tele'],
     );
     assert.deepEqual([body.find('studio-go').length, body.find('studio-tries').length], [1, 0]);
     // What it lacks, in amber above the buttons (0.6.474: in the line kept there).
@@ -4395,7 +4395,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
   }
 });
 
-test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir »: the take in « À agrandir », the prompt greyed, the model and its size; made, glued to its take; left by ×, by its button, by another page', async () => {
+test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir »: the take in « À agrandir », what it will give, the model and its size; made, glued to its take; left by ×, by its button, by another page', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     finishing = (id, name, finish) => ({ id, name, media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish }),
     seedvr = finishing('sv', 'Upscale SeedVR2', { key: 'scale', choices: [2, 4], standard: 2 }),
@@ -4442,9 +4442,9 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     const [piece] = body.find('studio-finish');
     assert.equal(piece.find('studio-piece-word')[0].textContent, 'À upscaler');
     assert.equal(piece.find('studio-slot-pick')[0].title, 'À upscaler · PRISE 1 · IMAGE');
-    // Its prompt greyed, empty, why under the pointer; the prompt of Image kept in its draft.
-    const field = body.find('studio-prompt-field')[0];
-    assert.deepEqual([page.prompt().disabled, page.prompt().value, field.className.includes('is-needless'), field.title], [true, '', true, 'Upscale n’a pas besoin de prompt.']);
+    // Pas de prompt ; à sa place, ce que cela donnera : les deux tailles, et la loupe.
+    const [avant] = body.find('studio-prompt-field')[0].find('studio-avant');
+    assert.deepEqual([body.find('studio-prompt-field')[0].children.map(child => child.tag).includes('textarea'), avant.find('avant-dit')[0].textContent, avant.find('avant-loupe').length], [false, '1024 × 1024 → 2048 × 2048', 1]);
     assert.equal(body.find('studio-enrich').length, 0);
     // « ▶ Agrandir », lit; the button of the take pressed.
     assert.deepEqual([goWord(), body.find('studio-go')[0].disabled], ['Upscale', false]);
@@ -4602,14 +4602,16 @@ test('(0.6.256) « Interpoler » prepares its page as Agrandir: « À interpoler
     await settle();
     body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
     assert.equal(body.find('studio-finish')[0].find('studio-piece-word')[0].textContent, 'À interpoler');
-    assert.equal(body.find('studio-prompt-field')[0].title, 'Interpoler n’a pas besoin de prompt.');
+    // Pas de prompt ; sans la taille de la vidéo, ce que cela donnera se dit seulement.
+    const dit = () => body.find('avant-dit')[0].textContent;
+    assert.deepEqual([body.find('studio-prompt-field')[0].children.map(child => child.tag).includes('textarea'), dit()], [false, '24 → 48 images/s']);
     // Lit without a prompt: it needs none.
-    assert.deepEqual([body.find('studio-go-label')[0].textContent, body.find('studio-go')[0].disabled, page.prompt().value], ['Interpoler', false, '']);
+    assert.deepEqual([body.find('studio-go-label')[0].textContent, body.find('studio-go')[0].disabled], ['Interpoler', false]);
     assert.match(body.find('studio-go')[0].title, /^Interpoler \((Ctrl|⌘)\+Entrée\)$/);
     assert.equal(body.find('studio-finish-line')[0].children[0].textContent, 'Images');
     assert.equal(body.find('studio-finish-result')[0].textContent, '48 images par seconde');
     body.find('studio-finish-chip')[1].onclick();
-    assert.equal(body.find('studio-finish-result')[0].textContent, '96 images par seconde');
+    assert.deepEqual([body.find('studio-finish-result')[0].textContent, dit()], ['96 images par seconde', '24 → 96 images/s']);
     await body.find('studio-go')[0].onclick();
     await settle();
     const [, action] = asked.findLast(([route]) => route === 'tools/action');
@@ -4778,10 +4780,10 @@ test('(0.6.261) the case of a clip without its miniature shows the sign of a cli
     page.mode('video');
     await settle();
     body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
-    assert.deepEqual(shown('studio-finish'), ['video', 'span']);
+    assert.deepEqual(shown('studio-finish'), ['anime', 'span']);
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
     body.find('studio-bar-acts')[0].find('output-action-extend')[0].onclick();
-    assert.deepEqual(shown('studio-prolong'), ['video', 'span']);
+    assert.deepEqual(shown('studio-prolong'), ['anime', 'span']);
   } finally {
     restore();
   }
@@ -5205,7 +5207,7 @@ test('« Améliorer le prompt » rewrites what is typed, which can be taken back
     // prompt », two sparks: its name for screen readers, in it and on it.
     assert.deepEqual(
       [wand().children.at(-1).textContent, wand().attributes['aria-label'], wand().children[0].glyph],
-      ['Améliorer le prompt', 'Améliorer le prompt', 'sparks'],
+      ['Améliorer le prompt', 'Améliorer le prompt', 'etincelles'],
     );
     // Fewer than three letters: the wand waits, and says why.
     assert.equal(wand().disabled, true);
@@ -7005,7 +7007,7 @@ test('a take dropped on the screen is shown there with all that made it but its 
     // as before.
     assert.deepEqual(
       [back().children.at(-1).glyph, back().attributes['aria-label']],
-      ['undo', 'Revenir à mes réglages : retirer ce média de l’écran'],
+      ['annule', 'Revenir à mes réglages : retirer ce média de l’écran'],
     );
     assert.match(back().title, /remettre vos réglages d’avant/);
     back().onclick();
@@ -8135,7 +8137,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
     );
     assert.deepEqual(
       [pick.attributes['aria-label'], pick.attributes['aria-haspopup'], pick.attributes['aria-expanded'], pick.children[0].src, pick.find('studio-slot-badge')[0].children[0].glyph],
-      ['À prolonger · PRISE 1 · 5 s', 'dialog', 'false', '/film.jpg', 'forward'],
+      ['À prolonger · PRISE 1 · 5 s', 'dialog', 'false', '/film.jpg', 'avance'],
     );
     // Its window: what it continues, in the words of its banner of before; what it is; « Retirer », no
     // « Changer… » (no file is chosen for the clip of a continuation).
@@ -11610,7 +11612,7 @@ test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the So
   }
 });
 
-test('sous « Upscale », la taille que le moteur fera, à la place du format ; chaque passe de SeedVR2 comptée', async () => {
+test('« Upscale » dit la taille que le moteur fera, et le format ne se règle plus ; chaque passe de SeedVR2 comptée', async () => {
   const image = { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 640, height: 366 }] },
     modele = (id, plus) => ({
       id, name: 'Upscale ' + id, verb: 'upscale', media: 'image', roles: {}, settings: [],
@@ -11622,7 +11624,7 @@ test('sous « Upscale », la taille que le moteur fera, à la place du format ; 
       { runs: [image] },
     );
   const { body, restore } = page,
-    dit = () => [body.find('studio-next-size')[0]?.textContent, body.find('format-bouton').length];
+    dit = () => [body.find('avant-dit')[0]?.textContent, body.find('format-bouton').length];
   try {
     await settle();
     body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
@@ -12924,7 +12926,7 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
     assert.equal(field.children.some(child => child.id === 'studio-prompt'), false);
     // One case, « Image »; the cube on the empty screen; « Générer » greyed until an image is given (1a).
     assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['Image']);
-    assert.ok(body.find('studio-blank')[0].children.some(child => child.glyph === 'cube'));
+    assert.ok(body.find('studio-blank')[0].children.some(child => child.glyph === 'objet'));
     assert.match(body.find('studio-frame')[0].className, /is-object/);
     assert.deepEqual([go().disabled, go().title], [true, 'Donnez d’abord une image.']);
     // « Finesse »: three words, « Normale » to begin with, no figure; nothing of it under « ··· » (0.6.600: among the
@@ -13050,7 +13052,7 @@ test('(0.6.722) the reply of LTX 2.5: a case for a sound, a WAV dropped there ke
     assert.deepEqual(notices, []);
     assert.ok(asked.some(([route]) => route === imported));
     assert.ok(reply().className.includes('is-filled'));
-    assert.equal(reply().children[0].children[0].glyph, 'wave');
+    assert.equal(reply().children[0].children[0].glyph, 'son');
     // A picture is refused there, in words.
     reply().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'a.png', type: 'image/png' }], setData() {} } });
     await settle();
@@ -13233,7 +13235,7 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
   }
 });
 
-test('(28/12) the size of the next creation is by « Créer », the true size of the take under the screen', async () => {
+test('la taille de la prochaine création est au bord du cadre, celle de la prise montrée sous l’écran', async () => {
   const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   const page = await studioPage(
     { create_image: [image] },
@@ -13242,11 +13244,11 @@ test('(28/12) the size of the next creation is by « Créer », the true size of
   );
   try {
     await settle();
-    const [foot] = page.body.find('studio-prompt-foot'),
-      [next] = foot.find('studio-next'),
+    const [next] = page.body.find('studio-stage')[0].find('studio-next'),
       [bar] = page.body.find('studio-screen-bar');
-    // « Dimensions de la prochaine génération » : dans la colonne, avec « Créer » ; plus sous l'image.
-    assert.equal(next.find('format-mesure')[0].textContent, '1024 × 1024');
+    // Sur le cadre d'une prise, le bouton dit que ce n'est pas la sienne ; ni sous l'image, ni sous « Créer ».
+    assert.deepEqual([next.find('format-mesure')[0].textContent, next.find('format-bouton')[0].dataset.mot], ['1024 × 1024', 'À créer']);
+    assert.equal(page.body.find('studio-prompt-foot')[0].find('format-bouton').length, 0);
     assert.equal(bar.find('format-bouton').length, 0);
     // Sous l'image, sa vraie taille.
     assert.equal(bar.find('studio-true-size')[0].textContent, '1344 × 768');

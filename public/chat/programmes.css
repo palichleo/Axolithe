@@ -72,8 +72,6 @@ button.programme-corps:hover {
   font-variant-numeric: tabular-nums;
 }
 .programme-arret .icone {
-  width: 24px;
-  height: 24px;
   color: var(--ivoire);
 }
 

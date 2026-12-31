@@ -15,6 +15,7 @@ use axolithe_agent::directeur::Etat as EtatDirecteur;
 use axolithe_agent::dites::Dites;
 use axolithe_agent::formulation::Formulation;
 use axolithe_core::Probleme;
+use axolithe_core::blocs::Creation;
 use axolithe_models::familles::Familles;
 use axolithe_models::sortie::Sortie;
 use axolithe_store::prises::{self, Session};
@@ -24,8 +25,7 @@ use axolithe_store::{Base, conversations, projets, references};
 pub struct CatalogueDuChat {
     pub workflows: Vec<Value>,
     pub familles: Arc<Familles>,
-    /// Les créations offertes au modèle (`generation.config.enabled`).
-    pub offertes: bool,
+    pub creation: Creation,
     /// Elles partent sans rien demander (« Tout autoriser »).
     pub sans_accord: bool,
     /// Les outils permis dans un tour (`maxIterations`).
@@ -367,7 +367,7 @@ pub async fn construire(
             workflows: &catalogue.workflows,
             familles: &catalogue.familles,
         },
-        creations_offertes: catalogue.offertes,
+        creation: catalogue.creation,
         sans_accord: catalogue.sans_accord,
         tours,
         tours_max: catalogue.tours_max,
