@@ -14,7 +14,7 @@ const POSABLES = 'une image (PNG, JPEG, WebP), une vidéo (MP4, WebM) ou un son 
 export function setupArrivees(b) {
   // Le fichier de l'ordinateur en cours d'import : son nom.
   let enImport = null,
-    // Un glissé au-dessus de la bobine : la bobine d'avant lui, et de quoi la replier s'il repart sans rien poser.
+    // Un glissé au-dessus de la bobine : la bobine d'avant lui, et son ouverture (studio/bords.mjs), à replier s'il repart sans rien poser.
     passage = null;
 
   const bande = element => element?.closest?.('.montage-timeline') ?? null;
@@ -23,7 +23,7 @@ export function setupArrivees(b) {
 
   /** Le passage fini : ce qui a été posé (ou s'importe) la laisse ouverte, sinon elle se replie. */
   function finirLePassage() {
-    passage?.rendre?.(b.montage !== passage.avant || Boolean(enImport));
+    passage?.ouverture?.finir(b.montage !== passage.avant || Boolean(enImport));
     passage = null;
   }
 
@@ -31,7 +31,7 @@ export function setupArrivees(b) {
   function brancher(root) {
     root.ondragenter = root.ondragover = event => {
       if (!bande(event.target) || !porte(event)) return;
-      passage ??= { avant: b.montage, rendre: b.entrouvrir() };
+      passage ??= { avant: b.montage, ouverture: b.entrouvrir() };
       if (event.defaultPrevented) return;
       event.preventDefault?.();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -47,21 +47,38 @@ export function setupArrivees(b) {
       if (!event.defaultPrevented) lacher(event);
       finirLePassage();
     };
+    // (Avant ses pistes : pendant qu'elle s'ouvre, elles passent sous la main sans qu'aucune soit visée. Au bout de la bobine.)
+    root.addEventListener?.(
+      'drop',
+      event => {
+        if (!b.carried || !passage?.ouverture?.enRoute()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        poserLaPrise();
+        finirLePassage();
+      },
+      true,
+    );
+  }
+
+  /** La prise qu'on porte est posée : à `at` secondes, sinon au bout de la bobine. */
+  function poserLaPrise(at) {
+    const record = b.carried;
+    b.carried = null;
+    b.uncarry();
+    b.lay(record, at === undefined ? {} : { at });
   }
 
   /** Lâché sur la règle, la barre de titre, ou une piste d'un autre genre : posé à son heure, sinon à la fin. */
   function lacher(event) {
     event.preventDefault?.();
     const repere = event.target.closest?.('.montage-lane, .montage-ruler'),
-      at = repere ? Math.round(b.timeAt(event, repere) * 100) / 100 : undefined,
-      record = b.carried;
-    if (!record) {
+      at = repere ? Math.round(b.timeAt(event, repere) * 100) / 100 : undefined;
+    if (!b.carried) {
       if (b.porteRefusee) return void b.notice(b.porteRefusee);
       return void recevoir([...(event.dataTransfer?.files ?? [])], at, event.target.closest?.('.montage-track')?.dataset.track);
     }
-    b.carried = null;
-    b.uncarry();
-    b.lay(record, at === undefined ? {} : { at });
+    poserLaPrise(at);
   }
 
   /**
@@ -77,7 +94,7 @@ export function setupArrivees(b) {
     const [file] = files,
       nom = file.name ?? '',
       type = file.type ?? '',
-      audio = piste.startsWith('audio') && !passage?.rendre,
+      audio = piste.startsWith('audio') && !passage?.ouverture,
       son = type.startsWith('audio/') || (!type && SONS.test(nom)),
       video = type.startsWith('video/') || (!type && VIDEOS.test(nom));
     if (son || (audio && video)) {

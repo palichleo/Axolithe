@@ -1625,7 +1625,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
     ];
   const opened = [];
   const page = await studioPage(
-    { create_image: [image], create_video: [video] },
+    { create_image: [image], create_video: [video], upscale: [reviewed.seedvr] },
     {},
     { runs, viewOutput: record => opened.push(record.id) },
   );
@@ -3720,95 +3720,35 @@ test('(0.6.479) an engine prepared by a download begun elsewhere: in « Téléch
   }
 });
 
-test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,1 Go » for its engine', async () => {
-  // 27/11: « Agrandir » greyed, « Aucun modèle ne sait agrandir une image. », while SeedVR2 waited for the engine of a
-  // new installation alone. Lit now (tools/actions, `engine`): its page says what it lacks and brings it, as the Studio
-  // does for a model to make an image with.
-  const image = {
-      id: 'w',
-      name: 'Image',
-      roles: {},
-      limits: sizes,
-      direct: true,
-      size: { width: 1024, height: 1024 },
-      settings: [],
-      seeded: true,
-    },
-    waiting = (id, name, finish) => ({
-      id,
-      name,
-      media: 'image',
-      verb: 'upscale',
-      roles: { source: { count: 1, media: ['image'], required: true } },
-      settings: [],
-      finish,
-      unavailable: 'Le moteur de création n’est pas encore installé.',
-      missing: { workflowId: id, files: [], bytes: 0, left: 0, needsToken: false, page: '', engine: { bytes: ENGINE } },
-    }),
-    seedvr = waiting('sv', 'Upscale SeedVR2', { key: 'scale', choices: [2, 4], standard: 2 }),
-    esrgan = waiting('es', 'Upscale rapide (Real-ESRGAN ×4)', { factor: 4 });
-  let job = { state: 'idle' };
-  const page = await studioPage(
-    { create_image: [image], upscale: [seedvr, esrgan] },
-    {
-      'tools/actions': () => ({ upscale: [], engine: { upscale: { image: 'Upscale SeedVR2' } } }),
-      'downloads/start': body =>
-        (job = { state: 'running', workflowId: body.id, name: 'Upscale SeedVR2', received: 0, total: ENGINE }),
-      downloads: () => ({ job }),
-    },
-    { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1 }] }] },
+test('« Upscale » dont le modèle manque : éteint, et dit ce qui manque et où le prendre ; rien ne part', async () => {
+  const { seedvr, image } = reviewed,
+    absent = missing => ({ ...seedvr, unavailable: 'Le moteur de création n’est pas encore installé.', missing: { workflowId: 'sv', files: [], bytes: 0, left: 0, needsToken: false, page: '', ...missing } }),
+    dit = async modele => {
+      const page = await studioPage(
+        { create_image: [still], upscale: [modele] },
+        { 'tools/actions': () => ({ upscale: [], engine: { upscale: { image: 'Upscale SeedVR2' } } }) },
+        { runs: [image('a', 1)] },
+      );
+      try {
+        await settle();
+        const [bouton] = page.body.find('studio-bar-acts')[0].find('output-action-upscale');
+        bouton.onclick();
+        await settle();
+        assert.deepEqual([bouton.disabled, page.asked.some(([route]) => route === 'tools/action')], [true, false]);
+        return bouton.title.split('\n')[1];
+      } finally {
+        page.restore();
+      }
+    };
+  // Ses fichiers là : le moteur seul.
+  assert.equal(
+    await dit(absent({ engine: { bytes: ENGINE } })),
+    'Les fichiers sont là : il manque le moteur de création d’Axolithe, environ 2,1 Go, installé une seule fois pour tous les modèles.',
   );
-  const { body, asked, restore } = page;
-  const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
-    lines = () => body.find('studio-absent-line').map(line => line.textContent),
-    alone =
-      'Les fichiers sont là : il manque le moteur de création d’Axolithe, environ 2,1 Go, ' +
-      'installé une seule fois pour tous les modèles.';
-  try {
-    await settle();
-    assert.equal(rail('upscale').disabled, false);
-    rail('upscale').onclick();
-    assert.equal(body.find('studio-finish').length, 1);
-    // SeedVR2 in hand, its factor as when it is there; « Télécharger · 2,1 Go » in the place of « ▶ Agrandir ».
-    const [get] = body.find('studio-get');
-    assert.deepEqual([labelOf(get), get.title], ['Télécharger · 2,1 Go', alone]);
-    assert.deepEqual(lines(), ['Les fichiers de Upscale SeedVR2 sont là : il manque le moteur de création.']);
-    assert.equal(body.find('studio-absent-size')[0].textContent, 'Il manque le moteur de création · 2,1 Go');
-    assert.deepEqual(
-      body.find('studio-finish-chip').map(chip => [chip.children[0].textContent, chip.attributes['aria-checked']]),
-      [
-        ['× 2', 'true'],
-        ['× 4', 'false'],
-      ],
-    );
-    // The other, chosen in its list: in hand, waiting for the same engine.
-    const pick = body.find('studio-model-pick')[0];
-    assert.deepEqual(
-      pick.children.map(option => option.textContent),
-      ['Upscale SeedVR2 · il manque le moteur', 'Upscale rapide (Real-ESRGAN ×4) · il manque le moteur'],
-    );
-    pick.value = 'es';
-    pick.onchange();
-    assert.deepEqual(
-      [body.find('studio-finish-factor')[0]?.textContent, lines()],
-      ['× 4', ['Les fichiers de Upscale rapide (Real-ESRGAN ×4) sont là : il manque le moteur de création.']],
-    );
-    body.find('studio-model-pick')[0].value = 'sv';
-    body.find('studio-model-pick')[0].onchange();
-    // Pressed: the engine downloaded for it; what comes back at its end is « Agrandir », the button of this page.
-    await body.find('studio-get')[0].onclick();
-    await settle();
-    assert.deepEqual(
-      asked.filter(([route]) => route === 'downloads/start').map(([, sent]) => sent),
-      [{ id: 'sv' }],
-    );
-    assert.deepEqual(lines(), ['Upscale SeedVR2 se télécharge : « Upscale » revient à la fin.']);
-    job = { ...job, engine: 'preparing', current: 'Préparation du moteur' };
-    const installs = 'Le moteur de création s’installe, une seule fois : « Upscale » revient à la fin.';
-    assert.ok(await untilSeen(() => lines()[0] === installs), lines()[0]);
-  } finally {
-    restore();
-  }
+  assert.equal(
+    await dit(absent({ files: [{ name: 'seedvr2.safetensors', bytes: 7e9 }], bytes: 7e9, left: 7e9 })),
+    'Upscale SeedVR2 n’est pas sur cet ordinateur : téléchargez-le dans Paramètres › Création.',
+  );
 });
 
 test('(0.6.479) why a download failed stays with its model, never said on another page of the Studio', async () => {
@@ -4302,7 +4242,13 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     sound = { id: 's', name: 'Bruitages', roles: {}, settings: [] };
   const held = [];
   const page = await studioPage(
-    { create_image: [image], create_video: [wanStudio()], create_audio: [sound], extend_video: [{ ...wanStudio(), verb: 'extend_video' }] },
+    {
+      create_image: [image],
+      create_video: [wanStudio()],
+      create_audio: [sound],
+      extend_video: [{ ...wanStudio(), verb: 'extend_video' }],
+      upscale: [reviewed.seedvr, { ...reviewed.seedvr, id: 'ev', media: 'video' }],
+    },
     {
       'tools/actions': () => ({ upscale: ['image', 'video'], extend_video: ['video'], refilm_video: ['video'] }),
       'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
@@ -4344,7 +4290,8 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     assert.deepEqual(named(), [
       ['output-action-edit', 'Modifier', true, edit],
       ['output-action-reangle', 'Changer d’angle', true, reangle],
-      ['output-action-upscale', 'Upscale', false, words[1]],
+      // (Ce qu'il donnera se montre sur la prise, à la place d'une bulle.)
+      ['output-action-upscale', 'Upscale', false, ''],
       ['output-action-animate', 'Animer', true, words[2] + '\nAucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
       ['output-action-object', 'Objet 3D', true, words[3] + '\nAucun modèle ne fait d’objet 3D ici.'],
@@ -4365,8 +4312,8 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     const waits = 'Attendez la fin de la création en cours.';
     // (0.6.555) « Objet 3D » too, and « Changer d’angle ».
     assert.deepEqual(held, [[false, 'output-actions', [true, edit], [true, waits], ...words.slice(1).map(said => [true, said + '\n' + waits])]]);
-    // Lit again: the words alone.
-    assert.equal(named()[2][3], words[1]);
+    // Lit again.
+    assert.equal(named()[2][3], '');
     assert.equal(rail()[0].inert, false);
     assert.deepEqual(
       named().map(([, , greyed]) => greyed),
@@ -4397,105 +4344,45 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
   }
 });
 
-test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir »: the take in « À agrandir », what it will give, the model and its size; made, glued to its take; left by ×, by its button, by another page', async () => {
-  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
-    finishing = (id, name, finish) => ({ id, name, media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish }),
-    seedvr = finishing('sv', 'Upscale SeedVR2', { key: 'scale', choices: [2, 4], standard: 2 }),
-    esrgan = finishing('es', 'Upscale rapide (Real-ESRGAN ×4)', { factor: 4 });
-  const seen = [];
+test('« Upscale » se fait d’un clic, de la prise montrée : une seule, du modèle et du facteur réglés, et le panneau reste tel qu’il est', async () => {
+  const { seedvr, image } = reviewed,
+    esrgan = { ...seedvr, id: 'es', name: 'Upscale rapide (Real-ESRGAN ×4)', finish: { factor: 4 } },
+    seen = [];
   const page = await studioPage(
-    // (A model of clips first: not offered for an image.)
-    { create_image: [image], create_video: [wanStudio()], upscale: [{ ...finishing('ev', 'Upscale vidéo (Real-ESRGAN ×2)', { factor: 2 }), media: 'video' }, seedvr, esrgan] },
+    // (Un modèle de vidéos d'abord : pas pour une image.)
+    { create_image: [still], create_video: [wanStudio()], upscale: [{ ...esrgan, id: 'ev', media: 'video' }, seedvr, esrgan] },
     {
       'tools/actions': () => ({ upscale: ['image'] }),
       'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
       'tools/execute': () => {
-        // While it is made: the take on the screen, veiled with its band; (0.6.600) the take to come first in the
-        // Prises.
+        // Pendant qu'elle se fait : la prise à l'écran, voilée, sa bande ; celle qui vient, en tête des Prises.
         const frame = page.body.find('studio-frame')[0];
         seen.push([frame.className.includes('is-finishing'), frame.find('studio-finish-band').length, screenOf(page.body.find('studio-frame-result')[0])?.src]);
         seen.push(prises(page).map(tile => [tile.className, numberOf(tile)]));
-        const record = {
-          id: 'u',
-          conversationId: 'c1',
-          prompt: 'un phare',
-          parameters: { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: 'a' }] },
-          outputs: [{ originalUrl: '/u.png', take: 2, width: 4096, height: 4096 }],
-        };
+        const record = { id: 'u', conversationId: 'c1', prompt: 'un phare', parameters: { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: 'a' }] }, outputs: [{ originalUrl: '/u.png', take: 2, width: 2048, height: 2048 }] };
         page.runs.unshift(record);
         return { id: 'j', state: 'done', record };
       },
     },
-    { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1024, height: 1024 }] }] },
+    { runs: [image('a', 1)] },
   );
-  const { body, asked, restore } = page;
-  const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
-    sent = () => asked.filter(([route]) => route === 'tools/action'),
-    chips = () => body.find('studio-finish-chip').map(chip => [chip.children[0].textContent, chip.attributes['aria-checked']]),
-    size = () => body.find('studio-finish-result')[0]?.textContent,
-    goWord = () => body.find('studio-go-label')[0].textContent;
+  const { body, asked, restore } = page,
+    bouton = () => body.find('studio-bar-acts')[0].find('output-action-upscale')[0],
+    tries = () => body.find('studio-tries')[0],
+    panneau = () => [page.prompt().value, tries().find('studio-tries-count')[0].textContent, body.find('studio-go-label')[0].textContent, body.find('format-mesure')[0].textContent];
   try {
     await settle();
     page.prompt().value = 'un phare au loin';
     page.prompt().oninput();
-    // Pressed: nothing made, its page.
-    rail('upscale').onclick();
-    assert.equal(sent().length, 0, 'it waits for its button');
-    const [piece] = body.find('studio-finish');
-    assert.equal(piece.find('studio-piece-word')[0].textContent, 'À upscaler');
-    assert.equal(piece.find('studio-slot-pick')[0].title, 'À upscaler · PRISE 1 · IMAGE');
-    // Pas de prompt ; à sa place, ce que cela donnera : les deux tailles, et la loupe.
-    const [avant] = body.find('studio-prompt-field')[0].find('studio-avant');
-    assert.deepEqual([body.find('studio-prompt-field')[0].children.map(child => child.tag).includes('textarea'), avant.find('avant-dit')[0].textContent, avant.find('avant-loupe').length], [false, '1024 × 1024 → 2048 × 2048', 1]);
-    assert.equal(body.find('studio-enrich').length, 0);
-    // « ▶ Agrandir », lit; the button of the take pressed.
-    assert.deepEqual([goWord(), body.find('studio-go')[0].disabled], ['Upscale', false]);
-    assert.deepEqual([rail('upscale').className.includes('is-on'), rail('upscale').attributes['aria-pressed']], [true, 'true']);
-    // At the right: the model, « Taille » × 2 · × 4, the size it gives; no format, no LoRA, no « Plus de réglages ».
-    // (0.6.600) Its factor and its size in the window of the Réglages, alone there; the format and the resolution under
-    // the screen greyed, why in their bubble.
-    assert.equal(body.find('studio-model-pick')[0].value, 'sv');
-    assert.deepEqual([chips(), size()], [[['× 2', 'true'], ['× 4', 'false']], '2048 × 2048']);
-    const [settings] = body.find('studio-settings-window');
-    assert.deepEqual([settings.find('studio-lora-block').length, settings.find('studio-set-rare').length], [0, 0]);
-    assert.equal(settings.find('studio-finish-chip').length, 2);
-    const kept = 'Elle garde le format et la taille de sa prise.';
-    assert.deepEqual(
-      ['studio-bar-format', 'studio-bar-size'].map(name => [body.find(name)[0].disabled, body.find(name)[0].title]),
-      [
-        [true, kept],
-        [true, kept],
-      ],
-    );
-    body.find('studio-finish-chip')[1].onclick();
-    assert.deepEqual([chips(), size()], [[['× 2', 'false'], ['× 4', 'true']], '4096 × 4096']);
-    // Real-ESRGAN: its factor alone, said by its name.
-    const pick = body.find('studio-model-pick')[0];
-    pick.value = 'es';
-    pick.onchange();
-    assert.deepEqual([chips(), body.find('studio-finish-factor')[0]?.textContent, size()], [[], '× 4', '4096 × 4096']);
-    pick.value = 'sv';
-    body.find('studio-model-pick')[0].onchange.call(pick);
-    // Left by its ×: Image as it was, its model and its prompt.
-    body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    // (Its one model offers no choice, so its name is not drawn: its window of settings names it.)
-    assert.deepEqual([body.find('studio-finish').length, goWord(), page.prompt().value, body.find('studio-settings-window')[0]?.attributes['aria-label']], [0, 'Créer', 'un phare au loin', 'Réglages de Image']);
-    // Left by its button pressed again, and by another page of the Studio.
-    rail('upscale').onclick();
-    rail('upscale').onclick();
-    assert.equal(body.find('studio-finish').length, 0);
-    rail('upscale').onclick();
-    page.mode('video');
-    page.mode('image');
-    assert.equal(body.find('studio-finish').length, 0);
-    // Made: the take, the model of the page named, its factor (× 4 chosen before: the page starts again from × 2).
-    rail('upscale').onclick();
-    body.find('studio-finish-chip')[1].onclick();
-    await body.find('studio-go')[0].onclick();
+    tries().children[2].onclick();
+    const avant = panneau();
+    assert.deepEqual(avant, ['un phare au loin', '2', 'Créer', '1024 × 1024']);
+    bouton().onclick();
     await settle();
-    const [, action] = sent().at(-1);
-    assert.equal(action.name, 'upscale');
-    assert.deepEqual(action.arguments, { source: { output: 'a' }, workflow: 'sv', intention: 'Agrandir l’image.', scale: 4 });
+    assert.deepEqual(
+      asked.filter(([route]) => route === 'tools/action').map(([, { name, arguments: args }]) => [name, args]),
+      [['upscale', { source: { output: 'a' }, workflow: 'sv', intention: 'Agrandir l’image.', scale: 2 }]],
+    );
     assert.deepEqual(seen, [
       [true, 1, '/a.png'],
       [
@@ -4503,10 +4390,16 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
         ['library-tile montage-take', '1'],
       ],
     ]);
-    // Its page left, the take agrandie on the screen, (0.6.600) first in the Prises.
-    assert.equal(body.find('studio-finish').length, 0);
+    // Faite : à l'écran et en tête des Prises.
     assert.equal(screenOf(body.find('studio-frame-result')[0]).src, '/u.png');
     assert.deepEqual(prises(page).map(tile => tile.dataset.id), ['u', 'a']);
+    assert.deepEqual(panneau(), avant);
+    // D'une prise ouverte en grand aussi : une vidéo arrivée depuis dans la conversation n'emmène pas le panneau.
+    page.runs.unshift({ id: 'v', conversationId: 'c1', mediaType: 'video', outputs: [{ originalUrl: '/v.mp4', take: 3 }] });
+    page.studio.invalidate();
+    await page.studio.act(image('a', 1), 'upscale');
+    await settle();
+    assert.deepEqual([asked.filter(([route]) => route === 'tools/execute').length, body.dataset.mode, panneau()], [2, 'image', avant]);
   } finally {
     restore();
   }
@@ -4583,79 +4476,24 @@ test('(0.6.256) « Animer » always starts the video from the image: its Début 
   }
 });
 
-test('(0.6.256) « Interpoler » prepares its page as Agrandir: « À interpoler », « Images » × 2 · × 4 and the images a second it gives', async () => {
-  const rife = {
-    id: 'rife',
-    name: 'Interpoler (RIFE 4.26)',
-    media: 'video',
-    verb: 'interpolate',
-    roles: { source: { count: 1, media: ['video'], required: true } },
-    settings: [],
-    finish: { key: 'multiplier', choices: [2, 4], standard: 2 },
-  };
-  const page = await studioPage(
-    { create_image: [], create_video: [wanStudio()], interpolate: [rife] },
-    { 'tools/actions': () => ({ interpolate: ['video'] }), 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
-    { runs: [{ id: 'c', conversationId: 'c1', mediaType: 'video', prompt: 'la mer', parameters: { fps: 24, frames: 121 }, outputs: [{ originalUrl: '/c.mp4', take: 4 }] }] },
-  );
+test('« Interpoler » se fait d’un clic, au nombre d’images réglé ; refusée, la raison se dit et le panneau n’a pas bougé', async () => {
+  const { rife, clip } = reviewed,
+    page = await studioPage(
+      { create_image: [], create_video: [wanStudio()], interpolate: [rife] },
+      { 'tools/actions': () => ({ interpolate: ['video'] }), 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
+      { runs: [clip] },
+    );
   const { body, asked, restore } = page;
   try {
     page.mode('video');
     await settle();
+    page.prompt().value = 'la mer monte';
+    page.prompt().oninput();
     body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
-    assert.equal(body.find('studio-finish')[0].find('studio-piece-word')[0].textContent, 'À interpoler');
-    // Pas de prompt ; sans la taille de la vidéo, ce que cela donnera se dit seulement.
-    const dit = () => body.find('avant-dit')[0].textContent;
-    assert.deepEqual([body.find('studio-prompt-field')[0].children.map(child => child.tag).includes('textarea'), dit()], [false, '24 → 48 images/s']);
-    // Lit without a prompt: it needs none.
-    assert.deepEqual([body.find('studio-go-label')[0].textContent, body.find('studio-go')[0].disabled], ['Interpoler', false]);
-    assert.match(body.find('studio-go')[0].title, /^Interpoler \((Ctrl|⌘)\+Entrée\)$/);
-    assert.equal(body.find('studio-finish-line')[0].children[0].textContent, 'Images');
-    assert.equal(body.find('studio-finish-result')[0].textContent, '48 images par seconde');
-    body.find('studio-finish-chip')[1].onclick();
-    assert.deepEqual([body.find('studio-finish-result')[0].textContent, dit()], ['96 images par seconde', '24 → 96 images/s']);
-    await body.find('studio-go')[0].onclick();
     await settle();
-    const [, action] = asked.findLast(([route]) => route === 'tools/action');
-    assert.deepEqual([action.name, action.arguments], ['interpolate', { source: { output: 'c' }, workflow: 'rife', intention: 'Rendre la vidéo plus fluide.', multiplier: 4 }]);
-    // Not made: its page stays, its reason said.
-    assert.deepEqual([body.find('studio-finish').length, body.find('studio-error')[0]?.textContent], [1, 'rien']);
-  } finally {
-    restore();
-  }
-});
-
-test('(0.6.261) the size the page Agrandir says is the one its engine makes: SeedVR2 held to 8192, Real-ESRGAN reduced to an even side, a half rounded as Python does', async () => {
-  const { roundHalfEven } = await import('../public/studio/valeurs.mjs');
-  assert.deepEqual([4680.5, 4681.5, 803.5, 2.4, 2.6].map(roundHalfEven), [4680, 4682, 804, 2, 3]);
-  const finishing = (id, name, media, finish) => ({ id, name, media, verb: 'upscale', roles: { source: { count: 1, media: [media], required: true } }, settings: [], finish }),
-    seedvr = finishing('sv', 'Upscale SeedVR2', 'image', { key: 'scale', choices: [2, 4], standard: 2, maxSide: 8192 }),
-    clips = finishing('ev', 'Upscale vidéo (Real-ESRGAN ×2)', 'video', { factor: 2, maxSide: 3840, even: true });
-  const page = await studioPage(
-    { create_image: [still], create_video: [wanStudio()], upscale: [clips, seedvr] },
-    { 'tools/actions': () => ({ upscale: ['image', 'video'] }) },
-    {
-      runs: [
-        { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 2688, height: 1536 }] },
-        { id: 'c', conversationId: 'c1', mediaType: 'video', workflowId: 'wan', prompt: 'la mer', outputs: [{ originalUrl: '/c.mp4', thumbUrl: '/c.jpg', take: 2, width: 3440, height: 1440 }] },
-      ],
-    },
-  );
-  const { body, restore } = page;
-  const size = () => body.find('studio-finish-result')[0]?.textContent,
-    upscale = () => body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-  try {
-    await settle();
-    upscale();
-    // × 2: 5376 × 3072, under 8192, as it is; × 4: 10752 × 6144 held to 8192 (8192 × 4681.14…), as SeedVR2 makes it.
-    assert.equal(size(), '5376 × 3072');
-    body.find('studio-finish-chip')[1].onclick();
-    assert.equal(size(), '8192 × 4681');
-    // A clip of 3440 × 1440, × 2, held to 3840: 1607.4 brought to an even side, 1608 (1607 said before).
-    page.mode('video');
-    await settle();
-    upscale();
-    assert.equal(size(), '3840 × 1608');
+    const demandes = asked.filter(([route]) => route === 'tools/action').map(([, { name, arguments: args }]) => [name, args]);
+    assert.deepEqual(demandes, [['interpolate', { source: { output: 'c' }, workflow: 'rife', intention: 'Rendre la vidéo plus fluide.', multiplier: 2 }]]);
+    assert.deepEqual([body.find('studio-error')[0]?.textContent, page.prompt().value, body.find('studio-go-label')[0].textContent], ['rien', 'la mer monte', 'Créer']);
   } finally {
     restore();
   }
@@ -4718,13 +4556,13 @@ test('(0.6.261) « Animer »: the nearest format the model makes for a picture o
   }
 });
 
-test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is; the page Agrandir of a take stays once another take comes on its screen', async () => {
-  const seedvr = { id: 'sv', name: 'Upscale SeedVR2', media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { key: 'scale', choices: [2, 4], standard: 2 } };
+test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is', async () => {
+  const { seedvr, image } = reviewed;
   let take = null;
   const page = await studioPage(
     { create_image: [still], upscale: [seedvr] },
     { 'tools/actions': () => ({ upscale: ['image'] }) },
-    { runs: [{ id: 'a', conversationId: 'c1', workflowId: 'w', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1024, height: 1024 }] }], extra: { making: () => take } },
+    { runs: [image('a', 1)], extra: { making: () => take } },
   );
   const { body, studio, restore } = page;
   globalThis.document.body.dataset = { view: 'studio' };
@@ -4750,42 +4588,26 @@ test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is
     Object.assign(take, { running: false, ended: { type: 'failed', record: null, message: 'rien' } });
     studio.watch();
     assert.equal(studio.busy(), false);
-    // The page Agrandir of the take 1 open, a take of the Chat made meanwhile (PRISE 2): the page stays the user's.
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    assert.equal(body.find('studio-finish').length, 1);
-    const made = { id: 'b', conversationId: 'c1', workflowId: 'w', prompt: 'un bateau', outputs: [{ originalUrl: '/b.png', take: 2, width: 1024, height: 1024 }] };
-    take = chatTakeOf({ ...request, requestId: 'q2', tool: 'create_image', workflowName: 'Autre' }, { label: 'Génération…' });
-    studio.watch();
-    page.runs.unshift(made);
-    Object.assign(take, { running: false, ended: { type: 'done', record: made, message: '' } });
-    studio.watch();
-    await settle();
-    assert.deepEqual([body.find('studio-finish').length, body.find('studio-go-label')[0].textContent], [1, 'Upscale']);
   } finally {
     restore();
   }
 });
 
-test('(0.6.261) the case of a clip without its miniature shows the sign of a clip, not a broken image (« À interpoler », « À prolonger »)', async () => {
-  const rife = { id: 'rife', name: 'Interpoler (RIFE 4.26)', media: 'video', verb: 'interpolate', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], finish: { key: 'multiplier', choices: [2, 4], standard: 2 } };
+test('(0.6.261) the case of a clip without its miniature shows the sign of a clip, not a broken image (« À prolonger »)', async () => {
   const page = await studioPage(
-    { create_image: [], create_video: [wanStudio()], interpolate: [rife], extend_video: [{ ...wanStudio(), verb: 'extend_video' }] },
-    { 'tools/actions': () => ({ interpolate: ['video'], extend_video: ['video'] }) },
+    { create_image: [], create_video: [wanStudio()], extend_video: [{ ...wanStudio(), verb: 'extend_video' }] },
+    { 'tools/actions': () => ({ extend_video: ['video'] }) },
     {
       runs: [{ id: 'c', conversationId: 'c1', mediaType: 'video', workflowId: 'wan', prompt: 'la mer', parameters: { fps: 24 }, outputs: [{ take: 4 }] }],
       pageAddress: 'http://127.0.0.1:8787/',
     },
   );
   const { body, restore } = page;
-  const shown = piece => body.find(piece)[0].find('studio-slot-pick')[0].children.map(child => child.glyph ?? child.tag);
   try {
     page.mode('video');
     await settle();
-    body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
-    assert.deepEqual(shown('studio-finish'), ['anime', 'span']);
-    body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
     body.find('studio-bar-acts')[0].find('output-action-extend')[0].onclick();
-    assert.deepEqual(shown('studio-prolong'), ['anime', 'span']);
+    assert.deepEqual(body.find('studio-prolong')[0].find('studio-slot-pick')[0].children.map(child => child.glyph ?? child.tag), ['anime', 'span']);
   } finally {
     restore();
   }
@@ -4930,20 +4752,10 @@ test('(0.6.254) « 3 »: three takes one after the other, the same settings and 
   }
 });
 
-test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one take (the page Agrandir, a proposal of Axolithe), and back to one whatever changes the page', async () => {
-  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
-    seedvr = { id: 'sv', name: 'Upscale SeedVR2', media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { key: 'scale', choices: [2, 4], standard: 2 } };
+test('(0.6.260) « − 1 + » is back to one whatever changes the page, and greyed under a proposal of Axolithe, which makes one take', async () => {
   const clip = { id: 'c', conversationId: 'c1', mediaType: 'video', workflowId: 'wan', prompt: 'la mer', outputs: [{ originalUrl: '/c.mp4', take: 2, width: 832, height: 480 }] };
-  const page = await studioPage(
-    { create_image: [image], create_video: [wanStudio()], upscale: [seedvr] },
-    {
-      'tools/actions': () => ({ upscale: ['image'] }),
-      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
-      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
-    },
-    { runs: [clip, { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1024, height: 1024 }] }] },
-  );
-  const { body, asked, said, restore } = page;
+  const page = await studioPage({ create_image: [still], create_video: [wanStudio()] }, {}, { runs: [clip, reviewed.image('a', 1)] });
+  const { body, restore } = page;
   const tries = () => body.find('studio-tries')[0],
     // (0.6.600, his choice 8 of 04/12) « − 1 + » at the left of « Créer » (« × n ⌄ » and its list before): the count
     // between one less and one more.
@@ -4951,26 +4763,13 @@ test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one 
     choose = wanted => {
       while (Number(count()) < wanted) tries().children[2].onclick();
       while (Number(count()) > wanted) tries().children[0].onclick();
-    },
-    sent = () => asked.filter(([route]) => route === 'tools/action'),
-    held = () => [count(), tries().children[0].disabled, tries().children[2].disabled, tries().title];
+    };
   try {
     await settle();
     page.mode('image');
     choose(3);
-    // The page Agrandir: at one, greyed, why in its bubble; one enlargement.
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    const once = 'Upscale fait une seule prise : la même, faite deux fois, donne la même image.';
-    assert.deepEqual(held(), ['1', true, true, once]);
-    tries().children[2].onclick();
-    await settle();
-    assert.deepEqual([count(), said.at(-1)], ['1', once]);
-    await body.find('studio-go')[0].onclick();
-    await settle();
-    assert.deepEqual(sent().map(([, action]) => action.name), ['upscale']);
+    assert.equal(count(), '3');
     // « Afficher dans le Studio » of a clip: another page, one try again.
-    body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    choose(3);
     page.studio.show(clip);
     assert.equal(count(), '1');
   } finally {
@@ -6386,8 +6185,8 @@ test('the screen is the conversation’s, the Prises the project’s: a new conv
     assert.deepEqual(items(), ['b', 'a']);
     assert.equal(body.find('studio-frame')[0].className.includes('is-empty'), true);
     // (0.6.198) Not « Votre première prise » above the takes of its project: the next one will be the PRISE 5.
-    // (0.6.253, generer-maquette.md, A00) No sentence any more, first or next: the format and the size to come.
-    assert.deepEqual(blankSaid(), ['À créer']);
+    // No sentence any more, first or next: its frame alone.
+    assert.deepEqual(blankSaid(), []);
     // Another conversation of the project: its own take on the screen, the same Prises.
     await go('c2');
     assert.deepEqual(items(), ['b', 'a']);
@@ -6396,7 +6195,7 @@ test('the screen is the conversation’s, the Prises the project’s: a new conv
     await go('c9', 'p2');
     assert.deepEqual(items(), []);
     assert.equal(body.find('studio-frame')[0].className.includes('is-empty'), true);
-    assert.deepEqual(blankSaid(), ['À créer']);
+    assert.deepEqual(blankSaid(), []);
   } finally {
     restore();
   }
@@ -7875,47 +7674,32 @@ test('when Axolithe wrote nothing the Studio says the proposal in a sentence of 
   assert.equal(plainWords('## Le plan\n\n1. **Début** : `neige`\n2. [la fin](https://x)'), 'Le plan Début : neige la fin');
 });
 
-test('the empty screen says how to begin, but not while Axolithe sets the Studio nor while its proposal waits (0.6.101)', async () => {
-  // It said « laissez Axolithe régler le Studio avec la moitié droite du bouton » as it did so. (0.6.253,
-  // generer-maquette.md, A00) It says how to begin no more at all, nor where the take comes: the format and the size
-  // to come, alone, in place. A hint is now a line of the empty screen other than that one.
+test('the empty screen says nothing, neither while the proposal of Axolithe waits nor once it is refused (0.6.101)', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   let page = null;
-  // (0.6.200) What is shown of it: its lines are drawn hidden, and shown again in place (sayBlank).
-  const shownHints = () =>
-    page
-      ? page.body
-          .find('studio-blank')
-          .flatMap(blank => blank.children)
-          .filter(line => line.className !== 'studio-blank-size' && !line.hidden).length
-      : null;
+  const shownHints = () => page.body.find('studio-blank').flatMap(blank => blank.children).length;
   page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
-  const size = () => body.find('studio-blank-size').map(line => [line.textContent, line.hidden]);
   try {
     page.mode('video');
     const answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
     await until(setAndWaiting(page));
-    // (0.6.539) Set at once, then while it waits: nothing more than the size (what is proposed is said at the top
-    // of the screen).
+    // (What is proposed is said at the top of the screen.)
     assert.equal(shownHints(), 0);
-    // (0.6.253) The format and the size Axolithe set, under its prompt: what will be made.
-    assert.deepEqual(size(), [['À créer', false]]);
     studio.decline();
     assert.equal(await answer, 'deny');
-    // The Studio the user's again: its prompt and its case empty as before the proposal (24/12), the size alone.
-    assert.deepEqual(shownHints(), 0);
+    // The Studio the user's again: its prompt and its case empty as before the proposal (24/12).
     assert.equal(page.prompt().value, '');
     assert.equal(body.find('studio-slot-remove').length, 0);
-    assert.deepEqual([shownHints(), size().length], [0, 1]);
+    assert.equal(shownHints(), 0);
   } finally {
     restore();
   }
 });
 
-test('(0.6.200) in a project without takes, how to begin is not said either while Axolithe sets the Studio nor while its proposal waits', async () => {
-  // (Above, a project with a take, where it is not said at all.) The proposal recorded, without the take it carries.
+test('(0.6.200) in a project without takes, the empty screen says nothing either; a proposal refused, the mode of before is back', async () => {
+  // (Above, a project with a take.) The proposal recorded, without the take it carries.
   const recorded = await recordedProposal(),
     { tools } = replayStudio(),
     request = structuredClone(recorded.request),
@@ -7924,33 +7708,26 @@ test('(0.6.200) in a project without takes, how to begin is not said either whil
   delete request.plan.references;
   request.call.function.arguments = JSON.stringify(call);
   let page = null;
-  // (0.6.253) How to begin is said no more (generer-maquette.md, A00): what the empty screen says, line by line.
-  const shownHints = () =>
-    page ? page.body.find('studio-blank').flatMap(blank => blank.children.filter(line => !line.hidden).map(line => line.textContent)) : null;
-  // The Studio opens on an image model, its screen empty: how to begin is said there.
+  const shownHints = () => page.body.find('studio-blank').flatMap(blank => blank.children).length;
   const image = { id: 'k', name: 'Krea 2', verb: 'create_image', direct: true, roles: {}, inputs: {}, limits: sizes, settings: [] };
   page = await studioPage({ create_image: [image], ...tools }, {}, { runs: [], targets: true });
   const { body, studio, restore } = page;
   try {
-    assert.deepEqual([body.dataset.mode, shownHints()], ['image', ['À créer']]);
+    assert.deepEqual([body.dataset.mode, shownHints()], ['image', 0]);
     const answer = studio.propose(request, new AbortController().signal, { said: recorded.content });
     await until(setAndWaiting(page));
-    // Set, « À créer » alone, no sentence.
-    assert.deepEqual(shownHints(), ['À créer']);
-    // Refused: (24/12) back in Image, its prompt empty, the format and the size of the Studio of the user.
+    assert.equal(shownHints(), 0);
+    // Refused: (24/12) back in Image, its prompt empty.
     studio.decline();
     assert.equal(await answer, 'deny');
     assert.equal(page.prompt().value, '');
-    assert.deepEqual([body.dataset.mode, shownHints()], ['image', ['À créer']]);
+    assert.deepEqual([body.dataset.mode, shownHints()], ['image', 0]);
   } finally {
     restore();
   }
 });
 
-test('(0.6.200) the empty screen says where the take comes only while nothing is begun: the first one with how to begin, the next one alone; (0.6.253) the format and the size to come, alone, but over a clip continued, a sound, an error', async () => {
-  // (Check of 21/11, overload, problem 1: the title, how to begin and « 16:9 · 512 × 288 » in 11 px stayed under a
-  // prompt written, an image given, a clip continued, an error, over the wave of a sound.) Shown and taken away
-  // in place: a key does not draw the Studio again.
+test('(0.6.200) the empty screen stays without a word: a prompt written, an image given, another model, an error, a sound, a clip continued; a key does not draw the Studio again', async () => {
   const image = {
       id: 'k',
       name: 'Krea 2',
@@ -7966,16 +7743,7 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
     // (A model without a case for it: what is put in its case for another is not given to this one.)
     plain = { ...image, id: 'p', name: 'Image simple', roles: {}, inputs: {} },
     sound = { id: 's', name: 'Bruitages', roles: {}, settings: [{ key: 'seconds', type: 'number', min: 1, max: 30, default: 10 }] },
-    // (0.6.253, generer-maquette.md, A00) Every line of the empty screen: no sentence any more, the format and the
-    // size to come, in mono (12 px, no longer 11), a prompt written or an image given; not under an error, over a
-    // sound, over a clip continued.
-    shown = body =>
-      body
-        .find('studio-blank')
-        .flatMap(blank => blank.children)
-        .filter(line => !line.hidden)
-        .map(line => line.textContent),
-    FIRST = ['À créer'];
+    shown = body => body.find('studio-blank').flatMap(blank => blank.children);
   let page = await studioPage(
     { create_image: [image, plain], create_audio: [sound] },
     { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
@@ -7987,31 +7755,27 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
         page.prompt().value = words;
         page.prompt().oninput();
       };
-    // A project without takes, nothing written, nothing given: (0.6.253) the format and the size to come, alone.
-    assert.deepEqual([shown(body), body.find('studio-blank-size').length], [FIRST, 1]);
-    // A prompt written: the same, in place (the same screen, the same field, the same line), from the first key.
-    const frame = body.find('studio-frame')[0],
-      field = page.prompt(),
-      line = body.find('studio-blank-size')[0];
+    // A project without takes, nothing written, nothing given; then a prompt: the same screen, the same field.
+    const [frame] = body.find('studio-frame'),
+      field = page.prompt();
+    assert.deepEqual([frame.className.includes('is-empty'), shown(body)], [true, []]);
     type('U');
-    assert.deepEqual([shown(body), body.find('studio-blank-size')[0] === line], [FIRST, true]);
+    assert.deepEqual([shown(body), body.find('studio-frame')[0] === frame, page.prompt() === field], [[], true, true]);
     type('');
-    assert.deepEqual([shown(body), body.find('studio-frame')[0] === frame, page.prompt() === field], [FIRST, true, true]);
-    // An image given to modify, another model, the image taken back: what will be made, each time.
+    // An image given to modify, another model, the image taken back.
     body.find('studio-slot')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'phare.png', type: 'image/png' }], setData() {} } });
     await settle();
-    assert.deepEqual(shown(body), FIRST);
+    assert.deepEqual(shown(body), []);
     const pick = model => {
       body.find('studio-model-pick')[0].value = model;
       body.find('studio-model-pick')[0].onchange();
     };
     pick('p');
-    assert.deepEqual(shown(body), FIRST);
+    assert.deepEqual(shown(body), []);
     pick('k');
-    assert.deepEqual(shown(body), FIRST);
     body.find('studio-slot-remove')[0].onclick();
-    assert.deepEqual(shown(body), FIRST);
-    // A creation that failed: nothing while its reason is said under « Générer », its prompt taken away or not.
+    assert.deepEqual(shown(body), []);
+    // A creation that failed: its reason is said under « Créer ».
     type('Un phare');
     await body.find('studio-go')[0].onclick();
     await settle();
@@ -8024,13 +7788,12 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
   } finally {
     page.restore();
   }
-  // A project with takes, in a conversation without any: (0.6.253) the size alone, « Votre prochaine prise » no more.
-  // A clip of it continued (« Prolonger »), its prompt not written yet: nothing (its banner says what is made).
+  // A project with takes, in a conversation without any; then a clip of it continued (« Prolonger »).
   const more = continuing();
   for (const record of more.runs) record.conversationId = 'c0';
   page = await studioPage(more.tools, {}, { runs: more.runs });
   try {
-    assert.deepEqual(shown(page.body), ['À créer']);
+    assert.deepEqual(shown(page.body), []);
     prolonger(page).onclick();
     assert.deepEqual(
       [page.body.dataset.mode, page.body.find('studio-frame')[0].className.includes('is-empty'), prolonged(page.body).length, shown(page.body)],
@@ -8128,7 +7891,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
       [piece] = body.find('studio-prolong');
     assert.deepEqual(
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-swap').length],
-      ['Vidéo à prolonger et fin', ['studio-piece studio-prolong', 'studio-span is-both'], 0],
+      ['Vidéo à prolonger et fin', ['studio-piece cadre-entree', 'studio-span is-both'], 0],
     );
     assert.equal(body.find('studio-span-time')[0].children[0].textContent, '4,7 s');
     const [tile, word] = piece.children,
@@ -8301,7 +8064,7 @@ test('(0.6.207) a continuation keeps its end image last; Axolithe sets in the wi
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-piece-word').map(word => word.textContent)],
       [
         'Vidéo à prolonger et fin',
-        ['studio-piece studio-prolong', 'studio-span is-both', 'studio-piece is-empty'],
+        ['studio-piece cadre-entree', 'studio-span is-both', 'studio-piece is-empty'],
         ['À prolonger', 'Fin'],
       ],
     );
@@ -8326,8 +8089,8 @@ test('(0.6.207) a continuation keeps its end image last; Axolithe sets in the wi
   }
 });
 
-test('(0.6.251) après un changement de caméra fait ici, la barre de la taille dit le temps que cet ordinateur vient de mettre', async () => {
-  // (Essai réel du 23/11 : la barre ne disait rien avant que le Studio soit rouvert, ses outils n'étant pas relus.)
+test('(0.6.251) après un changement de caméra fait ici, le temps que cet ordinateur vient de mettre est dit sous « Créer »', async () => {
+  // (Essai réel du 23/11 : rien n'était dit avant que le Studio soit rouvert, ses outils n'étant pas relus.)
   const { tools, runs } = continuing(),
     refilm = { made: [] },
     film = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm },
@@ -8343,7 +8106,7 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
     );
   const { body, asked } = page,
     second = () => cameraOf(page),
-    said = () => body.find('studio-refilm-said')[0],
+    said = () => body.find('studio-time')[0].textContent,
     read = () => asked.filter(([route]) => route === 'studio').length;
   try {
     page.mode('video');
@@ -8351,14 +8114,14 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
     await settle();
     page.table().hand(ballOf({ start: { azimuth: 45 } }));
     // Never made here: nothing to say, and its tools are not read again for it.
-    assert.deepEqual([said().hidden, read()], [true, 1]);
+    assert.deepEqual([said(), read()], ['', 1]);
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
     await settle();
     assert.deepEqual([body.find('vue-passage').length, read()], [0, 1]);
-    // The camera of that clip changed again: its tools are read again, and the bar says what it took here.
+    // The camera of that clip changed again: its tools are read again, and what it took here is said.
     second().onclick();
     await settle();
-    assert.deepEqual([read(), said().hidden, said().textContent, said().dataset.warn], [2, false, 'Environ 4 min 30 sur cet ordinateur.', 'false']);
+    assert.deepEqual([read(), said()], [2, 'environ 4 min 30']);
     // (Read once: not again at each change of camera.)
     page.table().told.ranger();
     second().onclick();
@@ -8828,6 +8591,77 @@ test('a creation looked at leaves with its conversation: the Studio kept is the 
   } finally {
     Object.assign(URL, { createObjectURL: urls.create, revokeObjectURL: urls.revoke });
     sounds.restore();
+  }
+});
+
+test('« Prolonger » ouvre la suite avec un prompt vide ; le texte de la page revient quand on la quitte, et ne suit pas dans une autre conversation', async () => {
+  let conversation = 'c1';
+  const film = lookRuns()[0],
+    autre = { ...film, id: 'autre', outputs: [{ ...film.outputs[0], take: 10 }] },
+    models = lookModels();
+  const page = await studioPage(
+    { ...models, extend_video: [{ ...models.create_video[0], id: 'e', verb: 'extend_video', roles: { source: { count: 1, media: ['video'], required: true } } }] },
+    {
+      'tools/actions': () => ({ extend_video: ['video'] }),
+      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
+      'tools/execute': () => {
+        const record = { ...film, id: 'suite', conversationId: 'c1', workflowId: 'e' };
+        page.runs.unshift(record);
+        return { id: 'j', state: 'done', record };
+      },
+    },
+    { runs: [film, autre], project: () => 'p1', conversation: () => conversation },
+  );
+  const { body, studio, restore } = page,
+    ecrire = texte => {
+      page.prompt().value = texte;
+      page.prompt().oninput();
+    },
+    dit = () => [page.prompt().value, body.find('studio-prolong').length],
+    revenir = () => body.find('studio-link').find(bouton => bouton.title === 'Revenir à mon texte');
+  try {
+    page.mode('video');
+    ecrire('un phare dans la brume');
+    await studio.act(film, 'extend');
+    assert.deepEqual(dit(), ['', 1]);
+    // La même demandée encore, ou un projet renommé ailleurs : ce qu'on y écrit reste.
+    ecrire('elle se retourne');
+    await studio.act(film, 'extend');
+    studio.conversationChanged({ moved: true });
+    assert.deepEqual(dit(), ['elle se retourne', 1]);
+    // La suite d'une autre vidéo : vide encore ; quittée sans y avoir écrit, le texte de la page est là.
+    await studio.act(autre, 'extend');
+    assert.deepEqual(dit(), ['', 1]);
+    body.find('studio-slot-remove')[0].onclick();
+    assert.deepEqual([dit(), revenir()], [['un phare dans la brume', 0], undefined]);
+    // Quittée avec un texte : il reste, et celui de la page se reprend d'un clic.
+    await studio.act(film, 'extend');
+    ecrire('elle se retourne');
+    body.find('studio-slot-remove')[0].onclick();
+    assert.deepEqual(dit(), ['elle se retourne', 0]);
+    revenir().onclick();
+    assert.deepEqual(dit(), ['un phare dans la brume', 0]);
+    // Créée : la page retrouve son texte.
+    await studio.act(film, 'extend');
+    ecrire('elle se retourne');
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    assert.equal(page.asked.findLast(([route]) => route === 'tools/action')[1].arguments.prompt, 'elle se retourne');
+    assert.deepEqual(dit(), ['un phare dans la brume', 0]);
+    // Une autre conversation n'a ni la suite ni les textes de celle-ci ; elle les retrouve en revenant.
+    await studio.act(film, 'extend');
+    conversation = 'c3';
+    studio.conversationChanged();
+    await settle();
+    page.mode('video');
+    assert.deepEqual(dit(), ['', 0]);
+    conversation = 'c1';
+    studio.conversationChanged();
+    await settle();
+    page.mode('video');
+    assert.deepEqual(dit(), ['un phare dans la brume', 0]);
+  } finally {
+    restore();
   }
 });
 
@@ -11165,11 +10999,12 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
     const [button] = second(page);
     assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer d’angle : la même scène, vue d’un autre angle']);
     button.onclick();
-    // La colonne montre d'où l'on part et vers quoi, sans un mot : celui du bouton suffit. La résolution se règle dessous.
+    // La colonne montre d'où l'on part et vers quoi, sans un mot : celui du bouton suffit. Au pied, comme ailleurs : la taille, puis le bouton.
     const { take } = runs.find(run => run.id === 'film').outputs[0];
     const [photo, , nouvelle] = body.find('vue-passage')[0].children;
     assert.deepEqual([photo.src, photo.alt, nouvelle.tag, nouvelle.attributes['aria-label']], [runs[1].outputs[0].thumbUrl, 'Prise ' + take, 'canvas', 'Nouvelle vidéo']);
-    assert.equal(body.find('vue-pied')[0].find('studio-refilm-size').length, 1);
+    const [pied] = body.find('studio-prompt-foot');
+    assert.deepEqual([pied.find('format-bouton').length, pied.find('studio-go').length, body.find('format-bouton').length], [1, 1, 1]);
     // Son bouton, resté à sa place parmi les gestes de la prise, est pressé et range la caméra.
     const geste = () => body.find('geste-camera')[0];
     assert.deepEqual([geste().attributes['aria-pressed'], geste().children[1].textContent], ['true', 'Ranger la caméra']);
@@ -11212,6 +11047,10 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
     second(page)[0].onclick();
     prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, page.table(), body.find('vue-passage').length, body.find('studio-go-label')[0].textContent], [1, undefined, 0, 'Créer']);
+    // (Son texte est vide : c'est une autre vidéo.)
+    assert.equal(page.prompt().value, '');
+    page.prompt().value = 'il s’arrête';
+    page.prompt().oninput();
     await generate();
     assert.equal(sent().name, 'extend_video');
   } finally {
@@ -11288,23 +11127,22 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
         page.studio.render();
       },
     }),
-    looked = body => {
-      const bar = body.find('studio-bar').find(item => item.dataset.ai === 'refilm-size'),
-        [said] = body.find('studio-refilm-said');
-      return { bar, said, now: [bar.max, bar.value, bar.attributes['aria-valuetext'], said.hidden ? '' : said.textContent, said.dataset.warn] };
-    },
-    move = (body, place) => {
-      const { bar } = looked(body);
-      bar.value = String(place);
-      bar.oninput();
-      return looked(body).now;
+    // Le bouton de la taille, le même que pour une nouvelle vidéo ; le temps, sous « Créer », et sa bulle.
+    looked = body => [body.find('format-mesure')[0].textContent, body.find('studio-time')[0].textContent, body.find('studio-time')[0].title],
+    // Ses flèches, la boîte ouverte : une taille de plus ou de moins ; Début et Fin, les bouts.
+    move = (body, ...touches) => {
+      const [bouton] = body.find('format-bouton');
+      bouton.onclick();
+      for (const key of touches) body.find('format-champ')[0].listeners.keydown({ key, preventDefault() {}, stopPropagation() {} });
+      bouton.onclick();
+      return looked(body);
     };
   runs.push({ id: 'bare', conversationId: 'c1', mediaType: 'video', workflowId: 'v', prompt: 'un phare', parameters: { frames: 121, fps: 24 }, outputs: [{ originalUrl: '/b.mp4', thumbUrl: '/b.jpg', take: 4 }] });
   // (A smaller clip of the project: 768 × 448.)
   runs.push({ id: 'small', conversationId: 'c1', mediaType: 'video', workflowId: 'v', prompt: 'une mouette', parameters: { width: 768, height: 448, frames: 121, fps: 24 }, outputs: [{ originalUrl: '/s.mp4', thumbUrl: '/s.jpg', take: 3 }] });
 
-  // A computer that never changed a camera. The clip is 1344 × 768, 5 s: its bar offers the sizes of its format
-  // up to its own, and starts on the one advised (1024 × 576), with nothing said under it.
+  // A computer that never changed a camera. The clip is 1344 × 768, 5 s: the sizes of its format up to its own, from
+  // the one advised (1024 × 576), with nothing said.
   let page = await studioPage({ ...tools, refilm_video: [film({})] }, routes, { runs });
   try {
     const { body, asked } = page,
@@ -11316,35 +11154,32 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
       go = () => body.find('studio-go')[0];
     page.mode('video');
     second(page).onclick();
-    assert.deepEqual(looked(body).now, ['3', '2', '1024 × 576', '', 'false']);
-    // (Its line is not there while it says nothing.)
-    assert.equal(looked(body).said.hidden, true);
-    const [block] = body.find('studio-refilm-size');
-    assert.deepEqual(
-      [block.className, block.title, block.find('studio-bar-label')[0].textContent, block.find('studio-bar-notch').length, looked(body).said.attributes.role],
-      ['studio-bar-line studio-refilm-size', 'La vidéo est ramenée à cette taille avant d’être refilmée. Plus grand : plus long.', 'Résolution', 4, 'status'],
-    );
+    assert.deepEqual(looked(body), ['1024 × 576', '', '']);
+    const [bouton] = body.find('format-bouton');
+    assert.deepEqual([bouton.disabled, bouton.title], [false, 'La taille de la nouvelle vidéo. Plus grand : plus long.']);
     // (In the place of the format and the length of a new video: neither is offered for a clip filmed again.)
     assert.deepEqual([body.find('studio-formats').length, body.find('studio-bar').filter(item => ['size', 'duration'].includes(item.dataset.ai)).length], [0, 0]);
-    // Its own size, larger: said longer, in the colour of a warning, by how much. Never refused: the button stays lit.
-    assert.deepEqual(move(body, 3), ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true']);
-    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Refilmer cette vidéo', false]);
+    // Its own size, larger: said longer, by how much. Never refused: the button stays lit.
+    const plusLong = ['1344 × 768', '2 fois plus long', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.'];
+    assert.deepEqual(move(body, 'ArrowRight'), plusLong);
+    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent], [false, 'Refilmer cette vidéo']);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.size], ['refilm_video', { width: 1344, height: 768 }]);
     // The smallest: nothing to warn of. Sent as chosen.
     second(page).onclick();
-    assert.deepEqual(looked(body).now, ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true'], 'kept while the clip is the same');
-    assert.deepEqual(move(body, 0), ['3', '0', '512 × 288', '', 'false']);
+    assert.deepEqual(looked(body), plusLong, 'kept while the clip is the same');
+    assert.deepEqual(move(body, 'Home'), ['512 × 288', '', '']);
     await generate();
     assert.deepEqual(sent().arguments.size, { width: 512, height: 288 });
     // Another clip starts again from what suits it: a clip of 768 × 448 on its own size, the largest it has.
     second(page, 'small').onclick();
-    assert.deepEqual(looked(body).now, ['1', '1', '768 × 448', '', 'false']);
+    assert.deepEqual([looked(body), move(body, 'End')[0]], [['768 × 448', '', ''], '768 × 448']);
     await generate();
     assert.deepEqual(sent().arguments.size, { width: 768, height: 448 });
-    // A clip whose size is not known (a file from elsewhere): no bar, and no size is sent; the server takes its own.
+    // A clip whose size is not known (a file from elsewhere): nothing to choose, and no size is sent; the server takes
+    // its own.
     second(page, 'bare').onclick();
-    assert.deepEqual([body.find('studio-refilm-size').length, body.find('vue-passage').length], [0, 1]);
+    assert.deepEqual([body.find('format-bouton')[0].disabled, body.find('format-mesure')[0].textContent, body.find('vue-passage').length], [true, 'Auto', 1]);
     await generate();
     assert.deepEqual([sent().name, 'size' in sent().arguments], ['refilm_video', false]);
   } finally {
@@ -11358,10 +11193,10 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     const { body } = page;
     page.mode('video');
     second(page).onclick();
-    assert.deepEqual(looked(body).now, ['3', '2', '1024 × 576', 'Environ 3 min 10 sur cet ordinateur.', 'false']);
-    assert.deepEqual(move(body, 1), ['3', '1', '768 × 448', 'Environ 1 min 50 sur cet ordinateur.', 'false']);
-    // Beyond its patience: a warning, with the time. The button stays lit.
-    assert.deepEqual(move(body, 3), ['3', '3', '1344 × 768', 'Long à cette taille : environ 6 min sur cet ordinateur.', 'true']);
+    assert.deepEqual(looked(body), ['1024 × 576', 'environ 3 min 10', '']);
+    assert.deepEqual(move(body, 'ArrowLeft'), ['768 × 448', 'environ 1 min 50', '']);
+    // Beyond its patience: said long too, in its bubble. The button stays lit.
+    assert.deepEqual(move(body, 'End'), ['1344 × 768', 'environ 6 min', 'Long à cette taille : environ 6 min sur cet ordinateur.']);
     assert.equal(body.find('studio-go')[0].disabled, false);
   } finally {
     page.restore();
@@ -11372,8 +11207,8 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     const { body } = page;
     page.mode('video');
     second(page).onclick();
-    assert.deepEqual(looked(body).now, ['3', '0', '512 × 288', 'Environ 2 min 50 sur cet ordinateur.', 'false']);
-    assert.deepEqual(move(body, 1), ['3', '1', '768 × 448', 'Long à cette taille : environ 7 min sur cet ordinateur.', 'true']);
+    assert.deepEqual(looked(body), ['512 × 288', 'environ 2 min 50', '']);
+    assert.deepEqual(move(body, 'ArrowRight'), ['768 × 448', 'environ 7 min', 'Long à cette taille : environ 7 min sur cet ordinateur.']);
   } finally {
     page.restore();
   }
@@ -11514,53 +11349,6 @@ const reviewed = {
   image: (id, take) => ({ id, conversationId: 'c1', workflowId: 'w', prompt: 'un phare', parameters: { width: 1024, height: 1024 }, outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg`, take, width: 1024, height: 1024 }] }),
 };
 
-test('« Animer » and « Modifier » of a take leave the page « Agrandir » or « Interpoler » open before them (0.6.298)', async () => {
-  // (Report 4, point 2. The same medium kept the page open: its button still said « Interpoler », the image went
-  // in a case of the draft hidden behind it, and the click seemed to do nothing.)
-  const { rife, seedvr, editor, clip, image } = reviewed,
-    shown = body => ({
-      mode: body.dataset.mode,
-      finish: body.find('studio-finish').length,
-      go: body.find('studio-go-label')[0].textContent,
-    });
-  const interpolating = await studioPage(
-    { create_image: [still], create_video: [wanStudio()], interpolate: [rife] },
-    { 'tools/actions': () => ({ interpolate: ['video'], animate: ['image'] }) },
-    { runs: [clip, image('a', 1)] },
-  );
-  try {
-    const { body } = interpolating;
-    interpolating.mode('video');
-    await settle();
-    body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
-    assert.deepEqual(shown(body), { mode: 'video', finish: 1, go: 'Interpoler' });
-    // « Animer » of an image of the Prises (0.6.600: in the menu of its take): the page Vidéo, the image at its start.
-    takeMenuOf(interpolating, 'a').entry('Animer').onclick();
-    assert.deepEqual(shown(body), { mode: 'video', finish: 0, go: 'Créer' });
-    assert.equal(body.find('studio-frame-start')[0]?.src, '/a.jpg');
-  } finally {
-    interpolating.restore();
-  }
-  const growing = await studioPage(
-    { create_image: [editor], upscale: [seedvr] },
-    { 'tools/actions': () => ({ upscale: ['image'] }) },
-    { runs: [image('b', 2), image('a', 1)] },
-  );
-  try {
-    const { body } = growing;
-    await settle();
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    assert.deepEqual(shown(body), { mode: 'image', finish: 1, go: 'Upscale' });
-    // « Modifier » of another image, from its menu: the page Image, that image in « Image à modifier ».
-    takeMenuOf(growing, 'a').entry('Modifier').onclick();
-    assert.deepEqual(shown(body), { mode: 'image', finish: 0, go: 'Créer' });
-    const source = body.find('studio-slot').find(slot => slot.dataset.slot === 'source-0');
-    assert.ok(source.className.includes('is-filled'));
-  } finally {
-    growing.restore();
-  }
-});
-
 test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the Sortie or from the Archives: what the buttons of the screen do', async () => {
   // (Étude du 27/11, défaut 1.) Through the Chat, a line was written in its box, out of sight, and the Studio went to
   // the newest take of the conversation: here a sound, in Son. Asked as the Studio comes on screen (app.js,
@@ -11614,68 +11402,23 @@ test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the So
   }
 });
 
-test('« Upscale » dit la taille que le moteur fera, et le format ne se règle plus ; chaque passe de SeedVR2 comptée', async () => {
-  const image = { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 640, height: 366 }] },
-    modele = (id, plus) => ({
-      id, name: 'Upscale ' + id, verb: 'upscale', media: 'image', roles: {}, settings: [],
-      finish: { key: 'scale', choices: [2, 4], standard: 2, maxSide: 2048, ...plus },
-    }),
-    page = await studioPage(
-      { create_image: [still], upscale: [modele('sv'), modele('deux', { passes: 2 })] },
-      { 'tools/actions': () => ({ upscale: ['image'] }) },
-      { runs: [image] },
-    );
-  const { body, restore } = page,
-    dit = () => [body.find('avant-dit')[0]?.textContent, body.find('format-bouton').length];
-  try {
-    await settle();
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    assert.deepEqual(dit(), ['640 × 366 → 1280 × 732', 0]);
-    // Deux passes : × 2 deux fois, tenu à 2048 de côté (comme runner/pipelines/seedvr2.py, _sizes).
-    const liste = body.find('studio-model-pick')[0];
-    liste.value = 'deux';
-    liste.onchange();
-    assert.deepEqual(dit(), ['640 × 366 → 2048 × 1171', 0]);
-  } finally {
-    restore();
-  }
-});
-
 test('a file dropped or pasted on the column never goes to a case the page does not draw (0.6.299)', async () => {
-  // (Report 4, point 3. On « Agrandir » the image was imported as a reference of the project, nothing changed on
-  // screen and no word was said; it came back later as « Image à modifier » of the page behind.)
-  const { seedvr, editor, image } = reviewed,
-    png = name => ({ name, type: 'image/png' }),
+  const png = name => ({ name, type: 'image/png' }),
     mp4 = name => ({ name, type: 'video/mp4' }),
     drop = (body, file) => body.find('studio-write')[0].ondrop({ preventDefault() {}, dataTransfer: { files: [file] } }),
     paste = (body, file) => body.find('studio-write')[0].onpaste({ preventDefault() {}, clipboardData: { files: [file] } }),
-    filled = body => body.find('studio-slot').filter(slot => slot.className.includes('is-filled')).map(slot => slot.dataset.slot),
-    NO_FILE = 'Cette page part d’une prise des Prises : elle ne prend pas de fichier.';
-  const growing = await studioPage(
-    { create_image: [editor], upscale: [seedvr] },
-    { 'tools/actions': () => ({ upscale: ['image'] }) },
-    { runs: [image('a', 1)] },
-  );
+    filled = body => body.find('studio-slot').filter(slot => slot.className.includes('is-filled')).map(slot => slot.dataset.slot);
+  const image = await studioPage({ create_image: [reviewed.editor] }, {}, { runs: [] });
   try {
-    const { body, notices } = growing;
-    await settle();
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    const before = importedInto.length;
+    const { body } = image,
+      before = importedInto.length;
     drop(body, png('photo.png'));
+    await settle();
     paste(body, png('collée.png'));
-    drop(body, mp4('film.mp4'));
     await settle();
-    // Nothing imported, and why said each time; the page is still « Agrandir ».
-    assert.deepEqual([importedInto.length - before, notices, body.find('studio-finish').length], [0, [NO_FILE, NO_FILE, NO_FILE], 1]);
-    // The page left: the case of the page behind it is as it was, empty.
-    body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    assert.deepEqual(filled(body), []);
-    // There, as before: the image dropped goes to its case.
-    drop(body, png('photo.png'));
-    await settle();
-    assert.deepEqual([importedInto.length - before, filled(body)], [1, ['source-0']]);
+    assert.deepEqual([importedInto.length - before, filled(body), image.notices], [1, ['source-0'], ['Toutes les cases d’images sont prises.']]);
   } finally {
-    growing.restore();
+    image.restore();
   }
 
   // « Prolonger »: the clip it goes on from is the take chosen, never a file dropped; an image goes to a case it draws.
@@ -11932,31 +11675,11 @@ const refilmOn = (page, id = 'film') => {
   cameraOf(page, id).onclick();
 };
 
-test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Changer d’angle » (0.6.317)', async () => {
-  // (Report 4, point 4. On « Agrandir » the key sent the prompt of Image, hidden behind the page, and wrote it again;
-  // on « Changer d’angle » it said « Ajoutez d’abord la vidéo et le personnage. », as the title of its wand.)
-  const { seedvr, editor, image } = reviewed,
-    sent = [],
+test('Ctrl+E rewrites no hidden prompt on « Changer d’angle » (0.6.317)', async () => {
+  // (Report 4, point 4. It said « Ajoutez d’abord la vidéo et le personnage. », as the title of its wand.)
+  const sent = [],
     routes = { 'studio/enrich': body => (sent.push(body), { prompt: 'A lighthouse in the fog, enriched.' }) },
     ctrlE = page => page.page['studio-view'].onkeydown({ key: 'e', ctrlKey: true, preventDefault() {}, target: {} });
-  const growing = await studioPage(
-    { create_image: [editor], upscale: [seedvr] },
-    { ...routes, 'tools/actions': () => ({ upscale: ['image'] }) },
-    { runs: [image('a', 1)] },
-  );
-  try {
-    const { body } = growing;
-    await settle();
-    growing.prompt().value = 'un phare dans la brume';
-    growing.prompt().oninput();
-    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    ctrlE(growing);
-    await settle();
-    body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    assert.deepEqual([sent.length, growing.prompt().value], [0, 'un phare dans la brume']);
-  } finally {
-    growing.restore();
-  }
   const { tools, runs } = continuing(),
     filming = await studioPage({ ...tools, refilm_video: [refilmer] }, routes, { runs });
   try {
@@ -12228,125 +11951,33 @@ test('the words of Axolithe keep a size written with a star, « 1024*1024 » (0.
   assert.equal(plainWords('un *renard* roux de 3*4 m'), 'un renard roux de 3*4 m');
 });
 
-test('(0.6.450) a size the card of this computer cannot make is greyed on the page Agrandir, with why: its factor struck, the note under the size, « Agrandir » greyed when no size is left', async () => {
-  // What the engine says of an RTX 4070 SUPER of 12 Go (runner/pipelines/seedvr2.py, reach): on it 5120 × 5120 was
-  // made and 6144 × 6144 was not (26/11).
-  const card = 35320320,
-    spec = { key: 'scale', choices: [2, 4], standard: 2, maxSide: 8192, maxPixels: card },
-    why = (factor, side) => `× ${factor} donnerait ${side} × ${side} : c’est trop pour la mémoire de la carte graphique de cet ordinateur.`;
-  /** The page Agrandir of a square image of `side` under SeedVR2 as `finish` says it, read by `look`. */
-  const opened = async (side, finish, look) => {
-    const page = await studioPage(
-      {
-        create_image: [still],
-        create_video: [wanStudio()],
-        upscale: [{ id: 'sv', name: 'Upscale SeedVR2', media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish }],
-      },
-      {
-        'tools/actions': () => ({ upscale: ['image'] }),
-        'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
-        'tools/execute': () => {
-          const record = { id: 'u', conversationId: 'c1', prompt: 'un phare', parameters: { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: 'a' }] }, outputs: [{ originalUrl: '/u.png', take: 2, width: side * 2, height: side * 2 }] };
-          page.runs.unshift(record);
-          return { id: 'j', state: 'done', record };
-        },
-      },
-      { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: side, height: side }] }] },
-    );
-    const { body, asked, notices, said, restore } = page;
-    try {
-      await settle();
-      body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-      await look({
-        body,
-        notices,
-        said,
-        chips: () => body.find('studio-finish-chip').map(chip => [chip.attributes['aria-label'], chip.attributes['aria-checked'], chip.className.includes('is-off'), chip.attributes['aria-disabled'] ?? null, chip.title ?? null]),
-        size: () => body.find('studio-finish-result')[0]?.textContent,
-        note: () => body.find('studio-finish-note').map(note => [note.textContent, note.attributes.role]),
-        go: () => body.find('studio-go')[0],
-        sent: () => asked.filter(([route]) => route === 'tools/action').map(([, action]) => action.arguments),
-      });
-    } finally {
-      restore();
-    }
-  };
-  // 1024 × 1024: 2048 and 4096 of side, both made on this card. Nothing is greyed, nothing is said.
-  await opened(1024, spec, async ({ chips, size, note, go }) => {
-    assert.deepEqual(chips(), [
-      ['× 2', 'true', false, null, null],
-      ['× 4', 'false', false, null, null],
-    ]);
-    assert.deepEqual([size(), note(), go().disabled], ['2048 × 2048', [], false]);
-  });
-  // 1280 × 1280, × 4: 5120 × 5120, the largest made on this card. Not greyed.
-  await opened(1280, spec, async ({ chips, note }) => assert.deepEqual([chips().map(chip => chip[2]), note()], [[false, false], []]));
-  // 1536 × 1536, × 4: 6144 × 6144, which this card did not make. Greyed, with why.
-  await opened(1536, spec, async ({ chips, note }) => assert.deepEqual([chips().map(chip => chip[2]), note()], [[false, true], [[why(4, 6144), 'note']]]));
-  // 2048 × 2048: × 4 would be 8192 × 8192. Greyed and said, × 2 stays; pressed, it says why and changes nothing.
-  await opened(2048, spec, async ({ body, notices, chips, size, note, go, sent }) => {
-    const drawn = [
-      ['× 2', 'true', false, null, null],
-      ['× 4, indisponible. ' + why(4, 8192), 'false', true, 'true', why(4, 8192)],
-    ];
-    assert.deepEqual(chips(), drawn);
-    assert.deepEqual([size(), note(), go().disabled], ['4096 × 4096', [[why(4, 8192), 'note']], false]);
-    body.find('studio-finish-chip')[1].onclick();
-    assert.deepEqual([notices.at(-1), chips(), size()], [why(4, 8192), drawn, '4096 × 4096']);
-    await go().onclick();
-    await settle();
-    assert.deepEqual(sent(), [{ source: { output: 'a' }, workflow: 'sv', intention: 'Agrandir l’image.', scale: 2 }]);
-  });
-  // The factor the model starts from is the one refused: the page starts from the one this card makes.
-  await opened(2048, { ...spec, standard: 4 }, async ({ chips, size, go, sent }) => {
-    assert.deepEqual([chips().map(chip => chip[1]), size()], [['true', 'false'], '4096 × 4096']);
-    await go().onclick();
-    await settle();
-    assert.equal(sent().at(-1).scale, 2);
-  });
-  // 4096 × 4096: × 2 and × 4 (held to 8192) are both beyond it. None chosen, the smallest said, « Agrandir » greyed
-  // with why; pressed, its reason in its bubble and nothing asked.
-  await opened(4096, spec, async ({ said, chips, size, note, go, sent }) => {
-    assert.deepEqual(chips().map(chip => chip.slice(1, 4)), [
-      ['false', true, 'true'],
-      ['false', true, 'true'],
-    ]);
-    // (No size is said as the one to come: the note names the one that cannot be.)
-    assert.deepEqual([size(), note()], [undefined, [[why(2, 8192), 'note']]]);
-    assert.deepEqual([go().disabled, go().title], [true, why(2, 8192)]);
-    await go().onclick();
-    await settle();
-    assert.deepEqual([sent(), said.at(-1)], [[], why(2, 8192)]);
-  });
-  // A factor the model fixes (no choice on the page): said and greyed the same.
-  await opened(2048, { ...spec, choices: [4], standard: 4 }, async ({ body, chips, note, go }) => {
-    assert.deepEqual([chips(), body.find('studio-finish-factor')[0]?.textContent], [[], '× 4']);
-    assert.deepEqual([note(), go().disabled, go().title], [[[why(4, 8192), 'note']], true, why(4, 8192)]);
-  });
-  // The largest side the user holds the model to (4096) brings × 4 back within reach: not greyed.
-  await opened(2048, { ...spec, maxSide: 4096 }, async ({ chips, note }) => assert.deepEqual([chips().map(chip => chip[2]), note()], [[false, false], []]));
-  // Exactly what the card makes is made; a pixel more is not.
-  await opened(1024, { ...spec, maxPixels: 4096 * 4096 }, async ({ chips }) => assert.deepEqual(chips().map(chip => chip[2]), [false, false]));
-  await opened(1024, { ...spec, maxPixels: 4096 * 4096 - 1 }, async ({ chips }) => assert.deepEqual(chips().map(chip => chip[2]), [false, true]));
-  // A model that has its factor without a setting, were its engine to say what the card makes of it.
-  await opened(2048, { factor: 4, maxPixels: card }, async ({ body, said, note, go, sent }) => {
-    assert.deepEqual([body.find('studio-finish-factor')[0]?.textContent, note(), body.find('studio-finish-result').length], ['× 4', [[why(4, 8192), 'note']], 0]);
-    assert.deepEqual([go().disabled, go().title], [true, why(4, 8192)]);
-    await go().onclick();
-    await settle();
-    assert.deepEqual([sent(), said.at(-1)], [[], why(4, 8192)]);
-  });
-  await opened(1024, { factor: 4, maxPixels: card }, async ({ note, go }) => assert.deepEqual([note(), go().disabled], [[], false]));
-  // The memory of the card not known: nothing is greyed, as before.
-  const { maxPixels, ...unknown } = spec;
-  assert.equal(maxPixels, card);
-  await opened(4096, unknown, async ({ chips, note, go }) => {
-    assert.deepEqual(chips(), [
-      ['× 2', 'true', false, null, null],
-      ['× 4', 'false', false, null, null],
-    ]);
-    assert.deepEqual([note(), go().disabled], [[], false]);
-  });
+test('« Upscale » que la carte de cet ordinateur ne peut pas : éteint, avec pourquoi ; au facteur réglé trop grand, le plus grand qu’elle fait', async () => {
+  // Ce que le moteur dit d'une RTX 4070 SUPER de 12 Go (runner/pipelines/seedvr2.py, reach).
+  const { seedvr, image } = reviewed,
+    finish = { key: 'scale', choices: [2, 4], standard: 4, maxSide: 8192, maxPixels: 35320320 },
+    presse = async cote => {
+      const prise = image('a', 1);
+      Object.assign(prise.outputs[0], { width: cote, height: cote });
+      const page = await studioPage(
+        { create_image: [still], upscale: [{ ...seedvr, finish }] },
+        { 'tools/actions': () => ({ upscale: ['image'] }), 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
+        { runs: [prise] },
+      );
+      try {
+        await settle();
+        const [bouton] = page.body.find('studio-bar-acts')[0].find('output-action-upscale'),
+          { disabled, title } = bouton;
+        bouton.onclick();
+        await settle();
+        return [disabled, title, ...page.asked.filter(([route]) => route === 'tools/action').map(([, action]) => action.arguments.scale)];
+      } finally {
+        page.restore();
+      }
+    };
+  assert.deepEqual(await presse(1024), [false, '', 4]);
+  assert.deepEqual(await presse(2048), [false, '', 2]);
+  const trop = '× 4 donnerait 8192 × 8192 : c’est trop pour la mémoire de la carte graphique de cet ordinateur.';
+  assert.deepEqual(await presse(4096), [true, 'Upscale : agrandir et affiner les détails\n' + trop]);
 });
 
 // ------------------------------------------------------------------ « Créer ensuite » : la file du serveur
@@ -12751,7 +12382,7 @@ test('(0.6.466, B2) a project with no take of the kind shown: the one being made
   }
 });
 
-test('(0.6.600) a take of the bobine set in the panel waits for the take of the Studio', async () => {
+test('(0.6.600) a take of the bobine set in the panel waits for the take of the Studio, and stays there during an « Upscale »', async () => {
   const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
     stored = {
       schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
@@ -12768,7 +12399,7 @@ test('(0.6.600) a take of the bobine set in the panel waits for the take of the 
             ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
             : undefined,
     video = ltxBobine();
-  const page = await queueStudio({ runs: [photo], video }, montages);
+  const page = await queueStudio({ runs: [photo], video, tools: { ...lookModels(), upscale: [reviewed.seedvr] } }, montages);
   try {
     const { takes } = page,
       desk = page.studio.bobine().desk();
@@ -12784,6 +12415,17 @@ test('(0.6.600) a take of the bobine set in the panel waits for the take of the 
     page.press();
     await settle();
     assert.deepEqual(page.waiting(), []);
+    page.finish();
+    await settle();
+    // « Upscale » d'une prise, d'un clic : le panneau garde ce plan, qui attend encore.
+    const panneau = () => [page.body.dataset.mode, page.prompt().value, page.go().disabled];
+    assert.deepEqual(panneau(), ['video', 'Il lève les yeux.', false]);
+    await page.studio.act(photo, 'upscale');
+    await until(() => takes.length === 2);
+    assert.deepEqual([takes[1].verb, panneau()], ['upscale', ['video', 'Il lève les yeux.', true]]);
+    page.finish();
+    await settle();
+    assert.deepEqual(panneau(), ['video', 'Il lève les yeux.', false]);
   } finally {
     page.restore();
   }
@@ -13237,7 +12879,7 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
   }
 });
 
-test('la taille de la prochaine création est au bord du cadre, celle de la prise montrée sous l’écran', async () => {
+test('la taille de la prochaine création est au pied du prompt, sous la dictée et « Améliorer » ; celle de la prise montrée, sous l’écran', async () => {
   const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   const page = await studioPage(
     { create_image: [image] },
@@ -13246,20 +12888,20 @@ test('la taille de la prochaine création est au bord du cadre, celle de la pris
   );
   try {
     await settle();
-    const [next] = page.body.find('studio-stage')[0].find('studio-next'),
-      [bar] = page.body.find('studio-screen-bar');
-    // Sur le cadre d'une prise, le bouton dit que ce n'est pas la sienne ; ni sous l'image, ni sous « Créer ».
-    assert.deepEqual([next.find('format-mesure')[0].textContent, next.find('format-bouton')[0].dataset.mot], ['1024 × 1024', 'À créer']);
-    assert.equal(page.body.find('studio-prompt-foot')[0].find('format-bouton').length, 0);
-    assert.equal(bar.find('format-bouton').length, 0);
-    // Sous l'image, sa vraie taille.
-    assert.equal(bar.find('studio-true-size')[0].textContent, '1344 × 768');
+    const [pied] = page.body.find('studio-prompt-foot'),
+      [bar] = page.body.find('studio-screen-bar'),
+      rang = classe => pied.children.findIndex(un => un.className.split(' ').includes(classe) || un.find(classe).length);
+    assert.equal(pied.find('format-mesure')[0].textContent, '1024 × 1024');
+    assert.ok(rang('studio-enrich') < rang('format-bouton'), 'sous la dictée et « Améliorer »');
+    assert.ok(rang('format-bouton') < rang('studio-go'), 'au-dessus de « Créer »');
+    // Une seule fois dans la page : ni sur l'écran, ni sous lui, où se dit la vraie taille de la prise.
+    assert.deepEqual([page.body.find('format-bouton').length, bar.find('studio-true-size')[0].textContent], [1, '1344 × 768']);
   } finally {
     page.restore();
   }
 });
 
-test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the format and the size in the middle, no Éclipse', async () => {
+test('(0.6.874) the empty bobine has the empty frame of the Studio: without a word, its format and its size on their button', async () => {
   const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   const studio = await studioPage({ create_image: [image] }, reelRoutes(), { runs: [] });
   try {
@@ -13267,9 +12909,8 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
     await until(() => desk.find('format-mesure')[0]?.textContent === '768 × 1152');
     const [frame] = desk.find('montage-frame'),
       [blank] = desk.find('montage-blank');
-    // Son format et sa taille sont sur le bouton du format, dessous ; l'écran du Studio dit « À créer ».
     assert.deepEqual([frame.dataset.empty, blank.hidden, desk.find('format-bouton')[0].children[1].textContent, desk.find('format-mesure')[0].textContent], ['true', false, '2:3', '768 × 1152']);
-    assert.equal(studio.body.find('studio-blank-size')[0].textContent, 'À créer');
+    assert.deepEqual([blank.textContent, studio.body.find('studio-blank').flatMap(vide => vide.children)], ['', []]);
   } finally {
     studio.restore();
   }
@@ -14735,22 +14376,6 @@ test('« Prolonger » du menu d’une prise pendant qu’une prise de la bobine 
     page.type('puis la tempête');
     await new Promise(resolve => setTimeout(resolve, 350));
     assert.equal(page.texte(), 'Il lève les yeux.');
-  } finally {
-    page.restore();
-  }
-});
-
-test('« Revenir » rend aussi la page « Agrandir » d’avant', async () => {
-  const outils = { ...lookModels(), upscale: [{ id: 'u', name: 'SeedVR2', verb: 'upscale', media: 'image', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { factor: 2 } }] },
-    page = await queueStudio({ tools: outils, runs: prisesDeSuite() }, route => (route === 'tools/actions' ? () => ({ upscale: ['image'] }) : undefined));
-  const cas = () => page.body.find('studio-finish').length;
-  try {
-    await page.studio.act(page.runs.find(run => run.id === 'phare'), 'upscale');
-    assert.equal(cas(), 1);
-    page.studio.show(page.runs.find(run => run.id === 'film'));
-    assert.equal(cas(), 0);
-    page.body.find('studio-look-back')[0].onclick();
-    assert.equal(cas(), 1);
   } finally {
     page.restore();
   }

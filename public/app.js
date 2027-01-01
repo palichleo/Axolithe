@@ -538,6 +538,9 @@ const assetsUI = (axolithe.assetsUI = setupAssets({
       else if (id === 'studio') prendreAuStudio(record, index);
       else actOnTake(record, index, id);
     },
+    // (« Upscale » et « Interpoler » : ce qu'ils donneront, et pourquoi cet ordinateur ne le peut pas.)
+    survol: (record, index, id, carte) => studioUI.montrerLaFinition(record && indexed(record, index), id, carte),
+    refus: (record, index, id) => studioUI.refusDeFinir(indexed(record, index), id),
     held: kind => windowMakeHeld(kind),
     make: (kind, record, index, options) => makeFromWindow(kind, record, index, { ...options, auStudio: kind === 'animate' && assetsUI.ouverteAuStudio() }),
   },

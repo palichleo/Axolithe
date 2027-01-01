@@ -52,7 +52,7 @@ test('the actions under the screen of the Studio: icons only, their name and hel
     'Prolonger : créer la suite de cette vidéo',
     'Changer d’angle : la même scène, vue d’un autre angle',
     'Upscale : agrandir et affiner les détails',
-    'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
+    'Interpoler : un mouvement plus fluide, avec plus d’images',
   ]);
   assert.deepEqual(videoRow.children.map(button => button.children[0].name), ['prol', 'cam', 'upsc', 'fluid']);
   assert.ok(
@@ -105,6 +105,29 @@ test('(0.6.198) a greyed action says why in the words of the application: « mod
     ['Animer', 'Aucun modèle vidéo ne part d’une image.'],
     ['Objet 3D', 'Aucun modèle ne fait d’objet 3D ici.'],
   ]);
+});
+
+test('« Upscale » et « Interpoler » montrent ce qu’ils donneront tant qu’on est sur eux, à la place d’une bulle ; éteints, ils disent pourquoi', async () => {
+  const montres = [],
+    actions = outputActions({
+      api: async () => Response.json({ upscale: ['video'], extend_video: ['video'], interpolate: [], engine: { interpolate: { video: 'RIFE 4.26' }, refilm_video: { video: 'LTX 2.5' } } }),
+      node,
+      icon,
+      onAction() {},
+      survol: (record, id, rang) => montres.push([id, rang && rang.className]),
+    }),
+    rang = actions({ id: 'run', mediaType: 'video' }, 0),
+    [prolonger, angle, upscale, interpoler] = rang.children;
+  await new Promise(setImmediate);
+  assert.deepEqual([upscale.disabled, upscale.title, prolonger.title], [false, '', 'Prolonger : créer la suite de cette vidéo']);
+  assert.equal(prolonger.listeners, undefined);
+  // À la souris comme au clavier.
+  for (const geste of ['pointerenter', 'pointerleave', 'focus', 'blur']) upscale.listeners[geste]();
+  assert.deepEqual(montres.splice(0), [['upscale', 'output-actions'], ['upscale', null], ['upscale', 'output-actions'], ['upscale', null]]);
+  // Il ne manque que le moteur : ce qui se fait d'un clic est éteint et le dit ; ce qui règle le panneau, où il se télécharge, reste allumé.
+  assert.deepEqual([angle.disabled, interpoler.disabled, interpoler.title.split('\n')[1]], [false, true, 'Les fichiers de RIFE 4.26 sont là : il manque le moteur de création.']);
+  interpoler.listeners.pointerenter();
+  assert.deepEqual(montres, [['interpolate', null]]);
 });
 
 test('a row drawn before a workflow became ready enables its button when the pointer comes back', async () => {

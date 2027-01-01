@@ -10,20 +10,48 @@ import { longer, sizeChoices, sizeKey } from '../valeurs.mjs';
 export function formatEtTaille(studio) {
   const {
     etat, node, futureFrame, locked, drafts, clipSize, imageSuivie, sizing, shownSizes, current, render, reshape,
-    screenShape, finishOn, keptShape, select, aiTarget, resolutionSpec,
+    screenShape, keptShape, select, aiTarget, resolutionSpec,
   } = studio;
-  // Le format et la taille, au bord du cadre (ecran/bord.mjs) : un bouton, et le cadre dont on tire le coin (studio/format.mjs).
+  // Le format et la taille, au pied du prompt : un bouton, et le cadre dont on tire le coin (studio/format.mjs).
   // Fait une fois, remis à chaque dessin : il reste ouvert, le clavier dedans, pendant qu'on y choisit.
   const shapePicker = cadreDuFormat({
-    align: 'center',
     onPick: (format, size, how) => pickShape(format, size, how),
     onFormat: format => pickShapeFormat(format),
     onVise: ratio => {
       etat.aimedRatio = ratio;
       futureFrame();
-      studio.tenirAuBord();
     },
   });
+  /**
+   * Sa ligne, sous la dictée et « Améliorer », la même partout : ce qui se crée, se modifie, se prolonge, se refilme. Null sans
+   * format ni taille (un son, un objet).
+   */
+  function ligneDeLaTaille(workflow) {
+    const modele = shapeModel(workflow);
+    if (!modele) return void shapePicker.close();
+    shapePicker.update(modele);
+    aiTarget(shapePicker.face, 'ratio');
+    etat.aimed.push([shapePicker.face, 'size']);
+    const ligne = node('div', 'studio-next');
+    ligne.append(shapePicker.element);
+    return ligne;
+  }
+  /** Une prise vue d'ailleurs garde son format ; une vidéo se refilme à plusieurs tailles (camera/refilmer.mjs), une image à la sienne. */
+  function tailleDeLaVue(workflow, busy) {
+    const choix = studio.refilming() ? studio.refilmChoice(workflow) : null,
+      taille = choix ? choix.size : studio.sizeOfRecord(etat.vue.record),
+      format = taille ? (nearestFormat(taille.width, taille.height)?.id ?? null) : null;
+    return {
+      tip: choix ? 'La taille de la nouvelle vidéo. Plus grand : plus long.' : '',
+      label: 'Format et résolution',
+      formats: FORMATS.map(({ id, ratio }) => ({ id, ratio, off: id === format ? '' : 'La vidéo garde son format.' })),
+      format,
+      size: taille,
+      sizeText: taille ? sizeLabel(taille) : 'Auto',
+      sizes: id => (id === format ? (choix?.sizes ?? []) : []),
+      held: busy || (choix ? (taille ? '' : 'La vidéo garde son format et sa taille.') : 'L’image garde son format et sa taille.'),
+    };
+  }
   /**
    * (0.6.867) What the button of the format shows (public/studio/format.mjs): the eight formats, those the model does not make
    * greyed with why; the sizes of each, as « Résolution » lists them (shownSizes: those it does not make greyed with
@@ -32,6 +60,7 @@ export function formatEtTaille(studio) {
   function shapeModel(workflow) {
     const tip = 'Dimensions de la prochaine création',
       busy = locked() ? 'Une création est en cours.' : '';
+    if (etat.vue) return tailleDeLaVue(workflow, busy);
     if (etat.bound && !etat.bound.sound) {
       const shape = studio.montage.reelShape();
       if (!shape) return null;
@@ -84,6 +113,11 @@ export function formatEtTaille(studio) {
    */
   function pickShape(formatId, size, { live = false } = {}) {
     const workflow = current();
+    if (etat.vue) {
+      if (locked()) return;
+      studio.refilmerA(workflow, size);
+      return live ? undefined : render();
+    }
     if (etat.bound && !etat.bound.sound) {
       if (!live) {
         studio.montage.setReelShape(formatId, sizeKey(size));
@@ -125,8 +159,6 @@ export function formatEtTaille(studio) {
   function shapeHeld(workflow) {
     if (etat.mode === 'audio') return 'Un son n’a ni format ni résolution.';
     if (promptless(etat.mode)) return 'Un objet 3D n’a ni format ni résolution.';
-    const finish = finishOn();
-    if (finish) return 'Elle garde le format et la taille de sa prise.';
     if (etat.extending) return keptShape();
     if (workflow?.cloud) return cloudStudio.cloudShapeHeld(workflow);
     if (!workflow?.limits) return `${workflow?.name ?? 'Ce modèle'} garde le format et la taille de l’image donnée.`;
@@ -245,5 +277,5 @@ export function formatEtTaille(studio) {
     Object.assign(draft, { format: id, size, formatChosen: true, resolution: kept, sized: size });
     render();
   }
-  return { shapePicker, shapeModel, toggleScreenFull, formatMenu, resolutionMenu, chooseFormat };
+  return { shapePicker, shapeModel, ligneDeLaTaille, toggleScreenFull, formatMenu, resolutionMenu, chooseFormat };
 }

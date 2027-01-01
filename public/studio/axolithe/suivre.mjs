@@ -194,7 +194,6 @@ export function suivreLeChat(studio) {
       kept: { ...kept },
       pinned: etat.pinned,
       extending: etat.extending,
-      finishing: etat.finishing,
       animated: etat.animated,
       // What a model showed first, for « Enregistrer » (paintSave): not the settings of the take followed.
       presetShown: { ...presetShown },

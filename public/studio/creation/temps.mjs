@@ -10,7 +10,7 @@ const POSE = 300;
 const GARDEES = 100;
 
 export function temps(studio) {
-  const { etat, node, api, current, request, refilming, blocked, conversation, project, triesHeld, answering } = studio;
+  const { etat, node, api, current, request, refilming, tempsDeRefilmer, blocked, conversation, project, triesHeld, answering } = studio;
   const connues = new Map();
   let montre = null, // { cle, modele, secondes, place, fois }
     minuterie = null;
@@ -37,12 +37,12 @@ export function temps(studio) {
   }
   /**
    * Sa place, remplie tout de suite quand on le sait déjà. `null` là où rien ne se dit : une création en ligne (ce n'est
-   * pas cet ordinateur), une prise de la bobine, l'angle d'une vidéo (dit sous la barre des tailles), une demande
-   * incomplète.
+   * pas cet ordinateur), une prise de la bobine, une demande incomplète.
    */
   function tempsDeCreer(workflow) {
     clearTimeout(minuterie);
-    if (workflow.cloud || workflow.missing || workflow.unavailable || etat.bound || etat.checking || refilming()) return null;
+    if (workflow.cloud || workflow.missing || workflow.unavailable || etat.bound || etat.checking) return null;
+    if (refilming()) return tempsDeRefilmer(workflow);
     const place = node('span', 'studio-time'),
       proposee = answering() ? etat.proposal : null;
     // Une proposition d'Axolithe attend : le chat est occupé, le serveur ne répondrait pas. Telle quelle, sa durée est la
@@ -65,7 +65,7 @@ export function temps(studio) {
       connue = connues.has(cle),
       // En l'attendant, celui d'avant du même modèle reste : rien ne saute. Pas quand on ne peut pas demander.
       secondes = connue ? connues.get(cle) : !blocked() && montre?.modele === workflow.id ? montre.secondes : null;
-    montre = { cle, modele: workflow.id, secondes, place, fois: triesHeld() || voulue.finish ? 1 : etat.tries };
+    montre = { cle, modele: workflow.id, secondes, place, fois: triesHeld() ? 1 : etat.tries };
     ecrire();
     if (!connue)
       minuterie = setTimeout(

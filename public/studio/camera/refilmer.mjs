@@ -20,7 +20,7 @@ const modeleDe = workflow => fiche(fiche(workflow.family).module).model?.name ??
 
 export function refilmer(studio) {
   const {
-    etat, $, node, drafts, barLine, render, current, choose, textarea, aiTarget, modeleQui, takesImages, load, refilming, creationInput,
+    etat, node, drafts, render, current, choose, textarea, aiTarget, modeleQui, takesImages, load, refilming, creationInput,
   } = studio;
   /** L'angle de chaque prise, par son identifiant : `{ boule, taille, demande }`. */
   const angles = new Map();
@@ -60,38 +60,17 @@ export function refilmer(studio) {
     }
     return { bounds, state, sizes, seconds, size: sizes.find(size => sizeKey(size) === state.size) ?? null };
   }
-  /** Sa barre « Résolution », et le temps que cet ordinateur y mettra. Un avis seulement : toute taille se fait. */
-  function resolution(workflow) {
-    const choice = refilmChoice(workflow),
-      { sizes, state } = choice;
-    if (!sizes.length) return [];
-    const said = node('p', 'studio-refilm-said'),
-      tell = () => {
-        const now = refilmSaid(sizes.find(size => sizeKey(size) === state.size), sizes, choice.seconds, choice.bounds);
-        said.textContent = now.text;
-        said.hidden = !now.text;
-        said.dataset.warn = String(now.warn);
-      },
-      line = barLine('Résolution', {
-        key: 'refilm-size',
-        count: sizes.length,
-        index: Math.max(
-          0,
-          sizes.findIndex(size => sizeKey(size) === state.size),
-        ),
-        share: place => (sizes.length > 1 ? place / (sizes.length - 1) : 1),
-        text: place => `${sizes[place].width} × ${sizes[place].height}`,
-        onInput: place => {
-          state.size = sizeKey(sizes[place]);
-          tell();
-        },
-        notches: true,
-      });
-    line.className += ' studio-refilm-size';
-    line.title = 'La vidéo est ramenée à cette taille avant d’être refilmée. Plus grand : plus long.';
-    said.setAttribute('role', 'status');
-    tell();
-    return [line, said];
+  /** Une autre de ces tailles, choisie au pied du prompt (regler/format.mjs). */
+  const refilmerA = (workflow, size) => void (orbitState(workflow).state.size = sizeKey(size));
+  /** Le temps que cet ordinateur y mettra, à la place de celui de « Créer ». Un avis seulement : toute taille se fait. */
+  function tempsDeRefilmer(workflow) {
+    const { sizes, seconds, bounds, size } = refilmChoice(workflow),
+      place = node('span', 'studio-time');
+    if (!size) return place;
+    const { mot, bulle } = refilmSaid(size, sizes, seconds, bounds);
+    place.textContent = mot;
+    place.title = bulle;
+    return place;
   }
 
   // ---------- la colonne
@@ -102,7 +81,7 @@ export function refilmer(studio) {
   };
   /**
    * La colonne d'une prise vue d'ailleurs, à la place du formulaire : le modèle, ce qui change dans une image (facultatif), puis la
-   * prise, une flèche et la nouvelle ; `dessous` : ce qui se règle sous « Créer », la taille d'une vidéo et son temps.
+   * prise, une flèche et la nouvelle.
    */
   function colonneDeLaVue(workflow) {
     const { record } = etat.vue,
@@ -119,7 +98,7 @@ export function refilmer(studio) {
     if (adresse) photo.src = adresse;
     titre.append(node('b', '', 'Changer d’angle'), node('span', '', modeleDe(workflow)));
     passage.append(photo, icone('vers'), apercu);
-    return { dessus: [titre, ...(media === 'image' ? ceQuiChange() : []), passage], dessous: media === 'video' ? resolution(workflow) : [] };
+    return [titre, ...(media === 'image' ? ceQuiChange() : []), passage];
   }
   /** Facultatif : la caméra seule suffit (demande.mjs, `turned`). */
   function ceQuiChange() {
@@ -170,14 +149,14 @@ export function refilmer(studio) {
   }
   /**
    * La caméra sort sur cette prise (« Changer d'angle », d'où qu'il vienne) : elle reste à l'écran, la colonne passe
-   * à la nouvelle. `pied` : où était « Créer », pour qu'il ne bouge pas. `demande` : celle du Chat qui l'ouvre, `{ boule, taille, signal,
-   * creer(args) }` ; son angle est déjà réglé, et « Créer » lui répond tant qu'elle attend.
+   * à la nouvelle. `demande` : celle du Chat qui l'ouvre, `{ boule, taille, signal, creer(args) }` ; son angle est déjà réglé, et
+   * « Créer » lui répond tant qu'elle attend.
    */
   function voirDAilleurs(record, demande = null) {
     const garde = demande ?? angles.get(record.id),
       avant = studio.asItIs(),
       media = mediaOf(record);
-    Object.assign(etat, { mode: media, extending: null, finishing: null, animated: null, pieceOpen: null, advanced: false, failure: '' });
+    Object.assign(etat, { mode: media, extending: null, animated: null, pieceOpen: null, advanced: false, failure: '' });
     if (media === 'video') {
       etat.extending = record;
       drafts.video.orbit = { ...camerasDe(garde?.boule ?? null), size: garde?.taille ?? '' };
@@ -196,24 +175,17 @@ export function refilmer(studio) {
       });
       studio.setCamera({ ball: boule }, 'turn');
     }
-    etat.vue = { record, avant, pied: piedDuBouton(), demande };
+    etat.vue = { record, avant, demande };
     // (Répondue ailleurs, le Studio reste sur la prise : son bouton crée alors comme d'habitude.)
     demande?.signal.addEventListener('abort', () => etat.vue?.demande === demande && !etat.working && render(), { once: true });
     etat.watched = record;
     etat.cameraOpen = etat.tableFocus = true;
     render();
-    // Après une prise refilmée ici, ses outils se relisent : le temps qu'elle a pris se dit sous la taille.
+    // Après une prise refilmée ici, ses outils se relisent : le temps qu'elle a pris se dit à côté du bouton.
     if (etat.toolsStale && media === 'video')
       void load()
         .then(() => etat.vue?.record === record && !etat.working && render())
         .catch(() => {});
-  }
-  /** Du bas de « Créer » au bas de la colonne, tel que c'est dessiné. */
-  function piedDuBouton() {
-    const go = $('studio-body')?.querySelector?.('.studio-go'),
-      colonne = go?.closest?.('.colonne');
-    if (!go?.getBoundingClientRect || !colonne) return 0;
-    return Math.max(0, Math.round(colonne.getBoundingClientRect().bottom - go.getBoundingClientRect().bottom));
   }
   /** La demande du Chat à laquelle « Créer » répond, tant qu'elle attend. */
   const demandeDeLaVue = () => (etat.vue?.demande && !etat.vue.demande.signal.aborted ? etat.vue.demande : null);
@@ -223,7 +195,7 @@ export function refilmer(studio) {
     return { mot: NOUVELLE[mediaOf(etat.vue.record)].mot, bulle: `Une nouvelle prise, à côté de ${nom === 'la prise' ? nom : 'la ' + nom}` };
   };
   return {
-    orbitState, refilmChoice, vueRefusee, colonneDeLaVue, vignetteDeLaVue, turner, sansRefilmeur, angleGarde, angleDeLaVue, garderLAngle, rangerLaCamera,
+    orbitState, refilmChoice, refilmerA, tempsDeRefilmer, vueRefusee, colonneDeLaVue, vignetteDeLaVue, turner, sansRefilmeur, angleGarde, angleDeLaVue, garderLAngle, rangerLaCamera,
     voirDAilleurs, demandeDeLaVue, motDeLaVue,
   };
 }

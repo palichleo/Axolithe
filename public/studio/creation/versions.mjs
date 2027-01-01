@@ -2,11 +2,10 @@
  * « − 1 + » : combien de versions, et la graine de chacune.
  */
 import * as cloudStudio from '../../studio-cloud.mjs';
-import { FINISH } from '../mots.mjs';
 import { greyable } from '../valeurs.mjs';
 
 export function versions(studio) {
-  const { etat, node, sayTip, current, finishOn, drafts, button, render } = studio;
+  const { etat, node, sayTip, current, drafts, button, render } = studio;
   let triesIn = null;
   const TRIES = [1, 2, 3, 4];
   /** (0.6.260) Back to one try when the page of the Studio is no longer the one it was chosen in. */
@@ -14,15 +13,8 @@ export function versions(studio) {
     if (triesIn !== etat.mode || cloudStudio.cloudTriesHeld(current())) etat.tries = 1;
     triesIn = etat.mode;
   }
-  /**
-   * (0.6.260) Why « × n » is greyed, '' when it is not: the page Agrandir (Interpoler) makes one take, as a proposal of
-   * Axolithe does (its « Générer » answers it, once). They made 3 identical enlargements, or showed « × 3 » for one.
-   */
-  function triesHeld() {
-    const finish = finishOn();
-    if (finish) return FINISH[finish.verb].once;
-    return cloudStudio.cloudTriesHeld(current());
-  }
+  /** (0.6.260) Why « × n » is greyed, '' when it is not. */
+  const triesHeld = () => cloudStudio.cloudTriesHeld(current());
   /**
    * (0.6.254) The next try of a series: what the first asked, with a new seed. The seed the user named goes with
    * the first one only; a model that draws one by itself draws again; a seed « Fixe » of its model is replaced.

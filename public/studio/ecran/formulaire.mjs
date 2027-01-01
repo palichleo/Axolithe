@@ -10,11 +10,11 @@ export function formulaire(studio) {
   const {
     etat, node, notice, gpuBlocked, telechargement, offered, current, message, engineStarts, engineWait, engineDown, engineAction,
     presetShown, answering, applyPreset, goControl, goGroup, sayUnder, showTable, grained, montage, locked, baselines,
-    snapshot, paintSave, drafts, finishOn, textarea, animatedStart, syncSoon, improvable, goable, sayBlank,
-    aiTarget, distribution, castMembers, enrichRow, placeImage, placeVideo, lyricsOf, shownModel, finishPiece,
-    soundLine, inputs, unavailableNote, finishBlock, colonneDeLaVue, shapeBlock, loraBlock, rareLines, boxesLine,
+    snapshot, paintSave, drafts, textarea, animatedStart, syncSoon, improvable, goable,
+    aiTarget, distribution, castMembers, enrichRow, placeImage, placeVideo, lyricsOf, shownModel,
+    soundLine, inputs, unavailableNote, colonneDeLaVue, shapeBlock, loraBlock, rareLines, boxesLine,
     rareBlock, modelLine, kindsBar, screenKeys, stage, elseHeld, pageHeld, litShown, screenMode, railTake, takeActions,
-    loupe, objectTools, mediaTransport, screenTools, tailleAuBord, avantDeFinir,
+    loupe, objectTools, mediaTransport, screenTools, ligneDeLaTaille,
   } = studio;
   /**
    * The four blocks: Entrée, the preview with « Générer », Réglages, Sortie. Their places
@@ -51,10 +51,10 @@ export function formulaire(studio) {
       if (!answering() && !etat.extending) applyPreset(workflow);
     }
     const desk = node('div', 'studio-desk'),
-      { write, promptField, foot, finish } = etat.vue ? vueColumn(workflow) : writeColumn(workflow, list),
-      seen = screenBlock(workflow, finish),
+      { write, promptField, foot } = etat.vue ? vueColumn(workflow) : writeColumn(workflow, list),
+      seen = screenBlock(workflow),
       { preview, screen, bar, transport } = seen,
-      made = goControl(workflow, finish, seen),
+      made = goControl(workflow, seen),
       absent = goGroup(workflow, foot, screen, { ...seen, ...made });
     preview.append(sayUnder(promptField, absent, seen.heldGpu), transport.line, bar);
     showTable({ preview, ecran: screen, barre: bar }, workflow);
@@ -77,12 +77,9 @@ export function formulaire(studio) {
     const write = node('section', 'studio-block is-input studio-write est-vue'),
       foot = node('div', 'studio-prompt-foot');
     write.setAttribute('aria-label', 'Changer d’angle');
-    write.style.setProperty?.('--pied', etat.vue.pied + 'px');
-    const { dessus, dessous } = colonneDeLaVue(workflow),
-      pied = node('div', 'vue-pied');
-    pied.append(...dessous);
-    write.append(...[kindsBar(), ...dessus, foot, pied].filter(Boolean));
-    return { write, promptField: foot, foot, finish: null };
+    foot.append(ligneDeLaTaille(workflow));
+    write.append(...[kindsBar(), ...colonneDeLaVue(workflow), foot].filter(Boolean));
+    return { write, promptField: foot, foot };
   }
   /** Entrée: the column of what the user writes and hands over, and its settings. */
   function writeColumn(workflow, list) {
@@ -105,14 +102,10 @@ export function formulaire(studio) {
         if (tip) line.dataset.tip = tip;
         write.append(line);
       }
-    // Agrandir, Interpoler : pas de prompt (celui de la page est gardé) ; à sa place, ce que cela donnera (suite/avant.mjs).
-    const finish = finishOn(),
-      sera = avantDeFinir(workflow, finish);
     const object = promptless(etat.mode);
     const promptField = node('div', 'studio-field studio-prompt-field is-wide');
-    const foot = node('div', 'studio-prompt-foot' + (object || etat.mode === 'audio' ? '' : ' est-haut'));
+    const foot = node('div', 'studio-prompt-foot');
     if (object) promptField.className += ' is-object';
-    else if (finish) promptField.append(sera);
     else {
       const named = node('label', 'sr-only', 'Prompt');
       named.htmlFor = 'studio-prompt';
@@ -138,8 +131,6 @@ export function formulaire(studio) {
           // « Enrichir le prompt » waits for a few words; « Générer », for one.
           improvable();
           goable();
-          // (0.6.200) The empty screen says nothing from the first key, and again when it is all taken away.
-          sayBlank();
         },
       );
       prompt.id = 'studio-prompt';
@@ -151,6 +142,8 @@ export function formulaire(studio) {
       promptField.className += ' has-enrich';
       foot.append(enrichRow());
     }
+    const taille = ligneDeLaTaille(workflow);
+    if (taille) foot.append(taille);
     if (etat.enriching) promptField.classList.add('is-improving');
     write.append(promptField);
     // An image pasted (Ctrl+V) or dropped anywhere on the column: in the first free slot.
@@ -186,34 +179,28 @@ export function formulaire(studio) {
     // MiniMax H3). Another model than the last one drawn: their blocks say so for a moment.
     if (shownModel[etat.mode] && shownModel[etat.mode] !== workflow.id) etat.flashUntil = Date.now() + 650;
     shownModel[etat.mode] = workflow.id;
-    // (0.6.256) Agrandir, Interpoler: their take alone, in its case « À agrandir » (« À interpoler »).
-    const row = finish ? finishPiece(finish) : (soundLine(workflow) ?? inputs(workflow));
+    const row = soundLine(workflow) ?? inputs(workflow);
     if (row) (object ? promptField : write).append(row);
     promptField.append(foot);
 
     // (0.6.600, Studio et Bobine réunis, 04/12) What was the column of the Réglages: the model at the right of a line
     // over the prompt, the rest in a small window over the panel of creation, opened by the icon of that line
     // (modelLine); the
-    // format and the size on the edge of the frame (bord.mjs). Nothing grows when it opens.
+    // format and the size at the foot of the prompt (ligneDeLaTaille). Nothing grows when it opens.
     const lacking = etat.extending ? null : unavailableNote(workflow),
-      // (0.6.256) Agrandir, Interpoler: the model, then its factor and what it makes; nothing else (its settings are in
-      // its page of Paramètres › Modèles).
-      finishSize = finish ? finishBlock(workflow, finish) : null,
-      shape = finish ? null : shapeBlock(workflow),
+      shape = shapeBlock(workflow),
       // Those of the user show on a proposal of Axolithe too: it is made with them (edits).
       styled = workflow.styled && etat.mode !== 'audio' && !etat.extending,
-      loras = finish ? null : loraBlock(workflow, styled),
-      rare = finish ? [] : rareLines(workflow),
-      boxed = finish ? null : boxesLine(workflow),
-      windowed = [lacking, finishSize, shape, lyricsLine, boxed, rare.length ? rareBlock(rare) : null, loras].filter(
-        Boolean,
-      ),
+      loras = loraBlock(workflow, styled),
+      rare = rareLines(workflow),
+      boxed = boxesLine(workflow),
+      windowed = [lacking, shape, lyricsLine, boxed, rare.length ? rareBlock(rare) : null, loras].filter(Boolean),
       line = modelLine(workflow, list, windowed);
     write.replaceChildren(...[kindsBar(), line].filter(Boolean), ...[...(write.children ?? [])]);
-    return { write, promptField, foot, finish };
+    return { write, promptField, foot };
   }
   /** The preview: the screen, what is said over it, and its bar. */
-  function screenBlock(workflow, finish) {
+  function screenBlock(workflow) {
     const preview = node('section', 'studio-block is-preview studio-center');
     preview.setAttribute('aria-label', 'Aperçu et création');
     // (0.6.821) It takes the keys of its player when it is pressed, as the screen of the bobine does (screenKeys).
@@ -292,15 +279,6 @@ export function formulaire(studio) {
       // being made: each greyed with why (RAIL_HELD), the form free; a take of the Chat or of the Bobine: held.
       row.inert = locked() || Boolean(busyElsewhere);
       if (row.inert) row.classList.add('is-held');
-      // (0.6.256) On the page Agrandir (Interpoler) of this take: its button pressed; pressed again, the page is left.
-      const pressed =
-        finish?.record.id === onScreen.id
-          ? [...row.children].find(child => String(child.className).split(' ').includes('output-action-' + finish.verb))
-          : null;
-      if (pressed) {
-        pressed.className += ' is-on';
-        pressed.setAttribute('aria-pressed', 'true');
-      }
       // (0.6.258, lot 6) An image made larger, the image it was made from still there: « Comparer ».
       if (loupe.depuis(onScreen)) row.append(loupe.bouton());
       acts.append(row);
@@ -311,7 +289,6 @@ export function formulaire(studio) {
     const transport = mediaTransport();
     staged.over.append(acts);
     bar.append(transport, screenTools(workflow, staged.record));
-    tailleAuBord(workflow, staged, Boolean(finish || etat.vue));
     return { preview, screen, bar, transport, heldGpu, busyElsewhere, chatBusy };
   }
   return { form };

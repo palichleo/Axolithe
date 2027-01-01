@@ -24,18 +24,10 @@ export function modeleEnMain(studio) {
    */
   /** (0.6.240) The clip in hand has its camera changed (« Changer la caméra »), it is not continued. */
   const refilming = () => etat.mode === 'video' && Boolean(etat.vue) && etat.extending === etat.vue.record;
-  /**
-   * (0.6.256) The take of the page Agrandir or Interpoler, when it is the page in hand (its kind's). A clip continued
-   * or filmed again, or a proposal of Axolithe in this page, comes first.
-   */
-  const finishOn = () =>
-    etat.finishing && !etat.extending && !(etat.proposal && etat.proposal.mode === etat.mode) && etat.mode === mediaOf(etat.finishing.record) ? etat.finishing : null;
   const offered = verb => {
     if (verb) return etat.info?.tools?.[verb] ?? [];
     // (0.6.600, lot 4) A take of the bobine set here: the models of the bobine for its verb, one by family.
     if (etat.bound) return boundModels();
-    // (0.6.256) Agrandir, Interpoler: the models that make a take of this kind larger or smoother.
-    if (finishOn()) return (etat.info?.tools?.[etat.finishing.verb] ?? []).filter(item => item.media === etat.mode);
     if (etat.mode === 'video' && etat.extending) return etat.info?.tools?.[refilming() ? 'refilm_video' : 'extend_video'] ?? [];
     const list = etat.info?.tools?.[modeOf(etat.mode).verb] ?? [];
     return etat.mode === 'video' ? [...list, ...(etat.info?.tools?.replace_character ?? [])] : list;
@@ -43,8 +35,6 @@ export function modeleEnMain(studio) {
   const verbOf = () =>
     etat.bound
       ? etat.bound.verb
-      : finishOn()
-      ? etat.finishing.verb
       : etat.mode === 'video' && etat.extending
         ? refilming()
           ? 'refilm_video'
@@ -90,14 +80,6 @@ export function modeleEnMain(studio) {
     // made by none of them: the one chosen here (in the list, or by the proposal just answered).
     // (0.6.240) A clip filmed again is filmed by the model made for it, whatever made the clip.
     if (refilming()) return first;
-    // (0.6.256) Agrandir, Interpoler: the model chosen on their page, never the one of the mode's own draft.
-    // (0.6.506) One there that waits only for its engine, chosen in their list, too.
-    if (finishOn())
-      return (
-        usable.find(item => item.id === etat.finishing.workflow) ??
-        absent.find(item => item.id === etat.finishing.workflow) ??
-        first
-      );
     if (etat.mode === 'video' && etat.extending && !etat.proposal)
       return usable.find(item => item.id === (etat.extending.workflowId ?? draft.workflow)) ?? first;
     return (
@@ -107,7 +89,7 @@ export function modeleEnMain(studio) {
     );
   }
   const enChemin = () => {
-    if (etat.bound || etat.extending || etat.proposal?.mode === etat.mode || finishOn()) return false;
+    if (etat.bound || etat.extending || etat.proposal?.mode === etat.mode) return false;
     const attendu = cloudStudio.cloudAwaited(etat.info, modeOf(etat.mode).verb),
       voulu = drafts[etat.mode].workflow;
     return Boolean(attendu && (!voulu || voulu === attendu));
@@ -135,11 +117,6 @@ export function modeleEnMain(studio) {
       studio.syncElement();
       return render();
     }
-    // (0.6.256) Another model on the page Agrandir or Interpoler: kept with it, the draft of the mode untouched.
-    if (finishOn()) {
-      etat.finishing.workflow = id;
-      return render();
-    }
     const draft = drafts[etat.mode],
       quitte = current(),
       from = quitte?.family,
@@ -165,17 +142,16 @@ export function modeleEnMain(studio) {
   /** Le même, pris par l'utilisateur dans une liste : gardé pour ses prochaines créations du même usage, une fois celle-ci partie. */
   function prendre(id) {
     choose(id);
-    if (!etat.bound) (finishOn() ?? drafts[etat.mode]).pris = id;
+    if (!etat.bound) drafts[etat.mode].pris = id;
   }
   /** Une création part (`wanted`) avec un modèle pris à la main : le serveur le garde. */
   function garderLeModele(wanted) {
-    const tenu = finishOn() ?? drafts[etat.mode],
+    const tenu = drafts[etat.mode],
       modele = tenu.pris;
     tenu.pris = null;
     if (!modele || modele !== current()?.id) return;
-    const verbe = wanted.finish?.verb ?? wanted.verb,
-      roles = Object.keys(wanted.args ?? {}).filter(cle => cle in ROLES);
-    void retenirLeChoix?.({ verbe, roles, modele }).catch(() => {});
+    const roles = Object.keys(wanted.args ?? {}).filter(cle => cle in ROLES);
+    void retenirLeChoix?.({ verbe: wanted.verb, roles, modele }).catch(() => {});
   }
   /** L'image de début a pu changer depuis : un format jamais choisi à la main la suit toujours. */
   function suivreLImage(draft) {
@@ -184,7 +160,7 @@ export function modeleEnMain(studio) {
   }
   /** Le Studio vient d'être dessiné : le modèle en main est noté tel qu'il arrive (par-modele.mjs). */
   function noterLeModele() {
-    const tenu = etat.bound || finishOn() ? null : current();
+    const tenu = etat.bound ? null : current();
     if (tenu) noterLArrivee(drafts[etat.mode], tenu.id);
   }
   const kindsBar = () => (kindsEl ??= $('studio-kinds'));
@@ -281,16 +257,14 @@ export function modeleEnMain(studio) {
     etat.failure = '';
     studio.rangerLaCamera();
     etat.pieceOpen = null;
-    if (next !== 'video') etat.extending = null;
-    // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
-    if (etat.finishing && next !== mediaOf(etat.finishing.record)) etat.finishing = null;
+    if (next !== 'video') studio.quitterLaSuite();
     // Back in Vidéo while a proposal of Axolithe waits there: the clip it continues is its own, not
     // lost with a look at Image or Son (it was then shown, and its length sent, as a new video's).
     else if (etat.proposal?.mode === 'video' && etat.proposal.values) etat.extending = etat.proposal.extending ?? null;
     render();
   }
   return {
-    refilming, finishOn, offered, verbOf, current, enChemin, choose, prendre, garderLeModele, autrePrend, avecLImage, kindsBar, modeleQui, kinds, keepKinds, chooseMode,
+    refilming, offered, verbOf, current, enChemin, choose, prendre, garderLeModele, autrePrend, avecLImage, kindsBar, modeleQui, kinds, keepKinds, chooseMode,
     setMode, noterLeModele,
   };
 }

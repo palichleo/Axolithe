@@ -362,46 +362,6 @@
   opacity: 0.45;
 }
 
-/* ---------- Upscale, Interpoler : le facteur et ce qu'il donne */
-.studio-finish-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: var(--t-bouton);
-}
-.studio-finish-chips {
-  display: flex;
-}
-.studio-finish-chip {
-  height: 34px;
-  padding: 0 11px;
-  color: var(--gris-2);
-  font: 400 13px/1 var(--mono);
-}
-.studio-finish-chip.is-on {
-  background: var(--choisi);
-  color: var(--ivoire);
-}
-.studio-finish-chip.is-off {
-  color: var(--gris-1);
-  text-decoration: line-through;
-  opacity: 0.4;
-}
-.studio-finish-factor,
-.studio-finish-result {
-  font: 400 var(--t-mono) / 1.6 var(--mono);
-}
-.studio-finish-result,
-.studio-finish-note {
-  padding: 2px 10px 8px;
-  color: var(--gris-1);
-}
-.studio-finish-note {
-  font-size: var(--t-petit);
-}
-
 /* ---------- les boîtes de MOSS Image */
 .studio-boxes-head {
   display: flex;

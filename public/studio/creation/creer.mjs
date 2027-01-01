@@ -14,7 +14,7 @@ export function creer(studio) {
     whyNot, setMode, answering, approve, pageHeld, elseHeld, current, queues, nextHeld, request, ecritDans, drafts,
     slotNow, swapOf, render, triesFollowPage, lookNow, anotherTry, flights, project, sayScreen, montage, leaveLook,
     asItIs, holdAt, notHere, progress, maquette, showRequest, demandees, timeWork, upcomingTake, refresh, asItWas,
-    settle, kept, laySlot, laySwap, endLook, settledHere, letGo,
+    settle, kept, laySlot, laySwap, endLook, settledHere, letGo, shapeOfTake, quitterLaSuite,
   } = studio;
   // Ce que la création suivante attend avant de se proposer : que celle d'avant soit dans la file, dans l'ordre demandé.
   let launching = Promise.resolve();
@@ -57,9 +57,9 @@ export function creer(studio) {
       wanted = onTake ?? request();
       if (!onTake && !etat.vue) etat.poses[etat.mode] = ecritDans(drafts[etat.mode]);
       // (0.6.909) Asked for a place of the track: said with the request, laid once made.
-      const slot = !onTake && etat.mode === 'image' && !wanted.finish ? slotNow() : null;
+      const slot = !onTake && etat.mode === 'image' ? slotNow() : null;
       if (slot) wanted = { ...wanted, slot: { id: slot.id, side: slot.side } };
-      const swap = onTake ? null : swapOf(wanted);
+      const swap = reel ? null : swapOf(wanted);
       if (swap) wanted = { ...wanted, swap };
     } catch (error) {
       etat.failure = error.message;
@@ -76,10 +76,9 @@ export function creer(studio) {
     etat.lit = null;
     if (!onTake) studio.garderLeModele(wanted);
     // (0.6.254) « − 3 + »: three takes one after the other. Not a take of the Bobine nor an action on a take, which make
-    // one; a take of the Bobine puts the tries back to 1. (0.6.260) Nor the page Agrandir (Interpoler): it made the same
-    // enlargement three times.
-    triesFollowPage();
-    const total = onTake || wanted.finish || etat.vue ? 1 : etat.tries,
+    // one; a take of the Bobine puts the tries back to 1. (« Upscale », « Interpoler » : le panneau garde les siennes.)
+    if (!wanted.finish) triesFollowPage();
+    const total = onTake || etat.vue ? 1 : etat.tries,
       versions = total > 1 ? crypto.randomUUID() : '',
       look = onTake ? null : lookNow();
     if (reel) etat.tries = 1;
@@ -129,6 +128,8 @@ export function creer(studio) {
    */
   async function sendOne({ wanted = null, element = null, look = null, reel = null, versions = '', series = null }) {
     const controller = new AbortController(),
+      // Refaite, agrandie, interpolée : faite d'une prise, à son format, quelle que soit la page du panneau.
+      prise = wanted?.remake ?? wanted?.finish?.record ?? null,
       work = {
         // (0.6.256) Agrandir, Interpoler: their first step said, their take shown while it is made (stage).
         label: wanted?.finish ? FINISH[wanted.finish.verb].step : 'Préparation…',
@@ -144,11 +145,11 @@ export function creer(studio) {
         // (0.6.466) What it was asked with: the screen shows it, the form is free.
         // (Un plan d'une bobine : sa place y dit où il en est.)
         ...(element?.bobine ? { place: element.bobine, tell: () => etat.working === work && montage.busyChanged() } : {}),
-        ...(look ? { look } : wanted?.remake ? { look: { mode: mediaOf(wanted.remake) } } : element ? { look: { mode: MODES.some(item => item.id === element.media) ? element.media : etat.mode } } : {}),
+        ...(look ? { look } : prise ? { look: { mode: mediaOf(prise), shape: shapeOfTake(prise) } } : element ? { look: { mode: MODES.some(item => item.id === element.media) ? element.media : etat.mode } } : {}),
       },
       flight = { work, project: element?.projet ?? project(), conversation: element?.conversationId ?? wanted?.remake?.conversationId ?? null },
       // Where the creation will be kept once made: the mode it was asked in.
-      asked = look?.mode ?? element?.media ?? (wanted?.remake ? mediaOf(wanted.remake) : etat.mode),
+      asked = look?.mode ?? element?.media ?? (prise ? mediaOf(prise) : etat.mode),
       before = launching;
     // (0.6.177, « studio ne suit pas exactement ce que fait bobine ») A take of the Bobine is followed here as
     // a take of the Chat is (watch): the Studio kept as it is, then the mode of the take at once, and its
@@ -311,7 +312,8 @@ export function creer(studio) {
       } else made = done.record.id;
       // (0.6.466) The page of a creation is left only by that very one: the form was free meanwhile. (24/12) Jamais par une
       // création qui ne vient pas du panneau (`look`) : « Refaire », « Relancer », un plan que le serveur fait.
-      if (look && etat.extending && look.extending?.id === etat.extending.id) etat.extending = null;
+      // (Ni quand on y écrit déjà autre chose.)
+      if (look && etat.extending && look.extending?.id === etat.extending.id && look.draft.prompt === drafts.video.prompt) quitterLaSuite({ faite: true });
       // (0.6.256) A video made from the picture « Animer » put: its screen shows the take, not the picture. (0.6.261)
       // Once made only: refused or stopped, the picture stays under « DÉBUT » (it went as the video left).
       if (look && asked === 'video' && look.animated === etat.animated) etat.animated = null;
@@ -365,8 +367,8 @@ export function creer(studio) {
             if (wanted?.swap) laySwap(wanted.swap, record);
             // (0.6.539) A creation made: what Axolithe had set is lit no more (stopped, it stayed lit).
             if (etat.lit?.mode === asked) etat.lit = null;
-            // (0.6.256) Agrandie or interpolée: on the screen, its page left (as a continuation is once made).
-            if (wanted?.finish && etat.finishing?.record.id === wanted.finish.record.id) etat.finishing = null;
+            // (Agrandie, interpolée : elle prend à l'écran la place de celle dont elle vient, quelle que soit la page du panneau.)
+            if (wanted?.finish) etat.watched ??= record;
             // Made from what was looked at: those settings are the user's now, nothing to come back to.
             // (0.6.466) Only by the request asked from it: the form was free meanwhile.
             if (look?.looked) endLook();

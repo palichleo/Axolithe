@@ -10,7 +10,7 @@ import { avant } from '../../public/ancien-nom.mjs';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 
 const AVANT = avant('axolithe').toUpperCase();
@@ -68,8 +68,10 @@ class Copie {
   }
   async poser() {
     mkdirSync(this.racine, { recursive: true });
-    await promisify(execFile)(this.installeur, ['--sans-fenetre', '--sans-moteurs', '--racine-essai', this.racine], { env: this.env, windowsHide: true }).catch(() => {
-      throw new Error(`l’installeur de la ${this.version} ne marche plus sur cet ordinateur`);
+    await promisify(execFile)(this.installeur, ['--sans-fenetre', '--sans-moteurs', '--racine-essai', this.racine], { env: this.env, windowsHide: true }).catch(erreur => {
+      // (Sa dernière phrase : un dossier d’essai trop profond passait pour un installeur cassé.)
+      const dit = `${erreur.stdout ?? ''}${erreur.stderr ?? ''}`.trim().split('\n').at(-1);
+      throw new Error(`l’installeur de la ${this.version} ne marche plus sur cet ordinateur${dit ? ` (${dit.trim()})` : ''}`);
     });
     const programmes = join(this.racine, 'Programmes');
     this.maison = join(programmes, readdirSync(programmes)[0]);
@@ -107,7 +109,7 @@ class Copie {
   /** « Mettre à jour », jusqu'à ce qu'elle soit posée à côté ; le paquet est déjà là : rien à demander à GitHub. */
   async preparer() {
     const ou = join(this.maison, 'versions', '.telechargements'),
-      sous = this.maison.toLowerCase().includes(avant('axolithe')) ? avant('axolithe') : 'axolithe';
+      sous = basename(this.maison).toLowerCase().includes(avant('axolithe')) ? avant('axolithe') : 'axolithe';
     mkdirSync(ou, { recursive: true });
     copyFileSync(this.paquet, join(ou, `${sous}-${this.neuve}-windows-x86_64.zip`));
     this.session = { messages: [], images: [], conversationId: null, title: '', prompt: 'mon brouillon' };

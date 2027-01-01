@@ -12,6 +12,14 @@ import { dureeDite } from '../../durees.mjs';
 
 export function forme(studio) {
   const { etat, underWay, current, drafts, refilming } = studio;
+  /** Le format d'une prise, lu dans sa fiche ou mesuré à l'écran ; null tant qu'on ne le sait pas. */
+  function shapeOfTake(record) {
+    const kind = mediaOf(record);
+    if (kind === 'audio') return { ratio: 16 / 9, label: '' };
+    if (kind === 'object') return { ratio: 0, label: '' };
+    const size = sizeOfRecord(record) ?? measured.get(record.id);
+    return size?.width > 0 && size?.height > 0 ? { ratio: size.width / size.height, label: '' } : null;
+  }
   /**
    * The shape of the screen (16/11): the take shown at its own format, in its filet, without bands
    * (the format chosen in the settings is for the next creation); while one is made, or with none,
@@ -20,14 +28,7 @@ export function forme(studio) {
   function screenShape() {
     // Une prise se montre à son format ; celui qu'on choisit pour la suivante se montre en pointillé (futureFrame).
     const seen = underWay() || studio.animatedStart() ? null : studio.onStage();
-    if (seen) {
-      const kind = mediaOf(seen);
-      if (kind === 'audio') return { ratio: 16 / 9, label: '' };
-      if (kind === 'object') return { ratio: 0, label: '' };
-      const size = sizeOfRecord(seen) ?? measured.get(seen.id);
-      if (size?.width > 0 && size?.height > 0) return { ratio: size.width / size.height, label: '' };
-    }
-    return shapeOf();
+    return (seen && shapeOfTake(seen)) || shapeOf();
   }
   /** Le cadre de ce qui sera fait, en pointillé sur la prise montrée, pendant qu'on en choisit le format. */
   function futureFrame() {
@@ -117,31 +118,9 @@ export function forme(studio) {
   function readout() {
     const text = document.querySelector?.('.studio-readout');
     if (text) text.textContent = readoutText();
-    // (0.6.253) The format and the size in the middle of the empty screen follow too.
-    sayBlank();
     studio.paintSave();
     // (0.6.714) And the price of a CLOUD model on « Créer », when its length moves.
     if (!etat.working) cloudStudio.paintCloudGo(current(), drafts[etat.mode]);
-  }
-  /**
-   * (0.6.200) The words of the empty screen, in place: a key does not draw the Studio again. Where the take
-   * comes only while nothing is begun: no prompt, nothing in a case, no clip continued, no reason said under
-   * « Générer », never over the wave of a sound. How to begin with it in a project without takes only, and
-   * not while Axolithe sets the Studio nor while its proposal waits (0.6.101).
-   */
-  function sayBlank() {
-    if (!etat.blankLines) return;
-    // (0.6.253, A00) « 1:1 · 1024 × 1024 »: the format and the size of what will be made, a prompt written or not.
-    // A sound has neither (its bars are the screen); a model that sets its own size, its format alone. Not over a
-    // clip continued or refilmed (its banner says what is made, its size is the clip's), nor under an error.
-    if (etat.extending || refilming() || etat.failure) {
-      etat.blankLines.size.textContent = '';
-      etat.blankLines.size.hidden = true;
-      return;
-    }
-    const shape = etat.mode === 'audio' ? null : shapeOf();
-    etat.blankLines.size.textContent = shape ? 'À créer' : '';
-    etat.blankLines.size.hidden = !shape;
   }
   /** The room the frame has: its stage, less a margin; a default before the stage is laid out. */
   function room(frame) {
@@ -224,7 +203,7 @@ export function forme(studio) {
     return width > 0 && height > 0 ? { width, height } : null;
   }
   return {
-    screenShape, futureFrame, measuredOnScreen, screenMode, shapeOf, imageSuivie, formShape, readoutText, readout,
-    sayBlank, reshape, lightFrame, measured, lengthOfRecord, sizeOfRecord,
+    screenShape, shapeOfTake, futureFrame, measuredOnScreen, screenMode, shapeOf, imageSuivie, formShape, readoutText, readout,
+    reshape, lightFrame, measured, lengthOfRecord, sizeOfRecord,
   };
 }

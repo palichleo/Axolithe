@@ -104,10 +104,10 @@
 @import url('../studio/duree.css') layer(lieux);
 @import url('../studio/bords.css') layer(lieux);
 @import url('../studio/colonne.css') layer(lieux);
-@import url('../studio/avant.css') layer(lieux);
 @import url('../studio/camera.css') layer(lieux);
 @import url('../studio/reglages.css') layer(lieux);
 @import url('../studio/scene.css') layer(lieux);
+@import url('../studio/finir.css') layer(lieux);
 @import url('../studio/encours.css') layer(lieux);
 @import url('../studio/studio.css') layer(lieux);
 @import url('../studio/prises.css') layer(lieux);

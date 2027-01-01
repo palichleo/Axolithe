@@ -149,7 +149,8 @@
   flex-direction: column;
   width: calc(100% * var(--zoom, 1));
   height: 100%;
-  padding-bottom: 4px;
+  /* De l'air sous la dernière piste : son icône n'est jamais contre le bord de la fenêtre. */
+  padding-bottom: 14px;
 }
 .bobine-rule-row {
   flex: none;
@@ -197,11 +198,13 @@
   display: grid;
   flex: 1 1 0;
   grid-template-columns: 48px minmax(0, 1fr);
-  min-height: 0;
+  /* (Au moins la hauteur de son icône : studio/bords.mjs, BOBINE.min, en laisse la place à trois pistes.) */
+  min-height: 22px;
   max-height: 34px;
 }
 .montage-track[data-track='plans'] {
   flex: 2.7 1 0;
+  min-height: 44px;
   max-height: none;
 }
 .montage-track-name {
@@ -538,6 +541,14 @@
 }
 .bobine-ghost svg {
   --petite: 1;
+}
+/* Le signe « + », au milieu ; tiré, la durée à sa place. */
+.bobine-ghost-plus {
+  display: flex;
+}
+.bobine-ghost[data-drawn='true'] > .bobine-ghost-plus,
+.bobine-ghost-length:empty {
+  display: none;
 }
 
 /* ---------- la tête de lecture */

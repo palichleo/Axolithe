@@ -49,8 +49,8 @@ export function gestesDuStudio(axolithe) {
     return true;
   }
   /**
-   * (0.6.256, lot 4 of the Studio) A button of a take: Agrandir and Interpoler prepare their page in the Studio, as
-   * « Changer la caméra » does (the take in hand, its button waits there); the others as in the thread (gesteDuFil).
+   * A button of a take: « Upscale » and « Interpoler » are made at once in the Studio, which shows them being made; the
+   * others as in the thread (gesteDuFil).
    */
   function actOnOutput(record, index, action) {
     if (CAST_KINDS[action]) return castInWindow(record, index, CAST_KINDS[action]);
@@ -77,7 +77,7 @@ export function gestesDuStudio(axolithe) {
     // (0.6.474) Animer and Prolonger pressed in the Studio (the viewer of its Sortie) or in the Archives: the gesture
     // of the Studio, as the buttons of its screen make it (actInStudio). From the Studio in the conversation shown, as
     // its screen (its Sortie shows the takes of the whole project); from the Archives in the take's, opened first, as
-    // for Agrandir. Through the Chat, a line was written in its box, out of sight from the Studio, once more at each
+    // for « Upscale ». Through the Chat, a line was written in its box, out of sight from the Studio, once more at each
     // press, and the Studio went to the newest take of the conversation. Pressed over the Chat, that line, as before.
     const chat = state.view === 'chat' || document.body.dataset.chat === 'open',
       studio = !chat && (action === 'animate' || action === 'extend');
@@ -85,7 +85,7 @@ export function gestesDuStudio(axolithe) {
     // as its first. The Studio reads it as `outputIndex` (tenue.mjs, outputSource).
     record = indexed(record, index);
     if (studio && state.view === 'studio') return void actInStudio(record, action);
-    // (0.6.260) Agrandir and Interpoler go to the Studio: not through the Chat (shown for a moment between the
+    // (0.6.260) « Upscale » and « Interpoler » go to the Studio: not through the Chat (shown for a moment between the
     // Archives and the Studio), and not at all while the Studio makes a take (said here).
     const finish = action === 'upscale' || action === 'interpolate',
       busy = finish || studio ? axolithe.studioUI.finishBlocked?.() : '';
@@ -102,7 +102,7 @@ export function gestesDuStudio(axolithe) {
   }
   /**
    * (0.6.474) Animer or Prolonger of a take, made by the Studio as its screen makes it (studioUI.act): held, said
-   * where the button was pressed, and the page stays, as for Agrandir (0.6.260).
+   * where the button was pressed, and the page stays, as for « Upscale » (0.6.260).
    */
   function actInStudio(record, action, how) {
     // Animer of an image: the Studio on screen, the prompt written by Axolithe from the image, made at once in Vidéo. With

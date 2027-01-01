@@ -632,6 +632,24 @@ const PANEL_FIT_ALL = `(async () => {
   }
   return found;
 })()`;
+/** PANEL_FIT dans chaque mode, la bobine tirée au plus haut ; le geste annulé ensuite, elle reprend sa hauteur. */
+const PANEL_FIT_TIREE = `(async () => {
+  const found = [], pause = () => new Promise(resolve => setTimeout(resolve, 60)),
+    bord = document.querySelector('#atelier .bord-haut'),
+    geste = (type, clientY) => bord.dispatchEvent(new PointerEvent(type, { clientY, bubbles: true }));
+  bord.setPointerCapture = () => {};
+  for (const mode of ['Image', 'Vidéo', 'Son', 'Objet 3D']) {
+    document.querySelector('#studio-kinds .kind-tab[aria-label="' + mode + '"]')?.click();
+    await pause();
+    geste('pointerdown', 0);
+    geste('pointermove', -2000);
+    await pause();
+    for (const what of ${PANEL_FIT}) found.push(mode + ' : ' + what);
+    geste('pointercancel', 0);
+  }
+  delete bord.setPointerCapture;
+  return found;
+})()`;
 /**
  * (0.6.820, his feedback of 05/12 on the Studio: « pas du tout centré, aligné », « aucune indication sur ce qu'ils
  * font ») The measure of the alignments of the Studio and of the Bobine (#atelier), on the page as it is shown:
@@ -2743,7 +2761,7 @@ h1{position:absolute;left:40px;top:40px;margin:0;font-size:44px}
         body: document.querySelector('#studio-body')?.firstElementChild?.className ?? '',
         focus: (document.activeElement?.className || document.activeElement?.tagName || '') + ' | ' + (document.activeElement?.getAttribute?.('aria-label') ?? ''),
         visible: Boolean(document.activeElement?.matches?.(':focus-visible')),
-        finish: Boolean(document.querySelector('#studio-view .studio-finish')),
+        apercu: Boolean(document.querySelector('.finir-apercu')),
         bubble: document.getElementById('help-bubble')?.hidden === false ? document.getElementById('help-bubble').textContent : '',
         boxes: Object.fromEntries([['studioMic', '#studio-view .studio-enrich .dictation-mic'], ['wand', '#studio-view .studio-enrich-go'], ['go', '#studio-view .studio-go-group'], ['pane', '#studio-view .studio-settings-window'], ['mini', '.work-mini']].map(([key, at]) => { const r = document.querySelector(at)?.getBoundingClientRect(); return [key, r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : null]; })),
         under: document.querySelector('#studio-view .studio-under')?.textContent.slice(0, 160) ?? '',
@@ -4339,7 +4357,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           window.__maj = [];
           window.fetch = (url, options) => { const ou = String(url?.url ?? url);
             if (/\\/api\\/updates\\/(install|cancel|restart)$/.test(ou)) { if (options?.method === 'POST') window.__maj.push(ou.split('/').at(-1)); return dire({ state: 'ready', version: '9.9.999' }); }
-            return /\\/api\\/updates(\\?|$)/.test(ou) ? dire({ available: true, version: '9.9.999', date: '2026-12-21', size: 84 * 1024 ** 2 }) : vrai(url, options); };
+            return /\\/api\\/updates(\\?|$)/.test(ou) ? dire({ available: true, version: '9.9.999', date: new Date().getFullYear() + '-12-21', size: 84 * 1024 ** 2 }) : vrai(url, options); };
           return true; })()`);
         await js(CHERCHER_LA_MAJ);
         if (!(await until(async () => (await bloc()) === 'disponible', 4000)) || !(await installer())) return false;
@@ -8595,7 +8613,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               }
             },
             piece = n => `document.querySelector('#bobine-view .montage-piece[data-id="${plan(n)}"]')`;
-          // Le bouton du format à la place des deux listes (28/12 : sous « Créer ») : le rapport, puis la taille.
+          // Le bouton du format à la place des deux listes : le rapport, puis la taille.
           const words = await js(`[...document.querySelectorAll('#studio-view .studio-next .format-bouton > span')]
             .map(text => text.textContent).join(' | ')`);
           if (!/^9:16 \| ./.test(words)) found.push('les listes disent « ' + words + ' »');
@@ -8888,16 +8906,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
         return until(async () => (await screenNow()) === 'reel', 3000);
       },
-      // What an empty screen looks like: its frame, the layer over it, what is in its middle, the scene around it, and
-      // two of its pixels (inside the frame, and beside it when the scene shows there).
+      // What an empty screen looks like: its frame, what is said on it, the scene around it, and two of its pixels (inside
+      // the frame, and beside it when the scene shows there).
       LOOK = reel => `(() => {
         const frame = document.querySelector(${JSON.stringify(reel ? '#bobine-view .montage-frame' : '#studio-view .studio-frame')}),
-          layer = frame?.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-blank')}),
-          words = layer?.querySelector(${JSON.stringify(reel ? '.montage-blank-word' : '.studio-blank-size')}),
+          fill = frame?.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-frame-fill')}) ?? frame,
           block = frame?.closest(${JSON.stringify(reel ? '.montage-screen' : '.studio-block.is-preview')});
-        if (!frame || !layer || !words || !block) return null;
+        if (!frame || !block) return null;
         const style = element => getComputedStyle(element), box = element => element.getBoundingClientRect(),
-          at = box(frame), text = box(words), seen = element => element.getClientRects().length > 0;
+          at = box(frame), seen = element => element.getClientRects().length > 0;
         let scene = '';
         for (let up = frame.parentElement; up && block.contains(up) && !scene; up = up.parentElement) {
           const look = style(up);
@@ -8907,17 +8924,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         const stage = box(frame.parentElement), rect = item => [item.left, item.top, item.right, item.bottom];
         return {
           frame: [style(frame).backgroundColor, style(frame).outlineStyle, style(frame).outlineWidth, style(frame).borderRadius].join(' | '),
-          layer: [style(layer).backgroundColor, style(layer).borderTopWidth].join(' | '),
+          veil: [style(fill).backgroundColor, style(fill).borderTopWidth].join(' | '),
           // (0.6.875) The four marks at the middle of its sides and the faint glow of the empty frame: on the fill of
           // the frame of the Studio, on the blank of the bobine, the very same.
-          marks: style(frame.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-frame-fill')}) ?? frame).backgroundImage +
-            ' @ ' + style(frame.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-frame-fill')}) ?? frame).backgroundPosition,
-          glyph: [...layer.querySelectorAll('svg')].some(seen),
-          words: words.textContent,
-          writing: [style(words).fontFamily, style(words).fontSize, style(words).fontWeight, style(words).letterSpacing,
-            style(words).color].join(' | '),
-          off: [text.left + text.width / 2 - (at.left + at.width / 2), text.top + text.height / 2 - (at.top + at.height / 2)]
-            .map(value => Math.round(value * 10) / 10),
+          marks: style(fill).backgroundImage + ' @ ' + style(fill).backgroundPosition,
+          glyph: [...frame.querySelectorAll('svg')].some(seen),
+          words: frame.innerText.trim(),
           scene,
           at: rect(at),
           stage: rect(stage),
@@ -8997,14 +9009,13 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             differ = (what, a, b) => a !== b && found.push(`${what} : « ${a} » au Studio, « ${b} » sur la bobine`);
           differ('le cadre', studio.frame, reel.frame);
           differ('la scène autour', studio.scene, reel.scene);
-          differ('l’écriture du milieu', studio.writing, reel.writing);
-          if (!/^rgba\(0, 0, 0, 0\) \| 0px$/.test(reel.layer)) found.push('un voile sur le cadre de la bobine : ' + reel.layer);
+          if (!/^rgba\(0, 0, 0, 0\) \| 0px$/.test(reel.veil)) found.push('un voile sur le cadre de la bobine : ' + reel.veil);
           differ('les repères du cadre', studio.marks, reel.marks);
-          if (reel.glyph) found.push('l’Éclipse reste au milieu de la bobine vide');
-          // (22/12, maquette) « À créer » : le format et la taille sont sur leur bouton, dessous.
-          for (const [name, look] of [['le Studio', studio], ['la bobine', reel]]) if (look.words !== 'À créer') found.push(name + ' vide dit « ' + look.words + ' »');
-          for (const [name, look] of [['Studio', studio], ['bobine', reel]])
-            if (look.off.some(value => Math.abs(value) > 1)) found.push(`le format n’est pas au milieu (${name}) : ${look.off.join(', ')}`);
+          // (Le format et la taille sont sur leur bouton, sous le prompt ou sous la bobine.)
+          for (const [name, look] of [['le Studio', studio], ['la bobine', reel]]) {
+            if (look.glyph) found.push('un dessin au milieu de ' + name + ' vide');
+            if (look.words) found.push(name + ' vide dit « ' + look.words + ' »');
+          }
           // Inside both frames, under their middle (never on the format), and in the scene at the left of both when both
           // leave it there.
           const left = Math.max(studio.at[0], reel.at[0]), right = Math.min(studio.at[2], reel.at[2]),
@@ -9382,7 +9393,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           }
           return true;
         },
-        async () => (await says('3 en attente', three.map(start))) && (await js(PANEL_FIT)).length === 0,
+        async () => {
+          const found = await js(PANEL_FIT);
+          for (const what of found) problems.push([step, 'état', what]);
+          return (await says('3 en attente', three.map(start))) && !found.length;
+        },
       );
     await sized(1440, 900);
     await run('Studio : la file mise en pause, puis reprise', () => press('Mettre en pause'), async () => (await says('3 en attente, en pause', three.map(start))) && (await press('Reprendre')) && says('3 en attente', three.map(start)));
@@ -12509,9 +12524,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   /**
    * (0.6.261) The actions of the take on the screen, on an image in 16:9 at 1280 × 720. (0.6.600, EcranBarres) In the bar
    * under the screen now, at its left, in icons: whole in the bar, each under the pointer that comes on it, the reading
-   * in the middle and the format at the right never over them. At the keys: « Agrandir » pressed with Entrée keeps the
-   * focus (the Studio drawn again gave it to the page), Entrée again leaves its page; « Animer », greyed, is reached by
-   * Tab and says why.
+   * in the middle and the format at the right never over them. At the keys: « Upscale » shows what it will give on the
+   * take; « Animer », greyed, is reached by Tab and says why.
    */
   async function rail() {
     const measure = `(() => {
@@ -12585,81 +12599,45 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     await uneAutreVue();
     await unAngleDuChat();
-    const focused = `(() => { const element = document.activeElement; return JSON.stringify([element?.className ?? '', element?.getAttribute?.('aria-pressed') ?? null, Boolean(element?.matches?.(':focus-visible')), Boolean(document.querySelector('#studio-view .studio-finish'))]); })()`;
+    // Ce qu'« Upscale » donnera (studio/suite/finir/apercu.mjs) : l'image telle qu'elle est, une flèche, la même plus grande, dans le
+    // coin du bas à gauche de la prise, à l'écart de ses bords ; rien ne change à gauche, et sa bulle se tait.
+    const aGauche = `document.querySelector('#studio-view .studio-write').innerText + '|' + document.getElementById('studio-prompt')?.value`;
+    let avant = '';
     await run(
-      'Studio : Entrée sur « Agrandir » au clavier, sa page, le focus resté sur lui',
+      'Studio : « Upscale » atteint au clavier montre sur la prise ce qu’il donnera, sans rien changer à gauche',
       async () => {
         await pointer(5, 715);
+        avant = await js(aGauche);
         // On it by the keys (Maj+Tab, then Tab): a focus of the keyboard (:focus-visible), as a person gives it.
         await js(`document.querySelector('#studio-view .studio-bar-acts .output-action-upscale').focus()`);
         await key('Tab', 'Tab', 9, 8);
         await key('Tab', 'Tab', 9);
-        const [name, , visible] = JSON.parse(await js(focused));
-        if (!name.includes('output-action-upscale') || !visible) return false;
-        await press('Enter', 'Enter', 13, '\r');
-        await wait(400);
+        await wait(700);
+        return js(`Boolean(document.activeElement?.matches('.output-action-upscale:focus-visible'))`);
       },
       async () => {
-        const [name, pressed, visible, page] = JSON.parse(await js(focused));
-        return name.includes('output-action-upscale') && pressed === 'true' && visible && page;
-      }, { soon: true },
-    );
-    // (0.6.450) On that page, « × 4 » (5376 × 3072) is beyond the card this copy says it has (shippedStudio): greyed
-    // and struck, not chosen, why written under the size in a text of 12 px at least, whole in the Réglages and
-    // above the Sortie; « × 2 » stays chosen and « Agrandir » lit. Nothing is pressed: the focus stays where it is.
-    await run('Studio : page Agrandir, « × 4 » grisé pour la carte, sa raison sous la taille', async () => {}, async () => {
-      const read = JSON.parse(
-        await js(`(() => {
-          const view = document.querySelector('#studio-view'),
-            style = element => getComputedStyle(element),
-            box = element => element.getBoundingClientRect(),
-            // (0.6.600) In the window of the Réglages, shut: read without their boxes.
-            note = view.querySelector('.studio-finish-note');
-          return JSON.stringify({
-            chips: [...view.querySelectorAll('.studio-finish-chip')].map(chip => ({
-              name: chip.textContent.trim(),
-              off: chip.classList.contains('is-off'),
-              chosen: chip.getAttribute('aria-checked'),
-              struck: style(chip).textDecorationLine,
-              colour: style(chip).color,
-              // (Its bubble: the page keeps the text of a title for its own bubbles, in data-tip.)
-              why: chip.dataset.tip || chip.title,
-            })),
-            size: view.querySelector('.studio-finish-result')?.textContent ?? '',
-            note: note && { text: note.textContent, font: parseFloat(style(note).fontSize) },
-            go: view.querySelector('.studio-go')?.getAttribute('aria-disabled') ?? null,
-          });
-        })()`),
-      );
-      const wanted = [],
-        why = '× 4 donnerait 5376 × 3072 : c’est trop pour la mémoire de la carte graphique de cet ordinateur.',
-        [two, four] = read.chips;
-      if (read.chips.length !== 2 || two.name !== '× 2' || four.name !== '× 4') wanted.push('les facteurs « × 2 » et « × 4 » (lu : ' + read.chips.map(chip => chip.name).join(', ') + ')');
-      else {
-        if (two.off || two.chosen !== 'true' || two.struck !== 'none') wanted.push('« × 2 » choisi, ni grisé ni barré');
-        if (!four.off || four.chosen !== 'false' || four.struck !== 'line-through') wanted.push('« × 4 » grisé et barré, non choisi');
-        if (four.colour === two.colour) wanted.push('« × 4 » d’une autre couleur que « × 2 »');
-        if (four.why !== why) wanted.push('la raison de « × 4 » dans sa bulle (lu : ' + four.why + ')');
-      }
-      if (read.size !== '2688 × 1536') wanted.push('la taille de « × 2 », 2688 × 1536 (lu : ' + read.size + ')');
-      if (!read.note || read.note.text !== why) wanted.push('la raison écrite sous la taille (lu : ' + (read.note?.text ?? 'rien') + ')');
-      else {
-        if (read.note.font < 12) wanted.push('la raison en 12 px au moins (lu : ' + read.note.font + ')');
-      }
-      if (read.go === 'true') wanted.push('« Agrandir » allumé');
-      for (const what of wanted) problems.push([step, 'état', what]);
-      return wanted.length === 0;
-    });
-    await run(
-      'Studio : Entrée de nouveau, la page Agrandir quittée, le focus resté sur lui',
-      async () => {
-        await press('Enter', 'Enter', 13, '\r');
-        await wait(400);
+        const vu = JSON.parse(
+          await js(`(() => {
+            const view = document.querySelector('#studio-view'), box = element => { const b = element.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; },
+              carte = view.querySelector('.finir-apercu .finir-carte'), toiles = [...(carte?.querySelectorAll('canvas') ?? [])], bulle = document.getElementById('help-bubble');
+            return JSON.stringify(carte && {
+              prise: box(view.querySelector('.studio-frame-result')), carte: box(carte), larges: toiles.map(toile => toile.getBoundingClientRect().width),
+              peintes: toiles.every(toile => toile.getContext('2d').getImageData(toile.width >> 1, toile.height >> 1, 1, 1).data[3] > 0),
+              mots: [...carte.querySelectorAll('figcaption')].map(mot => mot.textContent), muet: !bulle || bulle.hidden, cache: carte.parentElement.getAttribute('aria-hidden'),
+            });
+          })()`) ?? 'null',
+        );
+        if (!vu) return false;
+        const wanted = [],
+          [gauche, haut, droite, bas] = vu.prise;
+        if (vu.carte[0] < gauche + 6 || vu.carte[3] > bas - 6 || vu.carte[1] < haut || vu.carte[2] > (gauche + droite) / 2) wanted.push('ce qu’il donnera n’est pas dans le coin de la prise, à l’écart : ' + vu.carte.map(Math.round) + ' dans ' + vu.prise.map(Math.round));
+        if (vu.mots.join(' → ') !== '1344 × 768 → 2688 × 1536') wanted.push('les tailles (lu : ' + vu.mots.join(' → ') + ')');
+        if (vu.larges.length !== 2 || Math.abs(vu.larges[1] / vu.larges[0] - 2) > 0.05 || !vu.peintes) wanted.push('les deux images, la seconde deux fois plus grande (lu : ' + vu.larges.map(Math.round) + (vu.peintes ? '' : ', pas peintes') + ')');
+        if (!vu.muet || vu.cache !== 'true') wanted.push('une bulle par-dessus, ou dit à un lecteur d’écran');
+        if ((await js(aGauche)) !== avant) wanted.push('la colonne de gauche a changé');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
       },
-      async () => {
-        const [name, pressed, visible, page] = JSON.parse(await js(focused));
-        return name.includes('output-action-upscale') && pressed !== 'true' && visible && !page;
-      }, { soon: true },
     );
     await run(
       'Studio : « Animer » grisé, atteint par Tab, dit pourquoi',
@@ -12672,7 +12650,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         const [name, greyed, text, described] = JSON.parse(said);
         // (0.6.820) Its bubble says what it does, as each icon under the screen, then why it is greyed.
         const why = 'Animer : une vidéo qui part de cette prise\nAucun modèle vidéo ne part d’une image.';
-        return name.includes('output-action-animate') && greyed === 'true' && text === why && described === 'help-bubble';
+        return name.includes('output-action-animate') && greyed === 'true' && text === why && described === 'help-bubble' && !(await js(`Boolean(document.querySelector('.finir-apercu'))`));
       }, { soon: true },
     );
   }
@@ -13157,7 +13135,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         })()`),
         press = word => js(`(() => { const button = [...document.querySelectorAll('#settings-update button')].find(item => item.textContent === '${word}'); button?.click(); return Boolean(button); })()`),
         MO = 1024 ** 2,
-        there = { available: true, version: '9.9.999', date: '2026-12-21', size: 84 * MO };
+        there = { available: true, version: '9.9.999', date: new Date().getFullYear() + '-12-21', size: 84 * MO };
       let seen = {};
       const see = async (name, state) => {
         if (!(await until(() => js(`${stateOf} === '${state}'`), 3000))) problems.push([step, 'état', `le bloc de la mise à jour n'est jamais « ${state} »`]);
@@ -14898,11 +14876,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           // Its prompt takes the room of any prompt, down to the foot: no more folded, the rest of the panel empty.
           view.querySelector('#studio-prompt').clientHeight > 100 &&
           view.scrollHeight <= view.clientHeight + 1 &&
-          // (0.6.101) The empty screen does not tell to « laisser Axolithe régler le Studio » while it
-          // does so. (0.6.200) Nor where the take comes, under the prompt it wrote. (0.6.253, generer-maquette.md,
-          // A00) No sentence there at all any more: the format and the size to come, alone.
-          !!view.querySelector('.studio-frame.is-empty .studio-blank-size:not([hidden])') &&
-          !view.querySelector('.studio-blank > :not(.studio-blank-size)');
+          // (0.6.101) The empty screen says nothing, neither how to begin nor where the take comes.
+          view.querySelector('.studio-frame.is-empty')?.innerText.trim() === '';
       })()`),
     { within: 15000 },
   );
@@ -15096,8 +15071,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await wait(400);
       return js(`(async () => {
         const pause = ms => new Promise(resolve => setTimeout(resolve, ms)), wrong = [];
-        // (0.6.200) The prompt kept by « Refuser » taken away: the empty screen says where the take comes
-        // only while nothing is begun, and its words are what is measured.
+        // The prompt kept by « Refuser » taken away: nothing is begun.
         const field = document.getElementById('studio-prompt');
         if (field) {
           field.value = '';
@@ -15119,11 +15093,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             continue;
           }
           const edge = frame.getBoundingClientRect();
-          // (22/12, maquette) Le cadre est celui du format ; dedans, « À créer », sur une ligne.
-          const said = frame.querySelector('.studio-blank-size'), [w, h] = format.split(':').map(Number);
-          if (said?.hidden !== false || said.textContent !== 'À créer') wrong.push(format + ' sans « À créer »');
-          else if (parseFloat(getComputedStyle(said).fontSize) < 12) wrong.push(format + ' : mots sous 12 px');
-          else if (said.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(said).lineHeight)) wrong.push(format + ' sur deux lignes');
+          // (22/12, maquette) Le cadre est celui du format, sans un mot dedans.
+          const [w, h] = format.split(':').map(Number);
+          if (frame.innerText.trim()) wrong.push(format + ' : l’écran vide dit « ' + frame.innerText.trim() + ' »');
           if (Math.abs(edge.width / edge.height / (w / h) - 1) > 0.04) wrong.push(format + ' : cadre de ' + Math.round(edge.width) + ' × ' + Math.round(edge.height));
           const face = document.querySelector('#studio-view .studio-next .format-bouton')?.textContent ?? '';
           if (!face.startsWith(format)) wrong.push(format + ' : le bouton dit ' + face);
@@ -16634,6 +16606,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return found.length === 0;
       },
     );
+  // La bobine tirée cède avant le prompt : dans la plus petite fenêtre, il n'y restait pas une ligne.
+  await run(
+    'Studio : la bobine tirée au plus haut laisse deux lignes pour écrire (1168 × 720)',
+    () => send('Emulation.setDeviceMetricsOverride', { width: 1168, height: 720, deviceScaleFactor: 1, mobile: false }),
+    async () => {
+      const found = await js(PANEL_FIT_TIREE);
+      for (const what of found) problems.push([step, 'état', what]);
+      return found.length === 0;
+    },
+  );
   // (0.6.775) A prompt that scrolls: its foot fades while text is left under it, and no longer once at its end; a short
   // one at full ink (PANEL_FIT). The draft emptied after it.
   await run('Studio : un long prompt s’efface en bas tant qu’il reste du texte, plus une fois au bout (1270 × 675)',

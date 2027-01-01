@@ -59,8 +59,7 @@ export function retirer(studio) {
       // A later reply of the chat that names it no longer draws it from what was read before.
       forgetCitedTakes();
       const matches = take => take?.id === record.id && (index === undefined || (take.outputIndex ?? 0) === index);
-      if (matches(etat.extending)) etat.extending = null;
-      if (matches(etat.finishing?.record)) etat.finishing = null;
+      if (matches(etat.extending)) studio.quitterLaSuite();
       for (const key of Object.keys(kept)) {
         if (!matches(kept[key])) continue;
         delete kept[key];
@@ -75,7 +74,6 @@ export function retirer(studio) {
       const cotes = [etat.proposal?.avant, etat.proposal?.reprise?.avant, etat.reprise?.avant, etat.looked, etat.freeDraft].filter(Boolean);
       for (const cote of cotes) {
         if (matches(cote.extending)) cote.extending = null;
-        if (matches(cote.finishing?.record)) cote.finishing = null;
       }
       const emptied = [drafts, etat.looked?.drafts, cotes.map(cote => cote.draft), ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
         withoutTake(set, record.id, index),

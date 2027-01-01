@@ -45,6 +45,7 @@ import { prepareTakeLight, showTakeLight } from './room.mjs';
 import { avisDansLaVue } from './prises/avis.mjs';
 import { icone } from './composants/noeud.mjs';
 import { DESSINS } from './prises/dessins.mjs';
+import { lacksEngine, SURVOLS } from './output-actions.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
 import { celleDuFichier, versionASuivre } from './prises/maquette-suite.mjs';
 import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
@@ -203,7 +204,8 @@ export function childrenOf(runs, record, index = 0) {
  * model here can do (GET /api/tools/actions), and why they are greyed when none does. `made`: made from the window
  * itself (Refaire), `busy` said while it is; the others open their page. (0.6.914, « voir une prise », étape 4)
  * Their bubble says their name, and why when greyed: no phrase of help. « Changer la caméra » is « Changer d’angle »
- * everywhere (his answer of 14/12). `object`: what is done to an object in 3D here (it was on the object).
+ * everywhere (his answer of 14/12). `object`: what is done to an object in 3D here (it was on the object). `direct` : faite
+ * dès le clic, au Studio ; ce qu'elle donnera se montre avant, sur la prise.
  */
 export const TAKE_ACTIONS = {
   turn: {
@@ -228,12 +230,14 @@ export const TAKE_ACTIONS = {
     name: 'Interpoler',
     glyph: 'interpolate',
     verb: 'interpolate',
+    direct: true,
     missing: () => 'Aucun modèle d’interpolation actif.',
   },
   upscale: {
     name: 'Upscale',
     glyph: 'upscale',
     verb: 'upscale',
+    direct: true,
     missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,
   },
   animate: {
@@ -269,8 +273,6 @@ export const ACTION_ROWS = {
   audio: [],
   object: ['recentre', 'spin'],
 };
-/** A model whose files are here waits for the engine of a new installation alone: said as output-actions.mjs does. */
-const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de création.`;
 
 export function setupMediaWindow({
   api,
@@ -1516,7 +1518,7 @@ export function setupMediaWindow({
     given = givenRing = null;
     castKey = '';
     if (castOn) cast?.close();
-    actionButtons = [];
+    viderLesActions();
     paintCast();
   }
   function showMaquette(entry, { opening, by }) {
@@ -2274,7 +2276,7 @@ export function setupMediaWindow({
       row = (ACTION_ROWS[media] ?? []).filter(id => actions || TAKE_ACTIONS[id].object),
       roleAt = row.findIndex(id => TAKE_ACTIONS[id].cast);
     $('media-take-actions').dataset.media = media;
-    actionButtons = [];
+    viderLesActions();
     start.replaceChildren();
     middle.replaceChildren();
     const group = ids => {
@@ -2297,6 +2299,11 @@ export function setupMediaWindow({
     $('media-take-actions').onpointerenter = () =>
       void availability().then(() => version === viewVersion && paintActions());
   }
+  /** Une autre prise : ses boutons s'en vont, et ce que l'un d'eux montrait sur elle. */
+  function viderLesActions() {
+    actionButtons = [];
+    actions?.survol?.(null);
+  }
   function actionButton(id, record, index, media) {
     const action = TAKE_ACTIONS[id],
       edge = id === 'remake' || id === 'studio',
@@ -2314,6 +2321,9 @@ export function setupMediaWindow({
       button.append(mark, word);
     } else button.append(mark, name);
     button.onclick = () => void press(id, record, index, media);
+    if (action.direct)
+      for (const [geste, dessus] of SURVOLS)
+        button.addEventListener?.(geste, () => actions?.survol?.(record, index, id, dessus && !whyNot(id, record, index, media) ? $('media-rail').querySelector('.take-card.is-here') : null));
     actionButtons.push({ id, button, mark, name, record, index, media, ring: null });
     return button;
   }
@@ -2331,10 +2341,12 @@ export function setupMediaWindow({
       const refused = remakeHeld(record);
       if (refused) return refused;
     }
-    if (action.verb && verbs) {
-      const can = (verbs[action.verb] ?? []).includes(media) || Boolean(verbs.engine?.[action.verb]?.[media]);
-      if (!can) return action.missing(media);
+    if (action.verb && verbs && !(verbs[action.verb] ?? []).includes(media)) {
+      const engine = verbs.engine?.[action.verb]?.[media];
+      if (!engine) return action.missing(media);
+      if (action.direct) return lacksEngine(engine);
     }
+    if (action.direct) return actions?.refus?.(record, index, id) ?? '';
     return action.made ? (actions?.held?.(id, record, index) ?? '') : '';
   }
   /**

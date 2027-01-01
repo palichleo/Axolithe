@@ -1434,6 +1434,43 @@ const native = (id, more = {}) => ({
   ...more,
 });
 
+test('« Upscale » d’une prise ouverte en grand : ce qu’il donnera se montre sur elle, et s’en va avec elle ; éteint, il dit pourquoi', async t => {
+  const montres = [];
+  let refus = '';
+  const { ui, $, notices } = await fixture(t, {
+      verbs: { upscale: ['image'], interpolate: [], extend_video: ['video'], engine: { interpolate: { video: 'RIFE 4.26' }, turn: { image: 'Qwen Image Edit' } } },
+      actions: {
+        act: (...args) => montres.push(['fait', ...args]),
+        refus: () => refus,
+        survol: (record, index, id, carte) => montres.push(record && [record.id, index, id, Boolean(carte)]),
+      },
+    }),
+    bouton = nom => actionsOf($).find(un => nameOf(un) === nom),
+    carte = {};
+  $('media-rail').querySelector = choix => (choix === '.take-card.is-here' ? carte : null);
+  await ui.viewOutput(native('image'), 0, new Blob(['x'], { type: 'image/png' }));
+  await tick();
+  montres.length = 0;
+  for (const geste of ['pointerenter', 'pointerleave', 'focus', 'blur']) for (const fait of bouton('Upscale').listeners[geste]) fait();
+  assert.deepEqual(montres.splice(0), [['image', 0, 'upscale', true], ['image', 0, 'upscale', false], ['image', 0, 'upscale', true], ['image', 0, 'upscale', false]]);
+  // Cet ordinateur ne le peut pas : rien ne se montre, rien ne part, la raison se dit.
+  refus = 'C’est trop pour la mémoire de la carte graphique de cet ordinateur.';
+  for (const fait of bouton('Upscale').listeners.pointerenter) fait();
+  bouton('Upscale').onclick();
+  await tick();
+  assert.deepEqual([montres.splice(0), $('media-dit').textContent], [[['image', 0, 'upscale', false]], refus]);
+  // Une autre prise : ce qui se montrait sur la première s'en va. Il ne lui manque que le moteur : éteint ; « Changer d'angle », qui ouvre
+  // son réglage, reste allumé.
+  assert.equal(bouton('Changer d’angle').title.includes('moteur'), true);
+  assert.equal(bouton('Changer d’angle').attributes['aria-disabled'], 'false');
+  await ui.viewOutput(native('clip', { mediaType: 'video', outputs: [{ source: { filename: 'clip.mp4' }, originalUrl: '/clip.mp4', take: 4 }] }), 0);
+  await tick();
+  assert.deepEqual(montres, [null]);
+  assert.deepEqual([bouton('Interpoler').attributes['aria-disabled'], bouton('Interpoler').title.split('\n')[1]], ['true', 'Les fichiers de RIFE 4.26 sont là : il manque le moteur de création.']);
+  $('original-dialog').close();
+  assert.deepEqual(notices, []);
+});
+
 test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at the left edge; why greyed', async t => {
   const acted = [];
   let held = '';
@@ -1476,7 +1513,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   buttons[2].onclick();
   await tick();
   assert.equal($('media-dit').textContent, 'Aucun modèle ne sait montrer une image sous un autre angle.');
-  // Upscale opens its page (the Studio): the window gives the take, its output and the action.
+  // Upscale is made by the Studio: the window gives the take, its output and the action.
   buttons[3].onclick();
   await tick();
   assert.deepEqual(acted, [['image', 0, 'upscale']]);

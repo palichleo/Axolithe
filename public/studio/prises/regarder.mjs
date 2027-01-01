@@ -49,8 +49,8 @@ export function regarder(studio) {
     }
     for (const key of Object.keys(kept)) delete kept[key];
     Object.assign(kept, before.kept);
-    const { mode, advanced, pinned, extending, finishing, animated, poses } = before;
-    Object.assign(etat, { mode, advanced, pinned, extending, finishing, animated, poses });
+    const { mode, advanced, pinned, extending, animated, poses } = before;
+    Object.assign(etat, { mode, advanced, pinned, extending, animated, poses });
   }
   /** Why a creation of this kind cannot be put on the screen now, or '' when it can. */
   function cannotLook(kind) {
@@ -83,7 +83,7 @@ export function regarder(studio) {
     kept[target] = record;
     etat.pinned = record.id;
     etat.extending = null;
-    etat.finishing = etat.animated = null;
+    etat.animated = null;
     etat.failure = '';
     if (etat.info && madeWith(target, record)) {
       // (0.6.206, point 5 of LOTS.md) « Plus de réglages » is not opened for it any more: a window now, it

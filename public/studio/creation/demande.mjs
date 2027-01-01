@@ -5,13 +5,13 @@ import { cameraFor } from '../../camera-gesture.mjs';
 import { orbitArgs } from '../../camera-orbit.mjs';
 import { cameraLabel } from '../../camera.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
-import { FINISH, promptless } from '../mots.mjs';
+import { promptless } from '../mots.mjs';
 import { onlyInputs, settingValue } from '../reglages.mjs';
 import { inputMissing } from '../valeurs.mjs';
 
 export function demande(studio) {
   const {
-    etat, drafts, current, verbOf, finishOn, outputSource, finishFactor, heldObject, refilming, turned, offered,
+    etat, drafts, current, verbOf, outputSource, heldObject, refilming, turned, offered,
     vueRefusee, orbitState, refilmChoice, boxes, ballIn, sayCamera, maquette, stageOf, loraArgs,
   } = studio;
   /** `pour` : un texte à la place du sien, pour seulement demander combien de temps elle prendrait ; rien n'est alors écrit. */
@@ -21,14 +21,6 @@ export function demande(studio) {
       verb = verbOf(),
       prompt = pour ?? draft.prompt.trim();
     if (!workflow) throw Error('Aucun modèle prêt pour cette création.');
-    // (0.6.256) Agrandir, Interpoler: the take, the model of the page named, its factor; no prompt, no setting.
-    const finish = finishOn();
-    if (finish) {
-      const args = { source: outputSource(finish.record), workflow: workflow.id, intention: FINISH[finish.verb].intention(etat.mode) },
-        factor = finishFactor(workflow);
-      if (factor !== null) args[workflow.finish.key] = factor;
-      return { verb, args, edits: {}, styles: [], finish: { verb: finish.verb, record: finish.record } };
-    }
     // Une prise vue d'ailleurs : le bouton est gris et dit pourquoi ; ses touches viennent quand même ici.
     const held = etat.vue ? vueRefusee(workflow) : '';
     if (held) throw Error(held);

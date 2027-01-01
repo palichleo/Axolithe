@@ -12,6 +12,9 @@ const souvenir = (plus = {}) => ({ id: 'm1', texte: 'Réponses courtes', ou: 'pr
 const retient = (fait = 'retenu', plus = {}) => ({ genre: 'retient', ms: 0, resume: '', fait, souvenir: souvenir(plus.souvenir), ...(plus.avant ? { avant: plus.avant } : {}) });
 const rappelle = { genre: 'rappelle', ms: 0, resume: '2 souvenirs', souvenirs: [{ id: 'a', texte: 'Pas de tiret', ou: 'partout' }, { id: 'b', texte: 'En Rust', ou: 'projet', avant: 'En C' }] };
 
+/** Un jour de cette année, quelle qu'elle soit : sa date se dit sans elle. */
+const cetteAnnee = jour => `${new Date().getFullYear()}-${jour}T10:00:00`;
+
 /** Une réponse finie, sa trace ouverte, avec un serveur de mémoire imité. */
 function reponse(t, etapes, { ici = 'p1', ...outils } = {}) {
   const { passer } = poserPage(t),
@@ -146,8 +149,8 @@ test('un souvenir qui arrive après coup se pose sans rien rouvrir ; la liste re
 
 test('vos anciennes conversations : une pastille chacune ; un clic la montre, un autre sur la même l’ouvre', t => {
   const conversations = [
-      { id: 'c1', titre: 'Le premier', le: '2026-10-12T10:00:00', extrait: 'un passage' },
-      { id: 'c2', titre: 'Le second', le: '2026-10-13T10:00:00', extrait: 'un autre' },
+      { id: 'c1', titre: 'Le premier', le: cetteAnnee('10-12'), extrait: 'un passage' },
+      { id: 'c2', titre: 'Le second', le: cetteAnnee('10-13'), extrait: 'un autre' },
     ],
     r = reponse(t, [{ genre: 'cherche', ms: 40, resume: 'logo', conversations }]);
   r.ouvrir();
@@ -175,7 +178,7 @@ test('dès qu’elle commence, une recherche dans vos conversations n’est pas 
 
 test('une conversation lue se nomme ; une recherche vide le dit et n’a rien à ouvrir', t => {
   const r = reponse(t, [
-    { genre: 'lit', ms: 40, resume: 'c1', conversation: { id: 'c1', titre: 'Le premier', le: '2026-10-12T10:00:00', extrait: 'tout' } },
+    { genre: 'lit', ms: 40, resume: 'c1', conversation: { id: 'c1', titre: 'Le premier', le: cetteAnnee('10-12'), extrait: 'tout' } },
     { genre: 'cherche', ms: 40, resume: 'rien', conversations: [] },
   ]);
   r.ouvrir();

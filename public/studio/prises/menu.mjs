@@ -84,7 +84,7 @@ export function menuDesPrises(studio) {
     for (const [id, label] of [['upscale', 'Upscale'], ...(mediaOf(record) === 'video' ? [['interpolate', 'Interpoler']] : [])]) {
       if (!['image', 'video'].includes(mediaOf(record))) break;
       const sans = takeActions.why(id, mediaOf(record)),
-        why = empeche(id) || sans;
+        why = empeche(id, record) || sans;
       entries.push({ id, label, title: why || ACTION_TIPS[id], off: Boolean(why), run: () => act(() => takeAction(record, id)) });
     }
     if (mediaOf(record) !== 'object')

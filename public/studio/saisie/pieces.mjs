@@ -8,7 +8,7 @@ import { WHO } from '../reglages.mjs';
 
 export function pieces(studio) {
   const {
-    etat, node, notice, render, drafts, locked, aiTarget, field, rareLines, button, openPicker, castOfInput, finishOn,
+    etat, node, notice, render, drafts, locked, aiTarget, field, rareLines, button, openPicker, castOfInput,
     exclusiveWith, fill, takesVideo,
   } = studio;
   /** La fenêtre d'une pièce, contre elle ; jamais sur « Créer » : au-dessus de lui, sinon à droite de la colonne. */
@@ -110,20 +110,18 @@ export function pieces(studio) {
   }
   /**
    * (0.6.299) A case the page shown does not draw: the clip a suite or a change of camera starts from (the take
-   * chosen in the Sortie, its first piece). « Agrandir » and « Interpoler » draw none at all (NO_FILE). A file
+   * chosen in the Sortie, its first piece). A file
    * dropped or pasted on the column filled it all the same: imported as a reference of the project, nothing on
    * screen, no word, and found later as « Image à modifier » or « Vidéo à suivre » of the page behind.
    */
   const hiddenCase = role => role === 'source' && etat.mode === 'video' && Boolean(etat.extending);
-  const NO_FILE = 'Cette page part d’une prise des Prises : elle ne prend pas de fichier.',
-    NO_VIDEO = 'Cette page part de la prise choisie dans les Prises : elle ne prend pas d’autre vidéo.';
+  const NO_VIDEO = 'Cette page part de la prise choisie dans les Prises : elle ne prend pas d’autre vidéo.';
   /**
    * An image pasted or dropped on the column of the prompt goes to the first free slot the model
    * takes, in the order of its slots, never to one that would not combine with those given.
    */
   function placeImage(workflow, file) {
     if (locked()) return;
-    if (finishOn()) return notice(NO_FILE);
     const draft = drafts[etat.mode];
     let taken = false;
     for (const [role, spec] of Object.entries(workflow.roles ?? {})) {
@@ -138,7 +136,6 @@ export function pieces(studio) {
   /** A video dropped on the column of the prompt goes to the slot of the model that takes one. */
   function placeVideo(workflow, file) {
     if (locked()) return;
-    if (finishOn()) return notice(NO_FILE);
     for (const [role, spec] of Object.entries(workflow.roles ?? {}))
       if (takesVideo(workflow, role)) {
         if (hiddenCase(role)) return notice(NO_VIDEO);

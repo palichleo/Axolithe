@@ -6,7 +6,7 @@
  *   const telechargement = telechargementDuModele({ api, node, button, greyable, aiTarget, notice, … });
  *   const { glass, go, line, pane } = telechargement.bouton(modele);
  *
- * `folderGone(manque)` : le dossier des modèles introuvable, dit ; `revient()` : le mot du bouton qui reviendra ; `commence()` : un
+ * `folderGone(manque)` : le dossier des modèles introuvable, dit ; `commence()` : un
  * téléchargement se demande ; `relire()` : un téléchargement est fini, les modèles sont relus ; `redraw()` : le Studio redessiné, la
  * main où elle était ; `pressGo(bouton)` : pressé grisé, il dit pourquoi ; `onAccount(pourquoi)` : un modèle qui demande un
  * compte, « Ouvrir mon compte » y mène, comme dans le chat.
@@ -24,7 +24,7 @@ export const missingSize = workflow =>
   resteAPreparer(workflow.missing)
     ? 'à préparer'
     : sizeText(withEngine(workflow.missing.left || workflow.missing.bytes, workflow.missing));
-export function telechargementDuModele({ api, node, button, greyable, aiTarget, notice, folderGone, revient, commence, relire, redraw, pressGo, onAccount }) {
+export function telechargementDuModele({ api, node, button, greyable, aiTarget, notice, folderGone, commence, relire, redraw, pressGo, onAccount }) {
   let fetching = null, // { id, name, offer, stage: 'confirm' | 'running', received, total }
     fetchError = '', // pourquoi il n'a pas pu se faire
     fetchOther = '', // le nom d'un autre modèle qui se télécharge
@@ -39,8 +39,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
    * (`engine`, from GET /api/downloads), which uv prepares without telling its bytes (sayFetch).
    */
   const fetchSaid = name => {
-    // (0.6.506) On the page Agrandir or Interpoler, its own button comes back (the engine alone fetched there).
-    const back = `« ${revient()} » revient à la fin.`;
+    const back = '« Créer » revient à la fin.';
     if (preparation(fetching)) return `${name} se prépare : ${back}`;
     return fetching?.engine !== 'preparing'
       ? `${name} se télécharge : ${back}`
@@ -51,8 +50,9 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
   /**
    * Why nothing is made with a model not on this computer, in the bubble of its button (and of the keys of « Générer »,
    * greyedWhy): its download under way, another one meanwhile, the account its source asks for, or what it lacks.
+   * `ou` : où le télécharger, quand son bouton n'est pas à côté.
    */
-  function missingWhy(workflow) {
+  function missingWhy(workflow, ou = 'd’abord') {
     const { name, missing } = workflow,
       mine = fetching?.stage === 'running' && fetching.id === workflow.id,
       other = fetching?.stage === 'running' && !mine ? fetching.name : fetchOther;
@@ -69,7 +69,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       );
     // (0.6.479) Its files all here: the engine of a new installation is what it lacks.
     if (engineOnly(missing)) return engineText(missing);
-    return `${name} n’est pas sur cet ordinateur : téléchargez-le d’abord.`;
+    return `${name} n’est pas sur cet ordinateur : téléchargez-le ${ou}.`;
   }
   /**
    * « Télécharger » pressed, as in the Bobine (montage.mjs, download): a licence with conditions is read first on the

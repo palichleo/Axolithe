@@ -168,7 +168,7 @@ export function proposer(studio) {
       sien = ancienne?.remplacee ? { draft: structuredClone(draft), mode: etat.mode, extending: etat.extending, tries: etat.tries } : null;
     if (ancienne) rendreAvant(ancienne, { page: false });
     current.avant = {
-      ...(ancienne?.avant ?? { mode: etat.mode, extending: etat.extending, finishing: etat.finishing, tries: etat.tries }),
+      ...(ancienne?.avant ?? { mode: etat.mode, extending: etat.extending, tries: etat.tries }),
       draft: structuredClone(draft),
     };
     // What the assistant may not change is shown at once, as it will be made.

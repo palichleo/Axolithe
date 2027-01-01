@@ -1,0 +1,126 @@
+/*
+ * « Upscale » et « Interpoler » sous la souris (suite/finir/apercu.mjs) : ce qu'ils donneront, dans le coin du bas à gauche de la prise,
+ * à l'écart et au fond de son nom (scene.css, .player-tag), et à sa taille ; au Studio, sur la bobine et dans sa vue en grand. Ce qui
+ * sera fait est cerné d'ivoire.
+ */
+.finir-apercu {
+  position: absolute;
+  z-index: 4;
+  container: prise / size;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.finir-carte {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 10px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+.finir-carte canvas {
+  display: block;
+  border-radius: var(--r-petit);
+  background: #090908;
+  aspect-ratio: var(--rapport);
+}
+.finir-carte .est-a-venir {
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+}
+.finir-carte :is(figure, p) {
+  margin: 0;
+}
+.finir-carte p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+}
+.finir-carte svg {
+  color: var(--gris-1);
+}
+
+/* ---------- plus grande : la même image aux deux tailles, à l'échelle ; la grande grandit depuis la petite */
+.finir-tailles {
+  --grande: min(23cqw, 22cqh * var(--rapport), 216px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 10px;
+}
+.finir-tailles > figure > canvas {
+  width: calc(var(--grande) / var(--facteur));
+}
+.finir-tailles > figure > .est-a-venir {
+  width: var(--grande);
+  transform: scale(calc(1 / var(--facteur)));
+  transform-origin: 0 100%;
+  transition: transform var(--d-moyen) var(--arrive);
+}
+.est-la .finir-tailles > figure > .est-a-venir {
+  transform: none;
+}
+.finir-tailles figcaption {
+  margin-top: 8px;
+}
+.finir-tailles > figure:first-child > figcaption {
+  color: var(--gris-1);
+}
+/* La flèche, au milieu de la petite. */
+.finir-tailles > svg {
+  margin-bottom: calc(20px + var(--grande) / var(--facteur) / var(--rapport) / 2 - 9px);
+}
+
+/* ---------- plus d'images : elles s'écartent, les nouvelles viennent entre elles */
+.finir-images {
+  --case: min(9cqw, 12cqh * var(--rapport), 84px);
+  display: flex;
+}
+.finir-images > canvas {
+  flex: none;
+  width: var(--case);
+}
+.finir-images > canvas + canvas {
+  margin-left: 5px;
+}
+.finir-images > .est-a-venir {
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+  transition:
+    width var(--d-moyen) var(--arrive),
+    margin var(--d-moyen) var(--arrive),
+    opacity var(--d-moyen) var(--arrive);
+}
+.est-la .finir-images > .est-a-venir {
+  width: var(--case);
+  margin-left: 5px;
+  opacity: 1;
+}
+
+/* ---------- une prise étroite : la taille d'avant ne tient pas sous sa petite image, et seul le bouton montré garde son nom */
+.est-etroite > .finir-apercu > .finir-carte {
+  padding: 8px;
+}
+.est-etroite > .finir-apercu .finir-tailles {
+  gap: 0 6px;
+}
+.est-etroite > .finir-apercu .finir-tailles > figure:first-child > figcaption {
+  display: none;
+}
+.est-etroite > .finir-apercu .finir-tailles > svg {
+  margin-bottom: calc(var(--grande) / var(--facteur) / var(--rapport) / 2 - 9px);
+}
+.est-etroite > .finir-apercu .finir-carte p {
+  font-size: 11px;
+}
+.est-etroite > .studio-bar-acts .output-actions > .output-action:not(:hover, :focus-visible) > span {
+  max-width: 0;
+  padding-right: 0;
+  opacity: 0;
+}

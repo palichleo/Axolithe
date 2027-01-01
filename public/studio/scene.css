@@ -503,28 +503,6 @@
   display: none;
 }
 
-/* Le format et la taille de ce qui sera créé, au milieu du bord bas du cadre (ecran/bord.mjs). « --cadre » : sa hauteur. */
-.scene .studio-next {
-  position: relative;
-  top: calc(var(--cadre, 100%) / 2);
-  z-index: 6;
-  border-radius: var(--r-petit);
-  background: var(--panneau);
-  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.12);
-  visibility: visible;
-  transition: top var(--d-moyen) var(--arrive);
-}
-.scene .montage-stage > .studio-next {
-  grid-area: 1 / 1;
-  --cadre: min(100cqh - 40px, (100cqw - 36px) / var(--ratio, 1.7778));
-}
-.scene .studio-next .format-bouton {
-  height: 28px;
-}
-.scene:fullscreen .studio-next {
-  display: none;
-}
-
 /* ---------- la bobine sur la scène */
 .scene .montage-stage {
   position: relative;

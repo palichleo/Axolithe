@@ -55,15 +55,18 @@ export const ACTIONS = [
     tip: 'Upscale : agrandir et affiner les détails',
     icon: 'upsc',
     media: ['image', 'video'],
+    // (Fait dès le clic : le Studio montre avant ce que cela donnera.)
+    direct: true,
     missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,
   },
   {
     id: 'interpolate',
     verb: 'interpolate',
     label: 'Interpoler',
-    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
+    tip: 'Interpoler : un mouvement plus fluide, avec plus d’images',
     icon: 'fluid',
     media: ['video'],
+    direct: true,
     missing: () => 'Aucun modèle d’interpolation actif.',
   },
   {
@@ -92,11 +95,14 @@ export const ACTION_TIPS = {
   ...Object.fromEntries(ACTIONS.map(action => [action.id, action.tip])),
 };
 const CACHE_MS = 5000;
+/** Entrer sur un bouton et en sortir, à la souris comme au clavier. */
+export const SURVOLS = [['pointerenter', true], ['pointerleave', false], ['focus', true], ['blur', false]];
 /** The words of an action under the pointer; greyed, why under them. */
 const tipOf = (action, reason = '') => (reason ? `${action.tip}\n${reason}` : action.tip);
 /**
  * (0.6.506) Its model there, waiting only for the engine of a new installation (`engine` of GET /api/tools/actions):
- * the button is lit, its page of the Studio offers « Télécharger » for the engine. Said as that page says it.
+ * the button is lit, its page of the Studio offers « Télécharger » for the engine. Said as that page says it. (Faite dès le clic,
+ * `direct`, elle n'a pas de page : grisée, avec cette raison.)
  */
 export const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de création.`;
 
@@ -116,6 +122,9 @@ export function outputActions({
   // (0.6.600) Why an action without a verb of the server cannot be pressed now ('' when it can): its reason in its
   // bubble.
   refuse = () => '',
+  // Ce qu'une action faite dès le clic donnera, montré par qui l'emploie : `survol(record, id, rang)`, et `null` en en
+  // partant. Sa bulle se tait alors.
+  survol = null,
   // Le bouton que cet écran fait lui-même pour une action (`propre(action, record)`), ou null : celui d'ici.
   propre = () => null,
 }) {
@@ -141,6 +150,12 @@ export function outputActions({
     void load();
     return held() || (known && !(known[action.verb] || []).includes(media) && !known.engine?.[action.verb]?.[media] ? action.missing(media) : '');
   };
+  /** Sa bulle : ses mots, et pourquoi elle est grisée ; rien quand ce qu'elle donnera se montre (`survol`). */
+  function say(button, action, reason = '') {
+    const montree = survol && action.direct && !reason;
+    button.title = montree ? '' : tipOf(action, reason);
+    if (montree) button.removeAttribute?.('data-tip');
+  }
   return actions;
   function actions(record, index) {
     const media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
@@ -162,14 +177,17 @@ export function outputActions({
       button.type = 'button';
       button.setAttribute('aria-label', action.tip);
       // (0.6.820, Léo le 05/12 : « on n'a aucune indication sur ce qu'ils font ») Under the screen since 0.6.600, the
-      // column shows icons alone: each has its bubble there too, as everywhere; greyed, why under its words.
-      button.title = tipOf(action);
+      // column shows icons alone: each has its bubble there too, as everywhere; greyed, why under its words. (À côté d'elle : au-dessus,
+      // elle couvrait le bouton voisin.)
+      button.setAttribute('data-tip-side', 'left');
+      say(button, action);
       button.append(icon(action.icon), node('span', '', action.label));
-      const refused = action.verb ? '' : refuse(action.id, record);
+      const refused = action.verb && !action.direct ? '' : refuse(action.id, record);
       if (refused) {
         button.disabled = true;
-        button.title = tipOf(action, refused);
+        say(button, action, refused);
       }
+      if (survol && action.direct) for (const [geste, dessus] of SURVOLS) button.addEventListener?.(geste, () => survol(record, action.id, dessus && !button.disabled ? row : null));
       button.onclick = () => {
         if (button.disabled) return void onGreyed?.(button);
         onAction(record, index, action.id);
@@ -177,27 +195,21 @@ export function outputActions({
       if (action.verb) {
         // Disabled until the server says an active workflow can do it (what it said last, when it did).
         // (0.6.506) Or that its model waits only for the engine (`engine`): lit, its page brings the engine.
-        const waits = held(),
-          engine = known?.engine?.[action.verb]?.[media];
-        button.disabled = Boolean(waits) || !((known?.[action.verb] || []).includes(media) || engine);
-        if (waits) button.title = tipOf(action, waits);
-        else if (known && button.disabled) button.title = tipOf(action, action.missing(media));
-        else if (engine) button.title = tipOf(action, lacksEngine(engine));
-        buttons.push([button, action]);
+        light(button, action, refused, known);
+        buttons.push([button, action, refused]);
       }
       row.append(button);
     }
+    /** Lit when the server says an active workflow can do it; else greyed, why in its bubble (`verbs` : null, pas encore lu). */
+    function light(button, action, refused, verbs) {
+      const waits = held() || refused,
+        engine = verbs?.engine?.[action.verb]?.[media],
+        able = (verbs?.[action.verb] || []).includes(media);
+      button.disabled = Boolean(waits) || !(able || (engine && !action.direct));
+      say(button, action, waits || (engine ? lacksEngine(engine) : able || !verbs ? '' : action.missing(media)));
+    }
     function refresh() {
-      return load().then(verbs => {
-        for (const [button, action] of buttons) {
-          const waits = held(),
-            engine = verbs.engine?.[action.verb]?.[media],
-            ready = !waits && ((verbs[action.verb] || []).includes(media) || Boolean(engine));
-          button.disabled = !ready;
-          // (Ready again: its bubble says its words alone, the reason of before gone.)
-          button.title = tipOf(action, ready ? (engine ? lacksEngine(engine) : '') : waits || action.missing(media));
-        }
-      });
+      return load().then(verbs => buttons.forEach(([button, action, refused]) => light(button, action, refused, verbs)));
     }
     // Workflows can become ready after the row was drawn (relaunch, model added):
     // the row checks again when the pointer reaches it. A disabled button gets no

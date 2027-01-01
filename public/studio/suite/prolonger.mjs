@@ -14,7 +14,7 @@ export function prolonger(studio) {
   const {
     etat, $, node, icon, notice, onAnimate, lengthOfRecord, numberOf, button, toggleWindow, locked,
     pieceWindow, openPiece, modeleQui, takesImages, setMode, current, choose, leaveLook, whyNot, fill,
-    drafts, creationInput, followFormat, render, exclusiveWith, finishOn, answering,
+    drafts, creationInput, followFormat, render, exclusiveWith, answering,
   } = studio;
   /** « 5 » ; « 5 (Le renard) » pour une prise d'un autre projet. */
   const numeroDe = (record, take) => take + (studio.montage.projetDe(record) ? ' (' + studio.montage.projetDe(record) + ')' : '');
@@ -41,7 +41,7 @@ export function prolonger(studio) {
       pick = button('studio-slot-pick', '', () => toggleWindow('source', 0)),
       preview = node('img'),
       mark = node('span', 'studio-slot-badge'),
-      piece = node('div', 'studio-piece studio-prolong' + (opened ? ' is-open' : '')),
+      piece = node('div', 'studio-piece cadre-entree studio-prolong' + (opened ? ' is-open' : '')),
       word = node('span', 'studio-piece-word', WORDS.prolong);
     tile.dataset.slot = 'source-0';
     pick.title = said;
@@ -49,7 +49,7 @@ export function prolonger(studio) {
     pick.setAttribute('aria-haspopup', 'dialog');
     pick.setAttribute('aria-expanded', String(opened));
     pick.disabled = locked();
-    // (0.6.261) Tested before it is given, as in finishPiece: an empty `src` reads as the address of the page.
+    // (0.6.261) Tested before it is given: an empty `src` reads as the address of the page.
     const seen = output.thumbUrl || output.originalUrl || '';
     if (seen) preview.src = seen;
     preview.alt = '';
@@ -89,9 +89,31 @@ export function prolonger(studio) {
     }
     return piece;
   }
+  /** Une suite a son texte, vide d'abord : celui de la page, d'une autre prise, est mis de côté avec elle. */
+  function entrerDansLaSuite(record) {
+    const draft = drafts.video,
+      tenu = draft.avantLaSuite,
+      garde = tenu && tenu.de === etat.extending?.id ? tenu : { prompt: draft.prompt, before: draft.before };
+    Object.assign(draft, { prompt: '', before: null, avantLaSuite: { ...garde, de: record.id } });
+    etat.extending = record;
+  }
+  /**
+   * La suite est quittée. `faite` : elle est créée, la page retrouve son texte ; sinon ce qu'on y a écrit reste, et « Revenir à mon
+   * texte » rend celui de la page. Rien n'est dessiné.
+   */
+  function quitterLaSuite({ faite = false } = {}) {
+    const suite = etat.extending,
+      draft = drafts.video,
+      tenu = draft.avantLaSuite;
+    etat.extending = null;
+    if (!suite || tenu?.de !== suite.id) return;
+    if (faite || !draft.prompt.trim()) Object.assign(draft, { prompt: tenu.prompt, before: tenu.before });
+    else if (tenu.prompt.trim()) draft.before ??= tenu.prompt;
+    draft.avantLaSuite = null;
+  }
   /** A continuation left, by its × and by « Retirer »: a new video. */
   function leaveProlong() {
-    etat.extending = null;
+    quitterLaSuite();
     etat.pieceOpen = null;
     render();
   }
@@ -112,10 +134,6 @@ export function prolonger(studio) {
    */
   function editImage(record) {
     const model = editor();
-    // (0.6.298) Another page than « Agrandir » or « Interpoler », when one of them is open: it stayed (the same
-    // medium keeps it, setMode), its model took the name of the model to edit with, and the image went in a
-    // case of the draft hidden behind it. The click seemed to do nothing.
-    etat.finishing = null;
     setMode('image');
     if (current()?.id !== model.id) choose(model.id);
     putCreation(record, 'source', 0);
@@ -126,7 +144,6 @@ export function prolonger(studio) {
    * makes the object. Its model is the first of that page (TRELLIS), greyed with why when it cannot run here.
    */
   function objectFrom(record) {
-    etat.finishing = null;
     leaveLook();
     setMode('object');
     putCreation(record, 'source', 0);
@@ -165,10 +182,8 @@ export function prolonger(studio) {
     const draft = drafts.video;
     // Where it flies from: the picture of the screen (the take of Image), before Vidéo is drawn.
     const from = flightStart();
-    // (0.6.298) « Interpoler » or « Agrandir » of a video left for it, as for « Modifier » (editImage).
-    etat.finishing = null;
     setMode('video');
-    etat.extending = null;
+    quitterLaSuite();
     etat.tries = 1;
     if (current()?.id !== video.id) choose(video.id);
     // (Read in Vidéo: the inputs of its draft.)
@@ -194,7 +209,7 @@ export function prolonger(studio) {
    * file of the computer put on the screen too (kept as a reference: its source is the reference, resourceRecord).
    */
   function animatedStart() {
-    if (!etat.animated || etat.mode !== 'video' || etat.working || etat.extending || finishOn() || answering()) return null;
+    if (!etat.animated || etat.mode !== 'video' || etat.working || etat.extending || answering()) return null;
     const start = drafts.video.inputs.start_image?.[0],
       from = start?.source,
       same = from?.resource !== undefined ? 'file:' + from.resource === etat.animated : from?.output === etat.animated;
@@ -207,14 +222,14 @@ export function prolonger(studio) {
     // Aucun modèle d'ici ne prolonge : celui qui anime une image repart de la dernière.
     if (!prolonge()) return animateImage(record, 'last');
     if (etat.mode !== 'video') setMode('video');
-    etat.extending = record;
-    etat.finishing = null;
+    // (La même, reprise : ce qu'on y écrivait reste.)
+    if (etat.extending?.id !== record.id) entrerDansLaSuite(record);
     etat.failure = '';
     render();
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
   return {
     saidOfRecord, prolongPiece, editor, transformOf, sourceOf, editImage, objectFrom, objectImage, putCreation,
-    animator, animateImage, animatedStart, extendTake, prolonge,
+    animator, animateImage, animatedStart, extendTake, quitterLaSuite, prolonge,
   };
 }

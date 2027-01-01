@@ -62,7 +62,10 @@ class Fake {
   matches() {
     return false;
   }
-  addEventListener() {}
+  /** Ceux qui passent avant les pièces dessous (`capture`) : gardés dans `avant`. */
+  addEventListener(type, listener, capture) {
+    if (capture === true) (this.avant ??= {})[type] = listener;
+  }
   removeEventListener() {}
   querySelector() {
     return null;
@@ -489,12 +492,11 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   assert.deepEqual([f.get('montage-track-name').map(name => name.title), f.root.dataset.audio], [['Le film', 'Audio'], '1']);
   // (22/12/2026, maquette) Une icône par piste, son nom dans sa bulle ; celle des images n'est là que tant qu'une image
   // est à la main.
-  // The preview of an empty bobine. (0.6.874, his word of 12/12) The empty screen of the Studio: the format and the size
-  // of the film in the middle; (0.6.893) no Éclipse any more.
+  // The preview of an empty bobine: the empty screen of the Studio, without a word.
   const [blank] = f.get('montage-blank');
   assert.deepEqual(
     [blank.hidden, blank.children.map(child => child.className), blank.textContent, f.get('montage-frame')[0].dataset.empty],
-    [false, ['montage-blank-word'], 'À créer', 'true'],
+    [false, ['montage-blank-word'], '', 'true'],
   );
   // The format under the preview, said with its size. (0.6.463) Its size apart, that a narrow row leaves out.
   // (0.6.519) Its face the format alone, its size in its line; the resolution in a list of its own beside it.
@@ -1350,7 +1352,8 @@ test('ce qu’on lâche sur la bande est posé ou dit pourquoi : un fichier de l
 
 test('la bobine repliée s’ouvre au passage d’une prise ou d’un fichier, se replie si on repart sans rien poser ; sa ligne de titre pose aussi', async () => {
   const passages = [],
-    entrouvrir = () => (passages.push('ouverte'), posee => passages.push(posee ? 'gardée' : 'repliée'));
+    entrouvrir = () => (passages.push('ouverte'), { enRoute: () => enRoute, finir: posee => passages.push(posee ? 'gardée' : 'repliée') });
+  let enRoute = false;
   const f = await setup({ entrouvrir }).open();
   // (La page factice n'a pas `closest` : donné à ce qu'on survole.)
   const sur = element =>
@@ -1376,6 +1379,16 @@ test('la bobine repliée s’ouvre au passage d’une prise ou d’un fichier, s
   f.root.ondrop({ ...event(0), target: titre(), dataTransfer: glisse.dataTransfer });
   son.ondragend({});
   assert.deepEqual([passages.slice(2), f.ui.state().montage.sounds.map(item => item.source.runId)], [['ouverte', 'gardée'], [id(4)]]);
+  // Lâchée pendant qu'elle s'ouvre : la piste qui passe sous la main n'a pas été visée, et ne la reçoit pas. Au bout de la bobine.
+  const avant = f.ui.state().montage.plans.length,
+    image = f.get('montage-take')[1],
+    arretes = [];
+  image.ondragstart({ dataTransfer: { setData() {} } });
+  f.root.ondragover(glisse);
+  enRoute = true;
+  f.root.avant.drop({ ...glisse, preventDefault: () => arretes.push('ici'), stopPropagation: () => arretes.push('pas plus loin') });
+  image.ondragend({});
+  assert.deepEqual([arretes, f.ui.state().montage.plans.length - avant, passages.at(-1)], [['ici', 'pas plus loin'], 1, 'gardée']);
 });
 
 test('a file dropped is refused by a sentence: no sound, several, the server, the bobine busy (0.6.517)', async () => {

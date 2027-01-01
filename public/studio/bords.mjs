@@ -8,9 +8,9 @@
 import { noeud } from '../composants/noeud.mjs';
 
 export const PRISES = { min: 166, max: 300, deux: 240 },
-  BOBINE = { pliee: 40, seuil: 104, min: 150, depart: 216, max: 400 },
-  /** Ce que la scène garde toujours. */
-  SCENE = { largeur: 560, hauteur: 360 },
+  BOBINE = { pliee: 40, seuil: 104, min: 184, depart: 216, max: 400 },
+  /** Ce que la scène garde toujours ; en hauteur, avec la colonne à côté d'elle : de quoi y écrire deux lignes. */
+  SCENE = { largeur: 560, hauteur: 420 },
   COLONNE = 300;
 const borne = (valeur, bas, haut) => Math.min(haut, Math.max(bas, valeur));
 
@@ -155,8 +155,9 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
     garder();
   }
   /**
-   * Le temps d'un glissé au-dessus d'elle : la bobine repliée s'ouvre. Rend de quoi finir : quelque chose posé, elle le
-   * reste ; sinon elle se replie. Rend null quand elle était ouverte, ou quand la fenêtre est trop petite pour l'ouvrir.
+   * Le temps d'un glissé au-dessus d'elle : la bobine repliée s'ouvre. Rend `finir(posee)` (quelque chose posé, elle le
+   * reste ; sinon elle se replie) et `enRoute()` (vrai tant qu'elle s'ouvre : ses pistes ne sont pas encore à leur place).
+   * Rend null quand elle était ouverte, ou quand la fenêtre est trop petite pour l'ouvrir.
    */
   function entrouvrir() {
     if (vue.bobine !== BOBINE.pliee || choisi.bobine !== BOBINE.pliee) return null;
@@ -166,10 +167,13 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
       choisi.bobine = BOBINE.pliee;
       return null;
     }
-    return posee => {
-      if (posee) return garder();
-      choisi.bobine = BOBINE.pliee;
-      poser();
+    return {
+      enRoute: () => Boolean(racine.getAnimations?.().length),
+      finir(posee) {
+        if (posee) return garder();
+        choisi.bobine = BOBINE.pliee;
+        poser();
+      },
     };
   }
   /** Ce qu'on crée : une vidéo (ou un plan de la bobine), ou autre chose. Chacun retrouve sa hauteur. */

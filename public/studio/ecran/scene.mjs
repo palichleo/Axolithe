@@ -9,8 +9,8 @@ import { dureeDite } from '../../durees.mjs';
 
 export function scene(studio) {
   const {
-    etat, node, icon, gpuBlocked, gpuMade, drafts, current, finishOn, formShape, readoutText, screenMode, animatedStart,
-    screenShape, lightFrame, loupe, result, enlarged, forgetMedia, boxes, sayBlank, carrying, objectImage,
+    etat, node, icon, gpuBlocked, gpuMade, drafts, current, formShape, readoutText, screenMode, animatedStart,
+    screenShape, lightFrame, loupe, result, enlarged, forgetMedia, boxes, carrying, objectImage,
     inspect, inspectFile, reshape, castMark, underWay, kept, ownRuns, shapeOf, workingStart, hushScreen, sayScreen,
     montage, lookAt, lookOf, render,
   } = studio;
@@ -46,7 +46,7 @@ export function scene(studio) {
   }
   /**
    * (0.6.466) What a take of the Studio is asked with, frozen as it is asked: its mode, a copy of its draft, its page
-   * (a clip continued or filmed again, the page Agrandir, the picture of « Animer »), its shape and its readout. The
+   * (a clip continued or filmed again, the picture of « Animer »), its shape and its readout. The
    * form is free while it is made: the screen shows it from this, not from what is being written for the next one.
    */
   function lookNow() {
@@ -57,7 +57,6 @@ export function scene(studio) {
       extending: etat.mode === 'video' ? etat.extending : null,
       // Une prise vue d'ailleurs : laquelle, et d'où, pour la rouvrir telle quelle.
       vue: etat.vue ? { record: etat.vue.record, garde: studio.angleDeLaVue() } : null,
-      finishing: finishOn() ? { ...etat.finishing } : null,
       animated: etat.animated,
       looked: Boolean(etat.looked) && !etat.vue,
       shape: formShape(),
@@ -112,7 +111,7 @@ export function scene(studio) {
         numbered ? 'PRISE ' + take : coming ? 'PRISE ' + coming : start ? WORDS.start_image.toUpperCase() : next.label,
       ),
     );
-    etat.blankLines = null;
+    let vide = false;
     loupe.oublier();
     if (mode === 'audio') {
       const bars = node('div', 'studio-bars');
@@ -159,23 +158,19 @@ export function scene(studio) {
         frame.append(band);
       } else if (enlarged(last)) frame.append(...loupe.poser(last, result(last), frame));
     } else if (!etat.working) {
-      // Nothing made in this mode yet (etats-maquette.md, 55). (0.6.253, generer-maquette.md, A00) No sentence of
-      // help any more, nor the Éclipse: the format and the size of what will be made, in mono, in the middle
-      // (sayBlank). A sound keeps its bars.
+      // Nothing made in this mode yet (etats-maquette.md, 55): its frame alone, at the format of what will be made. A sound
+      // keeps its bars.
       // (0.6.907, Léo le 13/12 : « je peux cliquer sur play, j'ai le son du média… alors que je suis plus du tout dans
       // la timeline ») The take the screen kept from the drawing before is let go with it: its player stayed in hand,
       // and the reading under the empty screen read it, unseen.
       forgetMedia();
+      vide = true;
       const blank = node('div', 'studio-blank');
-      etat.blankLines = { size: node('p', 'studio-blank-size') };
-      etat.blankLines.size.setAttribute('aria-hidden', 'true');
-      // (0.6.477, B20) The boxes waiting for their first one: what to do, above the format and the size.
+      // (0.6.477, B20) The boxes waiting for their first one: what to do.
       blank.append(...boxes.blank(current()));
       // (0.6.555, capture 1a) Objet 3D: the cube, in retreat, without a word.
       if (promptless(mode)) blank.append(icon('objet', 'grande'));
-      blank.append(etat.blankLines.size);
-      sayBlank();
-      frame.append(blank);
+      if (blank.children.length) frame.append(blank);
     } else frame.setAttribute('aria-hidden', 'true');
     const shown = node('span', 'studio-readout', readoutText());
     shown.setAttribute('aria-hidden', 'true');
@@ -202,8 +197,8 @@ export function scene(studio) {
     box.append(frame, over, future);
     // (0.6.477) The boxes of MOSS Image over the frame while they are drawn, the eye of a take made with them
     // (layout-editor.mjs); not while a take is made, nor over a picture of another page.
-    if (!etat.working && !gpuBlocked() && !etat.cameraOpen && !start && !finishOn())
-      boxes.layer(over, { blank: Boolean(etat.blankLines), record: last });
+    if (!etat.working && !gpuBlocked() && !etat.cameraOpen && !start)
+      boxes.layer(over, { blank: vide, record: last });
     screen.append(box);
     // A take of the Sortie, or a file of the computer, dropped on the screen: shown there with what
     // made it (inspect, inspectFile). Not an image of a case, which only changes case.

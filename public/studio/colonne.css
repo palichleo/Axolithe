@@ -160,12 +160,12 @@
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  min-height: 118px;
 }
 .colonne .studio-prompt-field > textarea {
   flex: 1 1 0;
   width: 100%;
-  min-height: 0;
+  /* (Deux lignes, toujours : ce que le modèle prend, dessous, cède avant.) */
+  min-height: calc(8px + 3.2em);
   padding: 8px 18px 0;
   overflow: auto;
   font-size: var(--t-base);
@@ -179,19 +179,20 @@
 .colonne .is-dropping {
   box-shadow: inset 0 0 0 1.5px var(--ivoire);
 }
+/* Sous le texte, contre le même bord : dicter et améliorer, puis le format et la taille, puis « Créer », tout en bas. */
 .colonne .studio-prompt-foot {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 2px;
-  min-height: 58px;
-  padding: 8px 14px 12px 10px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 14px 12px;
 }
-/* De l'air sous « Créer », pour une image ou une vidéo. */
-.colonne .studio-prompt-foot.est-haut {
-  padding-bottom: 52px;
+.colonne .studio-prompt-foot > .studio-go-group {
+  margin-top: 6px;
+}
+.colonne .studio-prompt-foot .format-bouton {
+  height: 32px;
 }
 .colonne .studio-enrich {
   display: flex;
@@ -204,7 +205,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  margin-left: auto;
 }
 .colonne .studio-time {
   padding-right: 4px;
@@ -287,7 +287,7 @@
 
 /* ---------- ce que le modèle prend */
 .colonne .studio-inputs {
-  flex: none;
+  flex: 0 1 auto;
   max-height: 46%;
   overflow: auto;
   scrollbar-width: none;
@@ -318,13 +318,6 @@
 }
 .colonne .studio-slot-badge {
   display: none;
-}
-/* « À upscaler », « À interpoler » : de l'air sous la vignette. */
-.colonne .studio-finish > .studio-piece-word {
-  display: block;
-  padding-top: 8px;
-  color: var(--gris-1);
-  font-size: var(--t-petit);
 }
 
 /* Un cadre qui porte son nom tant qu'il est vide : Début, Fin, Image à modifier, Vidéo. */
@@ -380,6 +373,16 @@
 }
 .colonne .cadre-entree:not(.is-empty):is(:hover, :focus-within, .is-open) > .studio-piece-word {
   opacity: 1;
+}
+/* « Retirer », dans le coin : le nom voilé fait déjà son fond, et reste entier à côté de lui. */
+.colonne .cadre-entree .studio-slot-remove {
+  place-items: start end;
+  padding: 3px;
+  background: none;
+}
+/* La vidéo à prolonger, à la place de « Début » : la largeur de son nom. */
+.colonne .studio-frames > .studio-prolong {
+  flex-basis: 112px;
 }
 
 /* Un mot à ajouter (« + Réplique »), puis, donné, sa puce. */

@@ -24,7 +24,7 @@ const GESTE = '.geste-camera';
 
 export function ligneDeCamera(studio) {
   const {
-    etat, $, api, node, notice, makeCamera, gpuBlocked, drafts, current, refilming, finishOn, answering, conversation,
+    etat, $, api, node, notice, makeCamera, gpuBlocked, drafts, current, refilming, answering, conversation,
     locked, whyNot, button, aiTarget, render, shapeOf, sizeOfRecord,
   } = studio;
   // (22/12, étape 8) Une ligne sous les images dit ce qui est réglé, son interrupteur l'active ou l'oublie. Pressée, elle
@@ -52,7 +52,7 @@ export function ligneDeCamera(studio) {
     return {
       mode: etat.mode,
       workflow: workflow ? { name: workflow.name, family: workflow.family } : null,
-      other: Boolean(etat.extending || refilming() || finishOn()),
+      other: Boolean(etat.extending || refilming()),
       // (0.6.558, relecture B6) A proposal of Axolithe on the screen: its video is made without a guide.
       proposed: answering(),
       start: start?.source ? { source: start.source } : null,
@@ -239,6 +239,7 @@ export function ligneDeCamera(studio) {
     const lue = dessous && (dessous.naturalWidth > 0 || (dessous.currentTime > 0 && dessous.readyState >= dessous.HAVE_CURRENT_DATA));
     return lue ? dessous : record.outputs?.[0]?.thumbUrl || null;
   };
+  const apercuDe = media => 'Aperçu de la ' + NOUVELLE[media].vers.toLowerCase();
   /** Ce que la caméra sortie doit savoir du Studio maintenant ; null : elle est rangée. */
   function tableNow(workflow) {
     if (!workflow || gpuBlocked() || !etat.cameraOpen) return null;
@@ -257,7 +258,7 @@ export function ligneDeCamera(studio) {
         dessous: Boolean(dessous),
         format: size?.width > 0 && size?.height > 0 ? { width: size.width, height: size.height } : format,
         choisi: true,
-        etiquette: 'Aperçu de la ' + NOUVELLE[mediaOf(record)].vers.toLowerCase(),
+        etiquette: apercuDe(mediaOf(record)),
         duree: clipSeconds(record.parameters ?? {}) || 5,
         apercu: studio.vignetteDeLaVue(),
       };
@@ -276,7 +277,7 @@ export function ligneDeCamera(studio) {
       relief: relief?.data?.info ?? null,
       dessous: false,
       choisi: Boolean(draft.camera),
-      etiquette: 'À créer',
+      etiquette: apercuDe(etat.mode),
       attente: relief?.preparing ? MAQUETTE_SAID.preparing : '',
       // (Suivre le sujet n'a pas de trajet : même avec le relief de son image, la vidéo se fait alors par les mots.)
       avis: !video || !draft.camera ? '' : relief.guide && ballIn(draft.camera).effect === 'follow' ? MAQUETTE_SAID.follow : maquette.cameraWarning(),

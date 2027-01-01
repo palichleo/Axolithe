@@ -68,14 +68,14 @@ test('éteinte, elle dit pourquoi et ne bouge pas', t => {
   assert.deepEqual([changes, element.dataset.tip], [[], 'Une création est en cours.']);
 });
 
-test('la bobine tirée sous 104 px se replie d’un coup ; une petite fenêtre serre les prises, puis plie la bobine, puis ferme les prises', () => {
+test('la bobine tirée sous 104 px se replie d’un coup, et jamais ses pistes ne sont coupées ; une petite fenêtre serre les prises, puis plie la bobine, puis ferme les prises', () => {
   assert.deepEqual([103, 104, 200, 900].map(hauteurDeBobine), [BOBINE.pliee, BOBINE.min, 200, BOBINE.max]);
   const choix = { prises: PRISES.max, bobine: BOBINE.depart },
     dans = (largeur, hauteur) => placer({ largeur, hauteur }, choix);
   assert.deepEqual(dans(1440, 860), { prises: 300, bobine: 216 });
   assert.deepEqual(dans(1168, 680), { prises: 300, bobine: 216 });
-  assert.deepEqual(dans(1080, 540), { prises: 220, bobine: 180 });
-  assert.deepEqual(dans(1080, 480), { prises: 220, bobine: BOBINE.pliee });
+  assert.deepEqual(dans(1080, SCENE.hauteur + BOBINE.min), { prises: 220, bobine: BOBINE.min });
+  assert.deepEqual(dans(1080, SCENE.hauteur + BOBINE.min - 1), { prises: 220, bobine: BOBINE.pliee });
   assert.deepEqual(dans(300 + SCENE.largeur + PRISES.min - 1, 480), { prises: 0, bobine: BOBINE.pliee });
 });
 

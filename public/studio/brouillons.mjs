@@ -35,6 +35,7 @@ export function brouillons(studio) {
     seed: '',
     length: null,
     extension: null,
+    avantLaSuite: null, // le texte mis de côté pendant une suite, `{ de, prompt, before }` (suite/prolonger.mjs)
     orbit: null, // (0.6.240) the camera of a clip to film again (public/camera-orbit.mjs)
     inputs: {},
     settings: {},
@@ -87,8 +88,8 @@ export function brouillons(studio) {
     etat.bare = null;
     etat.leftFor = undefined;
     etat.pinned = null;
-    etat.extending = null;
-    etat.finishing = etat.animated = null;
+    studio.quitterLaSuite();
+    etat.animated = null;
     etat.failure = '';
   }
   /** Le Studio d'une conversation qu'on quitte (`regarde` : celui d'avant la prise qu'on y regardait). */
@@ -115,6 +116,8 @@ export function brouillons(studio) {
    * conversation has none: the Studio empty (etats-maquette.md, 55).
    */
   function conversationChanged({ moved = false } = {}) {
+    // (Un projet renommé, créé ou supprimé ailleurs : c'est la même conversation, dans le même projet. Rien n'y bouge.)
+    if (moved && etat.draftsKey === draftKey() && etat.runsFor === studio.where()) return render();
     // (0.6.600) The take clicked in the Prises stays on the screen: the Prises are those of the project. A take of the
     // bobine set in the panel is let go: the drafts kept for the conversation left are its own.
     studio.dropElement();
@@ -135,8 +138,8 @@ export function brouillons(studio) {
     // very seed with them, which followed into the conversation opened) and the user's own were lost.
     studio.rangerLaCamera();
     studio.leaveLook();
-    // (0.6.256) The page Agrandir (Interpoler) is the take's of the conversation left, as the picture to
-    // animate is: both go with what `forget` forgets, below.
+    studio.quitterLaSuite();
+    // (0.6.256) The picture to animate is the conversation left's: it goes with what `forget` forgets, below.
     const next = draftKey();
     // A conversation not begun that gets its identifier while its first take is made: the same one.
     const begun = etat.draftsKey?.startsWith('new|') && conversation() && Boolean(etat.working);

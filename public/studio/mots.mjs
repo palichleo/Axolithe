@@ -92,32 +92,15 @@ export const BLANK_WHY = {
   video: 'Décrivez d’abord votre vidéo.',
   audio: 'Décrivez d’abord votre son.',
 };
-/**
- * (0.6.256, lot 4) The pages Agrandir and Interpoler: the word of the case of their take, of their button, why their
- * prompt is greyed, what their factor is called, the first step said while they work, the mark of what they made in
- * the Sortie, and what is said to the server of the request.
- */
+/** « Upscale » et « Interpoler », faits d'un clic (suite/finir.mjs) : ce qui se dit d'abord, et l'intention que le serveur garde. */
 export const FINISH = {
   upscale: {
-    word: 'À upscaler',
-    go: 'Upscale',
-    line: 'Taille',
     step: 'Upscale…',
-    badge: '↳ AGRANDIE',
-    glyph: 'upsc',
     intention: media => `Agrandir ${media === 'video' ? 'la vidéo' : 'l’image'}.`,
-    // (0.6.260) Why « × n » is greyed on its page: the same take made larger twice is the same take.
-    once: 'Upscale fait une seule prise : la même, faite deux fois, donne la même image.',
   },
   interpolate: {
-    word: 'À interpoler',
-    go: 'Interpoler',
-    line: 'Images',
     step: 'Interpolation…',
-    badge: '↳ INTERPOLÉE',
-    glyph: 'fluid',
     intention: () => 'Rendre la vidéo plus fluide.',
-    once: 'Interpoler fait une seule prise : la même vidéo interpolée deux fois donne la même vidéo.',
   },
 };
 export const VIDEO_TYPES = ['video/mp4', 'video/webm'];

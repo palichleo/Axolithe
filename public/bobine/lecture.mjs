@@ -186,12 +186,10 @@ export function setupLecture(b) {
     }
     b.sayActs(at);
     b.live.line?.cuts(cutsOf(), b.total());
-    // (Une bobine vide dit « À créer », comme le Studio vide ; un trou entre deux prises ne dit rien.)
-    // (Un plan à créer le dit au milieu, sur son image de départ, floue.)
-    const word = said || (b.montage.plans.length ? '' : 'À créer'),
-      inBlank = (empty || todo) && !busy,
+    // (Un plan à créer le dit au milieu, sur son image de départ, floue ; une bobine vide ou un trou, rien, comme le Studio vide.)
+    const inBlank = (empty || todo) && !busy,
       over = inBlank ? '' : said;
-    if (b.media.blankWord && b.media.blankWord.textContent !== (inBlank ? word : '')) b.media.blankWord.textContent = inBlank ? word : '';
+    if (b.media.blankWord && b.media.blankWord.textContent !== (inBlank ? said : '')) b.media.blankWord.textContent = inBlank ? said : '';
     if (b.media.caption.textContent !== over) b.media.caption.textContent = over;
     // (L'image où il arrive, pour les carrés quand rien d'autre ne le commence.)
     const end = busy && at.plan.photos?.end ? b.recordOf(at.plan.photos.end) : null;

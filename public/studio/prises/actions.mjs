@@ -10,7 +10,7 @@ import { greyable, mediaOf } from '../valeurs.mjs';
 export function actionsDesPrises(studio) {
   const {
     etat, api, node, notice, viewOutput, sayTip, ownWork, locked, whyNot, editImage, voirDAilleurs, sansRefilmeur, animateImage,
-    objectFrom, extendTake, finishTake, editor, turner, animator, prolonge, load, where, refresh, render,
+    objectFrom, extendTake, finirLaPrise, refusDeFinir, montrerLaFinition, editor, turner, animator, prolonge, load, where, refresh, render,
   } = studio;
   // (0.6.868, maquette « lecteur V7 ») The same actions at the right of the bobine on the screen, for the take under its
   // head (reelActs). What they make goes on the bobine: « Changer de caméra », « Interpoler », « Upscale » in the place
@@ -18,6 +18,7 @@ export function actionsDesPrises(studio) {
   let reelAim = null;
   let reelSwap = null;
   // The actions of the take on the screen (output-actions.mjs).
+  const survol = (record, id, rang) => montrerLaFinition(record, id, rang?.closest('.studio-bar-acts')?.parentElement ?? null);
   const takeActions = outputActions({
     api,
     node,
@@ -28,7 +29,8 @@ export function actionsDesPrises(studio) {
     onGreyed: button => queueMicrotask(() => sayTip(button)),
     // (0.6.466, D7) While a take of the Studio is made, what makes a take of this one waits, greyed, and says why.
     held: () => (ownWork() ? RAIL_HELD : ''),
-    refuse: id => empeche(id),
+    refuse: empeche,
+    survol,
     // (« Changer d'angle » se tire aussi, et garde l'angle de chaque prise : camera/ligne.mjs.)
     propre: (action, record) => (['refilm', 'reangle'].includes(action.id) ? studio.gesteDeLaCamera(action, record) : null),
   });
@@ -37,16 +39,12 @@ export function actionsDesPrises(studio) {
     api,
     node,
     icon: nom => icone(nom),
-    onAction: (record, index, id) => {
-      const plan = reelAim?.record === record.id ? reelAim.plan : null;
-      if (empeche(id)) return takeAction(record, id);
-      takeAction(record, id);
-      reelSwap = plan && (FINISH[id] || SWAP_VERBS[id]) ? { plan, from: record.id, verb: id } : null;
-    },
+    onAction: (record, index, id) => takeAction(record, id, null, reelAim?.record === record.id ? reelAim.plan : null),
     greyable,
     onGreyed: button => queueMicrotask(() => sayTip(button)),
     held: () => (ownWork() ? RAIL_HELD : ''),
-    refuse: id => empeche(id),
+    refuse: empeche,
+    survol,
   });
   /** (0.6.868) The column of the actions of the take `record`, the plan `plan` of the bobine under its head; or null. */
   function reelActs(record, plan) {
@@ -89,28 +87,30 @@ export function actionsDesPrises(studio) {
     reelSwap = null;
   }
   /**
-   * An action on the take on the screen (output-actions.mjs): Prolonger and Animer set the Studio as
-   * before; Agrandir et affiner and Interpoler are made at once, from that take.
+   * An action on the take on the screen (output-actions.mjs): « Upscale » and « Interpoler » are made at once, from that
+   * take; the others set the panel. `plan` : celui de la bobine dont c'est la prise, que la création remplacera ou suivra.
    */
-  function takeAction(record, id, demande = null) {
+  function takeAction(record, id, demande = null, plan = null) {
     // (0.6.260) Said, never silent: from the Chat or the Archives, the Studio opened and nothing happened in it.
-    const why = etat.working ? whyNot() || BUSY_HERE : empeche(id);
+    const why = etat.working ? whyNot() || BUSY_HERE : empeche(id, record);
     if (why) return notice(why);
     // (0.6.600) The page takes the take: the screen shows what it makes of it, no longer the take looked at. A take of
-    // the bobine set in the panel is let go first.
-    newTakeScreen();
-    // (0.6.256, lot 4) Agrandir and Interpoler prepare their page and wait for its button: made at once before.
+    // the bobine set in the panel is let go first. (« Upscale », « Interpoler » : le panneau garde tout, ce plan compris.)
+    if (!FINISH[id]) newTakeScreen();
+    else if (etat.screenOn === 'reel') studio.montage.hush?.();
+    reelSwap = plan && (FINISH[id] || SWAP_VERBS[id]) ? { plan, from: record.id, verb: id } : null;
     const geste = { edit: editImage, reangle: voirDAilleurs, animate: animateImage, object: objectFrom, extend: extendTake, refilm: voirDAilleurs }[id];
-    return geste ? geste(record, demande ?? undefined) : finishTake(record, id);
+    return geste ? geste(record, demande ?? undefined) : finirLaPrise(record, id);
   }
   /**
    * Pourquoi une action ne part pas d'une prise maintenant, '' quand elle le peut : la même raison sous la scène, sur la bobine
    * et au menu d'une prise, où elle est grisée avec elle.
    */
-  function empeche(id) {
+  function empeche(id, record) {
     if (id === 'edit' && !editor()) return EDIT_NONE;
     if (etat.working) return RAIL_HELD;
     if (etat.proposal) return PROPOSE;
+    if (FINISH[id]) return refusDeFinir(record, id);
     if (id === 'reangle') return turner() ? '' : reangleNone();
     const sans = () => ACTIONS.find(action => action.id === id).missing('video');
     if (id === 'animate') return animator() ? '' : sans();
@@ -135,7 +135,8 @@ export function actionsDesPrises(studio) {
       // Its takes unread, the gesture is made all the same; its tools unread, nothing (open says why).
     }
     if (!etat.info) return;
-    if (studio.settle()) render();
+    // (« Upscale », « Interpoler » : le panneau ne bouge pas, pas même vers les réglages d'une prise arrivée depuis.)
+    if (!FINISH[id] && studio.settle()) render();
     takeAction(record, id, demande);
   }
   /** « Ouvrir » a creation (« Détails » before 0.6.198): shown whole, its details beside it (what a click on it does). */
@@ -148,7 +149,7 @@ export function actionsDesPrises(studio) {
     const media = mediaOf(record),
       list = [],
       peut = (id, label, tip, { ligne = false } = {}) => {
-        const why = empeche(id);
+        const why = empeche(id, record);
         list.push({ id, label, title: why ? (ligne ? tip + '\n' : '') + why : tip, off: Boolean(why) });
       };
     if (media === 'video') {

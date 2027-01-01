@@ -10,7 +10,7 @@ import { mediaOf } from '../valeurs.mjs';
 export function barreDeLEcran(studio) {
   const {
     etat, $, node, icon, gpuBlocked, onLooked, onScreen, montage, render, kept, button, toggleTake, toScreen,
-    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu, poserAuBord,
+    toggleScreenFull, reelShapeMenus, formatMenu, resolutionMenu,
   } = studio;
   // (0.6.602) What the user looks at: the last take clicked, or the take of the bobine set in the panel (looking()).
   let regarded = null;
@@ -38,7 +38,6 @@ export function barreDeLEcran(studio) {
   function sayScreen() {
     const page = $('atelier');
     if (page) page.dataset.screen = etat.screenOn;
-    poserAuBord();
     montage.sceneShows?.(etat.screenOn === 'media' && etat.info ? (studio.onStage()?.id ?? null) : null);
     onScreen();
   }
@@ -188,7 +187,7 @@ export function barreDeLEcran(studio) {
   }
   /**
    * (0.6.600, EcranBarres) At the right of the bar: the true size of the take shown, then the full screen. The
-   * format and the size of what will be made are on the edge of the frame (bord.mjs).
+   * format and the size of what will be made are at the foot of the prompt (regler/format.mjs, ligneDeLaTaille).
    */
   function screenTools(workflow, shown = null) {
     const box = node('div', 'studio-tools'),

@@ -35,7 +35,10 @@ test('la barre se pose sous ce qu’elle touche, au-dessus sans place, et reste 
   assert.deepEqual(placeDeLaBarre({ x: -30, y: 0, l: 800, h: 600 }, 1, ecran, barre), { x: 8, y: 556 });
 });
 
-const bientot = () => new Promise(ok => setTimeout(ok, 20));
+/** Le temps que les messages passent par leur port : plusieurs tours, un seul peut finir avant eux sur un ordinateur chargé. */
+const bientot = async () => {
+  for (let tour = 0; tour < 6; tour++) await new Promise(ok => setTimeout(ok, 4));
+};
 
 /** Une séance ouverte sur une version, la maquette jouée par le bout du port qu'elle reçoit. */
 function seance(t, refuser = () => null) {

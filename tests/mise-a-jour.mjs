@@ -71,7 +71,7 @@ const page = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8
  * `refus` : ce que `POST updates/restart` répond d'abord ; `pendant` : ce que dit qui a la main avant le serveur suivant (null :
  * personne). L'horloge avance du temps attendu.
  */
-function monde({ etats = [], refus = [], revient = true, pendant = [], offre = { available: true, version: '0.7.1', date: '2026-12-21', size: 84 * 1024 ** 2 }, traits = {} } = {}) {
+function monde({ etats = [], refus = [], revient = true, pendant = [], offre = { available: true, version: '0.7.1', date: new Date().getFullYear() + '-12-21', size: 84 * 1024 ** 2 }, traits = {} } = {}) {
   document.body = new Faux('body');
   const vu = { appels: [], figes: [], rendus: [], recharges: 0, annonces: [], trouvees: [], releves: [], dits: [], redemarre: [] },
     bloc = new Faux('section');

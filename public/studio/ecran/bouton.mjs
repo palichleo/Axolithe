@@ -3,14 +3,14 @@
  */
 import { DICTATING } from '../../dictation.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
-import { BLANK_WHY, BUSY_HERE, EN_CHEMIN, FINISH, MODIFIER, NEXT_TIP, promptless } from '../mots.mjs';
+import { BLANK_WHY, BUSY_HERE, EN_CHEMIN, MODIFIER, NEXT_TIP, promptless } from '../mots.mjs';
 import { greyable, inputMissing, missingRole } from '../valeurs.mjs';
 
 export function boutonCreer(studio) {
   const {
-    etat, node, blocked, elsewhere, gpuBlocked, sayTip, file, drafts, finishOn, current, dictating, undictated,
+    etat, node, blocked, elsewhere, gpuBlocked, sayTip, file, drafts, current, dictating, undictated,
     answering, turned, boxes, turnable, enChemin, engineStarts, telechargement, elseHeld, pageHeld,
-    vueRefusee, motDeLaVue, finishHeld, whyNot, away, ownWork, aiTarget, button,
+    vueRefusee, motDeLaVue, whyNot, away, ownWork, aiTarget, button,
   } = studio;
   let called = null; // (0.6.253) { element, timer }: what was lit by a press on « Générer » greyed
   const heldObject = () => {
@@ -35,7 +35,7 @@ export function boutonCreer(studio) {
     // (0.6.455) The dictation first, whatever holds the button besides: greyed while it listens or writes, then given
     // back as it was (`undictated`, kept by render too). Under a proposal of Axolithe, it stayed lit; greyed by a
     // drawing of the Studio meanwhile, it stayed greyed after. Never « Libérer le GPU » in its place (54), as render.
-    if (go && !etat.working && !finishOn() && !current()?.unavailable && !gpuBlocked()) {
+    if (go && !etat.working && !current()?.unavailable && !gpuBlocked()) {
       if (dictating()) {
         if (!undictated.has(go)) undictated.set(go, [go.disabled, go.title || go.dataset?.tip || '']);
         go.disabled = true;
@@ -56,18 +56,16 @@ export function boutonCreer(studio) {
     // (0.6.253) Nor while the chat answers: greyed by the form with that reason (`chatBusy`).
     if (!etat.ai && !studio.demandeDeLaVue() && blocked()) return;
     if (etat.vue) return griserLaVue(go);
-    // (0.6.256) Agrandir, Interpoler: lit with their take, whatever the prompt of the page.
-    const finish = finishOn(),
-      blank = !finish && !drafts[etat.mode].prompt.trim() && !promptless(etat.mode) && !turned(),
+    const blank = !drafts[etat.mode].prompt.trim() && !promptless(etat.mode) && !turned(),
       // (0.6.188) Nor lit by the prompt alone while an input its model cannot do without is missing.
-      missing = blank || finish ? '' : inputMissing(current(), drafts[etat.mode].inputs, etat.extending) || heldObject();
+      missing = blank ? '' : inputMissing(current(), drafts[etat.mode].inputs, etat.extending) || heldObject();
     go.disabled = blank || Boolean(missing);
     go.classList.toggle('is-blank', blank);
     // (0.6.714) A CLOUD model: its account and its price in the bubble, as render() says it.
-    const word = finish ? FINISH[finish.verb].go : cloudStudio.cloudGoTip(current(), drafts[etat.mode]) || 'Créer';
+    const word = cloudStudio.cloudGoTip(current(), drafts[etat.mode]) || 'Créer';
     go.title = blank ? blankWhy() : missing || `${word} (${MODIFIER}+Entrée)`;
     // (0.6.477) Nor while a box placed for MOSS Image lacks its words, or the layout is too long (layout-editor.mjs).
-    if (!blank && !missing && !finish) boxes.grey(go, current());
+    if (!blank && !missing) boxes.grey(go, current());
   }
   /** Une prise vue d'ailleurs : le bouton attend que la caméra ait tourné, et dit pourquoi le modèle ne fait pas cet angle. */
   function griserLaVue(go) {
@@ -119,7 +117,7 @@ export function boutonCreer(studio) {
     if (held) return { text: held };
     if (workflow.unavailable) return { text: workflow.unavailable };
     // (0.6.452) The words of the dictation are not in the prompt yet.
-    if (dictating() && !finishOn()) return { text: DICTATING };
+    if (dictating()) return { text: DICTATING };
     // A proposal of Axolithe, the character it made: answered here, whatever the prompt.
     const free = !answering() && !etat.checking,
       busy = free ? elseHeld() : '';
@@ -130,12 +128,6 @@ export function boutonCreer(studio) {
     if (!free) return null;
     if (etat.vue) {
       const held = vueRefusee(workflow);
-      return held ? { text: held } : null;
-    }
-    // (0.6.256) Agrandir, Interpoler: nothing to write, nothing to give but the take of the page. (0.6.450) Unless
-    // no size of the page can be made on the card of this computer.
-    if (finishOn()) {
-      const held = finishHeld(workflow);
       return held ? { text: held } : null;
     }
     if (!draft.prompt.trim() && !promptless(etat.mode) && !turned()) return { text: blankWhy(), light: 'prompt' };
@@ -205,7 +197,7 @@ export function boutonCreer(studio) {
   // so, as its screen says it.
   const engineHeld = () => (etat.info?.engine?.state === 'installing' ? 'Le moteur de création s’installe.' : 'Le moteur de création démarre.');
   /** « Créer »: its words, and all that greys it, each with why. */
-  function goControl(workflow, finish, { heldGpu, busyElsewhere, chatBusy }) {
+  function goControl(workflow, { heldGpu, busyElsewhere, chatBusy }) {
     const draft = drafts[etat.mode];
     // (0.6.466) A take of the Studio itself being made (or the moment to the next one of its queue): « Créer ensuite »
     // over the bar that fills, the form free. Requests paused in this conversation: « Reprendre · n ».
@@ -221,30 +213,21 @@ export function boutonCreer(studio) {
         'studio-go-label',
         next
           ? 'Créer ensuite'
-              : finish
-                ? FINISH[finish.verb].go
-                : etat.vue
-                  ? motDeLaVue().mot
-                  : cloudStudio.cloudGo(workflow, draft) || 'Créer',
+          : etat.vue
+            ? motDeLaVue().mot
+            : cloudStudio.cloudGo(workflow, draft) || 'Créer',
       ),
       fill = node('span', 'studio-go-bar');
     etat.goButton = go;
     fill.setAttribute('aria-hidden', 'true');
     go.append(label, fill);
     go.title =
-      (answering()
-        ? 'Créer la proposition d’Axolithe'
-        : finish
-          ? FINISH[finish.verb].go
-          : cloudStudio.cloudGoTip(workflow, draft) || 'Créer') +
-        ` (${MODIFIER}+Entrée)`;
-    // Nothing to make without a prompt (55): greyed, said in its tooltip; Axolithe stays. (0.6.256) Agrandir and
-    // Interpoler need none, nor any input but their take.
+      (answering() ? 'Créer la proposition d’Axolithe' : cloudStudio.cloudGoTip(workflow, draft) || 'Créer') + ` (${MODIFIER}+Entrée)`;
+    // Nothing to make without a prompt (55): greyed, said in its tooltip; Axolithe stays.
     const blank =
       !draft.prompt.trim() &&
         !etat.checking &&
         !etat.vue &&
-        !finish &&
         !promptless(etat.mode) &&
         !turned() &&
         !(etat.bound && etat.boundAll);
@@ -261,7 +244,7 @@ export function boutonCreer(studio) {
     // (0.6.188, capture 96) Nor without an input its model cannot do without (the start image of Wan 2.2, the video
     // and the character of SCAIL-2): greyed, its tooltip says which.
     const missing =
-      !etat.working && !blank && !answering() && !etat.checking && !finish ? inputMissing(workflow, draft.inputs, etat.extending) : '';
+      !etat.working && !blank && !answering() && !etat.checking ? inputMissing(workflow, draft.inputs, etat.extending) : '';
     if (missing) {
       go.disabled = true;
       go.title = missing;
@@ -274,14 +257,7 @@ export function boutonCreer(studio) {
       go.classList.add('is-unavailable');
     }
     // (0.6.477, B24, B27) Nor a box placed for MOSS Image without its words, a layout too long (layout-editor.mjs).
-    if (!etat.working && !blank && !missing && !etat.checking && !finish) boxes.grey(go, workflow);
-    // (0.6.450) Nor a size the card of this computer cannot make, when the page has no other to offer.
-    const tooLarge = finish && !etat.working ? finishHeld(workflow) : '';
-    if (tooLarge) {
-      go.disabled = true;
-      go.title = tooLarge;
-      go.classList.add('is-unavailable');
-    }
+    if (!etat.working && !blank && !missing && !etat.checking) boxes.grey(go, workflow);
     // Une prise vue d'ailleurs : pas avant que la caméra ait tourné, ni là où son modèle ne va pas. Suit la boule (goable).
     if (etat.vue && !etat.working && !next && !go.disabled) griserLaVue(go);
     // The only model of this mode cannot run here: « Créer » is greyed and says why.
@@ -305,7 +281,7 @@ export function boutonCreer(studio) {
     }
     // (0.6.452) Nor while the dictation listens or writes in the prompt: its words are not there yet. (0.6.455) What
     // it would be without, kept for its end (goable).
-    if (dictating() && !etat.working && !finish && !workflow.unavailable) {
+    if (dictating() && !etat.working && !workflow.unavailable) {
       undictated.set(go, [go.disabled, go.title]);
       go.disabled = true;
       go.title = DICTATING;

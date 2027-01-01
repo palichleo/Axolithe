@@ -40,7 +40,7 @@ export function suivreLaFile(studio) {
     const draft = drafts[etat.mode];
     for (const key of Object.keys(draft)) if (!(key in look.draft)) delete draft[key];
     Object.assign(draft, structuredClone(look.draft));
-    ({ extending: etat.extending, finishing: etat.finishing, animated: etat.animated } = look);
+    ({ extending: etat.extending, animated: etat.animated } = look);
     etat.pieceOpen = null;
     etat.failure = element.erreur || '';
     render();
@@ -169,9 +169,6 @@ export function suivreLaFile(studio) {
     // a take the Studio kept on it; one opened from the chat (« Afficher dans le Studio ») stays.
     for (const kind of Object.keys(kept)) if (kept[kind].id !== etat.pinned) delete kept[kind];
     if (!etat.pinned && !etat.extending && modelsOf(mediaOf(own[0])).length) etat.mode = mediaOf(own[0]);
-    // (0.6.261) The page Agrandir (Interpoler) of a take no longer on its screen: left, as Prolonger is. It still said
-    // « À agrandir · PRISE 1 » and made it larger with the take of the Chat shown, « PRISE 2 ».
-    if (etat.finishing && kept[mediaOf(etat.finishing.record)]?.id !== etat.finishing.record.id) etat.finishing = null;
     // What could not be put back as the take had it, said: the settings shown are not all its own.
     etat.failure = [
       lost > 1

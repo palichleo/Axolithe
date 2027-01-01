@@ -29,9 +29,7 @@ import { regarder } from './studio/prises/regarder.mjs';
 import { refilmer } from './studio/camera/refilmer.mjs';
 import { prolonger } from './studio/suite/prolonger.mjs';
 import { versions } from './studio/creation/versions.mjs';
-import { agrandir } from './studio/suite/agrandir.mjs';
-import { avant } from './studio/suite/avant.mjs';
-import { bordDuCadre } from './studio/ecran/bord.mjs';
+import { finir } from './studio/suite/finir.mjs';
 import { rangees } from './studio/saisie/rangees.mjs';
 import { corriger } from './studio/axolithe/corriger.mjs';
 import { actionsDesPrises } from './studio/prises/actions.mjs';
@@ -186,9 +184,6 @@ export function setupStudio({
     releasing: null, // the chat model leaving the GPU, asked once the user sets the Studio
     enriching: false,
     extending: null, // the clip being continued
-    // (0.6.256, lot 4) The take made larger or smoother on its own page (Agrandir, Interpoler): { verb, record,
-    // workflow (the model chosen there), factor (the one chosen) }; its page is the one of its kind.
-    finishing: null,
     // (0.6.256) The image « Animer » put as the start of a video: shown on the screen of Vidéo while it is its Début.
     animated: null,
     vue: null, // la prise vue d'ailleurs (camera/refilmer.mjs) : { record, avant, pied }, `avant` : le formulaire mis de côté
@@ -205,7 +200,6 @@ export function setupStudio({
     edges: null,
     // La création qui se fait, sur la scène (studio/encours.mjs), et celle qu'elle montre.
     flux: null,
-    blankLines: null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
     proposal: null, // a proposal of Axolithe waiting for « Générer »
     // La dernière acceptée, que le serveur peut rendre sans l'avoir faite, ou celle que le Chat vient de changer : si la même
     // demande revient, elle repart de là (setUp).
@@ -343,7 +337,7 @@ export function setupStudio({
   for (const partie of [
     tenue, lumiere, champs, dessiner, brouillons, priseDeLaBobine, modeleEnMain, forme, ligneDeCamera, taille, loras,
     garder, formatEtTaille, lignes, ligneDuModele, cases, retirees, pieces, lire, reprendreUnePrise, regarder, refilmer,
-    prolonger, versions, agrandir, avant, bordDuCadre, rangees, corriger, actionsDesPrises, retirer, laBobine, avancement, mediaDeLEcran,
+    prolonger, versions, finir, rangees, corriger, actionsDesPrises, retirer, laBobine, avancement, mediaDeLEcran,
     enrichir, menuDesPrises, moteur, boutonCreer, demande, temps, repondre, barreDeLEcran, scene, panneauDeLaBobine,
     piedDuPrompt, longueur, formulaire, touches, proposer, suivreLeChat, suivreLaFile, creer,
   ])
@@ -354,6 +348,7 @@ export function setupStudio({
     distribution, castSheet, offered, resolutionSizeFor, stageOf, whyNot, conversationChanged, invalidate,
     modelsFolderChanged, workflowsSaved, checkCharacter, holds, letGo, fileChanged, flights, away, refresh, settle,
     leftDrafts, drafts, laissee, rendre, draftKey, onStage, answering, proposedWords, remove, removeAll, takeMenu,
+    montrerLaFinition, refusDeFinir,
   } = studio;
 
   // Les prises et la bobine se tirent par leur bord ; une petite fenêtre les serre (studio/bords.mjs).
@@ -414,8 +409,11 @@ export function setupStudio({
     // (0.6.907) The image is nobody's any more: (0.6.916) « Ne plus en faire un personnage » at the foot of its sheet.
     castLeave: record => distribution.leaveTake(record),
     // (0.6.474) An action of a take, asked from its window or the Archives: as on the screen, the tools and the takes of
-    // the conversation read first (the page Agrandir or Interpoler was lost, its takes read after it).
+    // the conversation read first.
     act: (record, id) => actFromAfar(record, id),
+    // Ce qu'« Upscale » ou « Interpoler » donnera, sur la prise que `hote` couvre, tant qu'on est sur leur bouton ; null en en partant.
+    montrerLaFinition,
+    refusDeFinir,
     // (0.6.260) Why that page cannot open now ('' when it can): asked there before the Chat is left.
     /**
      * What makes the video of `request` (a proposal of Animer) at the resolution `id` (« 720p »), in its format: the

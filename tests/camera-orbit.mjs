@@ -170,11 +170,11 @@ test('(0.6.250) the size a clip is filmed again at: those of its format up to it
   assert.equal(refilmTime(at('1024 × 576'), seconds, never), null);
   assert.equal(refilmStart(sizes, seconds, never), at('1024 × 576'));
   assert.deepEqual(sizes.map(size => refilmSaid(size, sizes, seconds, never)), [
-    { text: '', warn: false },
-    { text: '', warn: false },
-    { text: '', warn: false },
-    { text: 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', warn: true },
-    { text: 'Plus long à cette taille : environ 2,5 fois le temps de 1024 × 576.', warn: true },
+    { mot: '', bulle: '' },
+    { mot: '', bulle: '' },
+    { mot: '', bulle: '' },
+    { mot: '2 fois plus long', bulle: 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.' },
+    { mot: '2,5 fois plus long', bulle: 'Plus long à cette taille : environ 2,5 fois le temps de 1024 × 576.' },
   ]);
   // (A clip smaller than the size advised starts on its own; one whose every size is above it, on the smallest.)
   assert.deepEqual(refilmStart(refilmSizes({ width: 768, height: 448 }), seconds, never), { width: 768, height: 448 });
@@ -194,11 +194,11 @@ test('(0.6.250) the size a clip is filmed again at: those of its format up to it
   // each, and warns beyond.
   assert.equal(refilmStart(sizes, seconds, here), at('1024 × 576'));
   assert.deepEqual(sizes.map(size => refilmSaid(size, sizes, seconds, here)), [
-    { text: 'Environ 50 s sur cet ordinateur.', warn: false },
-    { text: 'Environ 1 min 50 sur cet ordinateur.', warn: false },
-    { text: 'Environ 3 min 10 sur cet ordinateur.', warn: false },
-    { text: 'Long à cette taille : environ 6 min sur cet ordinateur.', warn: true },
-    { text: 'Long à cette taille : environ 8 min sur cet ordinateur.', warn: true },
+    { mot: 'environ 50 s', bulle: '' },
+    { mot: 'environ 1 min 50', bulle: '' },
+    { mot: 'environ 3 min 10', bulle: '' },
+    { mot: 'environ 6 min', bulle: 'Long à cette taille : environ 6 min sur cet ordinateur.' },
+    { mot: 'environ 8 min', bulle: 'Long à cette taille : environ 8 min sur cet ordinateur.' },
   ]);
   // (A faster computer goes further, a slower one starts lower: nothing of another computer is said.)
   assert.equal(refilmStart(sizes, seconds, orbitBounds({ made: [{ pixels: 768 * 448, frames: 121, seconds: 40 }] })), at('1600 × 896'));

@@ -34,7 +34,7 @@ export function panneauDeLaBobine(studio) {
     // (0.6.600, lot 5) A sound to create is set in Son, a take in Vidéo: the draft of that kind waits meanwhile.
     const kind = element.sound ? 'audio' : 'video';
     if (etat.bound && etat.bound.kind !== kind) dropElement();
-    if (!etat.bound) etat.freeDraft = { kind, draft: drafts[kind], mode: etat.mode, extending: etat.extending, finishing: etat.finishing, animated: etat.animated };
+    if (!etat.bound) etat.freeDraft = { kind, draft: drafts[kind], mode: etat.mode, extending: etat.extending, animated: etat.animated };
     const kept = etat.bound?.id === id ? drafts[kind] : null;
     etat.bound = {
       id,
@@ -55,7 +55,7 @@ export function panneauDeLaBobine(studio) {
       ((drafts.audio.settings ??= {})[drafts.audio.workflow] ??= {}).seconds = element.to;
     etat.mode = kind;
     etat.extending = element.sound ? null : continuedOf(element);
-    etat.finishing = etat.animated = null;
+    etat.animated = null;
     etat.pieceOpen = null;
     etat.failure = element.failed || '';
     etat.bound.patched = JSON.stringify(elementPatch());
@@ -129,7 +129,7 @@ export function panneauDeLaBobine(studio) {
     etat.bound = null;
     if (etat.freeDraft) {
       drafts[etat.freeDraft.kind] = etat.freeDraft.draft;
-      ({ mode: etat.mode, extending: etat.extending, finishing: etat.finishing, animated: etat.animated } = etat.freeDraft);
+      ({ mode: etat.mode, extending: etat.extending, animated: etat.animated } = etat.freeDraft);
     }
     etat.freeDraft = null;
     etat.failure = '';

@@ -20,7 +20,7 @@
  *
  * Nothing here needs the page: the ball (public/camera/) goes by what these functions say.
  */
-import { workSaid } from './durees.mjs';
+import { tempsDeCreation } from './durees.mjs';
 import { nearestFormat, sizesFor } from './formats.mjs';
 
 // What the tool is drawn with when the server says nothing of a bound (what its author gives for
@@ -207,19 +207,19 @@ export function refilmStart(sizes, seconds, bounds = ORBIT_BOUNDS) {
   return sizes.filter(fine).at(-1) ?? sizes[0] ?? null;
 }
 /**
- * What is said under the bar of the size: `{ text, warn }`. With what this computer made: how long it would take,
- * as a warning beyond its patience. Without: nothing up to the size the bar starts on, and above it how many
- * times longer (in proportion to the pictures), as a warning. Never a refusal: a large size is made all the same.
+ * Ce qui se dit à côté du bouton : `{ mot, bulle }`. Avec ce que cet ordinateur a fait : le temps qu'il y mettra, et un avis dans la bulle
+ * au-delà de sa patience. Sans : rien jusqu'à la taille de départ, puis combien de fois plus long (en proportion des images). Jamais un
+ * refus : une grande taille se fait quand même.
  */
 export function refilmSaid(size, sizes, seconds, bounds = ORBIT_BOUNDS) {
   const time = refilmTime(size, seconds, bounds);
   if (time) {
-    const warn = time.seconds > bounds.patience * seconds,
-      said = `environ ${workSaid(time.seconds)} sur cet ordinateur.`;
-    return { text: warn ? 'Long à cette taille : ' + said : said.replace(/^./, first => first.toUpperCase()), warn };
+    const mot = tempsDeCreation(time.seconds);
+    return { mot, bulle: time.seconds > bounds.patience * seconds ? `Long à cette taille : ${mot} sur cet ordinateur.` : '' };
   }
   const start = refilmStart(sizes, seconds, bounds),
     times = start ? Math.round((pixelsOf(size) / pixelsOf(start)) * 2) / 2 : 1;
-  if (times < 1.5) return { text: '', warn: false };
-  return { text: `Plus long à cette taille : environ ${String(times).replace('.', ',')} fois le temps de ${start.width} × ${start.height}.`, warn: true };
+  if (times < 1.5) return { mot: '', bulle: '' };
+  const dit = String(times).replace('.', ',');
+  return { mot: `${dit} fois plus long`, bulle: `Plus long à cette taille : environ ${dit} fois le temps de ${start.width} × ${start.height}.` };
 }

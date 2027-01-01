@@ -1,14 +1,13 @@
 /**
  * Le moteur de création et les modèles qui manquent : ce qui démarre, ce qui se télécharge.
  */
-import { FINISH } from './mots.mjs';
 import { telechargementDuModele } from './telecharger.mjs';
 import { greyable } from './valeurs.mjs';
 
 const ARRETE = 'Le moteur de création est arrêté.';
 export function moteur(studio) {
   const {
-    etat, api, node, notice, blocked, onChange, afterMove, button, aiTarget, folderGone, finishOn, invalidate, load,
+    etat, api, node, notice, blocked, onChange, afterMove, button, aiTarget, folderGone, invalidate, load,
     redraw, current, inputs, kindsBar, grained, render, onAccount,
   } = studio;
   let released = false;
@@ -35,8 +34,6 @@ export function moteur(studio) {
     aiTarget,
     notice,
     folderGone,
-    // (0.6.506) On the page Agrandir or Interpoler, its own button comes back (the engine alone fetched there).
-    revient: () => (finishOn() ? FINISH[etat.finishing.verb].go : 'Créer'),
     commence: () => void (etat.failure = ''),
     async relire() {
       invalidate({ tools: true });

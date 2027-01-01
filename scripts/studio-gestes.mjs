@@ -318,59 +318,76 @@ export async function studioGestes({ js, run, until, send, wait, click, socket, 
     },
   );
 
-  // ---------- 5 et 6 : « Upscale » d'une prise ouverte en grand reste dans le Studio, et dit ce qu'il fera
+  // ---------- 5 et 6 : « Upscale » d'une prise ouverte en grand montre ce qu'il donnera, puis part aussitôt, sans quitter le Studio
+  const grande = `document.querySelector('#media-rail .take-card.is-here')`;
   await run(
-    'Studio (gestes) : « Upscale » d’une prise d’une autre conversation, ouverte en grand, reste ici et la garde devant',
+    'Studio (gestes) : la souris sur « Upscale », la prise ouverte en grand montre dans son coin ce qu’il donnera',
     async () => {
       await taire();
-      const onglet = await js(`document.querySelector('#window-bar .onglet.ouvert')?.textContent.trim()`);
-      await js(`window.ongletAvant = ${JSON.stringify(onglet)}`);
+      // (La demande ne part pas au serveur : aucune création ici.)
+      // (Le temps prévu du panneau se demande au même endroit : il n'est pas une création.)
+      await js(`(() => { const vrai = window.fetch; window.envois = [];
+        window.fetch = (ou, quoi) => String(ou?.url ?? ou).endsWith('/api/tools/action') && !JSON.parse(quoi.body).estimate
+          ? new Promise((_, rate) => window.envois.push({ corps: JSON.parse(quoi.body), rate: () => rate(new TypeError('essai')) })) : vrai(ou, quoi);
+        window.rendreFetch = () => (window.fetch = vrai); })()`);
       const ou = await js(`(() => { const e = ${tuile(972)}; e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
       await cliquer(ou.x, ou.y);
       const bouton = `[...document.querySelectorAll('#media-take-actions button')].find(b => b.textContent.trim() === 'Upscale' && b.getAttribute('aria-disabled') !== 'true')`;
       if (!(await until(() => js(`document.getElementById('original-dialog').open && Boolean(${bouton})`), 8000))) return false;
-      await js(`${bouton}.setAttribute('data-geste', 'upscale')`);
-      return appuyer('[data-geste="upscale"]');
+      await js(`${bouton}.setAttribute('data-geste', 'upscale'); window.avantUpscale = [document.querySelector('#window-bar .onglet.ouvert')?.textContent.trim(), document.querySelector('#studio-view .studio-write').innerText];`);
+      await immobile('[data-geste="upscale"]');
+      const la = await boite('[data-geste="upscale"]');
+      await souris('mouseMoved', la.x, la.y, { button: 'none' });
+      return until(() => js(`Boolean(${grande}?.querySelector('.finir-carte.est-la'))`), 3000);
     },
     async () => {
-      if (!(await until(() => js(`Boolean(document.querySelector('#studio-view .studio-finish'))`), 5000)))
-        return rien(['pas de page « Upscale » : onglet « ' + (await js(`document.querySelector('#window-bar .onglet.ouvert')?.textContent.trim()`)) + ' »']);
+      await wait(600);
       return rien(
         await js(`(() => {
-          const faits = [], onglet = document.querySelector('#window-bar .onglet.ouvert')?.textContent.trim();
-          if (onglet !== window.ongletAvant) faits.push('la conversation a changé : ' + onglet);
-          if (document.body.dataset.view !== 'studio') faits.push('le Studio quitté');
-          if (!document.querySelector('#studio-view .player-tag')?.textContent.includes('972')) faits.push('l’écran ne montre plus la prise 972');
-          if (document.querySelector('#studio-view .studio-go-label')?.textContent !== 'Upscale') faits.push('pas de bouton « Upscale »');
+          const faits = [], la = ${grande}, carte = la.querySelector('.finir-carte').getBoundingClientRect(),
+            image = [...la.querySelectorAll('img')].find(e => e.getClientRects().length).getBoundingClientRect(),
+            mots = [...la.querySelectorAll('.finir-carte figcaption')].map(mot => mot.textContent).join(' → ');
+          if (mots !== '640 × 366 → 1280 × 732') faits.push('avant « Upscale » : « ' + mots + ' »');
+          if (carte.left < image.left + 4 || carte.bottom > image.bottom - 4 || carte.top < image.top || carte.right > image.left + image.width / 2)
+            faits.push('hors du coin de la prise : ' + [carte.left, carte.top, carte.right, carte.bottom].map(Math.round) + ' dans ' + [image.left, image.top, image.right, image.bottom].map(Math.round));
           return faits;
         })()`),
       );
     },
   );
   await run(
-    'Studio (gestes) : « Upscale » montre avant de cliquer la taille qu’il fera, à l’échelle, et « À upscaler » respire sous sa vignette',
-    () => until(() => js(`Boolean(document.querySelector('#studio-view .avant-cadres.est-pret'))`), 5000),
-    async () =>
-      rien(
+    'Studio (gestes) : « Upscale » d’une prise d’une autre conversation part d’un clic, d’ici : elle est à l’écran, voilée, et le panneau n’a pas changé',
+    () => appuyer('[data-geste="upscale"]'),
+    async () => {
+      if (!(await until(() => js(`window.envois.length > 0`), 5000))) return rien(['rien n’est demandé']);
+      await wait(300);
+      return rien(
         await js(`(() => {
-          const faits = [], dit = document.querySelector('#studio-view .avant-dit')?.textContent ?? '',
-            trouve = /^640 × 366 → (\\d+) × (\\d+)$/.exec(dit);
-          // (× 2 ou × 4 d'une image de 640 × 366.)
-          if (!trouve || !['1280 732', '2560 1464'].includes(trouve[1] + ' ' + trouve[2])) faits.push('avant « Upscale » : « ' + dit + ' »');
-          const boite = nom => document.querySelector('#studio-view .avant-cadres ' + nom)?.getBoundingClientRect() ?? { width: 0 },
-            part = boite('.avant-present').width / boite('.avant-futur').width;
-          if (trouve && Math.abs(part - 640 / trouve[1]) > 0.01) faits.push('l’image d’aujourd’hui tient ' + part.toFixed(2) + ' du cadre à venir');
-          const vignette = document.querySelector('#studio-view .studio-finish .studio-slot'), mot = document.querySelector('#studio-view .studio-finish .studio-piece-word');
-          if (!mot) return [...faits, 'pas de page « Upscale »'];
-          const texte = document.createRange();
-          texte.selectNodeContents(mot);
-          const air = texte.getBoundingClientRect().top - vignette.getBoundingClientRect().bottom;
-          if (air < 6) faits.push('« À upscaler » à ' + Math.round(air) + ' px sous la vignette');
+          const faits = [], [onglet, panneau] = window.avantUpscale, view = document.getElementById('studio-view'), { name, arguments: dit } = window.envois[0].corps;
+          if (window.envois.length !== 1 || name !== 'upscale' || dit.scale !== 2) faits.push('demandé : ' + JSON.stringify(window.envois.map(un => un.corps)));
+          if (document.getElementById('original-dialog').open) faits.push('la prise reste ouverte en grand');
+          if (document.querySelector('#window-bar .onglet.ouvert')?.textContent.trim() !== onglet) faits.push('la conversation a changé');
+          if (document.body.dataset.view !== 'studio') faits.push('le Studio quitté');
+          if (!view.querySelector('.studio-frame.is-finishing .studio-frame-result')) faits.push('la prise n’est pas à l’écran, voilée');
+          if (!view.querySelector('#studio-prompt') || view.querySelector('.studio-write').innerText.split('\\n')[0] !== panneau.split('\\n')[0]) faits.push('le panneau a changé : ' + JSON.stringify([panneau, view.querySelector('.studio-write').innerText]));
           return faits;
         })()`),
-      ),
+      );
+    },
   );
-  await js(`document.querySelector('#studio-view .studio-finish .studio-slot-remove')?.click()`);
+  await run(
+    'Studio (gestes) : « Upscale » refusé : la raison se dit, le panneau est celui d’avant',
+    () => js(`(() => { window.envois[0].rate(); window.rendreFetch(); return true; })()`),
+    async () => {
+      if (!(await until(() => js(`!document.querySelector('#studio-view .is-finishing')`), 5000))) return rien(['la prise reste voilée']);
+      return rien(
+        await js(`(() => {
+          const dit = document.querySelector('#studio-view .studio-write').innerText;
+          return document.querySelector('#studio-view .studio-error') && dit.startsWith(window.avantUpscale[1].split('\\n')[0]) ? [] : ['après le refus : ' + JSON.stringify([window.avantUpscale[1], dit])];
+        })()`),
+      );
+    },
+  );
 
   // ---------- 8 : un son se choisit une fois
   await run(

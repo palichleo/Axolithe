@@ -172,7 +172,6 @@ export function corriger(studio) {
     }
     if (etat.tries === 1) etat.tries = avant.tries;
     if (!etat.extending) ({ extending: etat.extending } = avant);
-    etat.finishing ??= avant.finishing;
   }
   /**
    * La même proposition, un réglage changé dans le Chat (`change`) : ce que l'utilisateur avait changé au Studio (`sien`,
