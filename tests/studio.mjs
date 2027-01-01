@@ -7125,7 +7125,7 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
   } finally {
     restore();
   }
-  // A clip made here keeps the model that made it: not chosen, not named (the server knows it).
+  // A clip made here keeps the model that made it: not chosen (the server knows it), its name there, greyed, with why.
   const made = { id: 'c', mediaType: 'video', workflowId: 'ltx', prompt: 'un renard', outputs: [{ originalUrl: '/c.mp4', thumbUrl: '/c.jpg' }] };
   const own = await studioPage(
     { create_video: create, extend_video: extend },
@@ -7136,6 +7136,8 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
     prolonger(own, 'c').onclick();
     assert.equal(prolonged(own.body).length, 1);
     assert.equal(own.body.find('studio-model-pick').length, 0);
+    const [modele] = own.body.find('modele-bouton');
+    assert.deepEqual([modele.attributes['aria-label'], modele.attributes['aria-disabled'], modele.dataset.tip], ['Modèle : LTX 2.5', 'true', 'Une vidéo se prolonge avec le modèle qui l’a faite.']);
     own.prompt().value = 'Il saute.';
     own.prompt().oninput();
     await own.body.find('studio-go')[0].onclick();
@@ -12876,6 +12878,21 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     assert.deepEqual([view.atelier.dataset.screen, empty()], ['media', true]);
   } finally {
     studio.restore();
+  }
+});
+
+test('« Vidéo » ouverte après « Image » : le format dit est celui de sa taille, dès le premier dessin', async () => {
+  const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
+    video = { ...image, id: 'v', name: 'Vidéo', media: 'video', size: { width: 1344, height: 768 } },
+    page = await studioPage({ create_image: [image], create_video: [video] });
+  const dit = () => ['format-bouton', 'format-mesure'].map(nom => page.body.find(nom)[0]).map((un, rang) => (rang ? un : un.children[1]).textContent);
+  try {
+    page.mode('image');
+    assert.deepEqual(dit(), ['1:1', '1024 × 1024']);
+    page.mode('video');
+    assert.deepEqual(dit(), ['16:9', '1344 × 768']);
+  } finally {
+    page.restore();
   }
 });
 

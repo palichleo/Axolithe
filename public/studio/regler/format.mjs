@@ -81,10 +81,11 @@ export function formatEtTaille(studio) {
       clip = etat.extending ? clipSize() : null,
       known = clip?.width > 0 && clip?.height > 0,
       suivie = known ? clip : imageSuivie(),
+      // (D'abord : le brouillon s'y règle sur un format et une taille que ce modèle fait. Lu avant, son format était celui d'un autre.)
+      available = held ? [] : sizing(workflow).formats.map(item => item.id),
       format = suivie
         ? (nearestFormat(suivie.width, suivie.height)?.id ?? null)
         : (draft.format ?? drafts.video.format ?? drafts.image.format ?? null),
-      available = held ? [] : sizing(workflow).formats.map(item => item.id),
       name = workflow.name ?? 'Ce modèle',
       formats = FORMATS.map(item => ({
         id: item.id,

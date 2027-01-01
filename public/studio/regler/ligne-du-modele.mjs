@@ -135,11 +135,12 @@ export function ligneDuModele(studio) {
    * pas là un choix que le reste de l'écran ne donne pas : un seul modèle, ou les touches qui les disent tous.
    */
   function modelPick(workflow, list) {
-    // A clip made here is continued with the model that made it, never chosen; one of the disk has none of its own: its
-    // model is chosen like that of a new video.
-    const fixed = Boolean(etat.extending?.workflowId),
-      elsewhere = Boolean(studio.soundSetting(workflow)) && toutAuxTouches(list);
-    if (list.length < 2 || fixed || elsewhere) return [];
+    // Une vidéo faite ici se prolonge avec son modèle : son nom reste là, grisé, et dit pourquoi. (Une vidéo du disque n'en a pas : le
+    // sien se choisit, comme pour une vidéo neuve.)
+    if (etat.extending?.workflowId)
+      return [boutonDuModele({ liste: [{ nom: sorteEtNom(workflow.name).nom }], tenu: 'Une vidéo se prolonge avec le modèle qui l’a faite.' })];
+    const elsewhere = Boolean(studio.soundSetting(workflow)) && toutAuxTouches(list);
+    if (list.length < 2 || elsewhere) return [];
     const model = select(
       list.map(item => [
         item.id,
