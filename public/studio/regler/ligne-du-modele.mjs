@@ -135,10 +135,13 @@ export function ligneDuModele(studio) {
    * pas là un choix que le reste de l'écran ne donne pas : un seul modèle, ou les touches qui les disent tous.
    */
   function modelPick(workflow, list) {
-    // Une vidéo faite ici se prolonge avec son modèle : son nom reste là, grisé, et dit pourquoi. (Une vidéo du disque n'en a pas : le
-    // sien se choisit, comme pour une vidéo neuve.)
-    if (etat.extending?.workflowId)
-      return [boutonDuModele({ liste: [{ nom: sorteEtNom(workflow.name).nom }], tenu: 'Une vidéo se prolonge avec le modèle qui l’a faite.' })];
+    // Une vidéo faite ici se prolonge avec son modèle, ou avec un autre quand il ne le sait pas : rien à choisir, et le nom reste là,
+    // grisé, avec pourquoi. (Une vidéo du disque n'a pas de modèle : il se choisit, comme pour une vidéo neuve.)
+    const sien = etat.extending?.workflowId;
+    if (sien) {
+      const tenu = workflow.id === sien ? 'Une vidéo se prolonge avec le modèle qui l’a faite.' : 'Le modèle de cette vidéo ne la prolonge pas : celui-ci le fait.';
+      return [boutonDuModele({ liste: [{ nom: sorteEtNom(workflow.name).nom }], tenu })];
+    }
     const elsewhere = Boolean(studio.soundSetting(workflow)) && toutAuxTouches(list);
     if (list.length < 2 || elsewhere) return [];
     const model = select(

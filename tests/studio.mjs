@@ -7130,9 +7130,18 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
   const own = await studioPage(
     { create_video: create, extend_video: extend },
     { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
-    { runs: [made] },
+    { runs: [made, { ...made, id: 'd', workflowId: 'parti' }] },
   );
   try {
+    // (Le sien n'est plus là, ou ne prolonge rien : celui qui le fait est dit, et la bulle ne le prend pas pour le sien.)
+    prolonger(own, 'd').onclick();
+    const [autre] = own.body.find('modele-bouton');
+    assert.deepEqual([autre.attributes['aria-label'], autre.dataset.tip], ['Modèle : MiniMax H3 Omni', 'Le modèle de cette vidéo ne la prolonge pas : celui-ci le fait.']);
+    own.prompt().value = 'Il saute.';
+    own.prompt().oninput();
+    await own.body.find('studio-go')[0].onclick();
+    await settle();
+    assert.equal(own.asked.findLast(([route]) => route === 'tools/action')[1].arguments.workflow, 'h3');
     prolonger(own, 'c').onclick();
     assert.equal(prolonged(own.body).length, 1);
     assert.equal(own.body.find('studio-model-pick').length, 0);
@@ -8643,6 +8652,32 @@ test('« Prolonger » ouvre la suite avec un prompt vide ; le texte de la page r
     assert.deepEqual(dit(), ['elle se retourne', 0]);
     revenir().onclick();
     assert.deepEqual(dit(), ['un phare dans la brume', 0]);
+    // Axolithe redémarre pendant la suite : elle n'y revient pas, mais aucun des deux textes n'est perdu, et garder ne change rien ici.
+    const redemarrer = () => {
+      const garde = JSON.parse(JSON.stringify(studio.garder())),
+        ici = dit();
+      body.find('studio-slot-remove')[0].onclick();
+      ecrire('');
+      studio.reprendre(garde);
+      return ici;
+    };
+    await studio.act(film, 'extend');
+    assert.deepEqual([redemarrer(), dit()], [['', 1], ['un phare dans la brume', 0]]);
+    await studio.act(film, 'extend');
+    ecrire('elle se retourne');
+    assert.deepEqual([redemarrer(), dit()], [['elle se retourne', 1], ['elle se retourne', 0]]);
+    revenir().onclick();
+    assert.deepEqual(dit(), ['un phare dans la brume', 0]);
+    // Une prise regardée par-dessus la suite : pareil.
+    await studio.act(film, 'extend');
+    ecrire('elle se retourne');
+    studio.show(autre);
+    const regardee = JSON.parse(JSON.stringify(studio.garder())).laisses.find(([cle]) => cle === 'c1')[1].drafts.video;
+    assert.deepEqual([regardee.prompt, regardee.before, regardee.avantLaSuite], ['elle se retourne', 'un phare dans la brume', null]);
+    body.find('studio-look-back')[0].onclick();
+    assert.deepEqual(dit(), ['elle se retourne', 1]);
+    body.find('studio-slot-remove')[0].onclick();
+    revenir().onclick();
     // Créée : la page retrouve son texte.
     await studio.act(film, 'extend');
     ecrire('elle se retourne');
@@ -14293,19 +14328,27 @@ test('« Modifier » une création ratée pendant qu’une prise de la bobine es
 });
 
 test('Axolithe redémarre pendant qu’une prise de la bobine est dans le panneau : ce qui était écrit dans Vidéo revient, pas elle', async () => {
-  const page = await plaqueDeLaBobine();
-  try {
-    page.mode('video');
-    page.type('mon brouillon');
-    page.mode('image');
-    await page.regler();
-    const garde = JSON.parse(JSON.stringify(page.studio.garder())),
-      [, gardee] = garde.laisses.find(([cle]) => cle === 'c1');
-    assert.deepEqual([gardee.mode, gardee.drafts.video.prompt], ['image', 'mon brouillon']);
-    // Et la prise reste réglée dans le panneau : garder ne change rien à l'écran.
-    assert.equal(page.prompt().value, 'Il lève les yeux.');
-  } finally {
-    page.restore();
+  const [ltx] = ltxBobine(),
+    video = [{ ...ltx, extend_video: ltx.create_video }];
+  // Une prise à créer, puis une qui prolonge celle d'avant.
+  for (const suite of [false, true]) {
+    const page = await plaqueDeLaBobine({
+      video,
+      plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Il lève les yeux.', ...(suite && { suite }) }, from: 0, to: 5, frame: 'fit', volume: 1 }],
+    });
+    try {
+      page.mode('video');
+      page.type('mon brouillon');
+      page.mode('image');
+      await page.regler();
+      const garde = JSON.parse(JSON.stringify(page.studio.garder())),
+        [, gardee] = garde.laisses.find(([cle]) => cle === 'c1');
+      assert.deepEqual([gardee.mode, gardee.drafts.video.prompt, gardee.drafts.video.before], ['image', 'mon brouillon', null]);
+      // Et la prise reste réglée dans le panneau : garder ne change rien à l'écran.
+      assert.deepEqual([page.prompt().value, casesDites(page).length], ['Il lève les yeux.', Number(suite)]);
+    } finally {
+      page.restore();
+    }
   }
 });
 

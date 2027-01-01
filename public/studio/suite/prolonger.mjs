@@ -97,20 +97,23 @@ export function prolonger(studio) {
     Object.assign(draft, { prompt: '', before: null, avantLaSuite: { ...garde, de: record.id } });
     etat.extending = record;
   }
-  /**
-   * La suite est quittée. `faite` : elle est créée, la page retrouve son texte ; sinon ce qu'on y a écrit reste, et « Revenir à mon
-   * texte » rend celui de la page. Rien n'est dessiné.
-   */
+  /** Quittée sans être faite : ce qu'on y a écrit (`suite`) reste, et « Revenir à mon texte » rend celui de la `page` ; rien d'écrit, il revient. */
+  const sansElle = (suite, page) =>
+    suite.prompt.trim() ? { prompt: suite.prompt, before: suite.before ?? (page.prompt.trim() ? page.prompt : null) } : { prompt: page.prompt, before: page.before };
+  /** La suite est quittée. `faite` : elle est créée, la page retrouve son texte. Rien n'est dessiné. */
   function quitterLaSuite({ faite = false } = {}) {
     const suite = etat.extending,
       draft = drafts.video,
       tenu = draft.avantLaSuite;
     etat.extending = null;
     if (!suite || tenu?.de !== suite.id) return;
-    if (faite || !draft.prompt.trim()) Object.assign(draft, { prompt: tenu.prompt, before: tenu.before });
-    else if (tenu.prompt.trim()) draft.before ??= tenu.prompt;
-    draft.avantLaSuite = null;
+    Object.assign(draft, sansElle(faite ? { prompt: '' } : draft, tenu), { avantLaSuite: null });
   }
+  /** Des brouillons gardés pour un redémarrage (studio.mjs, `garder`) : une suite ouverte n'y revient pas, ses deux textes si. */
+  const gardesSansSuite = siens => {
+    const { video } = siens;
+    return video.avantLaSuite ? { ...siens, video: { ...video, ...sansElle(video, video.avantLaSuite), avantLaSuite: null } } : siens;
+  };
   /** A continuation left, by its × and by « Retirer »: a new video. */
   function leaveProlong() {
     quitterLaSuite();
@@ -230,6 +233,6 @@ export function prolonger(studio) {
   }
   return {
     saidOfRecord, prolongPiece, editor, transformOf, sourceOf, editImage, objectFrom, objectImage, putCreation,
-    animator, animateImage, animatedStart, extendTake, quitterLaSuite, prolonge,
+    animator, animateImage, animatedStart, extendTake, quitterLaSuite, gardesSansSuite, prolonge,
   };
 }

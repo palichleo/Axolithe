@@ -40,9 +40,9 @@ export function demande(studio) {
     const args = promptless(etat.mode) ? {} : { prompt: prompt || cameraLabel(turned()) },
       edits = {};
     // Named when its verb has several: the models of another verb of the list are not its rivals.
-    // A continuation is not named (the server gives it the model of its clip), unless its clip is a
-    // file of the disk, which no model made: the one chosen here.
-    if (offered(verb).length > 1 && (!etat.extending || !etat.extending.workflowId)) args.workflow = workflow.id;
+    // A continuation made by the model of its clip is not (the server gives it that one); by another
+    // (a file of the disk, a model that continues nothing), the one said here is the one that makes it.
+    if (offered(verb).length > 1 && etat.extending?.workflowId !== workflow.id) args.workflow = workflow.id;
     if (etat.mode === 'video')
       args.intention = etat.extending
         ? 'Suite demandée dans le Studio.'

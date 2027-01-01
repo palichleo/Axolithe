@@ -477,7 +477,10 @@ export function setupStudio({
       const laisses = [...leftDrafts];
       // (Une prise de la bobine dans le panneau est à la bobine : ce qui y était avant elle.)
       const libre = etat.freeDraft && { mode: etat.freeDraft.mode, drafts: { ...drafts, [etat.freeDraft.kind]: etat.freeDraft.draft }, poses: etat.poses };
-      if (etat.draftsKey !== null) laisses.push([etat.draftsKey, laissee(drafts, etat.looked ?? etat.vue?.avant ?? libre ?? undefined)]);
+      if (etat.draftsKey !== null) {
+        const laisse = laissee(drafts, etat.looked ?? etat.vue?.avant ?? libre ?? undefined);
+        laisses.push([etat.draftsKey, { ...laisse, drafts: studio.gardesSansSuite(laisse.drafts) }]);
+      }
       // L'adresse d'un fichier de cette page ne mène nulle part dans la suivante.
       return { laisses: JSON.parse(JSON.stringify(laisses, (_, valeur) => (typeof valeur === 'string' && valeur.startsWith('blob:') ? '' : valeur))) };
     },
