@@ -138,8 +138,19 @@ impl EnAttendant {
 /// Le port est libre quand il a fini.
 impl Drop for EnAttendant {
     fn drop(&mut self) {
-        self.finir();
+        if let Some(ecoute) = self.finir() {
+            taire(ecoute);
+        }
     }
+}
+
+/// Finie pour de bon, pas seulement fermée : sous Linux et Mac, un programme lancé au même instant tient un moment une copie de
+/// l'écoute, et le port répondrait encore.
+fn taire(ecoute: TcpListener) {
+    #[cfg(unix)]
+    let _ = TcpStream::from(std::os::fd::OwnedFd::from(ecoute)).shutdown(std::net::Shutdown::Both);
+    #[cfg(not(unix))]
+    drop(ecoute);
 }
 
 fn repondre(mut flux: TcpStream, port: u16, identite: Value, dit: &Dit, donnees: &Path) -> std::io::Result<()> {
@@ -231,6 +242,19 @@ mod essais {
         assert!(!annulee(ici.path()));
 
         drop(tenu);
+        assert!(!repond(port));
+        assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    }
+
+    /// Un programme qui part au même instant garde une copie de l'écoute : le port est rendu quand même.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn le_port_est_rendu_meme_si_un_programme_part_au_meme_instant() {
+        let ici = tempfile::tempdir().unwrap();
+        let port = axolithe_essais::port_libre();
+        let ecoute = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let _copie = ecoute.try_clone().unwrap();
+        drop(EnAttendant::sur(ecoute, || json!({}), ici.path(), &Dit::default()).unwrap());
         assert!(!repond(port));
         assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
     }
